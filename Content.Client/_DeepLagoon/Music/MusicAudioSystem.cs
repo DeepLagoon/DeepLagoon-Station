@@ -64,15 +64,21 @@ public sealed class MusicAudioSystem : EntitySystem
         return created;
     }
 
-    public float GainOf(string channel) => Channel(channel).Gain;
+    private ChannelState? Find(string name) => _channels.GetValueOrDefault(name);
 
-    public MusicPlaybackStatus StatusOf(string channel) => Channel(channel).Status;
+    public float GainOf(string channel) => Find(channel)?.Gain ?? 0.75f;
 
-    public string? TrackOf(string channel) => Channel(channel).TrackId;
+    public MusicPlaybackStatus StatusOf(string channel) =>
+        Find(channel)?.Status ?? MusicPlaybackStatus.Stopped;
+
+    public string? TrackOf(string channel) => Find(channel)?.TrackId;
 
     public float PositionOf(string channel)
     {
-        var state = Channel(channel);
+        var state = Find(channel);
+
+        if (state == null)
+            return 0f;
 
         if (state.PositionLocked)
             return state.Offset;
@@ -182,9 +188,16 @@ public sealed class MusicAudioSystem : EntitySystem
         return true;
     }
 
-    public void Play(string channel, float position)
+    public void Play(string channel, float position, string trackId = "")
     {
         var state = Channel(channel);
+
+        if (trackId.Length > 0 && state.TrackId != trackId)
+        {
+            _sawmill.Debug("Music play ignored on {Channel}: {Track} is not the prepared track", channel, trackId);
+            return;
+        }
+
         state.PlayRequested = true;
         state.RequestedPosition = float.IsFinite(position) && position > 0f ? position : 0f;
 
@@ -351,8 +364,15 @@ public sealed class MusicAudioSystem : EntitySystem
 
     public void Finish(string channel)
     {
-        var state = Channel(channel);
+        var state = Find(channel);
+        if (state == null)
+            return;
 
+        Release(state);
+    }
+
+    private void Release(ChannelState state)
+    {
         foreach (var buffer in state.Pending.Values)
             buffer.Dispose();
         state.Pending.Clear();
@@ -377,20 +397,33 @@ public sealed class MusicAudioSystem : EntitySystem
 
     public void FinishAll()
     {
-        foreach (var name in _channels.Keys)
-            Finish(name);
+        var idle = new List<string>();
+
+        foreach (var (name, state) in _channels)
+        {
+            Release(state);
+
+            if (state.SourceNetId == 0 && state.TrackId == null)
+                idle.Add(name);
+        }
+
+        foreach (var name in idle)
+            _channels.Remove(name);
     }
 
     public override void Update(float frameTime)
     {
         base.Update(frameTime);
 
+        List<string>? idle = null;
+
         foreach (var state in _channels.Values)
         {
             if (state.Status == MusicPlaybackStatus.Playing && state.Playing != null &&
                 TryComp<AudioComponent>(state.Playing, out var audio) && audio.State == AudioState.Stopped)
             {
-                Finish(state.Name);
+                Release(state);
+                (idle ??= []).Add(state.Name);
                 continue;
             }
 
@@ -407,5 +440,11 @@ public sealed class MusicAudioSystem : EntitySystem
                 Start(state);
             }
         }
+
+        if (idle == null)
+            return;
+
+        foreach (var name in idle)
+            _channels.Remove(name);
     }
 }

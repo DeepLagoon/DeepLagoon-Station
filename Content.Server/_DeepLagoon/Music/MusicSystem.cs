@@ -47,13 +47,14 @@ public sealed class MusicSystem : EntitySystem
     {
         public readonly string Name;
         public readonly List<MusicTrack> Queue = new();
+        public readonly List<ICommonSession> Audience = new();
+        public readonly HashSet<ICommonSession> Pending = new();
 
         public MusicTrack? Current;
-        public byte[]? Audio;
+        public byte[]? Frame;
         public MusicPlaybackStatus Status = MusicPlaybackStatus.Stopped;
         public float Position;
         public float Gain;
-        public int Pending;
         public uint SourceNetEntity;
         public float MaxDistance = MusicConstants.SpeakerMaxDistance;
         public int RunId;
@@ -66,7 +67,7 @@ public sealed class MusicSystem : EntitySystem
             Gain = gain;
         }
 
-        public bool IsGlobal => SourceNetEntity == 0;
+        public bool IsGlobal => Name == MusicChannels.Global;
     }
 
     private MusicChannel Channel(string name) => Channel(name, _defaultGain);
@@ -82,6 +83,8 @@ public sealed class MusicSystem : EntitySystem
     }
 
     public MusicChannel? Find(string name) => _channels.GetValueOrDefault(name);
+
+    public float DefaultGain => _defaultGain;
 
     private void Remember(IEnumerable<MusicTrack> tracks)
     {
@@ -111,6 +114,10 @@ public sealed class MusicSystem : EntitySystem
         _cfg.OnValueChanged(MusicCVars.GlobalGain, value =>
         {
             _defaultGain = MusicRules.ClampGain(value);
+
+            if (_channels.TryGetValue(MusicChannels.Global, out var global))
+                global.Gain = _defaultGain;
+
             RefreshSpeakers();
             Publish();
         });
@@ -121,6 +128,7 @@ public sealed class MusicSystem : EntitySystem
         SubscribeLocalEvent<MusicSpeakerComponent, MusicSetGainMessage>(OnGain);
         SubscribeLocalEvent<MusicSpeakerComponent, MusicSetTimeMessage>(OnSetTime);
         SubscribeLocalEvent<MusicSpeakerComponent, BoundUIOpenedEvent>(OnOpened);
+        SubscribeLocalEvent<MusicSpeakerComponent, ComponentShutdown>(OnSpeakerShutdown);
 
         SubscribeLocalEvent<PlayerSpawnCompleteEvent>(OnPlayerSpawned);
     }
@@ -143,8 +151,7 @@ public sealed class MusicSystem : EntitySystem
 
     private void OnSearch(Entity<MusicSpeakerComponent> ent, ref MusicSearchRequestMessage args)
     {
-        var query = args.Query;
-        _ = SearchForActorAsync(ent.Owner, args.Actor, query);
+        _ = SearchForActorAsync(ent.Owner, args.Actor, args.Query);
     }
 
     private async Task SearchForActorAsync(EntityUid speaker, EntityUid actor, string query)
@@ -160,19 +167,15 @@ public sealed class MusicSystem : EntitySystem
         if (!MusicRules.ValidTrackId(args.TrackId, out var id))
             return;
 
-        Play(ChannelFor(ent.Owner, EntityManager), (uint) GetNetEntity(ent.Owner).Id, id, string.Empty, string.Empty);
+        _ = PlayAsync(ChannelFor(ent.Owner, EntityManager), (uint) GetNetEntity(ent.Owner).Id, id,
+            string.Empty, string.Empty);
     }
 
     public void PlayGlobal(string trackId, string title, string artist) =>
-        Play(MusicChannels.Global, 0, trackId, title, artist);
+        _ = PlayAsync(MusicChannels.Global, 0, trackId, title, artist);
 
     public async Task<bool> PlayGlobalAsync(string trackId, string title, string artist) =>
         await PlayAsync(MusicChannels.Global, 0, trackId, title, artist);
-
-    private void Play(string channelName, uint sourceNetEntity, string trackId, string title, string artist)
-    {
-        _ = PlayAsync(channelName, sourceNetEntity, trackId, title, artist);
-    }
 
     private async Task<bool> PlayAsync(string channelName, uint sourceNetEntity, string trackId, string title,
         string artist)
@@ -191,37 +194,55 @@ public sealed class MusicSystem : EntitySystem
         if (run != channel.RunId)
             return false;
 
-        channel.Audio = wav;
-        channel.SourceNetEntity = sourceNetEntity;
-        channel.MaxDistance = MusicConstants.SpeakerMaxDistance;
-
         var meta = Describe(id);
         var shownTitle = MusicRules.Clean(title, MusicConstants.MaxTitleLength);
         var shownArtist = MusicRules.Clean(artist, MusicConstants.MaxArtistLength);
-        channel.Current = new MusicTrack(
+        var track = new MusicTrack(
             id,
             shownTitle.Length > 0 ? shownTitle : meta.Title,
             shownArtist.Length > 0 ? shownArtist : meta.Artist,
             decoded.Duration);
-        channel.Pending = IoCManager.Resolve<IPlayerManager>().PlayerCount;
+
+        var frame = MusicFraming.Wrap(channelName, id, wav);
+
+        channel.Frame = frame;
+        channel.Current = track;
+        channel.SourceNetEntity = sourceNetEntity;
+        channel.MaxDistance = MusicConstants.SpeakerMaxDistance;
+        channel.Audience.Clear();
+        channel.Pending.Clear();
         channel.Position = 0f;
         channel.Status = MusicPlaybackStatus.Downloading;
         Publish();
         RefreshSpeakers();
 
+        var candidates = _broadcast.FilterSessions(sourceNetEntity, channel.MaxDistance);
         var delay = sourceNetEntity == 0 ? _broadcast.SlowestSeconds() : MusicRules.StartDelay(0f);
-        var sent = await _broadcast.BroadcastAsync(channelName, id, wav, delay, channel.Gain, sourceNetEntity,
+
+        foreach (var session in candidates)
+            channel.Pending.Add(session);
+
+        _broadcast.SendPrepare(candidates, channelName, id, wav.Length, delay, channel.Gain, sourceNetEntity,
             channel.MaxDistance);
+
+        var delivered = await _broadcast.SendTrackAsync(candidates, frame);
 
         if (run != channel.RunId)
             return false;
 
-        if (sent == 0 && channel.Pending > 0)
+        foreach (var session in delivered)
+        {
+            channel.Pending.Remove(session);
+            channel.Audience.Add(session);
+        }
+
+        if (candidates.Length > 0 && delivered.Length == 0)
         {
             _sawmill.Warning("Music {Track} on {Channel} reached no listeners", id, channelName);
             channel.Status = MusicPlaybackStatus.Stopped;
             channel.Current = null;
-            channel.Audio = null;
+            channel.Frame = null;
+            channel.Pending.Clear();
             Publish();
             RefreshSpeakers();
             return false;
@@ -229,6 +250,10 @@ public sealed class MusicSystem : EntitySystem
 
         channel.StartAt = delay;
         channel.Status = MusicPlaybackStatus.Playing;
+
+        _broadcast.SendPlay(channel.Audience, channelName, id, delay, channel.Gain, sourceNetEntity,
+            channel.MaxDistance);
+
         Publish();
         return true;
     }
@@ -258,14 +283,13 @@ public sealed class MusicSystem : EntitySystem
 
     private void OnSetTime(Entity<MusicSpeakerComponent> ent, ref MusicSetTimeMessage args)
     {
-        var channelName = ChannelFor(ent.Owner, EntityManager);
-        var channel = Find(channelName);
+        var channel = Find(ChannelFor(ent.Owner, EntityManager));
         if (channel?.Current == null)
             return;
 
         var position = MusicRules.ClampPosition(args.Position, channel.Current.Duration);
         channel.Position = position;
-        _broadcast.SendControl(channelName, MusicPlaybackCommand.Seek, position, channel.Gain,
+        _broadcast.SendControlTo(channel.Audience, channel.Name, MusicPlaybackCommand.Seek, position, channel.Gain,
             channel.SourceNetEntity, channel.MaxDistance);
         Publish();
     }
@@ -278,8 +302,8 @@ public sealed class MusicSystem : EntitySystem
 
         channel.StartAt = 0f;
         channel.Status = MusicPlaybackStatus.Paused;
-        _broadcast.SendControl(channelName, MusicPlaybackCommand.Pause, channel.Position, channel.Gain,
-            channel.SourceNetEntity, channel.MaxDistance);
+        _broadcast.SendControlTo(channel.Audience, channelName, MusicPlaybackCommand.Pause, channel.Position,
+            channel.Gain, channel.SourceNetEntity, channel.MaxDistance);
         Publish();
         RefreshSpeakers();
     }
@@ -292,8 +316,8 @@ public sealed class MusicSystem : EntitySystem
 
         channel.StartAt = 0f;
         channel.Status = MusicPlaybackStatus.Playing;
-        _broadcast.SendControl(channelName, MusicPlaybackCommand.Play, channel.Position, channel.Gain,
-            channel.SourceNetEntity, channel.MaxDistance);
+        _broadcast.SendControlTo(channel.Audience, channelName, MusicPlaybackCommand.Play, channel.Position,
+            channel.Gain, channel.SourceNetEntity, channel.MaxDistance);
         Publish();
         RefreshSpeakers();
     }
@@ -306,13 +330,15 @@ public sealed class MusicSystem : EntitySystem
 
         channel.RunId++;
         channel.Current = null;
-        channel.Audio = null;
-        channel.Pending = 0;
+        channel.Frame = null;
+        channel.Queue.Clear();
         channel.Position = 0f;
         channel.StartAt = 0f;
         channel.PublishTimer = 0f;
         channel.Status = MusicPlaybackStatus.Stopped;
         _broadcast.SendControlAll(channelName, MusicPlaybackCommand.Stop);
+        channel.Audience.Clear();
+        channel.Pending.Clear();
         Publish();
         RefreshSpeakers();
     }
@@ -345,7 +371,8 @@ public sealed class MusicSystem : EntitySystem
             return;
 
         var channel = Find(channelName);
-        if (channel == null || channel.RunId != expectedRun || channel.Status != MusicPlaybackStatus.Downloading)
+
+        if (channel == null || channel.RunId != expectedRun)
             return;
 
         if (channel.Queue.Count == 0)
@@ -368,13 +395,10 @@ public sealed class MusicSystem : EntitySystem
 
     public void SetGain(string channelName, float gain)
     {
-        var channel = Find(channelName);
-        if (channel == null)
-            return;
-
+        var channel = Channel(channelName);
         channel.Gain = MusicRules.ClampGain(gain);
-        _broadcast.SendControl(channelName, MusicPlaybackCommand.Gain, channel.Position, channel.Gain,
-            channel.SourceNetEntity, channel.MaxDistance);
+        _broadcast.SendControlTo(channel.Audience, channelName, MusicPlaybackCommand.Gain, channel.Position,
+            channel.Gain, channel.SourceNetEntity, channel.MaxDistance);
         Publish();
         RefreshSpeakers();
     }
@@ -415,29 +439,72 @@ public sealed class MusicSystem : EntitySystem
             }
 
             channel.PublishTimer += step;
+
             if (channel.PublishTimer < 1f)
                 continue;
 
             channel.PublishTimer = 0f;
             dirty = true;
+            SyncAudience(channel);
         }
 
         if (dirty)
             Publish();
     }
 
+    private void SyncAudience(MusicChannel channel)
+    {
+        if (channel.IsGlobal || channel.Frame == null || channel.Current == null)
+            return;
+
+        var run = channel.RunId;
+
+        foreach (var session in IoCManager.Resolve<IPlayerManager>().Sessions)
+        {
+            if (channel.Audience.Contains(session) || channel.Pending.Contains(session))
+                continue;
+
+            if (!session.Channel.IsConnected || !_broadcast.InRange(session, channel.SourceNetEntity,
+                    channel.MaxDistance))
+                continue;
+
+            channel.Pending.Add(session);
+            _ = ResendToAsync(session, channel, run);
+        }
+    }
+
+    private void OnSpeakerShutdown(Entity<MusicSpeakerComponent> ent, ref ComponentShutdown args)
+    {
+        var name = ChannelFor(ent.Owner, EntityManager);
+        var channel = Find(name);
+        if (channel == null)
+            return;
+
+        channel.RunId++;
+        _broadcast.SendControlAll(name, MusicPlaybackCommand.Stop);
+        _channels.Remove(name);
+    }
+
     private void OnOpened(Entity<MusicSpeakerComponent> ent, ref BoundUIOpenedEvent args)
     {
-        var channel = ChannelFor(ent.Owner, EntityManager);
-        _ui.SetUiState(ent.Owner, MusicUiKey.Key, BuildState(channel));
+        _ui.SetUiState(ent.Owner, MusicUiKey.Key, BuildState(ChannelFor(ent.Owner, EntityManager)));
 
         Reply(ent.Owner, new MusicSearchResultMessage([], MusicSearchStatus.Ok), args.Actor);
     }
 
-    public MusicState BuildState(string channelName) => BuildState(Channel(channelName));
+    public MusicState BuildState(string channelName)
+    {
+        var channel = Find(channelName);
 
-    private MusicState BuildState(MusicChannel channel) => new(channel.Status, channel.Current, channel.Position,
-        channel.Current?.Duration ?? 0f, channel.Gain, channel.IsGlobal, channel.Pending, channel.Pending);
+        return channel != null
+            ? BuildState(channel)
+            : new MusicState(MusicPlaybackStatus.Stopped, null, 0f, 0f, _defaultGain,
+                channelName == MusicChannels.Global, 0, 0);
+    }
+
+    private static MusicState BuildState(MusicChannel channel) => new(channel.Status, channel.Current,
+        channel.Position, channel.Current?.Duration ?? 0f, channel.Gain, channel.IsGlobal, channel.Audience.Count,
+        channel.Audience.Count);
 
     private void Publish()
     {
@@ -449,8 +516,7 @@ public sealed class MusicSystem : EntitySystem
             if (ui.ClientOpenInterfaces.Count == 0)
                 continue;
 
-            var channel = Channel(ChannelFor(uid, EntityManager));
-            _ui.SetUiState(uid, MusicUiKey.Key, BuildState(channel));
+            _ui.SetUiState(uid, MusicUiKey.Key, BuildState(ChannelFor(uid, EntityManager)));
         }
     }
 
@@ -461,7 +527,7 @@ public sealed class MusicSystem : EntitySystem
         {
             var channel = Find(ChannelFor(uid, EntityManager));
             var active = channel is { Status: MusicPlaybackStatus.Playing } &&
-                         (channel.SourceNetEntity == 0 || channel.SourceNetEntity == (uint) GetNetEntity(uid).Id);
+                         (channel.IsGlobal || channel.SourceNetEntity == (uint) GetNetEntity(uid).Id);
             _appearance.SetData(uid, ToggleableVisuals.Enabled, active);
         }
     }
@@ -496,31 +562,55 @@ public sealed class MusicSystem : EntitySystem
         foreach (var channel in _channels.Values)
         {
             if (channel.Status is not (MusicPlaybackStatus.Playing or MusicPlaybackStatus.Paused) ||
-                channel.Audio == null || channel.Current == null)
+                channel.Frame == null || channel.Current == null)
+                continue;
+
+            if (channel.Audience.Contains(args.Player) || channel.Pending.Contains(args.Player))
                 continue;
 
             if (!_broadcast.InRange(args.Player, channel.SourceNetEntity, channel.MaxDistance))
                 continue;
 
-            _ = ResendToAsync(args.Player, channel);
+            channel.Pending.Add(args.Player);
+            _ = ResendToAsync(args.Player, channel, channel.RunId);
         }
     }
 
-    private async Task ResendToAsync(ICommonSession session, MusicChannel channel)
+    private async Task ResendToAsync(ICommonSession session, MusicChannel channel, int run)
     {
-        var audio = channel.Audio;
+        var frame = channel.Frame;
         var track = channel.Current;
-        if (audio == null || track == null || !session.Channel.IsConnected)
-            return;
 
-        var run = channel.RunId;
-
-        if (!await _broadcast.SendTrackAsync(session, channel.Name, track.Id, audio, channel.Gain,
-                channel.SourceNetEntity, channel.MaxDistance))
+        if (frame == null || track == null)
+        {
+            channel.Pending.Remove(session);
             return;
+        }
+
+        if (!session.Channel.IsConnected)
+        {
+            channel.Pending.Remove(session);
+            return;
+        }
+
+        _broadcast.SendPrepare([session], channel.Name, track.Id, frame.Length, 0f, channel.Gain,
+            channel.SourceNetEntity, channel.MaxDistance);
+
+        if (!await _broadcast.SendTrackAsync(session, frame))
+        {
+            channel.Pending.Remove(session);
+            return;
+        }
+
+        channel.Pending.Remove(session);
 
         if (run != channel.RunId || !session.Channel.IsConnected)
             return;
+
+        if (channel.Current != track)
+            return;
+
+        channel.Audience.Add(session);
 
         var position = Math.Max(0f, channel.Position);
         var command = channel.Status == MusicPlaybackStatus.Paused

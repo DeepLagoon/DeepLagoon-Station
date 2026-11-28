@@ -3,6 +3,7 @@ using Content.Shared._DeepLagoon.Music;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
 using Robust.Shared.Network;
+using Robust.Shared.Network.Transfer;
 
 namespace Content.Client._DeepLagoon.Music;
 
@@ -11,6 +12,7 @@ public sealed partial class MusicNetManager
     [Dependency] private IClientNetManager _net = default!;
     [Dependency] private ILogManager _log = default!;
     [Dependency] private IEntitySystemManager _systems = default!;
+    [Dependency] private ITransferManager _transfer = default!;
 
     private ISawmill _sawmill = default!;
 
@@ -18,6 +20,13 @@ public sealed partial class MusicNetManager
     {
         _sawmill = _log.GetSawmill("dl.music.net");
         _net.RegisterNetMessage<MusicPlaybackNetMessage>(OnPlayback);
+        _transfer.RegisterTransferMessage(MusicConstants.TransferKey, ev =>
+        {
+            if (_systems.TryGetEntitySystem<MusicClientTransferSystem>(out var receiver))
+                receiver.OnTrack(ev);
+            else
+                ev.DataStream.Dispose();
+        }, NetMessageAccept.Client);
     }
 
     private void OnPlayback(MusicPlaybackNetMessage message)
@@ -56,7 +65,7 @@ public sealed partial class MusicNetManager
 
             case MusicPlaybackCommand.Play:
                 audio.SetGain(channel, message.Gain);
-                audio.Play(channel, message.Position);
+                audio.Play(channel, message.Position, message.TrackId);
                 return;
 
             case MusicPlaybackCommand.Seek:

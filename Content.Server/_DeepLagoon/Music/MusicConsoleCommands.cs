@@ -89,7 +89,8 @@ public sealed class MusicStatusCommand : IConsoleCommand
         shell.WriteLine(_loc.GetString("dl-music-cmd-status-state",
             ("state", (state?.Status ?? MusicPlaybackStatus.Stopped).ToString().ToLowerInvariant())));
         shell.WriteLine(_loc.GetString("dl-music-cmd-status-listeners", ("count", music.ListenerCount)));
-        shell.WriteLine(_loc.GetString("dl-music-cmd-status-gain", ("gain", (state?.Gain ?? 0f).ToString("0.##"))));
+        shell.WriteLine(_loc.GetString("dl-music-cmd-status-gain",
+            ("gain", (state?.Gain ?? music.DefaultGain).ToString("0.##"))));
 
         var current = state?.Current;
 
