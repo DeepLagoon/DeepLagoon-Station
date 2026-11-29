@@ -25259,4 +25259,11 @@ Entries:
     id: 2874
     time: '2026-11-29T09:23:47.000Z'
     url: https://github.com/DeepLagoon/DeepLagoon-Station/pull/97
-GeneratedThrough: '2026-11-29T09:25:28.000Z'
+  - author: ddlis
+    changes:
+      - type: Fix
+        message: Моль женского пола теперь задыхается как женщина.
+    id: 2875
+    time: '2026-11-29T13:03:09.000Z'
+    url: https://github.com/DeepLagoon/DeepLagoon-Station/pull/103
+GeneratedThrough: '2026-11-29T13:03:09.000Z'
