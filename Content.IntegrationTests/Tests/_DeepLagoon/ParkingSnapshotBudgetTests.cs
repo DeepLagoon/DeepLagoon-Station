@@ -35,7 +35,7 @@ public sealed class ParkingSnapshotBudgetTests
             for (var i = 0; i < 150; i++)
                 em.SpawnEntity("Crowbar", new EntityCoordinates(source, new Vector2(i % 16, i / 16)));
             originals = em.GetComponent<ParkingShuttleComponent>(source).OriginalItems;
-            steps = ((IEnumerable)type.GetMethod("FilteredSnapshotSteps", flags)!.Invoke(parking, [source, true])!).GetEnumerator();
+            steps = ((IEnumerable)type.GetMethod("FilteredSnapshotSteps", flags)!.Invoke(parking, [source, true, true])!).GetEnumerator();
         });
         var loaded = false;
         try

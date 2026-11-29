@@ -5,7 +5,7 @@ namespace Content.Shared._DeepLagoon.ShuttleParking;
 
 public static class ParkingRules
 {
-    public const string StorageDescription = "В той же смене шаттл можно вернуть бесплатно через 5 минут после сохранения. Со следующей смены выкуп стоит 2,5 исходной цены шаттла в кредитах.";
+    public const string StorageDescription = "В той же смене шаттл можно вернуть бесплатно через 5 минут после сохранения. При обычном выкупе улучшения машин и щит возвращаются к исходному уровню. Полный выкуп сохраняет установленные улучшения и щит.";
     public static readonly TimeSpan FreeReturnDelay = TimeSpan.FromMinutes(5);
     public static string CategoryName(int category) => category switch
     {
@@ -70,21 +70,23 @@ public static class ParkingRules
         if (tiles <= 0 || !float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0)
             throw new ArgumentOutOfRangeException(nameof(tiles));
     }
-    public static int RedemptionPrice(int originalPrice) => originalPrice > 0
-        ? checked((int)(((long) originalPrice * 5 + 1) / 2)) : throw new ArgumentOutOfRangeException(nameof(originalPrice));
+    public static long RedemptionPrice(int originalPrice, bool preserveUpgrades = false) => originalPrice > 0
+        ? preserveUpgrades ? ((long) originalPrice * 9 + 1) / 2 : originalPrice
+        : throw new ArgumentOutOfRangeException(nameof(originalPrice));
 }
 
 [Serializable, NetSerializable]
 public enum ParkingUiKey : byte { Key }
 
 [Serializable, NetSerializable]
-public sealed class ParkingAction(string action, Guid slot = default, int category = 0, Guid token = default, NetEntity? dock = null) : BoundUserInterfaceMessage
+public sealed class ParkingAction(string action, Guid slot = default, int category = 0, Guid token = default, NetEntity? dock = null, bool preserveUpgrades = false) : BoundUserInterfaceMessage
 {
     public readonly string Action = action;
     public readonly Guid Slot = slot;
     public readonly int Category = category;
     public readonly Guid Token = token;
     public readonly NetEntity? Dock = dock;
+    public readonly bool PreserveUpgrades = preserveUpgrades;
 }
 
 // Personal data is sent to the requesting actor, never broadcast to all console viewers.
@@ -110,7 +112,8 @@ public sealed class ParkingUpdate : BoundUserInterfaceMessage
 }
 
 [Serializable, NetSerializable]
-public sealed record ParkingPlace(Guid Id, int Category, string ShipName, string Owner, int ShipCategory, int Price, bool Recovering, bool Paid, int ReturnWaitSeconds);
+public sealed record ParkingPlace(Guid Id, int Category, string ShipName, string Owner, int ShipCategory, long Price, bool Recovering, bool Paid, int ReturnWaitSeconds,
+    long FullPrice = 0, bool UpgradesAvailable = false, bool PreserveUpgrades = false);
 
 [Serializable, NetSerializable]
 public sealed record ParkingDock(NetEntity Entity, string Name);

@@ -84,6 +84,7 @@
   abstract: true
   name: lathe
   components:
+  - type: IndustrialMachineControls
   - type: ItemSlots
     slots:
       beaker_slot:

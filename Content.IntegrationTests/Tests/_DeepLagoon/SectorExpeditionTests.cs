@@ -9,6 +9,8 @@ using Content.Server._DeepLagoon.Economy;
 using Content.Server._DeepLagoon.SpaceEnvironment;
 using Content.Server._DeepLagoon.Voyages;
 using Content.Server._NF.Bank;
+using Content.Server._NF.SectorServices;
+using Content.Server._DeepLagoon.Salvage;
 using Content.Server.Database;
 using Content.Server.Power.Components;
 using Content.Server.Preferences.Managers;
@@ -100,6 +102,30 @@ public sealed class SectorExpeditionTests
             await Wait(() => !Field<HashSet<Guid>>(sectors, "_busy").Contains(player.UserId.UserId));
         }
         await Wait(() => voyages.Ready);
+        await server.WaitAssertion(() =>
+        {
+            // Release automatic orders use real faction treasuries. Seed the test's bank,
+            // then run the same publication/reservation path instead of relying on Debug grants.
+            var services = e.System<SectorServiceSystem>();
+            if (!e.EntityExists(services.GetServiceEntity()))
+                e.EnsureComponent<StationSectorServiceHostComponent>(e.SpawnEntity(null, map.GridCoords));
+            var treasury = e.GetComponent<SectorBankComponent>(services.GetServiceEntity());
+#pragma warning disable RA0002 // Known test treasury; production publication must still withdraw/reserve the full order price.
+            foreach (var account in treasury.Accounts.Values) account.Balance = 1000000;
+            var initialTreasury = treasury.Accounts.Values.Sum(a => a.Balance);
+#pragma warning restore RA0002
+            var world = voyages.WorldSnapshot;
+            var targets = new[] { "echo", "frontier" }.Select(id => new AutomaticSectorResearchTarget(id,
+                SectorResearchDefinition.Count(id, world.Seed), SectorResearchDefinition.Pool(id, world.Seed))).ToArray();
+            var publish = (Task)typeof(SectorExpeditionSystem).GetMethod("PublishFactionResearch", Private)!
+                .Invoke(sectors, [world, targets])!;
+            Complete(tasks, publish);
+            var orders = Complete(tasks, db.ReadSectorResearchAsync(world.Cycle, Guid.Empty, 0)).Orders;
+            Assert.That(targets.All(t => orders.Any(o => o.Sector == t.Sector && o.Automatic && !o.DebugFunded)), Is.True);
+#pragma warning disable RA0002
+            Assert.That(treasury.Accounts.Values.Sum(a => a.Balance), Is.EqualTo(initialTreasury - orders.Sum(o => o.Total)));
+#pragma warning restore RA0002
+        });
         await Request(SectorExpeditionAction.PostResearch);
         await server.WaitAssertion(() =>
         {
@@ -156,6 +182,9 @@ public sealed class SectorExpeditionTests
         await server.WaitAssertion(() =>
         {
             planetMap = e.GetComponent<TransformComponent>(map.Grid).MapUid!.Value;
+            Assert.That(e.GetComponent<FTLDestinationComponent>(planetMap).Enabled, Is.True);
+            Assert.That(e.HasComponent<ExpeditionRtgSupplyComponent>(planetMap), Is.True,
+                "The native RTG policy must finish before publishing and flying to the surface.");
             var mission = e.GetComponent<SalvageExpeditionComponent>(planetMap);
             Assert.That(mission.Station, Is.EqualTo(map.Grid.Owner));
             Assert.That(mission.ReturnLocations[map.Grid.Owner].Coordinates.EntityId, Is.EqualTo(orbit));

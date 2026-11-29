@@ -364,13 +364,19 @@ public sealed partial class ParkingSystem
 
     public void CaptureRepairProvenance(EntityUid grid)
     {
-        if (!TryComp<ShipRepairDataComponent>(grid, out var repair)) return;
+        foreach (var _ in CaptureRepairProvenanceSteps(grid)) { }
+    }
+
+    private IEnumerable<bool> CaptureRepairProvenanceSteps(EntityUid grid)
+    {
+        if (!TryComp<ShipRepairDataComponent>(grid, out var repair)) yield break;
         foreach (var spec in repair.Chunks.Values.SelectMany(c => c.Entities.Values))
         {
             if (spec.OriginalEntity is not { } net || !TryGetEntity(net, out var uid) || uid is not { } entity || TerminatingOrDeleted(entity)) continue;
             if (TryComp<ParkingOriginalComponent>(entity, out var original))
             { spec.ParkingOriginalIdentity = original.Identity; spec.ParkingBaseline = original.BaselinePrototype; }
             if (TryComp<PurchasedCapitalComponent>(entity, out var capital)) spec.PaidCapital = capital.Paid;
+            yield return true;
         }
         Dirty(grid, repair);
     }

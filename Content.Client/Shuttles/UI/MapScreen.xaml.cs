@@ -83,6 +83,7 @@ public sealed partial class MapScreen : BoxContainer
         MapRadar.SetSize = new Vector2(float.NaN, float.NaN);
         LayoutContainer.SetAnchorPreset(MapRadar, LayoutContainer.LayoutPreset.Wide);
         IoCManager.InjectDependencies(this);
+        InitializeDestinationLayout();
 
         _detection = _entManager.System<DetectionSystem>(); // Mono
         _audio = _entManager.System<SharedAudioSystem>();
@@ -282,6 +283,8 @@ public sealed partial class MapScreen : BoxContainer
         }
         _pendingMapObjects.Clear();
 
+        ApplyDestinationFilter();
+
         _nextPing = _timing.CurTime + _pingCooldown;
         MapRebuildButton.Disabled = true;
     }
@@ -306,6 +309,8 @@ public sealed partial class MapScreen : BoxContainer
     private void ClearMapObjects()
     {
         _tguiDestinations.Clear();
+        _destinationRows.Clear();
+        _destinationGroups.Clear();
         _mapObjectControls.Clear();
         HyperspaceDestinations.DisposeAllChildren();
         _pendingMapObjects.Clear();
@@ -319,6 +324,7 @@ public sealed partial class MapScreen : BoxContainer
     private void RebuildMapObjects()
     {
         ClearMapObjects();
+        RefreshDestinationPlaces();
 
         if (_shuttleEntity == null)
             return;
@@ -381,6 +387,7 @@ public sealed partial class MapScreen : BoxContainer
             };
 
             _mapHeadings.Add(mapComp.MapId, gridContents);
+            _destinationGroups.Add(mapComp.MapId, mapButton);
             foreach (var grid in _mapManager.GetAllGrids(mapComp.MapId))
             {
                 _entManager.TryGetComponent(grid.Owner, out IFFComponent? iffComp);
@@ -546,6 +553,8 @@ public sealed partial class MapScreen : BoxContainer
             OnMapObjectPress(mapObj);
         };
         _tguiDestinations[$"destination-{++_tguiDestinationId}"] = (gridButton, mapObj);
+        _destinationRows[gridContainer] = mapObj;
+        gridContainer.Visible = MatchesDestination(mapObj);
 
         if (gridContents.ChildCount > 1)
         {

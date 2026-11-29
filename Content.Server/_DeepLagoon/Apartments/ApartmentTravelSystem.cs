@@ -295,8 +295,11 @@ public sealed partial class ApartmentTravelSystem : EntitySystem
             var markers = EntityQueryEnumerator<ApartmentTransitStopComponent, TransformComponent>();
             while (markers.MoveNext(out var marker, out _, out var transform))
                 if (ValidStop(marker) && transform.GridUid is { } grid) hubs.Add(grid);
-            foreach (var grid in hubs) if (_transit.RegisterStop(grid)) _addedStops.Add(grid);
-            if (hubs.Count > 0) _transit.EnsureService();
+            var busStops = hubs.Where(grid => !HasComp<ApartmentHubComponent>(grid)).ToHashSet();
+            foreach (var grid in busStops) if (_transit.RegisterStop(grid)) _addedStops.Add(grid);
+            if (busStops.Count > 0) _transit.EnsureService();
+            foreach (var grid in _addedStops.Where(grid => !busStops.Contains(grid)).ToArray())
+            { _transit.UnregisterStop(grid); _addedStops.Remove(grid); }
             var airlocks = EntityQueryEnumerator<AirlockComponent, TransformComponent>();
             while (airlocks.MoveNext(out var airlock, out _, out var transform))
             {

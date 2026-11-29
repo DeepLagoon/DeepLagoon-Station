@@ -122,6 +122,8 @@ public sealed class TradeOffer
     public string Prototype { get; set; } = "";
     public string ItemName { get; set; } = "";
     public string Description { get; set; } = "";
+    public string Currency { get; set; } = "spessos";
+    public string WalletAddress { get; set; } = "";
     public long Price { get; set; }
     public int Remaining { get; set; }
     public TradeCriteria Criteria { get; set; } = new();
@@ -156,6 +158,12 @@ public sealed record TradeCreate(Guid Operation, Guid User, int Profile, bool Bu
     // Preserve fingerprints of transactions queued before round-scoped listings were introduced.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public Guid Cycle { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public string? Currency { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public string? WalletAddress { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public Guid? WalletVersion { get; init; }
 }
 
 public sealed class TradeCycle
@@ -165,8 +173,23 @@ public sealed class TradeCycle
     [System.Text.Json.Serialization.JsonIgnore]
     public bool PendingOffers { get; set; }
 }
-public sealed record TradeDeal(Guid Operation, Guid User, int Profile, Guid Offer, TradeItem? Item, RecoveryRemoval? Recovery);
+public sealed record TradeDeal(Guid Operation, Guid User, int Profile, Guid Offer, TradeItem? Item, RecoveryRemoval? Recovery)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public long? ExpectedPrice { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int? ExpectedUnits { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public string? Currency { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public string? WalletAddress { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public Guid? WalletVersion { get; init; }
+}
 public sealed record TradeResult(Guid Operation, bool Applied, long Bank, Guid Offer, Guid? Delivery = null,
     Guid? Counterparty = null, int CounterpartySlot = -1, string? TradedPrototype = null, long Price = 0,
-    Dictionary<string, double>? Materials = null);
+    Dictionary<string, double>? Materials = null)
+{
+    public string Currency { get; init; } = "spessos";
+}
 public sealed record TradeBoard(TradeOffer[] Offers, TradeDelivery[] Deliveries, long Bank, int Profile);

@@ -75,7 +75,7 @@ public sealed partial class ApartmentStopLoaderSystem : EntitySystem
         }
 
         var path = new ResPath(_config.GetCVar(ApartmentCVars.StopMap));
-        var map = _maps.CreateMap(out var mapId);
+        var map = _maps.CreateMap(out var mapId, runMapInit: false);
         EnsureComp<ApartmentGhostRestrictedMapComponent>(map);
         var retained = false;
         try
@@ -86,12 +86,21 @@ public sealed partial class ApartmentStopLoaderSystem : EntitySystem
                 return;
             }
 
+            _maps.InitializeMap(map);
+
             // Reject a wrong map instead of leaving an unreachable grid or repeatedly loading it.
             var markers = EntityQueryEnumerator<ApartmentTransitStopComponent, TransformComponent>();
             while (markers.MoveNext(out var marker, out _, out var transform))
             {
                 if (transform.GridUid != grid.Value.Owner || !_travel.ValidStop(marker)) continue;
                 EnsureSafeAtmosphere(grid.Value.Owner);
+                if (HasComp<ApartmentHubComponent>(grid.Value.Owner))
+                {
+                    _hubMap = map;
+                    retained = true;
+                    Log.Info($"Loaded gated residential hub {ToPrettyString(grid.Value.Owner)} from {path}.");
+                    return;
+                }
                 // A standalone map does not receive StationPostInitEvent, which normally
                 // registers station maps. FTLToDock silently rejects unregistered maps.
                 if (!_shuttles.TryAddFTLDestination(mapId, true, false, false, out var destination))

@@ -790,6 +790,10 @@ namespace Content.Server.Database.Migrations.Postgres
                     b.Property<Guid>("UserId").HasColumnType("uuid").HasColumnName("user_id");
                     b.Property<string>("Data").IsRequired().HasColumnType("text").HasColumnName("data");
                     b.HasKey("Id");
+                    NpgsqlIndexBuilderExtensions.IsCreatedConcurrently(
+                        NpgsqlIndexBuilderExtensions.HasOperators(
+                            b.HasIndex("Id").HasDatabaseName("ix_lagoon_economy_records_id_prefix"),
+                            new[] { "varchar_pattern_ops" }));
                     b.HasIndex("UserId");
                     b.ToTable("lagoon_economy_records", (string)null);
                 });

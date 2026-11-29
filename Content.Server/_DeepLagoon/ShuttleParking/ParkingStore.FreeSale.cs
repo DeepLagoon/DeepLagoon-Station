@@ -46,7 +46,9 @@ public sealed partial class ParkingStore
         command.Parameters.AddWithValue("$owner", payout.Owner.ToString()); command.Parameters.AddWithValue("$character", payout.Character);
         command.Parameters.AddWithValue("$amount", payout.Amount); command.Parameters.AddWithValue("$metadata", JsonSerializer.Serialize(payout)); command.ExecuteNonQuery();
         command.CommandText = "DELETE FROM free_parking_assets WHERE identity=$id AND revision=$revision; DELETE FROM free_parking_pending WHERE identity=$id; DELETE FROM free_parking WHERE identity=$id AND revision=$revision";
-        command.ExecuteNonQuery(); transaction.Commit();
+        command.ExecuteNonQuery();
+        RetireCrashIdentity(db, transaction, snapshot.Identity, snapshot.Owner);
+        transaction.Commit();
         if (_freeParkingDirectory.Length > 0) File.Delete(FreeParkingFile(stored));
         return true;
     });

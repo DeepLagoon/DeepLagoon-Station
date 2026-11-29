@@ -12,7 +12,7 @@ public sealed partial class TradeWindow
     private readonly LineEdit _search = new(), _prototypeSearch = new(), _price = new() { Text = "1000" },
         _quantity = new() { Text = "1" }, _units = new() { Text = "1" }, _description = new();
     private readonly OptionButton _filter = new(), _category = new(), _sort = new(), _items = new(), _wanted = new(),
-        _mode = new(), _condition = new(), _charge = new();
+        _mode = new(), _currency = new(), _condition = new(), _charge = new();
     private readonly TabContainer _tabs = new() { HorizontalExpand = true, VerticalExpand = true };
     private readonly BoxContainer _detail = Column(), _own = Column(), _deliveries = Column(), _buyFields = Column(), _saleFields = Column(), _chargeField = Column();
     private readonly GridContainer _grid = new() { Columns = 2, HorizontalExpand = true };
@@ -41,7 +41,10 @@ public sealed partial class TradeWindow
 
     private void BuildNative()
     {
-        _native.AddChild(_bank); _native.AddChild(_status);
+        var wallet = Row(); _bank.HorizontalExpand = true; wallet.AddChild(_bank); wallet.AddChild(_currency);
+        _native.AddChild(wallet); _native.AddChild(_status);
+        for (var i = 0; i < TradeCurrency.All.Length; i++) _currency.AddItem(TradeCurrency.Symbol(TradeCurrency.All[i]), i);
+        _currency.SelectId(0); _currency.OnItemSelected += args => ChangeCurrency(args.Id);
         var search = Row(); _native.AddChild(search); _search.HorizontalExpand = true; _search.PlaceHolder = L("search"); search.AddChild(_search);
         AddButton(search, L("search-button"), () => Browse());
         AddButton(search, L("refresh"), Refresh);
@@ -102,7 +105,10 @@ public sealed partial class TradeWindow
         _syncing = true; _tabs.CurrentTab = Array.IndexOf(Sections, _section); _syncing = false;
         _bank.Text = Loc.GetString("dl-trade-balance", ("amount", _state.Bank));
         if (_section == "local" && _localState != null) _bank.Text = Loc.GetString("dl-trade-balance", ("amount", _localState.Balance));
-        _status.Visible = _section != "local" && _statusKey != "ready"; _status.Text = _localError.Length > 0 ? _localError : L("status-" + _statusKey);
+        if (Currency != TradeCurrency.Spessos && _section != "local")
+            _bank.Text = (_state.WalletAddress.Length > 0 ? L("wallet") + " " + _state.WalletAddress + ": " + Money(Balance(Currency), Currency) : L("status-wallet_locked"));
+        _currency.Visible = _section != "local";
+        _status.Visible = _section != "local" && (_statusKey != "ready" || _localError.Length > 0); _status.Text = _localError.Length > 0 ? _localError : L("status-" + _statusKey);
         _search.Parent!.Visible = _section == "catalog";
         _filter.Parent!.Visible = _section == "catalog";
         _cardsButton.Pressed = _cards; _listButton.Pressed = !_cards;
@@ -119,7 +125,7 @@ public sealed partial class TradeWindow
                 var button = new Button { HorizontalExpand = true, ToggleMode = true, Pressed = group.Key == _groupKey };
                 var body = Column(); body.Margin = new(5); button.AddChild(body); body.AddChild(Icon(group.Prototype, _cards ? 56 : 32));
                 Text(body, group.Name); Text(body, L(group.BuyOrder ? "wanted-short" : "selling-short"));
-                Text(body, L("from") + " " + UnitPrice(group.Price, group.PriceUnits));
+                Text(body, L("from") + " " + UnitPrice(group.Price, group.PriceUnits, group.Currency));
                 button.OnPressed += _ => SelectGroup(group.Key); _grid.AddChild(button);
             }
             if (_state.Groups.Length == 0 && _state.Offers.Length == 0) _grid.AddChild(new RichTextLabel { Text = L("empty") });
@@ -133,10 +139,10 @@ public sealed partial class TradeWindow
                 Text(words, offer.Character);
                 var preview = DescriptionPreview(offer.Description);
                 if (preview.Length > 0) Text(words, preview);
-                Text(words, Money(offer.Price));
+                Text(words, Money(offer.Price, offer.Currency));
                 Text(words, L(offer.BuyOrder ? "per-delivery" : "per-lot"));
                 Text(words, Loc.GetString("dl-trade-short-state", ("units", offer.StackUnits), ("condition", offer.Condition)));
-                if (TradeCatalogue.Commodity(offer.Prototype) != null) Text(words, UnitPrice(offer.Price, offer.StackUnits) + " / " + L("local-unit"));
+                if (TradeCatalogue.Commodity(offer.Prototype) != null) Text(words, UnitPrice(offer.Price, offer.StackUnits, offer.Currency) + " / " + L("local-unit"));
                 button.OnPressed += _ => Select(offer.Id); _offerButtons[offer.Id] = button; _sellerList.AddChild(button);
             }
             if (_state.Groups.Length == 0 && _state.Offers.Length == 0) Text(_sellerList, L("empty"));
@@ -168,7 +174,7 @@ public sealed partial class TradeWindow
         foreach (var offer in _state.Offers.Where(o => o.Mine))
         {
             var row = Column(); var header = Row(); row.AddChild(header); header.AddChild(Icon(offer.Prototype, 48));
-            var words = Column(); header.AddChild(words); Text(words, offer.Name); Text(words, Money(offer.Price));
+            var words = Column(); header.AddChild(words); Text(words, offer.Name); Text(words, Money(offer.Price, offer.Currency));
             Text(words, L(offer.BuyOrder ? "wanted-short" : "selling-short"));
             if (_confirmation?.Id == offer.Id) Confirmation(row, offer);
             else AddButton(row, L("cancel"), () => Prepare(offer.Id)).Disabled = _pending;
@@ -187,7 +193,7 @@ public sealed partial class TradeWindow
         foreach (var (id, button) in _offerButtons) button.Pressed = id == _selected;
         _detail.RemoveAllChildren();
         if (Selected is not { } offer) { Text(_detail, L("select-offer")); return; }
-        _detail.AddChild(Icon(offer.Prototype, 96)); Text(_detail, offer.Name); Text(_detail, Money(offer.Price));
+        _detail.AddChild(Icon(offer.Prototype, 96)); Text(_detail, offer.Name); Text(_detail, Money(offer.Price, offer.Currency));
         Text(_detail, L(offer.BuyOrder ? "per-delivery" : "per-lot"));
         Text(_detail, offer.Character);
         var stateKey = offer.BuyOrder ? "dl-trade-criteria" : "dl-trade-item-state";
@@ -231,7 +237,7 @@ public sealed partial class TradeWindow
     private void Confirmation(BoxContainer target, TradeOfferView offer)
     {
         Text(target, L(offer.Mine ? "confirm-cancel" : offer.BuyOrder ? "confirm-supply" : "confirm-buy"));
-        if (!offer.Mine) Text(target, Money(offer.Price));
+        if (!offer.Mine) Text(target, Money(offer.Price, offer.Currency));
         AddButton(target, L("confirm"), Confirm).Disabled = _pending || offer.BuyOrder && !offer.Mine && !Matches(Item, offer);
         AddButton(target, L("back"), () => { _confirmation = null; RenderNativeDetails(); Publish(); });
     }
@@ -264,7 +270,7 @@ public sealed partial class TradeWindow
         _draftName.Text = buy ? prototype?.Name ?? L("select-prototype") : Item?.Name ?? L("status-supply_item");
         SetIcon(_draftIcon, buy ? prototype?.ID ?? "" : Item?.Prototype ?? "");
         var error = ValidateDraft(out var price, out var quantity, out _);
-        _draftValue.Text = Loc.GetString(buy ? "dl-trade-reserve" : "dl-trade-total-price", ("amount", price * quantity));
+        _draftValue.Text = L(buy ? "reserved" : "total-label") + ": " + Money(price * quantity, Currency);
         _validation.Text = _localError.Length > 0 ? _localError : error;
         _publish.Text = L(buy ? "publish-order" : "sell");
         _publish.Disabled = _pending || _state.Token == Guid.Empty || error.Length > 0;

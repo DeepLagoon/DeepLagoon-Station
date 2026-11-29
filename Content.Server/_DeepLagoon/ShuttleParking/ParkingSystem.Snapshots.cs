@@ -34,6 +34,7 @@ using Content.Shared.Item;
 using Content.Shared.Power.Generator;
 using Content.Shared.Research.Components;
 using Content.Shared.Storage;
+using Content.Shared.Tag;
 using Content.Shared.Stacks;
 using Content.Shared.Whitelist;
 using Robust.Shared.Audio.Components;
@@ -74,6 +75,7 @@ public sealed partial class ParkingSystem
     [Dependency] private DeviceNetworkSystem _deviceNetwork = default!;
     [Dependency] private ResearchSystem _research = default!;
     [Dependency] private SalvageSystem _salvage = default!;
+    [Dependency] private TagSystem _tags = default!;
     [Dependency] private SharedAppearanceSystem _appearance = default!;
     private static readonly HashSet<string> TransientComponents =
     [
@@ -107,12 +109,33 @@ public sealed partial class ParkingSystem
             TryComp<HardpointComponent>(mount, out var hardpoint) && hardpoint.anchoring == entity)
             return Transform(mount).GridUid == grid && Transform(mount).Anchored;
 
-        // Machine boards and required stock material are prohibited as loose cargo. Keep them
+        // Machine boards and required parts may be prohibited as loose cargo. Keep them
         // installed, including the freshly spawned parts of a downgraded shield generator.
         var parent = transform.ParentUid;
         return (TryComp<MachineComponent>(parent, out var machine) &&
-                (machine.BoardContainer.Contains(entity) || IsInstalledStockMaterial(entity, machine))) ||
+                (machine.BoardContainer.Contains(entity) || IsInstalledRequiredPart(entity, machine))) ||
                (HasComp<ComputerComponent>(parent) && _containers.TryGetContainer(parent, "board", out var board) && board.Contains(entity));
+    }
+
+    private bool IsInstalledRequiredPart(EntityUid entity, MachineComponent machine)
+    {
+        if (!machine.PartContainer.Contains(entity)) return false;
+        if (IsInstalledStockMaterial(entity, machine)) return true;
+        var parts = machine.PartContainer.ContainedEntities;
+        foreach (var board in machine.BoardContainer.ContainedEntities)
+        {
+            if (!TryComp<MachineBoardComponent>(board, out var requirements)) continue;
+            if (TryComp<MachinePartComponent>(entity, out var part) && requirements.Requirements.TryGetValue(part.PartType, out var amount) &&
+                parts.Count(uid => TryComp<MachinePartComponent>(uid, out var installed) && installed.PartType == part.PartType) <= amount)
+                return true;
+            foreach (var (name, info) in requirements.ComponentRequirements)
+                if (HasNamed(entity, name) && parts.Count(uid => HasNamed(uid, name)) <= info.Amount)
+                    return true;
+            foreach (var (tag, info) in requirements.TagRequirements)
+                if (_tags.HasTag(entity, tag) && parts.Count(uid => _tags.HasTag(uid, tag)) <= info.Amount)
+                    return true;
+        }
+        return false;
     }
 
     private bool IsInstalledStockMaterial(EntityUid entity, MachineComponent machine)
@@ -210,7 +233,7 @@ public sealed partial class ParkingSystem
         }
         var sale = PreviewStorageSale(grid);
         preview.Add($"Содержимое хранилищ материалов будет продано за {sale.Materials:0.##} кредитов; технологии — за {sale.Research:0.##}.");
-        preview.Add("Улучшения машин будут сброшены; щиты возвращены к исходному уровню или МС-100.");
+        preview.Add("При выкупе можно выбрать сброс улучшений машин и щита или их полное сохранение.");
         if (sale.UnpricedResearch > 0)
             preview.Add($"Знания без определённого эквивалента диска будут сброшены без выплаты: {sale.UnpricedResearch}.");
         return preview;
@@ -655,7 +678,8 @@ public sealed partial class ParkingSystem
         return missing;
     }
 
-    public string FilteredSnapshot(EntityUid grid) => FilteredSnapshot(grid, out _, out _);
+    public string FilteredSnapshot(EntityUid grid, bool preserveUpgrades = false)
+        => FilteredSnapshotSteps(grid, false, preserveUpgrades).Last()!.Data;
 
     private string FilteredSnapshot(EntityUid grid, out HashSet<EntityUid> omitted, out HashSet<EntityUid> retained)
     {
@@ -667,7 +691,7 @@ public sealed partial class ParkingSystem
 
     private sealed record FilteredSnapshotResult(string Data, HashSet<EntityUid> Omitted, HashSet<EntityUid> Retained);
 
-    private IEnumerable<FilteredSnapshotResult?> FilteredSnapshotSteps(EntityUid grid, bool backgroundEncode)
+    private IEnumerable<FilteredSnapshotResult?> FilteredSnapshotSteps(EntityUid grid, bool backgroundEncode, bool preserveUpgrades = false)
     {
         SnapshotWrite initial = default!;
         foreach (var step in SerializeSnapshotSteps(grid, true, backgroundEncode))
@@ -686,7 +710,8 @@ public sealed partial class ParkingSystem
             var excluded = ExcludedEntities(clone).ToHashSet();
             DetachOriginalSurvivors(clone, excluded);
             foreach (var entity in excluded.Where(e => !HasExcludedParent(e, excluded, clone)).ToArray()) Del(entity);
-            NormalizeStoredEquipment(clone, origins);
+            ClearSoldStorageResources(clone);
+            if (!preserveUpgrades) NormalizeStoredEquipment(clone, origins);
             Comp<ParkingShuttleComponent>(clone).Parked = false;
             for (var attempt = 0; attempt < MaximumSnapshotAttempts; attempt++)
             {
@@ -764,7 +789,7 @@ public sealed partial class ParkingSystem
             EvacuateParkingOccupants(grid, NearbyStationDocks(context.Console));
             ReleaseGhosts(Descendants(grid).Where(HasComp<GhostComponent>).ToList());
         }
-        var work = new SaveWork(context, slot, grid, FilteredSnapshotSteps(grid, true).GetEnumerator());
+        var work = new SaveWork(context, slot, grid, FilteredSnapshotSteps(grid, true, preserveUpgrades: true).GetEnumerator());
         _saveWork = work;
         return work.Completion.Task;
     }
@@ -787,7 +812,7 @@ public sealed partial class ParkingSystem
         var payout = price > 0 ? new ParkingPayout(Guid.NewGuid(), user, context.Character, price) : null;
         var stored = new StoredShuttle(ship.Identity, Name(grid), ship.OwnerName, GetCategory(grid), ship.OriginalPrice,
             snapshot.Data, "", SavedShift: _shift, PurchasedWithVoucher: ship.PurchasedWithVoucher,
-            OriginFaction: ship.OriginFaction, OwnerProfile: ship.ParkingProfile, Vessel: ship.Vessel);
+            OriginFaction: ship.OriginFaction, OwnerProfile: ship.ParkingProfile, Vessel: ship.Vessel, UpgradesPreserved: true);
         excluded.UnionWith(snapshot.Omitted);
         var researchNotice = researchSale.Unsupported > 0
             ? $" Сброшены без выплаты знания без эквивалента диска: {researchSale.Unsupported}." : "";

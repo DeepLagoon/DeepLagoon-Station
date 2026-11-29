@@ -88,7 +88,7 @@ namespace Content.Server.Atmos.EntitySystems
             SubscribeLocalEvent<FlammableComponent, RejuvenateEvent>(OnRejuvenate);
             SubscribeLocalEvent<FlammableComponent, ResistFireAlertEvent>(OnResistFireAlert);
             Subs.SubscribeWithRelay<FlammableComponent, ExtinguishEvent>(OnExtinguishEvent);
-            SubscribeLocalEvent<FlammableComponent, ComponentStartup>(OnFlammableStartup);
+            SubscribeLocalEvent<FlammableComponent, ComponentInit>(OnFlammableInit);
 
             SubscribeLocalEvent<FlammableComponent, ComponentShutdown>(OnFlammableShutdown);
 
@@ -130,10 +130,10 @@ namespace Content.Server.Atmos.EntitySystems
             }
         }
 
-        private void OnFlammableStartup(
+        private void OnFlammableInit(
           EntityUid uid,
           FlammableComponent component,
-          ComponentStartup args)
+          ComponentInit args)
         {
             _flammableBuckets.Add(uid);
         }

@@ -16,7 +16,20 @@ public sealed partial class CrashRecoverySystem
     [Dependency] private IStatusHost _status = default!;
     [Dependency] private IConsoleHost _console = default!;
     [Dependency] private ITaskManager _tasks = default!;
-    private sealed record SignalTarget(string Scope, Guid Run, Task Boot);
+    private sealed record SignalTarget
+    {
+        public string Scope { get; }
+        public Guid Run { get; }
+        public Task Boot { get; }
+
+        public SignalTarget(string scope, Guid run, Task boot)
+        {
+            Scope = scope;
+            Run = run;
+            // Shutdown only needs completion, not the potentially large RecoveryBoot result.
+            Boot = BootCompletionFence(boot);
+        }
+    }
     private volatile SignalTarget? _signalTarget;
     private volatile bool _signalClosing;
     private PosixSignalRegistration? _term;

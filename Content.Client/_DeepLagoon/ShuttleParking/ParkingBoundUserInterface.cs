@@ -63,6 +63,7 @@ public sealed class ParkingBoundUserInterface(EntityUid owner, Enum uiKey) : Bou
                 .String("categoryName", ParkingRules.CategoryName(place.Category)).String("name", place.ShipName).String("owner", place.Owner)
                 .String("shipCategory", ParkingRules.CategoryName(place.ShipCategory)).Number("price", place.Price).Bool("recovering", place.Recovering)
                 .Bool("paid", place.Paid).Number("returnWaitSeconds", place.ReturnWaitSeconds)
+                .Number("fullPrice", place.FullPrice).Bool("upgradesAvailable", place.UpgradesAvailable).Bool("preserveUpgrades", place.PreserveUpgrades)
                 .Number("returnReadyAtMs", place.ReturnWaitSeconds > 0 ? receivedAtMs + place.ReturnWaitSeconds * 1000L : 0)))
             .Array("categories", Enumerable.Range(0, 5).Select(category => new TguiData().Number("id", category).String("name", ParkingRules.CategoryName(category))
                 .Number("count", state.Places.Count(place => place.Category == category)).Number("first", ParkingRules.SlotPrice(category, false))
@@ -189,7 +190,7 @@ public sealed class ParkingBoundUserInterface(EntityUid owner, Enum uiKey) : Bou
         data.TryInt("category", out var category);
         NetEntity? dock = NetEntity.TryParse(data.String("dock") ?? "", out var parsed) ? parsed : null;
         if (action is "refresh" or "park" or "recall" or "preview" or "save" or "buy" or "redeem" or "cancel")
-            SendMessage(new ParkingAction(action, slot, category, token, dock));
+            SendMessage(new ParkingAction(action, slot, category, token, dock, data.String("preserveUpgrades") == "true"));
     }
 
     private TguiData BuildRepairData(ParkingRepairView repair)

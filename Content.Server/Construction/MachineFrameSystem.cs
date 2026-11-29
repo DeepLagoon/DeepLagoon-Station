@@ -1,5 +1,6 @@
 using Content.Server.Construction.Components;
 using Content.Server.Stack;
+using Content.Server._DeepLagoon.Economy;
 using Content.Shared.Construction.Components;
 using Content.Shared.Examine;
 using Content.Shared.Interaction;
@@ -73,11 +74,26 @@ public sealed partial class MachineFrameSystem : EntitySystem
         }
         // End Frontier
 
-        if (TryComp<StackComponent>(args.Used, out var stack))
+        if (TryComp<StackComponent>(args.Used, out var stack) && !HasComp<IndustrialPartStackComponent>(args.Used))
         {
             if (TryInsertStack(uid, args.Used, component, stack))
                 args.Handled = true;
             return;
+        }
+
+        // Component/tag requirements represent one physical part, unlike material requirements.
+        // Keep the remaining industrial parts in the user's hand.
+        var used = args.Used;
+        if (HasComp<IndustrialPartStackComponent>(used) && TryComp<StackComponent>(used, out var parts) && parts.Count > 1)
+        {
+            var required = false;
+            foreach (var (name, _) in component.ComponentRequirements)
+                required |= component.ComponentProgress[name] < component.ComponentRequirements[name].Amount && HasComp(used, Factory.GetRegistration(name).Type);
+            foreach (var (name, _) in component.TagRequirements)
+                required |= component.TagProgress[name] < component.TagRequirements[name].Amount && _tag.HasTag(used, name);
+            if (!required || _stack.Split(used, 1, Transform(uid).Coordinates, parts) is not { } single)
+                return;
+            used = single;
         }
 
         // Handle component requirements
@@ -88,17 +104,17 @@ public sealed partial class MachineFrameSystem : EntitySystem
 
             var registration = Factory.GetRegistration(compName);
 
-            if (!HasComp(args.Used, registration.Type))
+            if (!HasComp(used, registration.Type))
                 continue;
 
             // Insert the entity, if it hasn't already been inserted
             if (!args.Handled)
             {
-                if (!_container.TryRemoveFromContainer(args.Used, false, out var wasInContainer) && wasInContainer) // Goobstation - if it wasn't in container that's fine
+                if (!_container.TryRemoveFromContainer(used, false, out var wasInContainer) && wasInContainer) // Goobstation - if it wasn't in container that's fine
                     return;
 
                 args.Handled = true;
-                if (!_container.Insert(args.Used, component.PartContainer))
+                if (!_container.Insert(used, component.PartContainer))
                     return;
             }
 
@@ -112,7 +128,7 @@ public sealed partial class MachineFrameSystem : EntitySystem
         }
 
         // Handle tag requirements
-        if (!TryComp<TagComponent>(args.Used, out var tagComp))
+        if (!TryComp<TagComponent>(used, out var tagComp))
             return;
 
         foreach (var (tagName, info) in component.TagRequirements)
@@ -126,11 +142,11 @@ public sealed partial class MachineFrameSystem : EntitySystem
             // Insert the entity, if it hasn't already been inserted
             if (!args.Handled)
             {
-                if (!_container.TryRemoveFromContainer(args.Used, false, out var wasInContainer) && wasInContainer) // Goobstation
+                if (!_container.TryRemoveFromContainer(used, false, out var wasInContainer) && wasInContainer) // Goobstation
                     return;
 
                 args.Handled = true;
-                if (!_container.Insert(args.Used, component.PartContainer))
+                if (!_container.Insert(used, component.PartContainer))
                     return;
             }
 
@@ -395,7 +411,7 @@ public sealed partial class MachineFrameSystem : EntitySystem
             }
             // End Frontier
 
-            if (TryComp<StackComponent>(part, out var stack))
+            if (TryComp<StackComponent>(part, out var stack) && !HasComp<IndustrialPartStackComponent>(part))
             {
                 var type = stack.StackTypeId;
 
@@ -411,6 +427,7 @@ public sealed partial class MachineFrameSystem : EntitySystem
             }
 
             // I have many regrets.
+            var componentCount = TryComp<StackComponent>(part, out var componentStack) ? componentStack.Count : 1;
             foreach (var (compName, _) in component.ComponentRequirements)
             {
                 var registration = Factory.GetRegistration(compName);
@@ -418,8 +435,8 @@ public sealed partial class MachineFrameSystem : EntitySystem
                 if (!HasComp(part, registration.Type))
                     continue;
 
-                if (!component.ComponentProgress.TryAdd(compName, 1))
-                    component.ComponentProgress[compName]++;
+                if (!component.ComponentProgress.TryAdd(compName, componentCount))
+                    component.ComponentProgress[compName] += componentCount;
             }
 
             if (!TryComp<TagComponent>(part, out var tagComp))
@@ -431,8 +448,8 @@ public sealed partial class MachineFrameSystem : EntitySystem
                 if (!_tag.HasTag(tagComp, tagName))
                     continue;
 
-                if (!component.TagProgress.TryAdd(tagName, 1))
-                    component.TagProgress[tagName]++;
+                if (!component.TagProgress.TryAdd(tagName, componentCount))
+                    component.TagProgress[tagName] += componentCount;
             }
         }
     }

@@ -67,7 +67,6 @@ public sealed partial class ExplosionSystem
         var centerIntensity = centerExists ? MathF.Min(micro.MaxTileIntensity, micro.TotalIntensity) : 0f;
         var ringIntensity = MathF.Min(micro.MaxTileIntensity, (micro.TotalIntensity - centerIntensity) / 4f);
         var modifier = _damageableSystem.UniversalExplosionDamageModifier * _damageableSystem.UniversalAllDamageModifier;
-        var remainingItemThrows = ItemThrowsPerTick;
         _microProcessed.Clear();
         _microTiles.Clear();
         for (var i = 0; i < MicroOffsets.Length; i++)
@@ -84,7 +83,7 @@ public sealed partial class ExplosionSystem
             var throwForce = micro.Proto.ThrowEntitiesOnExplosion ? 10 * MathF.Sqrt(intensity) : 0f;
             var canDamageFloor = ExplodeTile(lookup, (gridUid, grid), tile, throwForce, damage, mapPos,
                 _microProcessed, micro.Proto.ID, micro.Proto.FireStacks, micro.Proto.Temperature,
-                intensity, micro.Cause, ref remainingItemThrows);
+                intensity, micro.Cause, ref _remainingItemThrowsThisTick);
             if (canDamageFloor)
                 DamageFloorTile(tileRef, intensity * micro.TileBreakScale, micro.MaxTileBreak, micro.CanCreateVacuum, _microTiles, micro.Proto);
         }

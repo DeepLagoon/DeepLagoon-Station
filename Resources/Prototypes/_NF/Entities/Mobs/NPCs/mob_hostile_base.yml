@@ -366,6 +366,9 @@
 # - BaseC3MobHuman # Mono: I don't think we need to have a big magenta sign TELLING ME that i'll probably get into deep shit if I keep a chimera alive. also what the fuck even is "class 3 contraband"
   id: MobHumanoidHostileBase
   components:
+  # These defenders also spawn on ordinary space wrecks and asteroid outposts.
+  # Keep body/anatomy export provenance independent of expedition map membership.
+  - type: ExpeditionSalvage
   - type: NPCRetaliation
     attackMemoryLength: 10
   - type: MobMover
@@ -422,6 +425,7 @@
 # - BaseC3MobCreature  # Mono: I don't think we need to have a big magenta sign TELLING ME that i'll probably get into deep shit if I keep a chimera alive. also what the fuck even is "class 3 contraband"
   id: MobNonHumanHostileBase
   components:
+  - type: ExpeditionSalvage
   - type: NPCRetaliation
     attackMemoryLength: 10
   - type: Reactive

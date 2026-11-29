@@ -323,6 +323,13 @@ namespace Content.Server.Construction
 
                         insert = stack;
                     }
+                    else if (HasComp<Content.Server._DeepLagoon.Economy.IndustrialPartStackComponent>(insert) &&
+                             TryComp<Content.Shared.Stacks.StackComponent>(insert, out var parts) && parts.Count > 1)
+                    {
+                        if (_stackSystem.Split(insert, 1, Transform(interactUsing.User).Coordinates, parts) is not { } single)
+                            return HandleResult.False;
+                        insert = single;
+                    }
 
                     // Container-storage handling.
                     if (!string.IsNullOrEmpty(insertStep.Store))

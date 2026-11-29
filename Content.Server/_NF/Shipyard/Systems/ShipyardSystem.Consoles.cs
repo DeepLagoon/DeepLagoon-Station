@@ -105,9 +105,14 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
     private void OnPurchaseMessage(EntityUid shipyardConsoleUid, ShipyardConsoleComponent component, ShipyardConsolePurchaseMessage args)
         => PurchaseShuttle(shipyardConsoleUid, component, args, refreshed: false);
 
-    private void PurchaseShuttle(EntityUid shipyardConsoleUid, ShipyardConsoleComponent component, ShipyardConsolePurchaseMessage args, bool refreshed)
+    private void PurchaseShuttle(EntityUid shipyardConsoleUid, ShipyardConsoleComponent component, ShipyardConsolePurchaseMessage args, bool refreshed,
+        PreparedShuttle? prepared = null, int? quotedPrice = null)
     {
+        var phaseAt = prepared == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
         if (args.Actor is not { Valid: true } player)
+            return;
+
+        if (prepared == null && (_preparingConsoles.Contains(shipyardConsoleUid) || _preparingBuyers.Contains(player)))
             return;
 
         var deferred = EntityManager.System<Content.Server._DeepLagoon.Economy.DeferredPurchaseSystem>();
@@ -162,6 +167,13 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
 
         var economy = EntityManager.System<Content.Server._DeepLagoon.Economy.SectorEconomySystem>();
         var purchasePrice = (int)economy.Quote("ship:" + vessel.ID, vessel.Price);
+        if (prepared != null && voucher == null && quotedPrice != purchasePrice)
+        {
+            RefreshState(shipyardConsoleUid, TryComp<BankAccountComponent>(player, out var currentBank) ? currentBank.Balance : 0,
+                _cash.GetCashBalance(shipyardConsoleUid), true, null, 0, targetId, (ShipyardConsoleUiKey)args.UiKey, false);
+            ConsolePopup(player, Loc.GetString("dl-economy-price-changed"));
+            return;
+        }
         if (economy.Enabled && voucher == null && args.ExpectedPrice != purchasePrice && !refreshed)
         {
             RefreshState(shipyardConsoleUid, TryComp<BankAccountComponent>(player, out var currentBank) ? currentBank.Balance : 0,
@@ -206,13 +218,32 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
             return;
         }
 
-        if (!TryPurchaseShuttle(station, vessel.ShuttlePath, out var shuttleUidOut))
+        if (prepared == null)
         {
-            PlayDenySound(player, shipyardConsoleUid, component);
+            // Check affordability before allocating a map; repeat the checks at
+            // completion because neither money nor voucher uses are reserved.
+            if (voucher == null && purchasePrice > bank.Balance
+                && purchasePrice - bank.Balance > _cash.GetCashBalance(shipyardConsoleUid))
+            {
+                ConsolePopup(player, Loc.GetString("cargo-console-insufficient-funds", ("cost", purchasePrice)));
+                PlayDenySound(player, shipyardConsoleUid, component);
+                return;
+            }
+            if (voucher != null && (voucher.RedemptionsLeft <= 0 || voucher.NextBuyAt > _timing.CurTime
+                || voucher.ConsoleType != (ShipyardConsoleUiKey)args.UiKey))
+            {
+                PlayDenySound(player, shipyardConsoleUid, component);
+                return;
+            }
+            if (!QueueConsoleShuttle(shipyardConsoleUid, component, args, player, targetId, station, vessel.ShuttlePath, purchasePrice))
+                ConsolePopup(player, Loc.GetString("dl-economy-busy"));
+            else
+                ConsolePopup(player, Loc.GetString("shipyard-console-preparing"));
             return;
         }
 
-        var shuttleUid = shuttleUidOut.Value;
+        CommitPhase("shipyard.commit.validation", ref phaseAt);
+        var shuttleUid = prepared.Grid;
         if (!_entityManager.TryGetComponent<ShuttleComponent>(shuttleUid, out var shuttle))
         {
             ConsolePopup(player, Loc.GetString("cargo-console-insufficient-funds", ("cost", purchasePrice)));
@@ -227,7 +258,6 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
         {
             PlayDenySound(player, shipyardConsoleUid, component);
             ConsolePopup(player, Loc.GetString(ev.CancelReason));
-            Del(shuttleUid);
             return;
         }
         if (TryComp<ShipyardListingComponent>(shipyardConsoleUid, out var listingComp) && listingComp.Hullmods.Count > 0)
@@ -240,6 +270,7 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
             _hullmods.ModifyGrid(ev.Shuttle, modifiers);
         }
 
+        CommitPhase("shipyard.commit.hullmods", ref phaseAt);
         // Mono - whether we use a voucher or not, we need the current balance here.
         _cash.TryGetCash(shipyardConsoleUid, out var cash, out var cashBalance);
 
@@ -259,15 +290,13 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
 			else
 			{
 				ConsolePopup(player, Loc.GetString("ship-voucher-cooldown-active", ("remainingTime", Math.Round(remainingTime.TotalMinutes))));
-            	PlayDenySound(player, shipyardConsoleUid, component);
-                Del(shuttleUid);
-				return;
+                PlayDenySound(player, shipyardConsoleUid, component);
+                return;
 			}
 			// End mono
 
             if (voucher!.RedemptionsLeft <= 0)
             {
-                Del(shuttleUid);
                 ConsolePopup(player, Loc.GetString("shipyard-console-no-voucher-redemptions"));
                 PlayDenySound(player, shipyardConsoleUid, component);
                 if (voucher!.DestroyOnEmpty)
@@ -278,39 +307,43 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
             }
             else if (voucher!.ConsoleType != (ShipyardConsoleUiKey)args.UiKey)
             {
-                Del(shuttleUid);
                 ConsolePopup(player, Loc.GetString("shipyard-console-invalid-voucher-type"));
                 PlayDenySound(player, shipyardConsoleUid, component);
                 return;
             }
             voucher.RedemptionsLeft--;
             voucherUsed = true;
+            prepared.RetainGrid = true;
         }
         else
         {
             if (purchasePrice > bank.Balance && purchasePrice - bank.Balance > cashBalance)
             {
-                Del(shuttleUid);
                 ConsolePopup(player, Loc.GetString("cargo-console-insufficient-funds", ("cost", purchasePrice)));
                 PlayDenySound(player, shipyardConsoleUid, component);
                 return;
             }
 
+            // From this point an unexpected exception must not discard a grid
+            // whose cash/bank payment may already have been committed.
+            prepared.RetainGrid = true;
             if (_cash.TryCashPayment(shipyardConsoleUid, purchasePrice, out var remainingDebt, true)) // Mono
                 cashBalance = Math.Max(cashBalance - purchasePrice,0);
             if (remainingDebt > 0 && !_bank.TryBankWithdraw(player, remainingDebt, recoveryPayment))
             {
                 var refund = Math.Clamp(purchasePrice - remainingDebt, 0, purchasePrice);
                 if (refund > 0) _stackSystem.Spawn(refund, _prototypeManager.Index<StackPrototype>(CreditPrototype), Transform(shipyardConsoleUid).Coordinates);
-                Del(shuttleUid);
+                prepared.RetainGrid = false;
                 ConsolePopup(player, Loc.GetString("cargo-console-payment-failed"));
                 PlayDenySound(player, shipyardConsoleUid, component);
                 return;
             }
+            prepared.RetainGrid = true;
             recovery.AttachPurchase(shuttleUid, recoveryPayment, cashOnly: remainingDebt <= 0);
             recovery.BindPurchasedShip(recoveryPayment, shuttleUid);
         }
 
+        CommitPhase("shipyard.commit.payment", ref phaseAt);
         // Add company information to the shuttle from the ID card or voucher
         string? companyName = null;
 
@@ -350,6 +383,7 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
             vesselInfo.Vessel = vessel.ID;
         }
 
+        CommitPhase("shipyard.commit.station", ref phaseAt);
         // Add FTLLockComponent to the shuttle with Enabled set to true
         // We need to use the ShuttleConsoleSystem to properly set the Enabled property
         EnsureComp<FTLLockComponent>(shuttleUid);
@@ -441,6 +475,7 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
         _records.Synchronize(shuttleStation!.Value);
         _records.Synchronize(station);
 
+        CommitPhase("shipyard.commit.deed_records", ref phaseAt);
         EntityManager.AddComponents(shuttleUid, vessel.AddComponents);
 
         if (vessel.InstallCloakingConsole)
@@ -458,6 +493,7 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
         // Mono end
 
         EnsureComp<Content.Server._DeepLagoon.Economy.PurchasedCapitalComponent>(shuttleUid).Paid = voucherUsed ? 0 : purchasePrice;
+        CommitPhase("shipyard.commit.access", ref phaseAt);
         var sellValue = 0;
         if (!voucherUsed)
         {
@@ -469,6 +505,7 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
             sellValue = CalculateShipResaleValue((shipyardConsoleUid, component), LimitEconomicCapitalResale(shuttleUid, sellValue));
         }
 
+        CommitPhase("shipyard.commit.resale", ref phaseAt);
         var publicPurchase = HasComp<StationPublicShipyardPurchaseAnnouncementsComponent>(station);
         if (publicPurchase)
         {
@@ -518,10 +555,13 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
             );
         }
 
+        CommitPhase("shipyard.commit.announcements", ref phaseAt);
         if (!voucherUsed) economy.Purchased("ship:" + vessel.ID);
         var purchaseEv = new ShipyardShuttlePurchaseEvent(shuttleUid, player, voucherUsed);
         RaiseLocalEvent(purchaseEv);
+        CommitPhase("shipyard.commit.ownership", ref phaseAt);
         RefreshState(shipyardConsoleUid, bank.Balance, cashBalance, true, name, sellValue, targetId, (ShipyardConsoleUiKey)args.UiKey, voucherUsed); // Mono
+        CommitPhase("shipyard.commit.ui", ref phaseAt);
     }
 
     private void TryParseShuttleName(ShuttleDeedComponent deed, string name)
@@ -615,6 +655,11 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
         {
             ConsolePopup(player, Loc.GetString("dl-economy-capital-unverified"));
             PlayDenySound(player, uid, component);
+            return;
+        }
+        if (HasComp<Content.Server._DeepLagoon.PersonalStorage.RecoveryShipIdentityComponent>(shuttleUid))
+        {
+            QueueCrashSafeSale(uid, component, args, stationUid, shuttleUid, targetId);
             return;
         }
         var saleResult = TrySellShuttle(stationUid, shuttleUid, uid, out var bill);

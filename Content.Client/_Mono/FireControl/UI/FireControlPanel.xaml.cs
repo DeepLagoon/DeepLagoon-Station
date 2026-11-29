@@ -37,6 +37,11 @@ public sealed partial class FireControlPanel : BoxContainer
         _radar.OnWeaponSelectionRequested += ToggleWeapon;
         RobustXamlLoader.Load(this);
         RadarSettings.Visible = showRadarControls;
+        if (!showRadarControls)
+        {
+            RootBox.GetChild(0).MinWidth = 200;
+            RootBox.GetChild(0).MaxWidth = 200;
+        }
         IoCManager.InjectDependencies(this);
         RefreshButton.OnPressed += _ => OnServerRefresh?.Invoke();
         SelectAllButton.OnPressed += SelectAllWeapons;

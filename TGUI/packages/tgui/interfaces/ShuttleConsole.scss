@@ -103,3 +103,15 @@
   accent-color: #81b8a4;
   pointer-events: none;
 }
+
+.ShipConsoleFrame.ShuttleConsole {
+  > main { grid-template-columns: minmax(0, 1fr) minmax(220px, 28%); }
+  > main.ShuttleConsole__with-weapons { grid-template-columns: minmax(175px, 23%) minmax(0, 1fr) minmax(220px, 28%); }
+  .ShuttleConsole__control-dock, .ShuttleConsole__weapon-dock { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .ShuttleConsole__pinned-controls { flex: none; margin-bottom: 8px; }
+  .ShuttleConsole__sidebar-scroll, .ShuttleConsole__weapon-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+  .ShuttleConsole__dock-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .ShuttleConsole__dock-heading > button { flex: none; }
+  .ShuttleConsole__weapon-dock > .ShuttleConsole__keys { flex: none; }
+  .ShuttleConsole__weapons small { display: block; font-weight: normal; opacity: .8; }
+}

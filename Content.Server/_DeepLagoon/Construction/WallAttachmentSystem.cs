@@ -118,7 +118,7 @@ public sealed class WallAttachmentSystem : EntitySystem
             return;
         if (FindSupport(uid) is not { } wall)
         {
-            _transforms.Unanchor(uid);
+            if (attachment.RequireWall) _transforms.Unanchor(uid);
             return;
         }
         attachment.Support = wall;
@@ -159,7 +159,7 @@ public sealed class WallAttachmentSystem : EntitySystem
             || HasComp<ApartmentProtectedGridComponent>(Transform(uid).GridUid))
             return;
         var anchor = !Transform(uid).Anchored;
-        if (anchor && FindSupport(uid) == null)
+        if (anchor && attachment.RequireWall && FindSupport(uid) == null)
         {
             _popup.PopupEntity(Loc.GetString("wall-attachment-requires-wall"), uid, args.User);
             args.Handled = true;
@@ -180,7 +180,7 @@ public sealed class WallAttachmentSystem : EntitySystem
             _transforms.Unanchor(uid);
             return;
         }
-        if (FindSupport(uid) == null)
+        if (attachment.RequireWall && FindSupport(uid) == null)
             return;
         _transforms.AnchorEntity(uid);
         RefreshBinding(uid, attachment);

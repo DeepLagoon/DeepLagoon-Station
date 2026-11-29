@@ -110,7 +110,7 @@ public sealed class BitrunRunTests
             }
         });
 
-        await pair.RunTicksSync(pair.Server.Timing.TickRate);
+        await BitrunTestWait.Avatar(pair, session, body);
         await pair.Server.WaitAssertion(() =>
         {
             Assert.That(entities.GetComponent<BitrunServerComponent>(server).Credits, Is.Zero,
@@ -218,9 +218,12 @@ public sealed class BitrunRunTests
             Send(console, BitrunUiAction.Start, "beach_bar");
             Assert.That(SessionFor(entities, console, body).Waiting, Is.True);
             Assert.That(SessionFor(entities, console, body).Id, Is.Not.EqualTo(matchId));
-            Assert.That(entities.EntityExists(map), Is.False);
+            if (entities.EntityExists(map))
+                Assert.That(entities.System<SharedMapSystem>().IsPaused(entities.GetComponent<MapComponent>(map).MapId), Is.True,
+                    "The retired domain must stop simulating while its entities are removed.");
         });
 
+        await BitrunTestWait.Until(pair, () => !entities.EntityExists(map), "The retired domain was not removed.");
         await pair.RunTicksSync(pair.Server.Timing.TickRate + 1);
         await pair.Server.WaitAssertion(() =>
         {
@@ -476,7 +479,7 @@ public sealed class BitrunRunTests
             }
         });
 
-        await pair.RunTicksSync(pair.Server.Timing.TickRate);
+        await BitrunTestWait.Avatar(pair, players[0], bodies[0]);
         await pair.Server.WaitAssertion(() =>
         {
             avatar = players[0].AttachedEntity!.Value;
@@ -524,9 +527,11 @@ public sealed class BitrunRunTests
             }
 
             Send(console, bodies[0], new BitrunUiMessage(BitrunUiAction.Stop, session: match.Id));
-            Assert.That(entities.EntityExists(domainMap), Is.False);
+            if (entities.EntityExists(domainMap))
+                Assert.That(entities.System<SharedMapSystem>().IsPaused(entities.GetComponent<MapComponent>(domainMap).MapId), Is.True);
         });
 
+        await BitrunTestWait.Until(pair, () => !entities.EntityExists(domainMap), "The completed domain was not removed.");
         await pair.Server.RemoveAllDummySessions();
         await pair.CleanReturnAsync();
 

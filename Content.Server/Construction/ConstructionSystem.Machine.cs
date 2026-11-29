@@ -2,6 +2,7 @@ using System.Linq; // Frontier
 using Content.Server.Construction.Components;
 using Content.Shared.Construction.Components;
 using Content.Shared.Construction.Prototypes;
+using Content.Shared.Tag;
 using Robust.Shared.Containers;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Prototypes; // Frontier
@@ -34,7 +35,7 @@ public sealed partial class ConstructionSystem
     {
         if (TryComp<MachineComponent>(uid, out var machine))
         {
-            CreateBoardAndStockParts(uid, machine, spawnStockParts: machine.PartContainer.ContainedEntities.Count == 0);
+            CreateBoardAndStockParts(uid, machine, restoreMissingParts: true);
             RefreshParts(uid, machine);
         }
 
@@ -42,7 +43,7 @@ public sealed partial class ConstructionSystem
             CreateComputerBoard((uid, computer));
     }
 
-    private void CreateBoardAndStockParts(EntityUid uid, MachineComponent component, bool spawnStockParts = true)
+    private void CreateBoardAndStockParts(EntityUid uid, MachineComponent component, bool restoreMissingParts = false)
     {
         // Entity might not be initialized yet.
         var boardContainer = _container.EnsureContainer<Container>(uid, MachineFrameComponent.BoardContainerName);
@@ -51,12 +52,17 @@ public sealed partial class ConstructionSystem
         if (string.IsNullOrEmpty(component.Board))
             return;
 
-        // We're done here, let's suppose all containers are correct just so we don't screw SaveLoadSave.
-        if (boardContainer.ContainedEntities.Count > 0)
+        // Ordinary MapInit must not replace saved inventories. Parking explicitly
+        // repairs completed machines: old snapshots can contain the board and
+        // upgrade parts while missing required industrial components/materials.
+        if (boardContainer.ContainedEntities.Count > 0 && !restoreMissingParts)
             return;
 
         var xform = Transform(uid);
-        if (!TrySpawnInContainer(component.Board, uid, MachineFrameComponent.BoardContainerName, out var board))
+        var previousPartCount = partContainer.ContainedEntities.Count;
+        EntityUid? board = boardContainer.ContainedEntities.FirstOrDefault();
+        if (boardContainer.ContainedEntities.Count == 0 &&
+            !TrySpawnInContainer(component.Board, uid, MachineFrameComponent.BoardContainerName, out board))
         {
             throw new Exception($"Couldn't insert board with prototype {component.Board} to machine with prototype {Prototype(uid)?.ID ?? "N/A"}!");
         }
@@ -66,19 +72,22 @@ public sealed partial class ConstructionSystem
             throw new Exception($"Entity with prototype {component.Board} doesn't have a {nameof(MachineBoardComponent)}!");
         }
 
-        if (!spawnStockParts)
-            return;
-
         foreach (var (stackType, amount) in machineBoard.StackRequirements)
         {
-            var stack = _stackSystem.Spawn(amount, stackType, xform.Coordinates);
+            var present = partContainer.ContainedEntities.Where(part => TryComp<Content.Shared.Stacks.StackComponent>(part, out var stack) && stack.StackTypeId == stackType)
+                .Sum(part => Comp<Content.Shared.Stacks.StackComponent>(part).Count);
+            if (present >= amount) continue;
+            var stack = _stackSystem.Spawn(amount - present, stackType, xform.Coordinates);
             if (!_container.Insert(stack, partContainer))
                 throw new Exception($"Couldn't insert machine material of type {stackType} to machine with prototype {Prototype(uid)?.ID ?? "N/A"}");
         }
 
         foreach (var (compName, info) in machineBoard.ComponentRequirements)
         {
-            for (var i = 0; i < info.Amount; i++)
+            var type = Factory.GetRegistration(compName).Type;
+            var present = partContainer.ContainedEntities.Where(part => EntityManager.HasComponent(part, type))
+                .Sum(part => TryComp<Content.Shared.Stacks.StackComponent>(part, out var stack) ? stack.Count : 1);
+            for (var i = present; i < info.Amount; i++)
             {
                 if(!TrySpawnInContainer(info.DefaultPrototype, uid, MachineFrameComponent.PartContainerName, out _))
                     throw new Exception($"Couldn't insert machine component part with default prototype '{compName}' to machine with prototype {Prototype(uid)?.ID ?? "N/A"}");
@@ -87,7 +96,9 @@ public sealed partial class ConstructionSystem
 
         foreach (var (tagName, info) in machineBoard.TagRequirements)
         {
-            for (var i = 0; i < info.Amount; i++)
+            var present = partContainer.ContainedEntities.Where(part => EntityManager.System<TagSystem>().HasTag(part, tagName))
+                .Sum(part => TryComp<Content.Shared.Stacks.StackComponent>(part, out var stack) ? stack.Count : 1);
+            for (var i = present; i < info.Amount; i++)
             {
                 if(!TrySpawnInContainer(info.DefaultPrototype, uid, MachineFrameComponent.PartContainerName, out _))
                     throw new Exception($"Couldn't insert machine component part with default prototype '{tagName}' to machine with prototype {Prototype(uid)?.ID ?? "N/A"}");
@@ -101,7 +112,10 @@ public sealed partial class ConstructionSystem
             var partProto = component.PartOverrides.ContainsKey(part)
                 ? component.PartOverrides[part]
                 : _prototypeManager.Index<MachinePartPrototype>(part).StockPartPrototype;
-            for (var i = 0; i < amount; i++)
+            var present = partContainer.ContainedEntities
+                .Where(entity => TryComp<MachinePartComponent>(entity, out var installed) && installed.PartType == part)
+                .Sum(entity => TryComp<Content.Shared.Stacks.StackComponent>(entity, out var stack) ? stack.Count : 1);
+            for (var i = present; i < amount; i++)
             {
                 var p = Spawn(partProto, xform.Coordinates);
 
@@ -110,6 +124,9 @@ public sealed partial class ConstructionSystem
             }
         }
         // End Frontier: keep separate lists for upgradeable parts
+
+        if (restoreMissingParts && partContainer.ContainedEntities.Count > previousPartCount)
+            Log.Info($"Restored {partContainer.ContainedEntities.Count - previousPartCount} missing stock parts on {ToPrettyString(uid)}.");
 
         // Mono
         if (component.PartOverrides.Count > 0)

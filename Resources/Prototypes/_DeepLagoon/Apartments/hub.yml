@@ -1,0 +1,22 @@
+- type: entity
+  id: DLApartmentHubGate
+  parent: BaseGateway
+  name: гейт жилого хаба
+  description: Двусторонний переход между жилым хабом и станцией вашего персонажа. Активируйте гейт для перехода.
+  components:
+  - type: Transform
+    anchored: true
+  - type: ApartmentHubGate
+    group: central
+  - type: NoDeconstruct
+  - type: NavMapBeacon
+    defaultText: Жилой хаб
+
+- type: entity
+  id: DLApartmentHubMarker
+  parent: MarkerBase
+  name: residential hub marker
+  components:
+  - type: Transform
+    anchored: true
+  - type: ApartmentTransitStop

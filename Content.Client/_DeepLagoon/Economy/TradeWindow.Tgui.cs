@@ -9,7 +9,7 @@ public sealed partial class TradeWindow
 {
     private static readonly string[] Labels =
     [
-        "comments", "comment-send", "comment-id", "title", "board", "create", "mine", "deliveries", "cards", "list", "search", "refresh", "all",
+        "currency", "wallet", "comments", "comment-send", "comment-id", "title", "board", "create", "mine", "deliveries", "cards", "list", "search", "refresh", "all",
         "selling-short", "wanted-short", "sort-new", "sort-cheap", "sort-expensive", "category-all", "category-materials",
         "category-equipment", "category-weapons", "category-food", "category-clothing", "category-other", "per-lot", "per-delivery",
         "select-offer", "empty", "empty-mine", "empty-deliveries", "condition", "charge", "stack", "quantity", "description",
@@ -38,6 +38,9 @@ public sealed partial class TradeWindow
             .Bool("hasError", _localError.Length > 0)
             .Bool("ready", _state.Token != Guid.Empty && _statusKey != "disabled").String("statusKey", _statusKey)
             .String("status", _localError.Length > 0 ? _localError : L("status-" + _statusKey))
+            .String("currency", Currency).String("wallet", _state.WalletAddress)
+            .Array("currencies", TradeCurrency.All.Select(c => new TguiData().String("id", c).String("name", TradeCurrency.Symbol(c))))
+            .String("cryptoBalance", Money(Balance(Currency), Currency))
             .String("bank", Money(_section == "local" ? _localState?.Balance ?? 0 : _state.Bank)).Object("local", LocalData())
             .Number("page", _state.Page).Number("pages", Math.Max(1, _state.Pages))
             .Number("total", Math.Max(_state.Total, _state.Offers.Length)).String("search", _search.Text)
@@ -49,9 +52,9 @@ public sealed partial class TradeWindow
             .String("group", _groupKey).Number("sellerPage", _sellerPage).Number("sellerPages", Math.Max(1, _state.SellerPages))
             .String("lotAmount", _lotAmount).String("autoAmount", _autoAmount)
             .Array("groups", _state.Groups.Select(g => new TguiData().String("key", g.Key).String("prototype", g.Prototype).String("name", g.Name)
-                .Bool("buy", g.BuyOrder).String("money", UnitPrice(g.Price, g.PriceUnits)).Bool("material", TradeCatalogue.Commodity(g.Prototype) != null)))
+                .Bool("buy", g.BuyOrder).String("money", UnitPrice(g.Price, g.PriceUnits, g.Currency)).Bool("material", TradeCatalogue.Commodity(g.Prototype) != null)))
             .Array("basket", _cart.Values.Select(e => new TguiData().String("id", e.Offer.Id.ToString()).String("prototype", e.Offer.Prototype)
-                .String("name", e.Offer.Name).String("character", e.Offer.Character).Number("units", e.Units).String("money", Money(EntryCost(e.Offer, e.Units)))))
+                .String("name", e.Offer.Name).String("character", e.Offer.Character).Number("units", e.Units).String("money", Money(EntryCost(e.Offer, e.Units), e.Offer.Currency))))
             .Object("quote", QuoteData())
             .Array("items", _state.Items.Select(i => new TguiData().String("id", i.Entity.ToString()).String("name", i.Name).String("prototype", i.Prototype)
                 .Number("units", i.StackUnits).Number("condition", i.Condition).Number("charge", i.Charge).Bool("hasBattery", HasBattery(i))))
@@ -62,24 +65,24 @@ public sealed partial class TradeWindow
                 .String("price", _price.Text).String("quantity", _quantity.Text).String("units", _units.Text)
                 .Bool("hasBattery", _mode.SelectedId == 1 && SupportsBattery(_prototypeChoices.ElementAtOrDefault(_wanted.SelectedId)?.ID ?? ""))
                 .Number("condition", _condition.SelectedId).Number("charge", _charge.SelectedId).String("description", _description.Text)
-                .String("total", Money(price * quantity)).String("error", _localError.Length > 0 ? _localError : error)
+                .String("total", Money(price * quantity, Currency)).String("error", _localError.Length > 0 ? _localError : error)
                 .Bool("valid", error.Length == 0));
         _panel.SetIncrementalState(Interface, data, Title ?? "");
     }
     private TguiData OfferData(TradeOfferView o) => new TguiData().String("id", o.Id.ToString()).Bool("mine", o.Mine).Bool("buy", o.BuyOrder)
         .String("name", o.Name).String("prototype", o.Prototype).String("category", o.Category).String("description", o.Description)
         .String("preview", DescriptionPreview(o.Description)).String("character", o.Character)
-        .Number("price", o.Price).String("money", Money(o.Price)).Number("remaining", o.Remaining).Number("condition", o.Condition)
+        .Number("price", o.Price).String("money", Money(o.Price, o.Currency)).Number("remaining", o.Remaining).Number("condition", o.Condition)
         .Number("charge", o.Charge).Number("units", o.StackUnits).Bool("hasBattery", HasBattery(o)).Bool("splittable", o.Splittable)
-        .String("unitMoney", UnitPrice(o.Price, o.StackUnits));
+        .String("unitMoney", UnitPrice(o.Price, o.StackUnits, o.Currency));
 
     private TguiData QuoteData()
     {
         var quote = new TguiData().Bool("open", _basketQuote != null);
         if (_basketQuote is not { } q) return quote;
-        return quote.String("money", Money(q.Total)).Bool("canPay", q.Total <= _state.Bank)
+        return quote.String("money", Money(q.Total, q.Currency)).Bool("canPay", WalletReady(q.Currency) && q.Total <= Balance(q.Currency))
             .Array("lines", q.Lines.Select(l => new TguiData().String("id", l.Offer.ToString()).String("prototype", l.Prototype).String("name", l.Name)
-                .String("character", l.Character).Number("units", l.Units).String("money", Money(l.Price))));
+                .String("character", l.Character).Number("units", l.Units).String("money", Money(l.Price, q.Currency))));
     }
 
     private void OnWebAction(string action, string payload)
@@ -87,6 +90,7 @@ public sealed partial class TradeWindow
         if (!TguiActionData.TryParse(payload, out var args) || args == null) return;
         switch (action)
         {
+            case "currency": ChangeCurrency(Array.IndexOf(TradeCurrency.All, args.String("value"))); return;
             case "commentText": _commentText = (args.String("value") ?? "")[..Math.Min(500, (args.String("value") ?? "").Length)]; Publish(); return;
             case "comment": PostComment(); return;
             case "closeGroup": CloseGroup(); return;

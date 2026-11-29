@@ -31,3 +31,5 @@ public sealed partial class MantisBladeArmComponent : Component
 }
 
 public sealed partial class ToggleMantisBladeEvent : InstantActionEvent;
+
+public sealed partial class ToggleActiveMantisBladeEvent : InstantActionEvent;

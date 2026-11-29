@@ -1,4 +1,5 @@
 using Content.Server.Administration.Logs;
+using Content.Server.Ghost;
 using Content.Shared.Bed.Sleep;
 using Content.Shared.Database;
 using Content.Shared.Ghost;
@@ -6,6 +7,7 @@ using Content.Shared.Mind;
 using Content.Shared._NF.CCVar;
 using Content.Shared._DeepLagoon.Apartments;
 using Content.Shared.Players;
+using Content.Shared.Roles;
 using Robust.Shared.Network;
 
 namespace Content.Server._NF.CryoSleep;
@@ -115,16 +117,9 @@ public sealed partial class CryoSleepSystem
             || Transform(body).MapUid != _storageMap)
             return ReturnToBodyStatus.BodyMissing;
 
-        if (!TryComp<MindComponent>(
-            storedBody.Mind, out var savedMind))
-            return ReturnToBodyStatus.BodyMissing;
-
-        if (savedMind.UserId != null
-            && savedMind.UserId != id)
-            return ReturnToBodyStatus.BodyMissing;
-
-        if (savedMind.CurrentEntity is { } current
-            && !HasComp<GhostComponent>(current))
+        if (TryComp<MindComponent>(storedBody.Mind, out var savedMind) &&
+            (savedMind.UserId is { } savedUser && savedUser != id ||
+             savedMind.CurrentEntity is { } current && !HasComp<GhostComponent>(current)))
             return ReturnToBodyStatus.BodyMissing;
 
         if (TerminatingOrDeleted(cryopod)
@@ -165,21 +160,30 @@ public sealed partial class CryoSleepSystem
                 return ReturnToBodyStatus.Occupied;
         }
 
-        if (_mind.TryGetMind(id, out var oldMindId,
-                out var oldMind)
-            && oldMindId != storedBody.Mind)
-        {
-            _mind.WipeMind(oldMindId, oldMind);
-        }
-
-        _mind.SetUserId(storedBody.Mind, id, savedMind);
         _mind.ControlMob(id, body);
+        if (_mind.TryGetMind(body, out var bodyMind, out var bodyMindComp))
+        {
+            bodyMindComp.CharacterName = storedBody.Name;
+            Dirty(bodyMind, bodyMindComp);
+        }
 
         bodies.Remove(storedBody);
 
         if (bodies.Count == 0)
             _storedBodies.Remove(id);
-
+        // Lobby/observe can replace the old mind with a jobless observer mind.
+        // The stored body's server-assigned job belongs to this character, unlike
+        // the current lobby selection, ID card or the incoming mind's previous job.
+        if (TryComp<PlayerJobComponent>(body, out var storedJob) &&
+            _prototypeManager.TryIndex(storedJob.JobPrototype, out var job) &&
+            _mind.TryGetMind(body, out var returnedMind, out _))
+        {
+            var roles = EntityManager.System<SharedRoleSystem>();
+            if (!_jobs.MindHasJobWithId(returnedMind, job.ID))
+                roles.MindAddJobRole(returnedMind, silent: true, jobPrototype: job.ID);
+            roles.MindRemoveRole<ObserverRoleComponent>(returnedMind);
+        }
+        // Force the mob to sleep
         var sleep = EnsureComp<SleepingComponent>(body);
         sleep.CooldownEnd = TimeSpan.FromSeconds(5);
 

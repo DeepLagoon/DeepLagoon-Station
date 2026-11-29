@@ -23,6 +23,7 @@ public sealed partial class MantisBladesSystem : EntitySystem
     public override void Initialize()
     {
         base.Initialize();
+        InitializeControls();
 
         SubscribeLocalEvent<MantisBladeArmComponent, ComponentInit>(OnInit);
         SubscribeLocalEvent<MantisBladeArmComponent, BodyPartAddedEvent>(OnAttach);
@@ -42,47 +43,25 @@ public sealed partial class MantisBladesSystem : EntitySystem
             || part.Body == null)
             return;
 
-        ent.Comp.ActionUid = _actions.AddAction(part.Body.Value, ent.Comp.ActionProto, ent);
+        _pendingBodies.Add(part.Body.Value);
     }
 
     private void OnToggle(Entity<MantisBladeArmComponent> ent, ref ToggleMantisBladeEvent args)
     {
-        if (!TryComp<BodyPartComponent>(ent, out var part)
-        || part.Body == null)
-            return;
-
-        if (HasComp<EmpDisabledComponent>(ent))
-        {
-            _popup.PopupEntity(Loc.GetString("mantis-blade-disabled-emp"), ent, part.Body.Value);
-            return;
-        }
-
-        var handLocation = part.Symmetry switch
-        {
-            BodyPartSymmetry.Left => HandLocation.Left,
-            BodyPartSymmetry.Right => HandLocation.Right,
-            BodyPartSymmetry.None => HandLocation.Middle,
-            _ => throw new ArgumentOutOfRangeException(),
-        };
-
-        args.Handled = _pairedExtendable.ToggleExtendable(part.Body.Value,
-            ent.Comp.BladeProto,
-            handLocation,
-            out ent.Comp.BladeUid,
-            ent.Comp.BladeUid);
-
-        if (args.Handled)
-            _audio.PlayPvs(ent.Comp.BladeUid == null ? ent.Comp.RetractSound : ent.Comp.ExtendSound, ent);
+        if (TryComp<BodyPartComponent>(ent, out var part) && part.Body is { } body)
+            args.Handled = ToggleActiveBlade(body);
     }
 
     private void OnShutdown(Entity<MantisBladeArmComponent> ent, ref ComponentShutdown args)
     {
+        QueueFormerOwner(ent);
         Del(ent.Comp.BladeUid);
         Del(ent.Comp.ActionUid);
     }
 
     private void OnDetach(Entity<MantisBladeArmComponent> ent, ref BodyPartRemovedEvent args)
     {
+        QueueFormerOwner(ent);
         Del(ent.Comp.BladeUid);
         Del(ent.Comp.ActionUid);
     }

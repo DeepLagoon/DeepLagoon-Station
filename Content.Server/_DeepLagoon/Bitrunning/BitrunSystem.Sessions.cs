@@ -141,6 +141,7 @@ public sealed partial class BitrunSystem
 
     private void CancelLobby(Lobby lobby)
     {
+        CancelRunLoad(lobby.Server);
         _lobbies.Remove(lobby.Server);
         foreach (var (user, player) in lobby.Queued.ToArray())
             RemoveEnrollment(lobby, user, player, releaseBody: true);
@@ -165,23 +166,32 @@ public sealed partial class BitrunSystem
         }
 
         if (!lobby.Queued.Values.Any(player => player.Side == BitrunSide.Attackers))
+        {
+            CancelRunLoad(lobby.Server);
+            return;
+        }
+
+        if (_runLoads.ContainsKey(lobby.Server))
             return;
 
-        if (!TryLaunch(lobby.Server, server, lobby.Domain, lobby.Receiver, lobby.Random, lobby.Id))
+        if (!BeginRunLoad(lobby.Server, server, lobby.Domain, lobby.Receiver, lobby.Random, lobby.Id))
         {
             CancelLobby(lobby);
             _results[lobby.Server] = Loc.GetString("bitrun-start-failed");
             return;
         }
 
-        var run = _runs[lobby.Server];
+    }
+
+    private void CompleteLobbyLaunch(Lobby lobby, BitrunServerComponent server, Run run)
+    {
         _lobbies.Remove(lobby.Server);
         foreach (var side in Teams)
         {
             foreach (var (user, player) in lobby.Queued.Where(entry => entry.Value.Side == side).ToArray())
             {
                 RemoveEnrollment(lobby, user, player, releaseBody: false);
-                if (!TryComp<BitrunPodComponent>(player.Pod, out var pod) ||
+                if (!CanJoinSession(player.Pod, lobby.Server) || !TryComp<BitrunPodComponent>(player.Pod, out var pod) ||
                     !ConnectAvatar(player.Pod, pod, player.Body, run, side, user, alreadySeated: true))
                     ReleaseBody(player.Pod, player.Body);
             }

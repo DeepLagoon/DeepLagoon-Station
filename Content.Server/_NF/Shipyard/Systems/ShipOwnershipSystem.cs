@@ -52,6 +52,8 @@ public sealed partial class ShipOwnershipSystem : EntitySystem
 
         Dirty(gridUid, comp);
 
+        RaiseLocalEvent(new ShipOwnershipChangedEvent(gridUid, owningPlayer));
+
         // Log ship registration
         Logger.GetSawmill("shipOwnership").Info( $"Registered ship {ToPrettyString(gridUid)} to player {owningPlayer.Name} ({owningPlayer.UserId})");
     }
@@ -102,4 +104,11 @@ public sealed partial class ShipOwnershipSystem : EntitySystem
             Dirty(shipUid, ownership);
         }
     }
+}
+
+/// <summary>Server-local ownership mutation witness; no client protocol is added.</summary>
+public sealed class ShipOwnershipChangedEvent(EntityUid ship, ICommonSession session) : EntityEventArgs
+{
+    public EntityUid Ship = ship;
+    public ICommonSession Session = session;
 }

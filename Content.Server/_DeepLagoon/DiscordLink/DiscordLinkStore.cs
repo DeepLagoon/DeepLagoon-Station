@@ -24,7 +24,7 @@ public sealed class DiscordLinkStore : IDisposable
 
     private readonly SqliteConnection _db;
     private readonly Func<long> _now;
-    private readonly Dictionary<Guid, (long BoostUntil, int Tier, long TierUntil)> _supporterCache = new();
+    private readonly Dictionary<Guid, (long BoostUntil, int Tier, long TierUntil, long SparkUntil)> _supporterCache = new();
 
     public DiscordLinkStore(string path, Func<long>? now = null, bool readOnly = false)
     {
@@ -162,26 +162,23 @@ public sealed class DiscordLinkStore : IDisposable
         return (int) Math.Clamp(Supporter(uid).BoostUntil - _now(), 0, 900);
     }
 
-    private (long BoostUntil, int Tier, long TierUntil) Supporter(Guid uid)
+    private (long BoostUntil, int Tier, long TierUntil, long SparkUntil) Supporter(Guid uid)
     {
         if (_supporterCache.TryGetValue(uid, out var cached)) return cached;
         using var command = Command("""
-            SELECT COALESCE(b.expires_at,0),COALESCE(t.tier,0),COALESCE(t.expires_at,0)
+            SELECT COALESCE(b.expires_at,0),COALESCE(t.tier,0),COALESCE(t.expires_at,0),COALESCE(s.expires_at,0)
             FROM discord_links l LEFT JOIN discord_boosts b ON b.discord_id=l.discord_id
-            LEFT JOIN discord_boosty t ON t.discord_id=l.discord_id WHERE l.ss14_uid=$uid
+            LEFT JOIN discord_boosty t ON t.discord_id=l.discord_id
+            LEFT JOIN discord_spark s ON s.discord_id=l.discord_id WHERE l.ss14_uid=$uid
             """, ("$uid", uid.ToString()));
         using var reader = command.ExecuteReader();
-        var status = reader.Read() ? (reader.GetInt64(0), reader.GetInt32(1), reader.GetInt64(2)) : (0L, 0, 0L);
+        var status = reader.Read() ? (reader.GetInt64(0), reader.GetInt32(1), reader.GetInt64(2), reader.GetInt64(3)) : (0L, 0, 0L, 0L);
         // Bound negative lookups too; disconnected IDs must not retain memory indefinitely.
         if (_supporterCache.Count >= 4096) _supporterCache.Clear();
         return _supporterCache[uid] = status;
     }
 
-    public bool HasSpark(Guid uid)
-    {
-        using var command = Command("SELECT s.expires_at FROM discord_spark s JOIN discord_links l ON l.discord_id=s.discord_id WHERE l.ss14_uid=$uid", ("$uid", uid.ToString()));
-        return command.ExecuteScalar() is long until && until > _now();
-    }
+    public bool HasSpark(Guid uid) => Supporter(uid).SparkUntil > _now();
     public void SetSupporter(string discordId, bool boostActive, int tier, int[] colors, bool spark = false)
     {
         if (tier is < 0 or > 3 || colors.Length != 4 || colors.Any(c => c is < 0 or > 0xFFFFFF))

@@ -8,6 +8,9 @@ public sealed partial class WallAttachmentComponent : Component
     public bool ProtectWall;
 
     [DataField]
+    public bool RequireWall = true;
+
+    [DataField]
     public float ToolDelay = 1f;
 
     [ViewVariables]

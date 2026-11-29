@@ -47,6 +47,7 @@ entities:
     components:
     - type: MetaData
       name: grid
+    - type: DrillSiteEquipmentProtection
     - type: PoiPowerRestriction
       nativeSources: [2113]
     - type: Transform

@@ -31,6 +31,7 @@ public sealed partial class MaterialStorageMagnetPickupSystem : EntitySystem
         SubscribeLocalEvent<MaterialStorageMagnetPickupComponent, MapInitEvent>(OnMagnetMapInit);
         SubscribeLocalEvent<MaterialStorageMagnetPickupComponent, ExaminedEvent>(OnExamined);  // Frontier
         SubscribeLocalEvent<MaterialStorageMagnetPickupComponent, GetVerbsEvent<AlternativeVerb>>(AddToggleMagnetVerb);    // Frontier
+        SubscribeLocalEvent<MaterialStorageMagnetPickupComponent, GetVerbsEvent<InteractionVerb>>(AddIndustrialMagnetVerb);
     }
 
 
@@ -42,6 +43,7 @@ public sealed partial class MaterialStorageMagnetPickupSystem : EntitySystem
     // Frontier, used to add the magnet toggle to the context menu
     private void AddToggleMagnetVerb(EntityUid uid, MaterialStorageMagnetPickupComponent component, GetVerbsEvent<AlternativeVerb> args)
     {
+        if (HasComp<Content.Shared._DeepLagoon.Economy.IndustrialMachineControlsComponent>(uid)) return;
         if (!args.CanAccess || !args.CanInteract)
             return;
 
@@ -62,6 +64,17 @@ public sealed partial class MaterialStorageMagnetPickupSystem : EntitySystem
         };
 
         args.Verbs.Add(verb);
+    }
+
+    private void AddIndustrialMagnetVerb(EntityUid uid, MaterialStorageMagnetPickupComponent component, GetVerbsEvent<InteractionVerb> args)
+    {
+        if (!HasComp<Content.Shared._DeepLagoon.Economy.IndustrialMachineControlsComponent>(uid) ||
+            !args.CanAccess || !args.CanInteract || !HasComp<HandsComponent>(args.User)) return;
+        args.Verbs.Add(new InteractionVerb
+        {
+            Text = Loc.GetString(component.MagnetEnabled ? "magnet-pickup-component-disable-verb" : "magnet-pickup-component-enable-verb"),
+            Act = () => ToggleMagnet(uid, component),
+        });
     }
 
     // Frontier, used to show the magnet state on examination

@@ -346,7 +346,7 @@ public sealed partial class CryoSleepSystem : SharedCryoSleepSystem
                     Body = bodyId,
                     Cryopod = cryopod,
                     Mind = mindEntity,
-                    Name = mind.CharacterName ?? MetaData(bodyId).EntityName,
+                    Name = MetaData(bodyId).EntityName,
                     CharacterSlot = _characterSlots.GetValueOrDefault(bodyId, -1)
                 });
 
@@ -367,6 +367,9 @@ public sealed partial class CryoSleepSystem : SharedCryoSleepSystem
                 // Only reopen the job slot for the player's current job
                 if (currentJobPrototype != null)
                 {
+                    // A job-role replacement can update the mind without raising RoleAddedEvent.
+                    // Snapshot its current server job before lobby/observe can discard that mind.
+                    EnsureComp<PlayerJobComponent>(bodyId).JobPrototype = currentJobPrototype;
                     // Get the spawn station from the player job component
                     EntityUid? playerStation = null;
                     if (TryComp<PlayerJobComponent>(bodyId, out var playerJob))

@@ -1,0 +1,11 @@
+- type: entity
+  id: ActionToggleMantisBlades
+  name: Mantis blades
+  description: Extend or retract the active hand's blade. Press Z with an empty hand to extend it.
+  categories: [HideSpawnMenu]
+  components:
+  - type: InstantAction
+    useDelay: 2
+    icon: { sprite: _Goobstation/Objects/Weapons/Melee/mantis_blade.rsi, state: icon }
+    itemIconStyle: NoItem
+    event: !type:ToggleActiveMantisBladeEvent

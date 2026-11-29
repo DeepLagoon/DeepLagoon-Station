@@ -21,6 +21,7 @@ namespace Content.Server.Stack
         [Dependency] private PricingSystem _pricing = default!;
         [Dependency] private Content.Server._Mono.Cargo.DriftingPriceSystem _driftingPrices = default!;
         [Dependency] private Content.Server._DeepLagoon.CryptoFarm.CryptoFarmSystem _cryptoFarms = default!;
+        [Dependency] private Content.Server._DeepLagoon.Economy.IndustrialPartStackSystem _industrialParts = default!;
         [Dependency] private SharedUserInterfaceSystem _ui = default!; // Cherry-picked from space-station-14#32938 courtesy of Ilya246
 
         public static readonly int[] DefaultSplitAmounts = { 1, 5, 10, 20, 50, 100, 500, 1000, 5000, 10000 };
@@ -55,7 +56,7 @@ namespace Content.Server.Stack
             if (!Resolve(uid, ref stack))
                 return null;
 
-            if (amount <= 0 || amount > stack.Count)
+            if (amount <= 0 || amount > stack.Count || !_industrialParts.CanStack(uid))
                 return null;
             var cashOrigins = stack.Unlimited ? null : CashOrigins(uid, amount);
 
@@ -81,6 +82,7 @@ namespace Content.Server.Stack
 
             if (_pricing.GetCraftedUnitLimit(uid) is { } unitLimit)
                 _pricing.MarkCraftedProduct(entity, unitLimit);
+            _industrialParts.CopyUnitPrice(uid, entity);
             AppendCashOrigins(entity, cashOrigins);
 
             var ev = new StackSplitEvent(entity);
@@ -92,6 +94,7 @@ namespace Content.Server.Stack
         protected override bool CanCombineStacks(EntityUid donor, EntityUid recipient)
         {
             return _pricing.GetCraftedUnitLimit(donor) == _pricing.GetCraftedUnitLimit(recipient)
+                && _industrialParts.CanMerge(donor, recipient)
                 && _cryptoFarms.CanMergeInto(donor, recipient);
         }
 

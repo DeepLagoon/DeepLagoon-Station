@@ -218,6 +218,43 @@ REVIEWED_ENGINE_PATHS = frozenset({
 
 # Explicit local development only; never accepted as release metadata.
 REVIEWED_DEVELOPMENT_ENGINE_PATHS = frozenset({
+    # Read-only broadphase query transform reuse, discarded before contact callbacks.
+    "Robust.Shared/Physics/Systems/SharedBroadphaseSystem.cs",
+    "Robust.Shared.IntegrationTests/Physics/BroadphaseQueryTransformCacheTests.cs",
+    # Byte counting only; emitted data and PVS budgets stay unchanged.
+    "Robust.Server/GameStates/PvsStateSizeCounter.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsStateSizeCounterTests.cs",
+    # The transport regression fixture directly uses Lidgren types.
+    "Robust.Server.IntegrationTests/Robust.Server.IntegrationTests.csproj",
+    # Private bus-local event IDs preserve dispatch and remove per-entity Type references.
+    "Robust.Shared/GameObjects/EntityEventBus.Common.cs",
+    "Robust.Shared/GameObjects/EntityEventBus.Directed.cs",
+    "Robust.Shared/GameObjects/EntityEventBus.Ordering.cs",
+    "Robust.Shared.IntegrationTests/GameObjects/EntityEventBusTests.CompactEventIndices.cs",
+    # Select CPU parallelism without changing the process-wide ThreadPool limits.
+    "Robust.Shared/Threading/ParallelManager.cs",
+    "Robust.Shared.IntegrationTests/Threading/ParallelManagerConfigurationTests.cs",
+    # Bound idle serialization buffers and expose scalar pool counters.
+    "Robust.Shared/GameObjects/RobustMemoryManager.cs",
+    "Robust.Shared.IntegrationTests/GameState/MemoryStreamPoolRetentionTests.cs",
+    "Robust.Server/GameStates/PvsChunk.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsChunkFailureRetentionTests.cs",
+    # Local contact-transform memoization and empty worker-local PVS list storage.
+    # No states are cached, and no wire/visibility/ACK, loader or trust rules change.
+    "Robust.Server/GameStates/PvsComponentChangePool.cs",
+    "Robust.Server/GameStates/PvsSystem.Pooling.cs",
+    "Robust.Shared.IntegrationTests/Physics/CrossBroadphaseContactCacheTests.cs",
+    "Robust.Shared.IntegrationTests/Physics/MovingGridSleepTests.cs",
+    "Robust.Benchmarks/Networking/PvsComponentPoolBenchmark.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsStatePreparationProfileTests.cs",
+    # Native single-entity incremental staging; no client API dependency or trust changes.
+    "Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalEntity.cs",
+    "Robust.Shared/EntitySerialization/EntitySerializer.Runtime.cs",
+    "Robust.Shared.IntegrationTests/Serialization/IncrementalEntityLoadTests.cs",
+    # Deferred ECS allocations become network-visible only after initialization.
+    # Server scheduling and regression tests only; no wire, client or loader changes.
+    "Robust.Server/GameStates/PvsSystem.Dirty.cs",
+    "Robust.Shared.IntegrationTests/GameState/DeferredInitializationNetworkingTests.cs",
     "Robust.Client/Audio/AudioSystem.cs",
     "Robust.Client/Audio/AudioSystem.Limits.cs",
     "Robust.Server/BaseServer.Memory.cs",

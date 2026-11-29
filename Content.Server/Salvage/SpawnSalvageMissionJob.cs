@@ -172,7 +172,8 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
         destComp.BeaconsOnly = true;
         destComp.RequireCoordinateDisk = true;
         destComp.IgnoreCrossMapDriveRange = CoordinatesDisk.HasValue;
-        destComp.Enabled = true;
+        // The destination is published only after objectives and loot are fully generated.
+        destComp.Enabled = false;
         var missionName = _entManager.System<SharedSalvageSystem>().GetFTLName(
             _prototypeManager.Index<LocalizedDatasetPrototype>("NamesBorer"), _missionParams.Seed);
         _metaData.SetEntityName(
@@ -315,27 +316,6 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
         Vector2 coords = dungeonBox.Center - dungeonProjection - dungeonOffset - shuttleProjection - shuttleBox.Center; // Coordinates to spawn the ship at to center it with the dungeon's bounding boxes
         coords = coords.Rounded(); // Ensure grid is aligned to map coords
 
-        // Frontier: delay ship FTL
-        if (!CoordinatesDisk.HasValue)
-        {
-            // Generation yields; recheck that the departure is still possible.
-            if (shuttleUid is not { Valid: true } ship ||
-                !_entManager.TryGetComponent<ShuttleComponent>(ship, out var shuttle) ||
-                _entManager.HasComponent<ForceAnchorComponent>(ship) ||
-                _entManager.HasComponent<FTLComponent>(ship) ||
-                _salvage.IsExpeditionShuttleDocked(ship))
-                throw new InvalidOperationException("Expedition shuttle is unavailable, anchored or docked.");
-
-            MassAdjustFTLExpedStartup(ship, out var massStartupTime);
-            if (_entManager.HasComponent<Content.Server._DeepLagoon.Voyages.SectorExpeditionShipComponent>(ship))
-                _entManager.EventBus.RaiseLocalEvent(ship, new Content.Server._DeepLagoon.Voyages.SectorPlanetGeneratedEvent(ship, mapUid, _missionParams.Index));
-            var landing = new EntityCoordinates(mapUid, coords);
-            var sectorLanding = _entManager.HasComponent<Content.Server._DeepLagoon.Voyages.SectorExpeditionShipComponent>(ship);
-            if (sectorLanding) landing = _entManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().PrepareSectorLanding(ship, mapUid, coords);
-            _shuttle.FTLToCoordinates(ship, shuttle, landing, 0f, massStartupTime, HyperSpaceTime, safeExpeditionReturn: sectorLanding);
-            _entManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().ConfigurePlanetFlight(ship);
-        }
-
         List<Vector2i> reservedTiles = new();
 
         // Frontier: no need for intersecting tiles, we offset the map
@@ -382,6 +362,34 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
             await SpawnDungeonLoot(dungeon, missionBiome, lootProto, mapUid, grid, random, reservedTiles);
         }
 
+        // All expedition entry points share this job. Reduce the completed native loot batch,
+        // including filled crates, before any crew can travel to the destination.
+        foreach (var _ in _entManager.System<Content.Server._DeepLagoon.Salvage.ExpeditionRtgSupplySystem>()
+                     .ApplyGeneratedSupply(mapUid, new Random(unchecked(_missionParams.Seed ^ 0x525447))))
+            await SuspendIfOutOfTime();
+
+        destComp.Enabled = true;
+        _entManager.Dirty(mapUid, destComp);
+        // Generation yields; recheck the departure and only now announce/launch the ready surface.
+        if (!CoordinatesDisk.HasValue)
+        {
+            if (shuttleUid is not { Valid: true } ship ||
+                !_entManager.TryGetComponent<ShuttleComponent>(ship, out var shuttle) ||
+                _entManager.HasComponent<ForceAnchorComponent>(ship) ||
+                _entManager.HasComponent<FTLComponent>(ship) ||
+                _salvage.IsExpeditionShuttleDocked(ship))
+                throw new InvalidOperationException("Expedition shuttle is unavailable, anchored or docked.");
+
+            MassAdjustFTLExpedStartup(ship, out var massStartupTime);
+            if (_entManager.HasComponent<Content.Server._DeepLagoon.Voyages.SectorExpeditionShipComponent>(ship))
+                _entManager.EventBus.RaiseLocalEvent(ship, new Content.Server._DeepLagoon.Voyages.SectorPlanetGeneratedEvent(ship, mapUid, _missionParams.Index));
+            var landing = new EntityCoordinates(mapUid, coords);
+            var sectorLanding = _entManager.HasComponent<Content.Server._DeepLagoon.Voyages.SectorExpeditionShipComponent>(ship);
+            if (sectorLanding) landing = _entManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().PrepareSectorLanding(ship, mapUid, coords);
+            _shuttle.FTLToCoordinates(ship, shuttle, landing, 0f, massStartupTime, HyperSpaceTime, safeExpeditionReturn: sectorLanding);
+            _entManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().ConfigurePlanetFlight(ship);
+        }
+
         if (CoordinatesDisk is { } dispatchDisk)
         {
             // Publish the destination only after the map is ready to receive the crew.
@@ -394,8 +402,9 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
                 coordinates.Destination = mapUid;
                 _entManager.Dirty(dispatchDisk, coordinates);
             }
-            _entManager.System<ShuttleConsoleSystem>().RefreshShuttleConsoles();
         }
+
+        _entManager.System<ShuttleConsoleSystem>().RefreshShuttleConsoles();
 
         return true;
     }

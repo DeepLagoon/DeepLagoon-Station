@@ -103,17 +103,20 @@ public sealed partial class CrashRecoverySystem
             var verified = incident with { Assets = known.Values.Select(a =>
                 a.Location == RecoveryLocation.Persistent || Persisted(a.Identity)
                     ? a with { Location = RecoveryLocation.Persistent } : a).ToArray() };
+            var refunds = BuildRefundIndex(verified);
+            var header = new RecoveryIncident(verified.Run, [], []);
             foreach (var group in verified.Assets.Where(a => a.Location == RecoveryLocation.Carried)
                          .GroupBy(a => (a.User, a.Profile)))
             {
-                var bundle = new Bundle(verified, group.Key.User, group.Key.Profile, group.ToArray());
+                var bundle = new Bundle(header, group.Key.User, group.Key.Profile, group.ToArray())
+                { Refunds = refunds.GetValueOrDefault(group.Key, []) };
                 _restore.Enqueue(bundle);
                 _bundles.Add(bundle);
             }
-            foreach (var group in incident.Purchases.Where(p => CrashRecoveryOperations.Refundable(p, verified.Assets)).GroupBy(p => (p.User, p.Profile)))
+            foreach (var group in refunds)
                 if (!_bundles.Any(b => b.Incident.Run.Identity == incident.Run.Identity && b.User == group.Key.User && b.Profile == group.Key.Profile))
                 {
-                    var bundle = new Bundle(verified, group.Key.User, group.Key.Profile, []);
+                    var bundle = new Bundle(header, group.Key.User, group.Key.Profile, []) { Refunds = group.Value };
                     _restore.Enqueue(bundle);
                     _bundles.Add(bundle);
                 }
@@ -173,8 +176,7 @@ public sealed partial class CrashRecoverySystem
             }
             bundle.Prepared = true;
             bundle.AssetIds = bundle.Assets.Select(a => a.Identity).ToArray();
-            bundle.Refunds = bundle.Incident.Purchases.Where(p => p.User == bundle.User && p.Profile == bundle.Profile
-                && CrashRecoveryOperations.Refundable(p, bundle.Incident.Assets)).Select(p => p.Identity).ToArray();
+            ReleasePreparedPayload(bundle);
         }
         catch (Exception e)
         {
@@ -184,6 +186,7 @@ public sealed partial class CrashRecoverySystem
             finally { _suppressDeletion = false; }
             bundle.Entities.Clear();
             Log.Error($"Recovery bundle quarantined; incident={bundle.Incident.Run.Identity} profile={bundle.Profile}: {e}");
+            ReleaseFinishedPayload(bundle);
         }
     }
 
@@ -390,5 +393,6 @@ public sealed partial class CrashRecoverySystem
         }
         _deliveries.Dequeue();
         bundle.Failed = true; // completed, cannot queue the same incident again in this process
+        ReleaseFinishedPayload(bundle);
     }
 }

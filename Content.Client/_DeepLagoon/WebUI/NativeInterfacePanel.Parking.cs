@@ -72,10 +72,26 @@ public sealed partial class NativeInterfacePanel
                         Text(_body, waiting ? "Бесплатный возврат пока недоступен."
                             : freeReturn ? "Возврат бесплатный" : "Выкуп: " + place.String("price") + " кр.");
                     if (place.Bool("paid")) Text(_body, "Оплата уже учтена. Повторного списания не будет.");
-                    var label = place.Bool("paid") ? "Получить оплаченный шаттл…" : freeReturn ? "Вернуть бесплатно…" : "Выкупить…";
-                    var question = place.Bool("paid") ? "Завершить оплаченный выкуп?"
-                        : freeReturn ? "Вернуть шаттл бесплатно?" : "Выкупить за " + place.String("price") + " кр.?";
-                    ConfirmParking(label, question, () => Act("redeem", Fields()), usable && !data.Bool("hasShip") && !waiting && _parkingDock.Length > 0);
+                    var enabled = usable && !data.Bool("hasShip") && !waiting && _parkingDock.Length > 0;
+                    if (freeReturn || place.Bool("recovering"))
+                    {
+                        Text(_body, place.Bool("preserveUpgrades") ? "С сохранением улучшений и щита" : "Со сбросом улучшений машин и щита");
+                        var label = place.Bool("paid") ? "Получить оплаченный шаттл…" : freeReturn ? "Вернуть бесплатно…" : "Завершить выкуп…";
+                        var question = place.Bool("paid") ? "Завершить оплаченный выкуп?"
+                            : freeReturn ? "Вернуть шаттл бесплатно со сбросом улучшений и щита?" : "Выкупить за " + place.String("price") + " кр.?";
+                        ConfirmParking(label, question, () => Act("redeem", Fields().Bool("preserveUpgrades", place.Bool("preserveUpgrades"))), enabled);
+                    }
+                    else
+                    {
+                        ConfirmParking("Обычный выкуп · " + place.String("price") + " кр.",
+                            "Выкупить за " + place.String("price") + " кр.? Улучшения машин и щит вернутся к исходному уровню.",
+                            () => Act("redeem", Fields().Bool("preserveUpgrades", false)), enabled);
+                        if (place.Bool("upgradesAvailable"))
+                            ConfirmParking("Полный выкуп · " + place.String("fullPrice") + " кр.",
+                                "Выкупить за " + place.String("fullPrice") + " кр. с сохранением улучшений и щита?",
+                                () => Act("redeem", Fields().Bool("preserveUpgrades", true)), enabled);
+                        else Text(_body, "Старое сохранение: улучшения были сброшены при сохранении.");
+                    }
                 }
             }
         }

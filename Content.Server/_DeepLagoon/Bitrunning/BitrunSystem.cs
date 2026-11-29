@@ -98,6 +98,7 @@ public sealed partial class BitrunSystem : EntitySystem
 
     public override void Update(float frameTime)
     {
+        UpdateRunLoads();
         if (_timing.CurTime < _nextPoll)
             return;
 
@@ -140,78 +141,6 @@ public sealed partial class BitrunSystem : EntitySystem
         if (TryComp<BitrunVirtualEntityComponent>(entity, out var simulated) && simulated.Domain != next &&
             !HasComp<BitrunAvatarComponent>(entity))
             QueueDel(entity);
-    }
-
-    private bool TryLaunch(EntityUid server, BitrunServerComponent machine, BitrunDomainPrototype domain,
-        EntityUid receiver, bool random, Guid session)
-    {
-        if (!CanScheduleRun(server, machine, domain, receiver))
-            return false;
-
-        var map = _maps.CreateMap(out var mapId);
-        _maps.SetAmbientLight(mapId, Color.Black);
-        var retained = false;
-        try
-        {
-            if (!_loader.TryLoadGridTracked(mapId, domain.Map, out var grid))
-                return false;
-
-            var environment = EnsureComp<GridEnvironmentComponent>(grid.Value.Owner);
-            environment.SafeAtmosphere = true;
-            _environment.RefreshGrid(grid.Value.Owner, environment);
-
-            var run = new Run(session, server, receiver, map, mapId, domain, _timing.CurTime, random);
-            run.Spawns.AddRange(FindMapEntities<BitrunAvatarSpawnComponent>(map));
-            run.Goals.AddRange(FindMapEntities<BitrunCacheGoalComponent>(map));
-            run.CacheSpawns.AddRange(FindMapEntities<BitrunCacheSpawnComponent>(map));
-            if (run.Spawns.Count == 0 || run.Goals.Count == 0 || run.CacheSpawns.Count == 0 ||
-                FindMapEntities<BitrunExitComponent>(map).Count == 0)
-            {
-                Log.Error($"Bitrun domain {domain.ID} lacks a spawn, cache, goal or exit marker");
-                return false;
-            }
-
-            (run.AttackerSpawns, run.DefenderSpawns) = FindTeamSpawns(grid.Value, run.Spawns, run.CacheSpawns);
-            if (run.AttackerSpawns.Count == 0 || run.DefenderSpawns.Count == 0)
-            {
-                Log.Error($"Bitrun domain {domain.ID} lacks safe starting positions for both sides");
-                return false;
-            }
-
-            ConfigureObjectives(run);
-            if (domain.Objective == BitrunObjective.Boss && run.Targets.Count == 0)
-            {
-                Log.Error($"Bitrun boss domain {domain.ID} has no megafauna at its boss marker");
-                return false;
-            }
-            if (domain.Objective == BitrunObjective.Cache)
-                SpawnCache(run);
-
-            foreach (var entity in FindMapEntities<MetaDataComponent>(map))
-            {
-                if (entity != map && entity != grid.Value.Owner)
-                    EnsureComp<BitrunVirtualEntityComponent>(entity).Domain = map;
-            }
-
-            _runs.Add(server, run);
-            _domains.Add(map, run);
-            retained = true;
-            _results.Remove(server);
-            _latestRuns[server] = run.Id;
-            _appearance.SetData(server, BitrunMachineVisuals.Active, true);
-            Log.Info($"Bitrun {run.Id} launched {domain.ID} from {server} for R&D {receiver}");
-            return true;
-        }
-        catch (Exception error)
-        {
-            Log.Error($"Could not load bitrun domain {domain.ID}: {error}");
-            return false;
-        }
-        finally
-        {
-            if (!retained && !TerminatingOrDeleted(map))
-                _maps.DeleteMap(mapId);
-        }
     }
 
     private List<EntityUid> FindMapEntities<T>(EntityUid map) where T : IComponent
@@ -305,7 +234,7 @@ public sealed partial class BitrunSystem : EntitySystem
 
         _domains.Remove(run.Map);
         if (!TerminatingOrDeleted(run.Map))
-            _maps.DeleteMap(run.MapId);
+            EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(run.Map);
 
         if (!TerminatingOrDeleted(run.Server))
             _appearance.SetData(run.Server, BitrunMachineVisuals.Active, false);
@@ -366,8 +295,8 @@ public sealed partial class BitrunSystem : EntitySystem
         public readonly EntityUid Map = map;
         public readonly MapId MapId = mapId;
         public readonly BitrunDomainPrototype Domain = domain;
-        public readonly TimeSpan Started = started;
-        public readonly TimeSpan EndsAt = started + RunDuration;
+        public TimeSpan Started = started;
+        public TimeSpan EndsAt = started + RunDuration;
         public readonly bool Random = random;
         public readonly Dictionary<NetUserId, Participant> Roster = new();
         public readonly HashSet<EntityUid> Avatars = new();

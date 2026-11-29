@@ -1,0 +1,106 @@
+- type: entity
+  id: DLPersonalStorageBox
+  parent: BaseStructureDynamic
+  name: personal storage access box
+  description: Opens your private storage from any access box. Contents survive a server crash and are cleared at the normal end of the round. Purchased extra slots are permanent.
+  components:
+  - type: Sprite
+    noRot: true
+    sprite: /Textures/_NF/Structures/Storage/magnetbox.rsi
+    layers:
+    - state: constructionbox
+    - state: constructionbox-top
+    - state: controller
+    - state: controller-on
+      shader: unshaded
+  - type: PersonalStorageTerminal
+  - type: ActivatableUI
+    key: enum.PersonalStorageUiKey.Key
+  - type: UserInterface
+    interfaces:
+      enum.PersonalStorageUiKey.Key:
+        type: PersonalStorageTerminalBoundUserInterface
+  - type: InteractionOutline
+  - type: StaticPrice
+    price: 100000
+  - type: Damageable
+    damageContainer: StructuralInorganic
+    damageModifierSet: Wood
+  - type: Destructible
+    thresholds:
+    - trigger: !type:DamageTrigger
+        damage: 300
+      behaviors:
+      - !type:DoActsBehavior
+        acts: [Destruction]
+  - type: Fixtures
+    fixtures:
+      fix1:
+        shape: !type:PhysShapeCircle
+          radius: 0.4
+        density: 20
+        mask: [SmallMobMask]
+        layer: [MachineLayer]
+
+- type: entity
+  id: DLPersonalStorageTransporter
+  parent: BaseItem
+  name: personal storage transporter
+  description: Use on a nearby unanchored object to place its complete contents in your private storage. Occupied mechs and living creatures cannot be stored.
+  components:
+  - type: Sprite
+    sprite: /Textures/Objects/Devices/hand_teleporter.rsi
+    state: icon
+  - type: PersonalStorageTransporter
+  - type: StaticPrice
+    price: 0
+
+- type: entity
+  id: DLPersonalStoragePurchaseBundle
+  parent: CrateGenericSteel
+  name: personal storage kit
+  description: A personal storage access box and its hand transporter.
+  components:
+  - type: PersonalStoragePurchaseBundle
+  - type: StaticPrice
+    price: 0
+  - type: StorageFill
+    contents:
+    - id: DLPersonalStorageBox
+    - id: DLPersonalStorageTransporter
+
+- type: entity
+  id: DLPersonalStorageCrashVoucher
+  parent: BaseItem
+  name: replacement storage kit voucher
+  description: A personal, single-use replacement for a storage kit lost in the server crash. Use on a cargo order or market console. Valid only in this round.
+  components:
+  - type: Sprite
+    sprite: Objects/Misc/bureaucracy.rsi
+    state: paper
+  - type: PersonalStorageVoucher
+  - type: StaticPrice
+    price: 0
+
+- type: cargoProduct
+  id: CargoPersonalStorageKit
+  icon:
+    sprite: /Textures/_NF/Structures/Storage/magnetbox.rsi
+    state: constructionbox
+  product: DLPersonalStoragePurchaseBundle
+  cost: 100000
+  category: cargoproduct-category-name-materials
+  group: market
+
+- type: entity
+  parent: BaseItem
+  id: DLRecoveryShipVoucher
+  name: crash ship model voucher
+  description: Redeem once at a shipyard console for the original ship model. This compensation bypasses purchase limits.
+  components:
+  - type: RecoveryShipVoucher
+  - type: Sprite
+    sprite: Objects/Misc/bureaucracy.rsi
+    state: paper
+  - type: StaticPrice
+    price: 0

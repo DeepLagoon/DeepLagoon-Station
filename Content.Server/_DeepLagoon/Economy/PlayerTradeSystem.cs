@@ -46,6 +46,7 @@ namespace Content.Server._DeepLagoon.Economy;
 /// <summary>Existing market terminals provide durable escrow, private buy orders and full-state delivery.</summary>
 public sealed partial class PlayerTradeSystem : EntitySystem
 {
+    [Dependency] private Content.Server._DeepLagoon.Exchange.ExchangeSystem _exchange = default!;
     [Dependency] private SectorEconomySystem _economy = default!;
     [Dependency] private IServerDbManager _db = default!;
     [Dependency] private IServerPreferencesManager _prefs = default!;
@@ -62,7 +63,10 @@ public sealed partial class PlayerTradeSystem : EntitySystem
     [Dependency] private MapLoaderSystem _loader = default!;
     [Dependency] private SharedSolutionContainerSystem _solutions = default!;
     [Dependency] private PowerCellSystem _cells = default!;
-    private sealed record Access(Guid Token, EntityUid Console, int Slot, int Profile, TimeSpan Until, Dictionary<Guid, Guid> Owners);
+    private sealed record Access(Guid Token, EntityUid Console, int Slot, int Profile, TimeSpan Until, Dictionary<Guid, Guid> Owners)
+    {
+        public Content.Server._DeepLagoon.Exchange.ExchangeWalletBinding? Wallet { get; init; }
+    }
     private readonly Dictionary<NetUserId, Access> _access = new();
     private readonly HashSet<NetUserId> _reading = new();
     private readonly Dictionary<NetUserId, TimeSpan> _requests = new();
@@ -124,10 +128,11 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         try
         {
             if (!_bank.TryGetCharacter(session, out _, out _, out var slot)) return;
-            if (request.Action == TradeAction.Refresh) { await Board(session, console, slot, request.Search, request.Page, request.Filter, request.Sort, request.Category, request.Group, request.SellerPage, commentOffer: request.Offer); return; }
+            if (!TradeCurrency.Valid(request.Currency)) throw new InvalidOperationException("invalid_currency");
+            if (request.Action == TradeAction.Refresh) { await Board(session, console, slot, request.Search, request.Page, request.Filter, request.Sort, request.Category, request.Group, request.SellerPage, commentOffer: request.Offer, currency: request.Currency); return; }
             if (_work.Count >= 64) { Status(session, console, "busy"); return; }
             if (!_access.TryGetValue(session.UserId, out var access) || access.Token != request.Token || access.Console != console ||
-                access.Slot != slot || access.Until < _timing.RealTime) { await Board(session, console, slot, request.Search, request.Page, request.Filter, request.Sort, request.Category); return; }
+                access.Slot != slot || access.Until < _timing.RealTime) { await Board(session, console, slot, request.Search, request.Page, request.Filter, request.Sort, request.Category, currency: request.Currency); return; }
             if (request.Action == TradeAction.Comment)
             {
                 if (request.Description.Length is < 1 or > 500) throw new InvalidOperationException("invalid_comment");
@@ -137,18 +142,18 @@ public sealed partial class PlayerTradeSystem : EntitySystem
                 await _db.AddTradeCommentAsync(_tradeCycle, request.Offer, session.UserId.UserId, author,
                     TradeText.Plain(request.Description), SectorEconomySystem.UtcNow);
                 await Board(session, console, slot, request.Search, request.Page, request.Filter, request.Sort, request.Category,
-                    request.Group, request.SellerPage, commentOffer: request.Offer);
+                    request.Group, request.SellerPage, commentOffer: request.Offer, currency: request.Currency);
                 return;
             }
             if (request.Action == TradeAction.QuoteBasket)
             {
                 var plan = await _db.QuoteTradeBasketAsync(new(session.UserId.UserId, access.Profile, _tradeCycle,
                     request.Lines.Select(l => new BasketSelection(l.Offer, l.Units)).ToArray(), request.Prototype, request.Quantity,
-                    _prototypes.TryIndex<EntityPrototype>(request.Prototype, out var requestedType) && requestedType.Name.Contains(request.Search, StringComparison.OrdinalIgnoreCase) ? "" : request.Search), SectorEconomySystem.UtcNow);
+                    _prototypes.TryIndex<EntityPrototype>(request.Prototype, out var requestedType) && requestedType.Name.Contains(request.Search, StringComparison.OrdinalIgnoreCase) ? "" : request.Search) { Currency = request.Currency }, SectorEconomySystem.UtcNow);
                 if (!_tradeReady || plan.Cycle != _tradeCycle) throw new InvalidOperationException("round_closed");
                 _basketQuotes[session.UserId] = plan;
                 await Board(session, console, slot, request.Search, request.Page, request.Filter, request.Sort, request.Category, request.Group, request.SellerPage,
-                    new(plan.Id, plan.Rows.Sum(r => r.Price), plan.Rows.Select(r => new TradeQuoteLineView(r.Offer, r.Prototype, r.Name, r.Character, r.Units, r.Price)).ToArray()));
+                    new(plan.Id, plan.Rows.Sum(r => r.Price), plan.Rows.Select(r => new TradeQuoteLineView(r.Offer, r.Prototype, r.Name, r.Character, r.Units, r.Price)).ToArray()) { Currency = plan.Currency }, currency: request.Currency);
                 return;
             }
             if (!_bank.BeginExchangePayment(session.UserId)) { Status(session, console, "busy"); return; }
@@ -185,7 +190,8 @@ public sealed partial class PlayerTradeSystem : EntitySystem
                         if (!_bank.BeginExchangePayment(seller)) throw new InvalidOperationException("busy");
                         work.BasketLocks.Add(seller);
                     }
-                    var purchase = new BasketPurchase(operation, quoted);
+                    var purchase = new BasketPurchase(operation, quoted) { WalletAddress = MarketWallet(session, access.Profile, quoted.Currency, expected: access.Wallet)?.Address,
+                        WalletVersion = MarketWallet(session, access.Profile, quoted.Currency, expected: access.Wallet)?.Version };
                     var basketWork = work;
                     work.Apply = async () =>
                     {
@@ -201,7 +207,9 @@ public sealed partial class PlayerTradeSystem : EntitySystem
                     if (!_prototypes.TryIndex<EntityPrototype>(prototype, out var proto) || proto.Abstract) throw new InvalidOperationException("invalid_item");
                     var create = new TradeCreate(operation, session.UserId.UserId, access.Profile, request.Action == TradeAction.BuyOrder,
                         prototype, item?.Name ?? proto.Name, request.Description, request.Action == TradeAction.Sell ? 1 : request.Quantity,
-                        request.Price, new(request.Condition, request.Charge, request.StackUnits), item, removal) { Cycle = _tradeCycle };
+                        request.Price, new(request.Condition, request.Charge, request.StackUnits), item, removal) { Cycle = _tradeCycle, Currency = request.Currency == TradeCurrency.Spessos ? null : request.Currency,
+                        WalletAddress = MarketWallet(session, access.Profile, request.Currency, expected: access.Wallet)?.Address,
+                        WalletVersion = MarketWallet(session, access.Profile, request.Currency, expected: access.Wallet)?.Version };
                     work.Apply = async () => { await _db.CreateTradeOfferAsync(create, SectorEconomySystem.UtcNow); };
                     break;
                 case TradeAction.Deal:
@@ -210,7 +218,9 @@ public sealed partial class PlayerTradeSystem : EntitySystem
                     var ownerUser = new NetUserId(ownerId);
                     if (!_bank.BeginExchangePayment(ownerUser)) throw new InvalidOperationException("busy");
                     work.Counterparty = ownerUser;
-                    var deal = new TradeDeal(operation, session.UserId.UserId, access.Profile, request.Offer, item, removal);
+                    var deal = new TradeDeal(operation, session.UserId.UserId, access.Profile, request.Offer, item, removal) { ExpectedPrice = request.Price, ExpectedUnits = request.StackUnits, Currency = request.Currency == TradeCurrency.Spessos ? null : request.Currency,
+                        WalletAddress = MarketWallet(session, access.Profile, request.Currency, expected: access.Wallet)?.Address,
+                        WalletVersion = MarketWallet(session, access.Profile, request.Currency, expected: access.Wallet)?.Version };
                     var tradeWork = work;
                     work.Apply = async () =>
                     {
@@ -219,7 +229,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
                         if (item == null && result.Delivery is { } delivery) tradeWork.PurchasedDeliveries = [delivery];
                         tradeWork.PostCommit = () =>
                         {
-                            if (result.Applied) EntityManager.System<Content.Server._DeepLagoon.Exchange.ExchangeSystem>()
+                            if (result.Applied && result.Currency == TradeCurrency.Spessos) EntityManager.System<Content.Server._DeepLagoon.Exchange.ExchangeSystem>()
                                 .ObservePlayerTrade(result.TradedPrototype, result.Price, result.Materials);
                         };
                     };
@@ -266,7 +276,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
     }
 
     private async Task Board(ICommonSession session, EntityUid console, int slot, string search, int page,
-        TradeFilter filter = TradeFilter.All, TradeSort sort = TradeSort.Newest, string category = "", string group = "", int sellerPage = 0, TradeQuoteView? quote = null, bool purchased = false, Guid commentOffer = default)
+        TradeFilter filter = TradeFilter.All, TradeSort sort = TradeSort.Newest, string category = "", string group = "", int sellerPage = 0, TradeQuoteView? quote = null, bool purchased = false, Guid commentOffer = default, string currency = TradeCurrency.Spessos)
     {
         var generation = _tradeGeneration;
         var account = await _db.ReadEconomyAccountAsync(session.UserId.UserId, slot);
@@ -274,22 +284,22 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         if (generation != _tradeGeneration || !_tradeReady) return;
         if (!CanUse(session, console) || !_bank.IsCharacter(session, slot)) return;
         search = search.Length > 100 ? search[..100] : search;
-        var offers = SelectOffers(board.Offers, session.UserId.UserId, account.Profile, search, filter, sort, category);
-        var groups = offers.GroupBy(o => TradeCatalogue.GroupKey(o.Prototype, o.BuyOrder)).Select(g =>
+        var offers = SelectOffers(board.Offers.Where(o => o.Currency == currency), session.UserId.UserId, account.Profile, search, filter, sort, category);
+        var groups = offers.GroupBy(o => MarketGroup(o)).Select(g =>
         {
             var first = g.First();
             var prototype = TradeCatalogue.Commodity(first.Prototype) ?? first.Prototype;
             var material = TradeCatalogue.Commodity(prototype) != null;
             var cheapest = g.OrderBy(o => (decimal)o.Price / (material ? o.Criteria.StackUnits : 1)).ThenBy(o => o.Created).First();
             return new TradeGroupView(g.Key, prototype, _prototypes.TryIndex<EntityPrototype>(prototype, out var type) ? type.Name : first.ItemName,
-                first.BuyOrder, cheapest.Price, material ? cheapest.Criteria.StackUnits : 1);
+                first.BuyOrder, cheapest.Price, material ? cheapest.Criteria.StackUnits : 1) { Currency = first.Currency };
         }).ToArray();
         if (sort != TradeSort.Newest) groups = (sort == TradeSort.Cheapest ? groups.OrderBy(g => (decimal)g.Price / g.PriceUnits) : groups.OrderByDescending(g => (decimal)g.Price / g.PriceUnits)).ToArray();
         var pages = Math.Max(1, ((filter == TradeFilter.Mine ? offers.Length : groups.Length) + 19) / 20);
         page = Math.Clamp(page, 0, pages - 1);
         var pageGroups = filter == TradeFilter.Mine ? [] : groups.Skip(page * 20).Take(20).ToArray();
         if (!pageGroups.Any(g => g.Key == group)) group = pageGroups.FirstOrDefault()?.Key ?? "";
-        var selectedOffers = filter == TradeFilter.Mine ? offers : offers.Where(o => TradeCatalogue.GroupKey(o.Prototype, o.BuyOrder) == group)
+        var selectedOffers = filter == TradeFilter.Mine ? offers : offers.Where(o => MarketGroup(o) == group)
             .OrderBy(o => (decimal)o.Price / (TradeCatalogue.Commodity(o.Prototype) != null ? o.Criteria.StackUnits : 1)).ThenBy(o => o.Created).ThenBy(o => o.Id).ToArray();
         var sellerPages = Math.Max(1, (selectedOffers.Length + 19) / 20);
         sellerPage = Math.Clamp(filter == TradeFilter.Mine ? page : sellerPage, 0, sellerPages - 1);
@@ -308,7 +318,15 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         foreach (var uid in readOnly ? Enumerable.Empty<EntityUid>() : _cargo.TradingPalletItems(console).Take(64))
             try { var view = Describe(uid); Bundle(uid); items.Add(new(GetNetEntity(uid), view.Name, view.Prototype, view.Condition, view.Charge, view.StackUnits) { HasBattery = view.HasBattery }); }
             catch (InvalidOperationException) { }
+        var wallet = MarketWallet(session, account.Profile, currency, false);
+        ExchangeResult? balance = null;
+        if (wallet != null) balance = await _db.ReadExchangeAsync(session.UserId, slot, SectorEconomySystem.UtcNow, walletAddress: wallet.Address);
+        if (generation != _tradeGeneration || !_tradeReady || !CanUse(session, console) || !_bank.IsCharacter(session, slot)) return;
+        if (wallet != MarketWallet(session, account.Profile, currency, false)) { wallet = null; balance = null; }
+        access = access with { Wallet = wallet };
+        _access[session.UserId] = access;
         RaiseNetworkEvent(new TradeSnapshot { Console = GetNetEntity(console), Token = access.Token, Enabled = true, Bank = board.Bank,
+            WalletAddress = balance?.Address ?? "", Crypto = balance?.Wallet ?? new(),
             Page = page, Pages = pages, Total = offers.Length, Status = "ready", Items = items.ToArray(),
             ReadOnly = readOnly, CanComment = author.Length > 0, CommentAuthor = author, CommentOffer = commentOffer,
             Comments = comments.Select(c => new TradeCommentView(c.Author, c.Text, c.Time)).ToArray(),
@@ -316,7 +334,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
             Offers = visible.Select(o => new TradeOfferView(o.Id, o.User == session.UserId.UserId,
                 o.BuyOrder, o.Character, _prototypes.TryIndex<EntityPrototype>(o.Prototype, out var type) && type.Name != o.ItemName
                     ? o.ItemName + " (" + type.Name + ")" : o.ItemName, o.Description, o.Price, o.Remaining, o.Criteria.MinimumCondition,
-                o.Criteria.MinimumCharge, o.Criteria.StackUnits, o.Expires) { Prototype = o.Prototype, Category = Category(o.Prototype), HasBattery = o.HasBattery,
+                o.Criteria.MinimumCharge, o.Criteria.StackUnits, o.Expires) { Prototype = o.Prototype, Category = Category(o.Prototype), HasBattery = o.HasBattery, Currency = o.Currency,
                     Splittable = o.Splittable, OriginalPrice = o.OriginalPrice, OriginalUnits = o.OriginalUnits }).ToArray(),
             Deliveries = readOnly ? [] : board.Deliveries.Take(100).Select(d => new TradeDeliveryView(d.Id, d.Name) { Prototype = d.Prototype }).ToArray() }, session);
     }
@@ -332,8 +350,8 @@ public sealed partial class PlayerTradeSystem : EntitySystem
             (filter != TradeFilter.Mine || o.User == user) && (filter != TradeFilter.Sale || !o.BuyOrder) && (filter != TradeFilter.Buy || o.BuyOrder));
         return (sort switch
         {
-            TradeSort.Cheapest => query.OrderBy(o => o.Price).ThenByDescending(o => o.Created),
-            TradeSort.MostExpensive => query.OrderByDescending(o => o.Price).ThenByDescending(o => o.Created),
+            TradeSort.Cheapest => query.OrderBy(o => o.Currency).ThenBy(o => o.Price).ThenByDescending(o => o.Created),
+            TradeSort.MostExpensive => query.OrderBy(o => o.Currency).ThenByDescending(o => o.Price).ThenByDescending(o => o.Created),
             _ => query.OrderByDescending(o => o.Created),
         }).ThenBy(o => o.Id).ToArray();
     }
@@ -382,7 +400,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
             }
             if (!_work.ContainsKey(work.Session.UserId) && CanUse(work.Session, work.Access.Console)) await Board(work.Session, work.Access.Console, work.Access.Slot,
                 work.Query.Search, work.Query.Page, work.Query.Filter, work.Query.Sort, work.Query.Category, work.Query.Group, work.Query.SellerPage,
-                purchased: !work.Automatic && work.Query.Action == TradeAction.PurchaseBasket);
+                purchased: !work.Automatic && work.Query.Action == TradeAction.PurchaseBasket, currency: work.Query.Currency);
         }
         catch (Exception e) when (work.Automatic && !work.Committed && e is InvalidOperationException &&
                                   e.Message is "telepad_busy" or "telepad_unavailable" or "recovery_unavailable" or "delivery_busy")
@@ -405,7 +423,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         "invalid_item" or "invalid_offer" or "invalid_order" or "offer_limit" or "offer_missing" or "offer_closed" or
         "own_offer" or "self_trade" or "item_mismatch" or "supply_item" or "insufficient_spessos" or "character_missing" or
         "delivery_missing" or "delivery_busy" or "recovery_unavailable" or "invalid_snapshot" or "busy" or "not_owner" or "round_closed" or
-        "invalid_basket" or "basket_changed" or "basket_stock" or "basket_limit" or "quote_expired" or "telepad_unavailable" or "telepad_busy" or "comment_id" or "comment_rate" or "invalid_comment";
+        "invalid_currency" or "mixed_currency" or "wallet_locked" or "wallet_missing" or "insufficient_crypto" or "invalid_basket" or "basket_changed" or "basket_stock" or "basket_limit" or "quote_expired" or "telepad_unavailable" or "telepad_busy" or "comment_id" or "comment_rate" or "invalid_comment";
     private void Finish(Work work)
     {
         ReleaseDeliveryPad(work, false);

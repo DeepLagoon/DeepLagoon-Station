@@ -18,6 +18,7 @@ public sealed class TradeRequest : EntityEventArgs
     public NetEntity? Item;
     public string Prototype = "", Description = "", Search = "";
     public int Quantity = 1, Condition = 100, Charge, StackUnits = 1, Page;
+    public string Currency = TradeCurrency.Spessos;
     public long Price;
     public TradeFilter Filter;
     public TradeSort Sort;
@@ -34,6 +35,7 @@ public sealed record TradeOfferView(Guid Id, bool Mine, bool BuyOrder, string Ch
 {
     public string Prototype { get; init; } = "";
     public string Category { get; init; } = "other";
+    public string Currency { get; init; } = TradeCurrency.Spessos;
     public bool? HasBattery { get; init; }
     public bool Splittable { get; init; }
     public long OriginalPrice { get; init; }
@@ -42,11 +44,17 @@ public sealed record TradeOfferView(Guid Id, bool Mine, bool BuyOrder, string Ch
 [Serializable, NetSerializable]
 public sealed record TradeBasketSelection(Guid Offer, int Units);
 [Serializable, NetSerializable]
-public sealed record TradeGroupView(string Key, string Prototype, string Name, bool BuyOrder, long Price, int PriceUnits);
+public sealed record TradeGroupView(string Key, string Prototype, string Name, bool BuyOrder, long Price, int PriceUnits)
+{
+    public string Currency { get; init; } = TradeCurrency.Spessos;
+}
 [Serializable, NetSerializable]
 public sealed record TradeQuoteLineView(Guid Offer, string Prototype, string Name, string Character, int Units, long Price);
 [Serializable, NetSerializable]
-public sealed record TradeQuoteView(Guid Id, long Total, TradeQuoteLineView[] Lines);
+public sealed record TradeQuoteView(Guid Id, long Total, TradeQuoteLineView[] Lines)
+{
+    public string Currency { get; init; } = TradeCurrency.Spessos;
+}
 [Serializable, NetSerializable]
 public sealed record TradeItemView(NetEntity Entity, string Name, string Prototype, int Condition, int Charge, int StackUnits)
 {
@@ -70,6 +78,8 @@ public sealed class TradeSnapshot : EntityEventArgs
     public bool Enabled;
     public string Status = "";
     public long Bank;
+    public string WalletAddress = "";
+    public Dictionary<string, long> Crypto = new();
     public int Page, Pages;
     public int Total;
     public TradeOfferView[] Offers = [];

@@ -233,6 +233,7 @@
     state: panel
     drawdepth: WallMountedItems
   - type: InteractionOutline
+  - type: WallMount
   - type: Clickable
   - type: Fixtures
     fixtures:

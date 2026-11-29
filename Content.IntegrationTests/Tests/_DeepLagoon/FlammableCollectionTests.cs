@@ -43,23 +43,28 @@ public sealed class FlammableCollectionTests
     public async Task FireDamageCanSpawnAnotherFlammableDuringUpdate()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = false });
+        EntityUid map = default, other = default;
         await pair.Server.WaitAssertion(() =>
         {
             var entities = pair.Server.EntMan;
-            var map = entities.System<SharedMapSystem>().CreateMap(out var mapId);
+            map = entities.System<SharedMapSystem>().CreateMap(out var mapId);
             var atmos = entities.System<AtmosphereSystem>();
             var moles = new float[Atmospherics.AdjustedNumberOfGases];
             moles[(int) Gas.Oxygen] = 100;
             atmos.SetMapAtmosphere(map, false, new GasMixture(moles, Atmospherics.T20C));
             var fuel = entities.SpawnEntity("FlammableCollectionFuel", new MapCoordinates(0, 0, mapId));
-            var other = entities.SpawnEntity("FlammableCollectionProduct", new MapCoordinates(2, 0, mapId));
+            other = entities.SpawnEntity("FlammableCollectionProduct", new MapCoordinates(2, 0, mapId));
             var fire = entities.System<FlammableSystem>();
             var component = entities.GetComponent<FlammableComponent>(fuel);
             fire.SetFireStacks(fuel, 1, component, ignite: true);
             component.NextUpdate = TimeSpan.Zero;
             entities.GetComponent<FlammableComponent>(other).NextUpdate = TimeSpan.Zero;
             Assert.That(atmos.GetContainingMixture(fuel)?.GetMoles(Gas.Oxygen), Is.GreaterThan(2));
-            Assert.DoesNotThrow(() => fire.Update(0));
+        });
+        await pair.RunTicksSync(pair.Server.Timing.TickRate);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var entities = pair.Server.EntMan;
             var products = 0;
             var query = entities.EntityQueryEnumerator<FlammableComponent, MetaDataComponent>();
             while (query.MoveNext(out _, out _, out var metadata))

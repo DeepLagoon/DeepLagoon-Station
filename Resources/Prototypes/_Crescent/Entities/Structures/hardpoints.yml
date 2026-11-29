@@ -44,6 +44,7 @@
   - type: Hardpoint
     class: Ballistic
     size: Medium
+  - type: RCDDeconstructable
   - type: Fixtures
     fixtures:
       fix1:

@@ -40,6 +40,7 @@ public sealed class MusicAudioSystem : EntitySystem
         public float StartAt = -1f;
         public float StartDelay;
         public float Offset;
+        public TimeSpan PositionAt;
         public float Gain = 0.75f;
 
         public bool PlayRequested;
@@ -84,7 +85,7 @@ public sealed class MusicAudioSystem : EntitySystem
             return state.Offset;
 
         return state.Playing != null && TryComp<AudioComponent>(state.Playing, out var audio)
-            ? (float) ((audio.PauseTime ?? _timing.CurTime) - audio.AudioStart).TotalSeconds
+            ? state.Offset + (float) (_timing.CurTime - state.PositionAt).TotalSeconds
             : state.Offset;
     }
 
@@ -99,6 +100,10 @@ public sealed class MusicAudioSystem : EntitySystem
     {
         var state = Channel(channel);
 
+        foreach (var buffer in state.Pending.Values)
+            buffer.Dispose();
+        state.Pending.Clear();
+        state.PlayRequested = false;
         state.TrackId = trackId;
         state.SourceNetId = sourceNetId;
         state.MaxDistance = float.IsFinite(maxDistance) && maxDistance > 0f
@@ -112,21 +117,21 @@ public sealed class MusicAudioSystem : EntitySystem
 
     public void Begin(string channel, string trackId)
     {
-        var state = Channel(channel);
-
-        if (state.TrackId != null && state.TrackId != trackId)
+        var state = Find(channel);
+        if (state == null || state.TrackId != trackId)
             return;
 
         DiscardPending(state, trackId);
         state.TrackId = trackId;
         state.Pending[trackId] = new MemoryStream();
-        state.Status = MusicPlaybackStatus.Downloading;
+        if (state.Status != MusicPlaybackStatus.Paused)
+            state.Status = MusicPlaybackStatus.Downloading;
     }
 
     public void Append(string channel, string trackId, byte[] data, int length)
     {
-        var state = Channel(channel);
-        if (!state.Pending.TryGetValue(trackId, out var buffer))
+        var state = Find(channel);
+        if (state == null || state.TrackId != trackId || !state.Pending.TryGetValue(trackId, out var buffer))
             return;
 
         buffer.Write(data, 0, length);
@@ -134,9 +139,8 @@ public sealed class MusicAudioSystem : EntitySystem
 
     public bool Complete(string channel, string trackId)
     {
-        var state = Channel(channel);
-
-        if (!state.Pending.Remove(trackId, out var buffer))
+        var state = Find(channel);
+        if (state == null || !state.Pending.Remove(trackId, out var buffer))
             return false;
 
         byte[] bytes;
@@ -146,10 +150,7 @@ public sealed class MusicAudioSystem : EntitySystem
         }
 
         if (state.TrackId != trackId)
-        {
-            state.Status = MusicPlaybackStatus.Stopped;
             return false;
-        }
 
         AudioStream? stream = null;
         try
@@ -225,11 +226,9 @@ public sealed class MusicAudioSystem : EntitySystem
         {
             if (existing.State == AudioState.Paused)
             {
-                _audio.SetState(state.Playing, AudioState.Playing);
-                ApplyGain(state);
-                state.Status = MusicPlaybackStatus.Playing;
-                state.StartAt = -1f;
-                return;
+                // Streamed WAVs have no resource path for the engine's resume timer.
+                _audio.Stop(state.Playing);
+                state.Playing = null;
             }
 
             if (existing.State == AudioState.Playing)
@@ -262,6 +261,7 @@ public sealed class MusicAudioSystem : EntitySystem
 
         var audioParams = AudioParams.Default.WithMaxDistance(state.MaxDistance);
         state.Offset = state.RequestedPosition;
+        state.PositionAt = _timing.CurTime;
         if (state.Offset > 0f)
             audioParams = audioParams.WithPlayOffset(state.Offset);
 
@@ -278,6 +278,7 @@ public sealed class MusicAudioSystem : EntitySystem
         }
 
         state.Playing = played.Value.Entity;
+        state.PositionLocked = false;
         state.StartedFor = state.Stream;
         state.StartAt = -1f;
         ApplyGain(state);
@@ -300,7 +301,8 @@ public sealed class MusicAudioSystem : EntitySystem
         {
             audio.PlaybackPosition = state.RequestedPosition;
             state.Offset = state.RequestedPosition;
-            state.PositionLocked = true;
+            state.PositionAt = _timing.CurTime;
+            state.PositionLocked = audio.State == AudioState.Paused;
             state.Status = audio.State == AudioState.Paused
                 ? MusicPlaybackStatus.Paused
                 : MusicPlaybackStatus.Playing;
@@ -409,6 +411,12 @@ public sealed class MusicAudioSystem : EntitySystem
 
         foreach (var name in idle)
             _channels.Remove(name);
+    }
+
+    public override void Shutdown()
+    {
+        FinishAll();
+        base.Shutdown();
     }
 
     public override void Update(float frameTime)

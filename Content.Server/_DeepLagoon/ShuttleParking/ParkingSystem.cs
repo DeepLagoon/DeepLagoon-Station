@@ -149,6 +149,8 @@ public sealed partial class ParkingSystem : EntitySystem
     private void OnPurchased(ShipyardShuttlePurchaseEvent ev)
     {
         EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>().RegisterOwnedShip(ev.Shuttle, ev.Purchaser);
+        if (TryComp<Content.Server._DeepLagoon.PersonalStorage.RecoveryShipIdentityComponent>(ev.Shuttle, out var compensation)
+            && compensation.InFlight && compensation.SetupComplete) return;
         if (!TryComp<ActorComponent>(ev.Purchaser, out var actor) || !TryComp<VesselComponent>(ev.Shuttle, out var vessel)
             || !_prototypes.TryIndex(vessel.VesselId, out var prototype)) return;
         RegisterPurchasedShip(ev.Shuttle, actor.PlayerSession.UserId.UserId,
@@ -163,6 +165,7 @@ public sealed partial class ParkingSystem : EntitySystem
             if (TryComp<Content.Server._NF.Bank.BankCharacterComponent>(ev.Purchaser, out var character))
                 Comp<ParkingShuttleComponent>(ev.Shuttle).ParkingProfile = character.Profile;
         }
+        EntityManager.System<Content.Server._DeepLagoon.PersonalStorage.CrashShipRecoverySystem>().Register(ev.Shuttle, ev.Purchaser);
     }
     public void RegisterPurchasedShip(EntityUid grid, Guid owner, int price, string vessel, string ownerName)
     {
@@ -267,10 +270,13 @@ public sealed partial class ParkingSystem : EntitySystem
             foreach (var slot in _store.Slots(user))
             {
                 var freeReturn = slot.Phase == "stored" ? slot.Ship?.FreeReturnDeadline(_shift) : null;
-                var price = slot.Ship == null || freeReturn.HasValue ? 0 : ParkingRules.RedemptionPrice(slot.Ship.OriginalPrice);
+                var price = slot.Ship == null || freeReturn.HasValue ? 0
+                    : slot.Phase == "redeeming" ? slot.RedemptionPrice : ParkingRules.RedemptionPrice(slot.Ship.OriginalPrice);
+                var fullPrice = slot.Ship is { UpgradesPreserved: true } ship
+                    ? ParkingRules.RedemptionPrice(ship.OriginalPrice, preserveUpgrades: true) : 0;
                 var wait = freeReturn is { } deadline ? Math.Max(0, (int)Math.Ceiling((deadline - now).TotalSeconds)) : 0;
                 state.Places.Add(new(slot.Id, slot.Category, slot.Ship?.Name ?? "", slot.Ship?.OwnerName ?? "", slot.Ship?.Category ?? -1,
-                    price, slot.Phase == "redeeming", slot.Paid, wait));
+                    price, slot.Phase == "redeeming", slot.Paid, wait, fullPrice, slot.Ship?.UpgradesPreserved ?? false, slot.PreserveUpgrades));
             }
             state.Docks = AvailableDocks(console);
             if (_reviews.TryGetValue(user, out var review) && review.Expires > _timing.RealTime && Exists(review.Grid))
@@ -333,7 +339,7 @@ public sealed partial class ParkingSystem : EntitySystem
                         _store.GrantPurchase(user, purchase);
                     }
                     message = "Место долгосрочного хранения приобретено."; break;
-                case "redeem": await Redeem(context, ev.Slot, ev.Dock); message = "Шаттл выдан. Управление привязано к вашей ID-карте."; break;
+                case "redeem": await Redeem(context, ev.Slot, ev.Dock, ev.PreserveUpgrades); message = "Шаттл выдан. Управление привязано к вашей ID-карте."; break;
             }
         }
         catch (InsufficientLagoonCoinsException) { message = "Недостаточно Lagoon Coin."; }
@@ -413,6 +419,9 @@ public sealed partial class ParkingSystem : EntitySystem
         var map = _map.CreateMap(out var id); _map.SetPaused(id, true);
         EnsureComp<ApartmentIsolationComponent>(map);
         var previousCoordinates = Transform(grid).Coordinates;
+        // Some shipyards keep expedition policy on the owning station. Capture it
+        // while that association still exists; an isolated parked grid has no station.
+        var expeditions = _salvage.GridExpeditionSettings(grid);
         try
         {
             _docking.UndockDocks(grid);
@@ -426,6 +435,7 @@ public sealed partial class ParkingSystem : EntitySystem
                 _physics.SetLinearVelocity(grid, Vector2.Zero, body: body); _physics.SetAngularVelocity(grid, 0, body: body);
             }
             _transform.SetCoordinates(grid, new EntityCoordinates(map, Vector2.Zero));
+            _salvage.RestoreGridExpeditions(grid, expeditions.Enabled, expeditions.Cooldown, expeditions.NextOffer);
             ship.ParkingCharacter = character;
             ship.Parked = true; _parkingMaps[grid] = map;
             QueueFreeParkingSnapshot(grid);
@@ -483,7 +493,7 @@ public sealed partial class ParkingSystem : EntitySystem
         if (AutoParkingDebugEnabled)
             Log.Info($"Shuttle {ToPrettyString(grid)} recalled through the parking console at {ToPrettyString(_stations.GetOwningStation(context.Console))}.");
     }
-    private async Task Redeem(Context context, Guid slotId, NetEntity? dock)
+    private async Task Redeem(Context context, Guid slotId, NetEntity? dock, bool preserveUpgrades)
     {
         if (OwnedShip(context) != null) throw new InvalidOperationException("Сначала сохраните действующий шаттл с ID-карты.");
         var user = context.Session.UserId.UserId;
@@ -491,7 +501,7 @@ public sealed partial class ParkingSystem : EntitySystem
         var stored = _store.Slot(user, slotId).Ship ?? throw new InvalidOperationException("Шаттл недоступен.");
         ValidateStoredParkingOrigin(context.Actor, stored);
         CheckParkingFleetLimit(stored.Vessel, stored.Identity);
-        var slot = _store.BeginRedeem(user, slotId, context.Character, shift, _timing.RealTime);
+        var slot = _store.BeginRedeem(user, slotId, context.Character, shift, _timing.RealTime, preserveUpgrades);
         var freeReturn = slot.Phase == "stored";
         var snapshot = slot.Ship!;
         var grid = LoadSnapshot(snapshot.Grid);
@@ -508,10 +518,12 @@ public sealed partial class ParkingSystem : EntitySystem
             var dockUid = GetEntity(dock.Value);
             var target = Transform(dockUid).GridUid;
             if (target == null || SelectedDockConfig(grid, target.Value, dockUid) == null) throw new InvalidOperationException("Шаттл не помещается у выбранного шлюза.");
+            if (snapshot.UpgradesPreserved && (freeReturn || !slot.PreserveUpgrades))
+                PrepareRedemptionEquipment(grid, preserveUpgrades: false);
             if (!freeReturn && !slot.Paid)
             {
                 if (HasComp<Content.Shared._Mono.Traits.Physical.IronmanComponent>(context.Actor)) throw new InvalidOperationException("Этот персонаж не может оплачивать выкуп.");
-                var balance = await _database.PayParkingAsync(context.Session.UserId, context.Character, ParkingRules.RedemptionPrice(snapshot.OriginalPrice), slot.Redemption);
+                var balance = await _database.PayParkingAsync(context.Session.UserId, context.Character, slot.RedemptionPrice, slot.Redemption);
                 await WaitForSaveWriter();
                 _store.MarkPaid(user, slotId);
                 if (_preferences.TryGetCachedPreferences(context.Session.UserId, out var prefs) && prefs.Characters.TryGetValue(context.Character, out var character)

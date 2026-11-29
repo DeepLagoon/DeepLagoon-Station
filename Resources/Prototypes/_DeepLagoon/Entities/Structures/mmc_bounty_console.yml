@@ -1,0 +1,17 @@
+- type: entity
+  id: ComputerCargoBountyMMC
+  parent: ComputerCargoBounty
+  suffix: MMC
+  components:
+  - type: AccessReader
+    access: [[Mieyo]]
+  - type: Computer
+    board: CargoBountyMMCComputerCircuitboard
+
+- type: entity
+  id: CargoBountyMMCComputerCircuitboard
+  parent: CargoBountyComputerCircuitboard
+  suffix: MMC
+  components:
+  - type: ComputerBoard
+    prototype: ComputerCargoBountyMMC

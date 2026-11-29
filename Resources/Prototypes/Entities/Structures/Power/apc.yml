@@ -6,6 +6,9 @@
   placement:
     mode: SnapgridCenter
   components:
+  - type: WallAttachment
+    requireWall: false
+  - type: RCDDeconstructable
   - type: StationAiWhitelist
   - type: AmbientOnPowered
   - type: AmbientSound

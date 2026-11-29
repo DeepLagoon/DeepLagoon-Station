@@ -7,6 +7,7 @@ using Content.Server._DeepLagoon.ShuttleParking;
 using Content.Server._NF.Bank;
 using Content.Server.Mind;
 using Content.Shared._Mono.Ships.Components;
+using Content.Shared._NF.Shipyard;
 using Content.Shared._NF.Shipyard.Components;
 using Content.Shared._NF.Shipyard.Prototypes;
 using Content.Shared.Mind;
@@ -115,6 +116,94 @@ public sealed class ParkingOriginTests
                 "A replacement body with the same immutable profile and mind job retains access.");
             source.OriginFaction = null;
             Assert.Throws<InvalidOperationException>(() => parking.ValidateParkingOrigin(replacement, source));
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase(ShipyardConsoleUiKey.Shipyard, true)]
+    [TestCase(ShipyardConsoleUiKey.Expedition, true)]
+    [TestCase(ShipyardConsoleUiKey.Security, false)]
+    [TestCase(ShipyardConsoleUiKey.Custom, false)]
+    public async Task PublicVesselsFollowTheirCharacterButFactionVesselsKeepTheirOrigin(
+        ShipyardConsoleUiKey group, bool publicVessel)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = false });
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var entities = pair.Server.EntMan;
+            var parking = entities.System<ParkingSystem>();
+            var vessel = pair.Server.ResolveDependency<IPrototypeManager>().EnumeratePrototypes<VesselPrototype>().First();
+            var previousGroup = vessel.Group;
+            vessel.Group = group;
+            try
+            {
+                var actor = entities.SpawnEntity("MobHuman", map.GridCoords);
+                var identity = entities.EnsureComponent<BankCharacterComponent>(actor);
+                identity.User = Guid.NewGuid();
+                identity.Profile = 42;
+                var mind = entities.System<SharedMindSystem>().CreateMind(null);
+                entities.System<SharedMindSystem>().TransferTo(mind, actor);
+                var roles = entities.System<SharedRoleSystem>();
+                var source = new ParkingShuttleComponent
+                {
+                    OwnerAccount = identity.User, ParkingProfile = identity.Profile,
+                    OriginFaction = "TSF", Vessel = vessel.ID,
+                };
+                var storedCheck = typeof(ParkingSystem).GetMethod("ValidateStoredParkingOrigin", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+                void Check(bool allowed)
+                {
+                    var stored = new StoredShuttle(Guid.NewGuid(), "Ship", "Captain", 0, 100, "", "",
+                        OriginFaction: source.OriginFaction, OwnerProfile: source.ParkingProfile, Vessel: source.Vessel);
+                    if (allowed)
+                    {
+                        Assert.DoesNotThrow(() => parking.ValidateParkingOrigin(actor, source));
+                        Assert.DoesNotThrow(() => storedCheck.Invoke(parking, [actor, stored]));
+                    }
+                    else
+                    {
+                        Assert.Throws<InvalidOperationException>(() => parking.ValidateParkingOrigin(actor, source));
+                        Assert.That(Assert.Throws<TargetInvocationException>(() => storedCheck.Invoke(parking, [actor, stored]))!.InnerException,
+                            Is.TypeOf<InvalidOperationException>());
+                    }
+                }
+
+                // A civilian cannot recall a faction hull purchased while serving that faction.
+                roles.MindAddJobRole(mind, silent: true, jobPrototype: "Contractor");
+                Check(publicVessel);
+                roles.MindRemoveRole<JobRoleComponent>(mind);
+                roles.MindAddJobRole(mind, silent: true, jobPrototype: "Brigmedic");
+                Check(true);
+
+                // Civilian purchases remain available after joining a faction.
+                source.OriginFaction = "None";
+                Check(publicVessel);
+                source.OriginFaction = "TSF";
+                roles.MindRemoveRole<JobRoleComponent>(mind);
+                roles.MindAddJobRole(mind, silent: true, jobPrototype: "Pirate");
+                Check(publicVessel);
+
+                identity.Profile++;
+                Check(false);
+                identity.Profile--;
+                var owner = source.OwnerAccount;
+                source.OwnerAccount = Guid.NewGuid();
+                Assert.Throws<InvalidOperationException>(() => parking.ValidateParkingOrigin(actor, source));
+                source.OwnerAccount = owner;
+                source.OriginFaction = null;
+                Check(false);
+                source.OriginFaction = "TSF";
+                source.Vessel = "MissingParkingAccessVessel";
+                Check(false);
+                source.Vessel = vessel.ID;
+                roles.MindRemoveRole<JobRoleComponent>(mind);
+                Check(false);
+            }
+            finally
+            {
+                vessel.Group = previousGroup;
+            }
         });
         await pair.CleanReturnAsync();
     }

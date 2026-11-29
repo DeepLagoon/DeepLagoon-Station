@@ -168,7 +168,8 @@ public sealed partial class ApartmentSystem : EntitySystem
         if (_lobbyEditors.Remove(args.Player.UserId))
             Result(args.Player, true, "", -1);
 
-        if (!args.LateJoin || !HasComp<ApartmentLatejoinSpawnComponent>(args.Station))
+        if (!args.LateJoin || (!HasComp<ApartmentLatejoinSpawnComponent>(args.Station) &&
+            !EntityManager.System<ApartmentHubSystem>().HasStationGate(args.Mob, args.Station)))
             return;
 
         // Borgs keep their normal job spawn instead of starting in an apartment.

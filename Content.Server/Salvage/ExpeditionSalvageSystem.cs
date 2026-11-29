@@ -9,7 +9,7 @@ using Content.Shared.Body.Part;
 
 namespace Content.Server.Salvage;
 
-/// <summary>Expedition anatomy must never become a new source of NPC export payments.</summary>
+/// <summary>Salvage defender anatomy must never become a new source of NPC export payments.</summary>
 public sealed class ExpeditionSalvageSystem : EntitySystem
 {
     [Dependency] private BodySystem _bodies = default!;
@@ -20,6 +20,10 @@ public sealed class ExpeditionSalvageSystem : EntitySystem
         // factionless and deferred spawns aboard shuttles. Body map-init may happen later.
         SubscribeLocalEvent<ExpeditionMobComponent, ComponentStartup>(OnDefenderStartup);
         SubscribeLocalEvent<ExpeditionMobComponent, MapInitEvent>(OnDefenderMapInit, after: [typeof(BodySystem)]);
+        // Combat NPC prototypes carry this provenance even outside expedition maps.
+        // Startup covers restored entities; map-init runs after their native anatomy is built.
+        SubscribeLocalEvent<ExpeditionSalvageComponent, ComponentStartup>(OnProtectedStartup);
+        SubscribeLocalEvent<ExpeditionSalvageComponent, MapInitEvent>(OnProtectedMapInit, after: [typeof(BodySystem)]);
         SubscribeLocalEvent<OrganComponent, OrganAddedToBodyEvent>(OnOrganAdded);
         SubscribeLocalEvent<OrganComponent, OrganRemovedFromBodyEvent>(OnOrganRemoved);
         SubscribeLocalEvent<ExpeditionSalvageComponent, BodyPartAddedEvent>(OnPartAdded);
@@ -30,6 +34,14 @@ public sealed class ExpeditionSalvageSystem : EntitySystem
     private void OnDefenderStartup(Entity<ExpeditionMobComponent> ent, ref ComponentStartup args) => ProtectDefender(ent);
 
     private void OnDefenderMapInit(Entity<ExpeditionMobComponent> ent, ref MapInitEvent args) => ProtectDefender(ent);
+
+    private void OnProtectedStartup(Entity<ExpeditionSalvageComponent> ent, ref ComponentStartup args)
+        => EnsureComp<CargoSellBlacklistComponent>(ent);
+
+    private void OnProtectedMapInit(Entity<ExpeditionSalvageComponent> ent, ref MapInitEvent args)
+    {
+        if (HasComp<BodyComponent>(ent)) ProtectDefender(ent);
+    }
 
     public void ProtectDefender(EntityUid uid)
     {
