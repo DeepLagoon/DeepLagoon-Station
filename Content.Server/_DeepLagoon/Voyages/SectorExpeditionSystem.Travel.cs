@@ -163,8 +163,8 @@ public sealed partial class SectorExpeditionSystem
                 Vector2.Distance(_transform.GetWorldPosition(ship), new Vector2(planets[planet].X, planets[planet].Y)) > _config.GetCVar(SectorExpeditionCVars.LandRange))
                 throw new InvalidOperationException("Подлетите ближе к доступной для посадки планете");
         }
-        if (!trip.LocalPlanet && (!_orbits.TryGetValue(trip.Sector, out var orbit) || !orbit.Markers.TryGetValue(planet, out var marker) ||
-            Vector2.Distance(_transform.GetWorldPosition(ship), _transform.GetWorldPosition(marker)) > _config.GetCVar(SectorExpeditionCVars.LandRange)))
+        if (!trip.LocalPlanet && (!_orbits.TryGetValue(trip.Sector, out var orbit) || !orbit.Markers.ContainsKey(planet) ||
+            Vector2.Distance(_transform.GetWorldPosition(ship), _transform.GetWorldPosition(PlanetMarker(orbit, planet))) > _config.GetCVar(SectorExpeditionCVars.LandRange)))
             throw new InvalidOperationException("Подлетите ближе к выбранной планете");
         if (!trip.LocalPlanet && (_encounterBusy.Contains(trip.Sector) || _orbits[trip.Sector].Pirates.Any(p => !p.Counted)))
             throw new InvalidOperationException("Посадка недоступна, пока сектор контролируют пиратские корабли");

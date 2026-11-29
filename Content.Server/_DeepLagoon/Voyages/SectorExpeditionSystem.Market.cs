@@ -199,8 +199,9 @@ public sealed partial class SectorExpeditionSystem
         var flightSeconds = path.Length > 1 ? JourneySeconds(ship, path) : 0;
         var planets = new List<SectorPlanetView>();
         if (trip != null && _orbits.TryGetValue(trip.Sector, out var orbit))
-            foreach (var (index, marker) in orbit.Markers)
+            foreach (var index in orbit.Markers.Keys.ToArray())
             {
+                var marker = PlanetMarker(orbit, index);
                 var position = PlanetPosition(trip.Sector, index);
                 var progress = world.Research.GetValueOrDefault(trip.Sector);
                 var distance = Transform(ship).MapUid == orbit.Map ? System.Numerics.Vector2.Distance(_transform.GetWorldPosition(ship), position) : 0;
