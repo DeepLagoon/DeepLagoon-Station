@@ -1,26 +1,27 @@
 using System.Threading;
 using System.Threading.Tasks;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Content.Shared._DeepLagoon.Music;
-using Robust.Shared.Configuration;
+using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
+using Robust.Shared.Map;
 using Robust.Shared.Network;
 using Robust.Shared.Network.Transfer;
 using Robust.Shared.Player;
 using Robust.Server.Player;
-using Robust.Shared.Timing;
 
 namespace Content.Server._DeepLagoon.Music;
 
 public sealed class MusicBroadcastSystem : EntitySystem
 {
     [Dependency] private readonly ITransferManager _transfer = default!;
-    [Dependency] private readonly IConfigurationManager _cfg = default!;
     [Dependency] private readonly ILogManager _log = default!;
-    [Dependency] private readonly IGameTiming _timing = default!;
     [Dependency] private readonly INetManager _net = default!;
+    [Dependency] private readonly SharedTransformSystem _xform = default!;
+    [Dependency] private readonly IEntityManager _entities = default!;
     private INetManager NetManager => _net;
 
     private ISawmill _sawmill = default!;
@@ -75,110 +76,145 @@ public sealed class MusicBroadcastSystem : EntitySystem
         return MusicRules.StartDelay(worst);
     }
 
-    public async Task<int> BroadcastAsync(string trackId, byte[] audio, float startDelay, float gain,
-        uint sourceNetEntity = 0, float maxDistance = 10f)
+    public void SendPrepare(IEnumerable<ICommonSession> sessions, string channel, string trackId, int totalBytes,
+        float startDelay, float gain, uint sourceNetEntity, float maxDistance)
     {
-        var sessions = IoCManager.Resolve<IPlayerManager>().Sessions.ToArray();
-
-        var prepare = new MusicPlaybackNetMessage
+        var message = new MusicPlaybackNetMessage
         {
             Command = MusicPlaybackCommand.Prepare,
+            Channel = channel,
             TrackId = trackId,
-            TotalBytes = audio.Length,
+            TotalBytes = totalBytes,
             StartDelay = startDelay,
             Gain = gain,
             Source = sourceNetEntity,
             MaxDistance = maxDistance,
         };
-        NetManager.ServerSendToAll(prepare);
 
-        var idBytes = System.Text.Encoding.UTF8.GetBytes(trackId);
-        var framed = new byte[4 + idBytes.Length + audio.Length];
-        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(framed, idBytes.Length);
-        idBytes.CopyTo(framed, 4);
-        audio.CopyTo(framed, 4 + idBytes.Length);
-
-        var sent = 0;
         foreach (var session in sessions)
         {
-            if (!session.Channel.IsConnected)
-                continue;
-
-            try
-            {
-                await using var stream = _transfer.StartTransfer(session.Channel, MusicConstants.TransferKey);
-                await stream.WriteAsync(framed, _lifetime.Token);
-                await stream.FlushAsync(_lifetime.Token);
-                sent++;
-            }
-            catch (OperationCanceledException)
-            {
-                return sent;
-            }
-            catch (Exception e)
-            {
-                _sawmill.Verbose("Music send to {Player} skipped: {Error}", session.Name, e.GetType().Name);
-            }
+            if (session.Channel.IsConnected)
+                NetManager.ServerSendMessage(message, session.Channel);
         }
+    }
 
-        NetManager.ServerSendToAll(new MusicPlaybackNetMessage
+    public void SendPlay(IEnumerable<ICommonSession> sessions, string channel, string trackId, float startDelay,
+        float gain, uint sourceNetEntity, float maxDistance, float position = 0f)
+    {
+        var message = new MusicPlaybackNetMessage
         {
             Command = MusicPlaybackCommand.Play,
+            Channel = channel,
             TrackId = trackId,
-            Position = 0f,
+            Position = position,
             StartDelay = startDelay,
             Gain = gain,
             Source = sourceNetEntity,
             MaxDistance = maxDistance,
-        });
+        };
 
-        _sawmill.Debug("Music {Track} broadcast to {Count} clients", trackId, sent);
-        return sent;
+        foreach (var session in sessions)
+        {
+            if (session.Channel.IsConnected)
+                NetManager.ServerSendMessage(message, session.Channel);
+        }
     }
 
-    public async Task<bool> SendTrackAsync(ICommonSession session, string trackId, byte[] audio, float gain,
-        uint sourceNetEntity, float maxDistance)
+    public async Task<ICommonSession[]> SendTrackAsync(ICommonSession[] sessions, byte[] frame)
     {
-        if (!session.Channel.IsConnected)
-            return false;
+        if (sessions.Length == 0)
+            return [];
 
+        var tasks = new List<Task<ICommonSession?>>(sessions.Length);
+
+        foreach (var session in sessions)
+        {
+            if (session.Channel.IsConnected)
+                tasks.Add(SendOneAsync(session, frame, _lifetime.Token));
+        }
+
+        if (tasks.Count == 0)
+            return [];
+
+        var results = await Task.WhenAll(tasks);
+        return results.Where(ok => ok != null).Select(ok => ok!).ToArray();
+    }
+
+    private async Task<ICommonSession?> SendOneAsync(ICommonSession session, byte[] frame, CancellationToken cancel)
+    {
         try
         {
-            NetManager.ServerSendMessage(new MusicPlaybackNetMessage
-            {
-                Command = MusicPlaybackCommand.Prepare,
-                TrackId = trackId,
-                TotalBytes = audio.Length,
-                Gain = gain,
-                Source = sourceNetEntity,
-                MaxDistance = maxDistance,
-            }, session.Channel);
-
-            var idBytes = System.Text.Encoding.UTF8.GetBytes(trackId);
-            var framed = new byte[4 + idBytes.Length + audio.Length];
-            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(framed, idBytes.Length);
-            idBytes.CopyTo(framed, 4);
-            audio.CopyTo(framed, 4 + idBytes.Length);
-
             await using var stream = _transfer.StartTransfer(session.Channel, MusicConstants.TransferKey);
-            await stream.WriteAsync(framed, _lifetime.Token);
-            await stream.FlushAsync(_lifetime.Token);
-
-            return true;
+            await stream.WriteAsync(frame, cancel);
+            await stream.FlushAsync(cancel);
+            return session;
         }
         catch (OperationCanceledException)
         {
-            return false;
+            return null;
         }
         catch (Exception e)
         {
             _sawmill.Verbose("Music send to {Player} skipped: {Error}", session.Name, e.GetType().Name);
-            return false;
+            return null;
         }
     }
 
-    public void SendControl(ICommonSession session, MusicPlaybackCommand command, float position, float gain,
-        uint sourceNetEntity, float maxDistance)
+    public async Task<bool> SendTrackAsync(ICommonSession session, byte[] frame)
+    {
+        if (!session.Channel.IsConnected)
+            return false;
+
+        return await SendOneAsync(session, frame, _lifetime.Token) != null;
+    }
+
+    public ICommonSession[] FilterSessions(uint sourceNetEntity, float maxDistance)
+    {
+        var sessions = IoCManager.Resolve<IPlayerManager>().Sessions.ToArray();
+
+        if (sourceNetEntity == 0)
+            return sessions;
+
+        if (_xform == null || !_entities.TryGetEntity(new NetEntity((int) sourceNetEntity), out var speaker))
+            return [];
+
+        var speakerPos = _xform.GetMapCoordinates(speaker.Value);
+        var kept = new List<ICommonSession>(sessions.Length);
+
+        foreach (var session in sessions)
+        {
+            if (IsInRange(session, speakerPos, maxDistance))
+                kept.Add(session);
+        }
+
+        return kept.ToArray();
+    }
+
+    public bool InRange(ICommonSession session, uint sourceNetEntity, float maxDistance)
+    {
+        if (sourceNetEntity == 0)
+            return true;
+
+        if (_xform == null || !_entities.TryGetEntity(new NetEntity((int) sourceNetEntity), out var speaker))
+            return false;
+
+        return IsInRange(session, _xform.GetMapCoordinates(speaker.Value), maxDistance);
+    }
+
+    private bool IsInRange(ICommonSession session, MapCoordinates speakerPos, float maxDistance)
+    {
+        if (session.AttachedEntity is not { } attached)
+            return false;
+
+        var listenerPos = _xform.GetMapCoordinates(attached);
+        if (listenerPos.MapId != speakerPos.MapId)
+            return false;
+
+        return (listenerPos.Position - speakerPos.Position).Length() <= maxDistance;
+    }
+
+    public void SendControl(ICommonSession session, string channel, MusicPlaybackCommand command, float position,
+        float gain, uint sourceNetEntity, float maxDistance)
     {
         if (!session.Channel.IsConnected)
             return;
@@ -186,6 +222,7 @@ public sealed class MusicBroadcastSystem : EntitySystem
         NetManager.ServerSendMessage(new MusicPlaybackNetMessage
         {
             Command = command,
+            Channel = channel,
             Position = position,
             Gain = gain,
             Source = sourceNetEntity,
@@ -193,14 +230,40 @@ public sealed class MusicBroadcastSystem : EntitySystem
         }, session.Channel);
     }
 
-    public void SendControl(MusicPlaybackCommand command, float position = 0f, float gain = 0.75f,
-        uint sourceNetEntity = 0, float maxDistance = 10f) =>
-        NetManager.ServerSendToAll(new MusicPlaybackNetMessage
+    public void SendControlTo(IEnumerable<ICommonSession> sessions, string channel, MusicPlaybackCommand command,
+        float position = 0f, float gain = 0.75f, uint sourceNetEntity = 0, float maxDistance = 10f)
+    {
+        var message = new MusicPlaybackNetMessage
         {
             Command = command,
+            Channel = channel,
             Position = position,
             Gain = gain,
             Source = sourceNetEntity,
             MaxDistance = maxDistance,
-        });
+        };
+
+        foreach (var session in sessions)
+        {
+            if (session.Channel.IsConnected)
+                NetManager.ServerSendMessage(message, session.Channel);
+        }
+    }
+
+    public void SendControlAll(string channel, MusicPlaybackCommand command, float position = 0f, float gain = 0.75f)
+    {
+        var message = new MusicPlaybackNetMessage
+        {
+            Command = command,
+            Channel = channel,
+            Position = position,
+            Gain = gain,
+        };
+
+        foreach (var session in IoCManager.Resolve<IPlayerManager>().Sessions)
+        {
+            if (session.Channel.IsConnected)
+                NetManager.ServerSendMessage(message, session.Channel);
+        }
+    }
 }
