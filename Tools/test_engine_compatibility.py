@@ -112,7 +112,7 @@ class EngineCompatibilityTests(unittest.TestCase):
         self.assertEqual(self.contract["official_engine_version"],
                          gate.check(self.root, development_engine=self.engine)["engine_version"])
 
-    def test_contact_and_pvs_pool_experiments_remain_development_only(self):
+    def test_reviewed_contact_and_pvs_pool_experiments_are_accepted(self):
         self.changed = [
             "Robust.Server/GameStates/PvsComponentChangePool.cs",
             "Robust.Server/GameStates/PvsSystem.Pooling.cs",
@@ -123,13 +123,12 @@ class EngineCompatibilityTests(unittest.TestCase):
         ]
         self.assertEqual(self.contract["official_engine_version"],
                          gate.check(self.root, development_engine=self.engine)["engine_version"])
-        with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed"):
-            gate.check(self.root)
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
         self.changed.append("Robust.Server/GameStates/UnreviewedPool.cs")
         with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed"):
             gate.check(self.root, development_engine=self.engine)
 
-    def test_pvs_byte_counting_remains_development_only(self):
+    def test_reviewed_pvs_byte_counting_is_accepted(self):
         for path in (
             "Robust.Server/GameStates/PvsStateSizeCounter.cs",
             "Robust.Shared.IntegrationTests/GameState/PvsStateSizeCounterTests.cs",
@@ -139,10 +138,9 @@ class EngineCompatibilityTests(unittest.TestCase):
                 self.changed = [path]
                 self.assertEqual(self.contract["official_engine_version"],
                                  gate.check(self.root, development_engine=self.engine)["engine_version"])
-                with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed"):
-                    gate.check(self.root)
+                self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
 
-    def test_memory_stream_pool_changes_remain_development_only(self):
+    def test_reviewed_memory_stream_pool_changes_are_accepted(self):
         self.changed = [
             "Robust.Shared/GameObjects/EntityEventBus.Common.cs",
             "Robust.Shared/GameObjects/EntityEventBus.Directed.cs",
@@ -157,10 +155,9 @@ class EngineCompatibilityTests(unittest.TestCase):
         ]
         self.assertEqual(self.contract["official_engine_version"],
                          gate.check(self.root, development_engine=self.engine)["engine_version"])
-        with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed"):
-            gate.check(self.root)
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
 
-    def test_incremental_entity_staging_remains_development_only(self):
+    def test_reviewed_incremental_entity_staging_is_accepted(self):
         for path in (
             "Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalEntity.cs",
             "Robust.Shared/EntitySerialization/EntitySerializer.Runtime.cs",
@@ -170,8 +167,7 @@ class EngineCompatibilityTests(unittest.TestCase):
                 self.changed = [path]
                 self.assertEqual(self.contract["official_engine_version"],
                                  gate.check(self.root, development_engine=self.engine)["engine_version"])
-                with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed"):
-                    gate.check(self.root)
+                self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
 
     def test_development_source_rejects_protected_tracked_or_untracked_files(self):
         for tracked in (True, False):

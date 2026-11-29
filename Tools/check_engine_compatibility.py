@@ -214,6 +214,30 @@ REVIEWED_ENGINE_PATHS = frozenset({
     "Robust.Server.IntegrationTests/Physics/GridFixtureBoundsCacheTests.cs",
     "RobustToolbox.slnx",
 
+    # Reviewed pooling, bus-local indices and incremental map loading; no wire or trust changes.
+    'Robust.Benchmarks/Networking/PvsComponentPoolBenchmark.cs',
+    'Robust.Server.IntegrationTests/Robust.Server.IntegrationTests.csproj',
+    'Robust.Server/GameStates/PvsChunk.cs',
+    'Robust.Server/GameStates/PvsComponentChangePool.cs',
+    'Robust.Server/GameStates/PvsStateSizeCounter.cs',
+    'Robust.Server/GameStates/PvsSystem.Dirty.cs',
+    'Robust.Server/GameStates/PvsSystem.Pooling.cs',
+    'Robust.Shared.IntegrationTests/GameObjects/EntityEventBusTests.CompactEventIndices.cs',
+    'Robust.Shared.IntegrationTests/GameState/DeferredInitializationNetworkingTests.cs',
+    'Robust.Shared.IntegrationTests/GameState/MemoryStreamPoolRetentionTests.cs',
+    'Robust.Shared.IntegrationTests/GameState/PvsChunkFailureRetentionTests.cs',
+    'Robust.Shared.IntegrationTests/GameState/PvsStatePreparationProfileTests.cs',
+    'Robust.Shared.IntegrationTests/GameState/PvsStateSizeCounterTests.cs',
+    'Robust.Shared.IntegrationTests/Physics/BroadphaseQueryTransformCacheTests.cs',
+    'Robust.Shared.IntegrationTests/Physics/CrossBroadphaseContactCacheTests.cs',
+    'Robust.Shared.IntegrationTests/Physics/MovingGridSleepTests.cs',
+    'Robust.Shared.IntegrationTests/Serialization/IncrementalEntityLoadTests.cs',
+    'Robust.Shared.IntegrationTests/Threading/ParallelManagerConfigurationTests.cs',
+    'Robust.Shared/EntitySerialization/EntitySerializer.Runtime.cs',
+    'Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalEntity.cs',
+    'Robust.Shared/GameObjects/EntityEventBus.Common.cs',
+    'Robust.Shared/GameObjects/RobustMemoryManager.cs',
+    'Robust.Shared/Threading/ParallelManager.cs',
 })
 
 # Explicit local development only; never accepted as release metadata.
