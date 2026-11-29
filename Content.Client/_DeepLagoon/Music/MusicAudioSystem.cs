@@ -132,7 +132,7 @@ public sealed class MusicAudioSystem : EntitySystem
         buffer.Write(data, 0, length);
     }
 
-    public bool Complete(string channel, string trackId)
+    public bool Complete(string channel, string trackId, bool ogg = false)
     {
         var state = Channel(channel);
 
@@ -155,7 +155,9 @@ public sealed class MusicAudioSystem : EntitySystem
         try
         {
             using var streamIn = new MemoryStream(bytes, false);
-            stream = _audioManager.LoadAudioWav(streamIn, $"{channel}:{trackId}");
+            stream = ogg
+                ? _audioManager.LoadAudioOggVorbis(streamIn, $"{channel}:{trackId}")
+                : _audioManager.LoadAudioWav(streamIn, $"{channel}:{trackId}");
         }
         catch (Exception e)
         {
