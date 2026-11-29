@@ -33,6 +33,10 @@ using Robust.Shared.Physics.Systems;
 using Robust.Shared.Random;
 using Content.Server._NF.Atmos.Components; // Frontier
 using Robust.Shared.Timing;
+using Content.Server.Mood;
+using Content.Shared.Mood;
+using Content.Server._DeepLagoon.Performance;
+using Content.Shared._DeepLagoon.Performance;
 
 namespace Content.Server.Atmos.EntitySystems
 {
@@ -57,8 +61,14 @@ namespace Content.Server.Atmos.EntitySystems
 
         private EntityQuery<InventoryComponent> _inventoryQuery;
         private EntityQuery<PhysicsComponent> _physicsQuery;
+        private readonly TickEntityBuckets _flammableBuckets = new();
+        private readonly List<EntityUid> _flammableBatch = new();
 
         private static readonly TimeSpan UpdateTime = TimeSpan.FromSeconds(1);
+
+        // DeepLagoon - Fire mood optimization
+        private static readonly TimeSpan FireMoodRefreshInterval =
+            TimeSpan.FromSeconds(30);
 
         private readonly Dictionary<Entity<FlammableComponent>, float> _fireEvents = new();
         private readonly List<Entity<FlammableComponent>> _updates = new();
@@ -78,6 +88,9 @@ namespace Content.Server.Atmos.EntitySystems
             SubscribeLocalEvent<FlammableComponent, RejuvenateEvent>(OnRejuvenate);
             SubscribeLocalEvent<FlammableComponent, ResistFireAlertEvent>(OnResistFireAlert);
             Subs.SubscribeWithRelay<FlammableComponent, ExtinguishEvent>(OnExtinguishEvent);
+            SubscribeLocalEvent<FlammableComponent, ComponentStartup>(OnFlammableStartup);
+
+            SubscribeLocalEvent<FlammableComponent, ComponentShutdown>(OnFlammableShutdown);
 
             SubscribeLocalEvent<IgniteOnCollideComponent, StartCollideEvent>(IgniteOnCollide);
             SubscribeLocalEvent<IgniteOnCollideComponent, LandEvent>(OnIgniteLand);
@@ -115,6 +128,22 @@ namespace Content.Server.Atmos.EntitySystems
                 if (component.FireStacks >= 0)
                     Ignite(entity, args.Weapon, flammable, args.User);
             }
+        }
+
+        private void OnFlammableStartup(
+          EntityUid uid,
+          FlammableComponent component,
+          ComponentStartup args)
+        {
+            _flammableBuckets.Add(uid);
+        }
+
+        private void OnFlammableShutdown(
+            EntityUid uid,
+            FlammableComponent component,
+            ComponentShutdown args)
+        {
+            _flammableBuckets.Remove(uid);
         }
 
         // Frontier: ignition on projectile hit event
@@ -466,6 +495,54 @@ namespace Content.Server.Atmos.EntitySystems
             _stunSystem.TryKnockdown(uid, flammable.ResistTime, true);
         }
 
+
+        private void UpdateFireEffects(
+            EntityUid uid,
+            FlammableComponent flammable,
+            TimeSpan curTime)
+        {
+            // Update fire alerts only when necessary.
+            if (flammable.OnFire)
+            {
+                if (!_alertsSystem.IsShowingAlert(uid, flammable.FireAlert))
+                    _alertsSystem.ShowAlert(uid, flammable.FireAlert);
+            }
+            else
+            {
+                if (_alertsSystem.IsShowingAlert(uid, flammable.FireAlert))
+                    _alertsSystem.ClearAlert(uid, flammable.FireAlert);
+            }
+
+            // Objects without mood don't need mood events.
+            if (!TryComp<MoodComponent>(uid, out var mood) ||
+                !HasComp<NetMoodComponent>(uid))
+            {
+                return;
+            }
+
+            var hasFireMood = mood.UncategorisedEffects.ContainsKey("OnFire");
+
+            if (!flammable.OnFire)
+            {
+                flammable.NextFireMoodRefresh = TimeSpan.Zero;
+
+                if (hasFireMood)
+                    RaiseLocalEvent(uid, new MoodRemoveEffectEvent("OnFire"));
+
+                return;
+            }
+
+            // Apply immediately and periodically refresh the timed mood effect.
+            if (!hasFireMood || curTime >= flammable.NextFireMoodRefresh)
+            {
+                flammable.NextFireMoodRefresh =
+                    curTime + FireMoodRefreshInterval;
+
+                RaiseLocalEvent(uid, new MoodEffectEvent("OnFire"));
+            }
+        }
+
+
         public override void Update(float frameTime)
         {
             // process all fire events
@@ -485,17 +562,28 @@ namespace Content.Server.Atmos.EntitySystems
 
             var curTime = _timing.CurTime;
 
-            // TODO: This needs cleanup to take off the crust from TemperatureComponent and shit.
-            // Damage and local events can create or remove flammable components.
-            // Finish enumerating before running any callbacks.
             _updates.Clear();
-            var query = EntityQueryEnumerator<FlammableComponent, TransformComponent>();
-            while (query.MoveNext(out var uid, out var flammable, out _))
+
+            var period = TickSpread.Period(_timing, 0.5f);
+
+            _flammableBuckets.Collect(
+                _timing.CurTick.Value,
+                period,
+                _flammableBatch);
+
+            foreach (var uid in _flammableBatch)
             {
+                if (TerminatingOrDeleted(uid) ||
+                    !TryComp<FlammableComponent>(uid, out var flammable) ||
+                    !HasComp<TransformComponent>(uid) ||
+                    MetaData(uid).EntityPaused)
+                {
+                    continue;
+                }
+
                 if (curTime >= flammable.NextUpdate)
                     _updates.Add((uid, flammable));
             }
-            query.Dispose();
 
             foreach (var entity in _updates)
             {
@@ -517,21 +605,23 @@ namespace Content.Server.Atmos.EntitySystems
                     flammable.FireStacks = MathF.Min(0, flammable.FireStacks + 1);
                 }
 
+
                 if (!flammable.OnFire)
                 {
-                    _alertsSystem.ClearAlert(uid, flammable.FireAlert);
-                    RaiseLocalEvent(uid, new Content.Shared.Mood.MoodRemoveEffectEvent("OnFire"));
+                    UpdateFireEffects(uid, flammable, curTime);
                     continue;
                 }
 
                 if (_greenZones.SuppressesFire(uid))
                 {
                     Extinguish(uid, flammable, force: true);
+                    UpdateFireEffects(uid, flammable, curTime);
                     continue;
                 }
 
-                _alertsSystem.ShowAlert(uid, flammable.FireAlert);
-                RaiseLocalEvent(uid, new Content.Shared.Mood.MoodEffectEvent("OnFire"));
+                // DeepLagoon - Fire effects optimization
+                UpdateFireEffects(uid, flammable, curTime);
+
 
                 if (flammable.FireStacks > 0)
                 {
