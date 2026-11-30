@@ -101,6 +101,12 @@ public sealed partial class NPCSteeringSystem : SharedNPCSteeringSystem
 
     private int _activeSteeringCount;
 
+    private readonly List<(
+    EntityUid Uid,
+    NPCSteeringComponent Steering,
+    InputMoverComponent Mover,
+    TransformComponent Xform)> _steeringBuffer = new(128);
+
     public override void Initialize()
     {
         base.Initialize();
@@ -278,60 +284,82 @@ public sealed partial class NPCSteeringSystem : SharedNPCSteeringSystem
         if (!_enabled)
             return;
 
-        // Not every mob has the modifier component so do it as a separate query.
-        var npcs = new (EntityUid, NPCSteeringComponent, InputMoverComponent, TransformComponent)[Count<NPCSteeringComponent>()];
+        var npcs = _steeringBuffer;
+        npcs.Clear();
 
-        var query = EntityQueryEnumerator<NPCSteeringComponent, InputMoverComponent, TransformComponent>();
-        var active = GetEntityQuery<ActiveNPCComponent>();
-        var actors = GetEntityQuery<ActorComponent>();
-        var index = 0;
-
-        while (query.MoveNext(out var uid, out var steering, out var mover, out var xform))
+        try
         {
-            if (steering.Walk ? actors.HasComp(uid) : !active.HasComp(uid))
-                continue;
+            var query = EntityQueryEnumerator<
+                NPCSteeringComponent,
+                InputMoverComponent,
+                TransformComponent>();
 
-            npcs[index] = (uid, steering, mover, xform);
-            index++;
-        }
+            var active = GetEntityQuery<ActiveNPCComponent>();
+            var actors = GetEntityQuery<ActorComponent>();
 
-        // Dependency issues across threads.
-        var options = new ParallelOptions
-        {
-            MaxDegreeOfParallelism = 1,
-        };
-        var curTime = _timing.CurTime;
-
-        _activeSteeringCount = 0;
-
-        Parallel.For(0, index, options, i =>
-        {
-            var (uid, steering, mover, xform) = npcs[i];
-            Steer(uid, steering, mover, xform, frameTime, curTime);
-        });
-
-        ActiveSteeringGauge.Set(_activeSteeringCount);
-
-        if (_subscribedSessions.Count > 0)
-        {
-            var data = new List<NPCSteeringDebugData>(index);
-
-            for (var i = 0; i < index; i++)
+            while (query.MoveNext(
+                out var uid,
+                out var steering,
+                out var mover,
+                out var xform))
             {
-                var (uid, steering, mover, _) = npcs[i];
+                if (steering.Walk
+                    ? actors.HasComp(uid)
+                    : !active.HasComp(uid))
+                {
+                    continue;
+                }
 
-                data.Add(new NPCSteeringDebugData(
-                    GetNetEntity(uid),
-                    mover.CurTickSprintMovement,
-                    steering.Interest,
-                    steering.Danger,
-                    steering.DangerPoints));
+                npcs.Add((uid, steering, mover, xform));
             }
 
-            var filter = Filter.Empty();
-            filter.AddPlayers(_subscribedSessions);
+            var index = npcs.Count;
 
-            RaiseNetworkEvent(new NPCSteeringDebugEvent(data), filter);
+            var options = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = 1,
+            };
+
+            var curTime = _timing.CurTime;
+
+            _activeSteeringCount = 0;
+
+            Parallel.For(0, index, options, i =>
+            {
+                var (uid, steering, mover, xform) = npcs[i];
+
+                Steer(uid, steering, mover, xform,
+                    frameTime, curTime);
+            });
+
+            ActiveSteeringGauge.Set(_activeSteeringCount);
+
+            if (_subscribedSessions.Count > 0)
+            {
+                var data = new List<NPCSteeringDebugData>(index);
+
+                for (var i = 0; i < index; i++)
+                {
+                    var (uid, steering, mover, _) = npcs[i];
+
+                    data.Add(new NPCSteeringDebugData(
+                        GetNetEntity(uid),
+                        mover.CurTickSprintMovement,
+                        steering.Interest,
+                        steering.Danger,
+                        steering.DangerPoints));
+                }
+
+                var filter = Filter.Empty();
+                filter.AddPlayers(_subscribedSessions);
+
+                RaiseNetworkEvent(
+                    new NPCSteeringDebugEvent(data), filter);
+            }
+        }
+        finally
+        {
+            npcs.Clear();
         }
     }
 
