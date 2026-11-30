@@ -16,6 +16,8 @@ using Content.Server.Ame.Components;
 using Content.Server.Ame.EntitySystems;
 using Content.Server.Lathe;
 using Content.Server.Materials;
+using Content.Server.Xenoarchaeology.Equipment.Components;
+using Content.Server.Xenoarchaeology.Equipment.Systems;
 using Content.Server._Mono.FireControl;
 using Content.Shared.Lathe;
 using Content.Shared.Materials;
@@ -563,6 +565,8 @@ public sealed partial class ParkingSystem
                 EntityManager.System<MaterialReclaimerSystem>().RestoreAfterLoad(entity, reclaimer);
             if (TryComp<AmeControllerComponent>(entity, out var ame))
                 EntityManager.System<AmeControllerSystem>().RestoreAfterLoad(entity, ame);
+            if (TryComp<ArtifactAnalyzerComponent>(entity, out var analyzer))
+                EntityManager.System<ArtifactAnalyzerSystem>().RestoreAfterLoad(entity, analyzer);
 
             if (TryComp<FuelGeneratorComponent>(entity, out var generator))
                 _generators.SetFuelGeneratorOn(entity, generator.On, generator);

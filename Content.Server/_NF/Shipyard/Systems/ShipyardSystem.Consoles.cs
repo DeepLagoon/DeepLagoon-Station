@@ -106,7 +106,7 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
         => PurchaseShuttle(shipyardConsoleUid, component, args, refreshed: false);
 
     private void PurchaseShuttle(EntityUid shipyardConsoleUid, ShipyardConsoleComponent component, ShipyardConsolePurchaseMessage args, bool refreshed,
-        PreparedShuttle? prepared = null, int? quotedPrice = null)
+        PreparedShuttle? prepared = null)
     {
         var phaseAt = prepared == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
         if (args.Actor is not { Valid: true } player)
@@ -167,13 +167,9 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
 
         var economy = EntityManager.System<Content.Server._DeepLagoon.Economy.SectorEconomySystem>();
         var purchasePrice = (int)economy.Quote("ship:" + vessel.ID, vessel.Price);
-        if (prepared != null && voucher == null && quotedPrice != purchasePrice)
-        {
-            RefreshState(shipyardConsoleUid, TryComp<BankAccountComponent>(player, out var currentBank) ? currentBank.Balance : 0,
-                _cash.GetCashBalance(shipyardConsoleUid), true, null, 0, targetId, (ShipyardConsoleUiKey)args.UiKey, false);
-            ConsolePopup(player, Loc.GetString("dl-economy-price-changed"));
-            return;
-        }
+        // Preparation spans multiple ticks, during which the catalogue can change again.
+        // Complete the refreshed request at the current price; payment below rechecks funds.
+        // Aborting here would discard the prepared grid without scheduling the promised retry.
         if (economy.Enabled && voucher == null && args.ExpectedPrice != purchasePrice && !refreshed)
         {
             RefreshState(shipyardConsoleUid, TryComp<BankAccountComponent>(player, out var currentBank) ? currentBank.Balance : 0,
@@ -235,7 +231,7 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
                 PlayDenySound(player, shipyardConsoleUid, component);
                 return;
             }
-            if (!QueueConsoleShuttle(shipyardConsoleUid, component, args, player, targetId, station, vessel.ShuttlePath, purchasePrice))
+            if (!QueueConsoleShuttle(shipyardConsoleUid, component, args, player, targetId, station, vessel.ShuttlePath))
                 ConsolePopup(player, Loc.GetString("dl-economy-busy"));
             else
                 ConsolePopup(player, Loc.GetString("shipyard-console-preparing"));

@@ -6,12 +6,14 @@ using Content.Server.Lathe;
 using Content.Server.Lathe.Components;
 using Content.Server.Stack;
 using Content.Server.VendingMachines;
+using Content.Server._DeepLagoon.Economy;
 using Content.Shared._Mono.Economy;
 using Content.Shared._Mono.Economy.Components;
 using Content.Shared.Lathe;
 using Content.Shared.Research.Prototypes;
 using Content.Shared.VendingMachines;
 using Robust.Shared.Containers;
+using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Prototypes;
@@ -40,6 +42,7 @@ public sealed class VendingDemandTests
   startingInventory:
     DLDemandProduct: 4294967295
     DLDemandOtherProduct: 4294967295
+    MaterialSiloFlatpack: 4294967295
   emaggedInventory:
     DLDemandProduct: 1
 - type: entity
@@ -112,6 +115,58 @@ public sealed class VendingDemandTests
             Assert.That(vending.GetPurchasePrice(vendor,
                 pair.Server.ResolveDependency<IPrototypeManager>().Index<EntityPrototype>("DLDemandProduct"), component), Is.Zero);
             e.DeleteEntity(map.MapUid);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task PriceRefreshAllowsCheaperMaterialStorageAndConfirmsIncreases(bool cheaper)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false, Destructive = true });
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var config = pair.Server.ResolveDependency<IConfigurationManager>();
+            var wasEnabled = config.GetCVar(SectorEconomyCVars.Enabled);
+            try
+            {
+                config.SetCVar(SectorEconomyCVars.Enabled, true);
+                var e = pair.Server.EntMan;
+                var vendor = e.SpawnEntity("DLDemandVendor", map.GridCoords);
+                var actor = e.SpawnEntity(null, map.GridCoords);
+                var component = e.GetComponent<VendingMachineComponent>(vendor);
+                var vending = e.System<VendingMachineSystem>();
+                var cash = e.System<StackSystem>().Spawn(2000000, "Credit", map.GridCoords);
+                var receiver = e.GetComponent<CreditReceiverComponent>(vendor);
+                Assert.That(e.System<SharedContainerSystem>().Insert(cash, receiver.CashSlot.ContainerSlot!), Is.True);
+                var proto = pair.Server.ResolveDependency<IPrototypeManager>().Index<EntityPrototype>("MaterialSiloFlatpack");
+                var price = vending.GetPurchasePrice(vendor, proto, component);
+                component.Inventory[proto.ID].Price = price + (cheaper ? 1 : -1);
+
+                vending.AuthorizedVend(vendor, actor, InventoryType.Regular, proto.ID, component);
+
+                if (!cheaper)
+                {
+                    Assert.That(component.Ejecting, Is.False);
+                    Assert.That(component.TotalPurchases, Is.Zero);
+                    Assert.That(e.System<SharedCreditReceiverSystem>().GetCashBalance(vendor), Is.EqualTo(2000000));
+                    Assert.That(component.Inventory[proto.ID].Price, Is.EqualTo(price));
+                    vending.AuthorizedVend(vendor, actor, InventoryType.Regular, proto.ID, component);
+                }
+
+                Assert.That(component.Ejecting, Is.True);
+                Assert.That(component.LastPurchasePrice, Is.EqualTo(price));
+                Assert.That(e.System<SharedCreditReceiverSystem>().GetCashBalance(vendor), Is.EqualTo(2000000 - price));
+                Assert.That(component.TotalPurchases, Is.EqualTo(1));
+                vending.Update(component.EjectDelay + 0.1f);
+                Assert.That(e.EntityQuery<MetaDataComponent>().Count(meta => meta.EntityPrototype?.ID == proto.ID), Is.EqualTo(1));
+            }
+            finally
+            {
+                config.SetCVar(SectorEconomyCVars.Enabled, wasEnabled);
+                pair.Server.EntMan.DeleteEntity(map.MapUid);
+            }
         });
         await pair.CleanReturnAsync();
     }

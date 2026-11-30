@@ -242,6 +242,24 @@ REVIEWED_ENGINE_PATHS = frozenset({
 
 # Explicit local development only; never accepted as release metadata.
 REVIEWED_DEVELOPMENT_ENGINE_PATHS = frozenset({
+    # Bound PVS worker queues without dropping work; release session references after disconnection.
+    "Robust.Server/GameStates/PvsSystem.Chunks.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsDisconnectCleanupTest.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsStableVisibilityTest.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsCachedLifecycleTest.cs",
+    # Same visibility/ACK history; reuse spans and distribute each session once.
+    "Robust.Server/GameStates/PvsSystem.Ack.cs",
+    "Robust.Server/GameStates/PvsSystem.Leave.cs",
+    # Category union visits each ancestor once; public traversal/order and category rules stay unchanged.
+    "Robust.Shared/Prototypes/PrototypeManager.Categories.cs",
+    "Robust.Shared.IntegrationTests/Prototypes/PrototypeManagerCategoriesTest.cs",
+    # Release tests preserve the existing duplicate-chunk rejection assertion.
+    "Robust.Server.IntegrationTests/GameStates/ChunkEntitySystemTest.cs",
+    # Hoist the existing dirty-field array; keep the same delta mask for every baseline.
+    "Robust.Shared/GameObjects/EntityManager.ComponentDeltas.cs",
+    # Resolve the existing delta field writer at IL generation; byte/reader compatibility tested.
+    "Robust.Shared/Serialization/NetComponentDeltaStateSerializer.cs",
+    "Robust.Shared.Tests/Serialization/NetComponentDeltaWriterTests.cs",
     # Read-only broadphase query transform reuse, discarded before contact callbacks.
     "Robust.Shared/Physics/Systems/SharedBroadphaseSystem.cs",
     "Robust.Shared.IntegrationTests/Physics/BroadphaseQueryTransformCacheTests.cs",

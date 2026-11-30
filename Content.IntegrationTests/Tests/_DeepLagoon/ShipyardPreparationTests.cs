@@ -20,6 +20,7 @@ using Content.Shared._NF.Shipyard.Events;
 using Content.Shared._NF.Shipyard.BUI;
 using Content.Shared._NF.Bank.Components;
 using Content.Server._DeepLagoon.CrashRecovery;
+using Content.Server._DeepLagoon.Economy;
 using Content.Shared._Mono.CCVar;
 using Content.Shared.Access.Components;
 using Content.Shared._Mono.ShipRepair.Components;
@@ -41,6 +42,9 @@ public sealed class ShipyardPreparationTests
     [TestCase("body", true)]
     [TestCase("success", false)]
     [TestCase("funds", false)]
+    [TestCase("price", false)]
+    [TestCase("price-funds", false)]
+    [TestCase("refresh-price", false)]
     public async Task ConsolePreparationRevalidatesAndPaysExactlyOnce(string action, bool useVoucher)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, Destructive = true });
@@ -50,13 +54,34 @@ public sealed class ShipyardPreparationTests
         var session = server.PlayerMan.Sessions.Single();
         EntityUid console = default, buyer = default, card = default;
         long balance = 0;
+        var purchasePrice = 535787;
+        var refreshPrice = action == "refresh-price";
+        var priceChanges = action is "price" or "price-funds" || refreshPrice;
+        var repriced = !refreshPrice;
         var system = entities.System<ShipyardSystem>();
         void Purchase() => entities.EventBus.RaiseLocalEvent(console,
-            new ShipyardConsolePurchaseMessage("Wyvern_mini", 535787) { Actor = buyer, UiKey = ShipyardConsoleUiKey.Expedition });
+            new ShipyardConsolePurchaseMessage("Wyvern_mini", refreshPrice ? -1 : 535787) { Actor = buyer, UiKey = ShipyardConsoleUiKey.Expedition });
+        void ChangePrice()
+        {
+            var economy = entities.System<SectorEconomySystem>();
+            economy.Purchased("ship:Wyvern_mini", 5);
+            purchasePrice = (int)economy.Quote("ship:Wyvern_mini", 535787);
+            Assert.That(purchasePrice, Is.GreaterThan(535787));
+            repriced = true;
+        }
         await server.WaitAssertion(() =>
         {
             server.CfgMan.SetCVar(RecoveryCVars.Enabled, false);
             server.CfgMan.SetCVar(MonoCVars.DepositEnabled, true);
+            server.CfgMan.SetCVar(SectorEconomyCVars.Enabled, priceChanges);
+            if (priceChanges)
+            {
+                // Keep periodic database sampling out of the deliberately controlled price change.
+                var economy = entities.System<SectorEconomySystem>();
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                typeof(SectorEconomySystem).GetField("_nextSample", flags)!.SetValue(economy, TimeSpan.MaxValue);
+                typeof(SectorEconomySystem).GetField("_nextMaterials", flags)!.SetValue(economy, TimeSpan.MaxValue);
+            }
             var station = entities.SpawnEntity("StandardFrontierOutpost", MapCoordinates.Nullspace);
             entities.EnsureComponent<StationDataComponent>(station);
             entities.EnsureComponent<StationRecordsComponent>(station);
@@ -84,7 +109,9 @@ public sealed class ShipyardPreparationTests
             entities.System<SharedUserInterfaceSystem>().OpenUi(console, ShipyardConsoleUiKey.Expedition, buyer);
             Assert.That(system.GetAvailableShuttles(console, targetId: card).available, Does.Contain("Wyvern_mini"));
             Purchase(); Purchase();
-            Assert.That(system.PendingShuttlePreparations, Is.EqualTo(1), "A repeated click must not queue another ship.");
+            Assert.That(system.PendingShuttlePreparations, Is.EqualTo(refreshPrice ? 0 : 1), "A repeated click must not queue another ship.");
+            if (refreshPrice)
+                Assert.That(entities.System<DeferredPurchaseSystem>().IsPending(console, buyer, "ship:Wyvern_mini"), Is.True);
             Assert.That(entities.HasComponent<ShuttleDeedComponent>(card), Is.False);
             Assert.That(entities.GetComponent<BankAccountComponent>(buyer).Balance, Is.EqualTo(balance));
             if (useVoucher) Assert.That(entities.GetComponent<ShipyardVoucherComponent>(card).RedemptionsLeft, Is.EqualTo(2));
@@ -97,6 +124,12 @@ public sealed class ShipyardPreparationTests
                     Assert.That(entities.System<BankSystem>().TryBankWithdraw(buyer, balance - 1), Is.True);
                     balance = 1;
                     break;
+                case "price": ChangePrice(); break;
+                case "price-funds":
+                    ChangePrice();
+                    Assert.That(entities.System<BankSystem>().TryBankWithdraw(buyer, balance - 535787), Is.True);
+                    balance = 535787;
+                    break;
             }
         });
         var deadline = Stopwatch.StartNew();
@@ -104,16 +137,23 @@ public sealed class ShipyardPreparationTests
         while (pending && deadline.Elapsed < TimeSpan.FromSeconds(90))
         {
             await pair.RunTicksSync(1);
-            await server.WaitAssertion(() => pending = system.PendingShuttlePreparations != 0);
+            await server.WaitAssertion(() =>
+            {
+                if (refreshPrice && !repriced && system.PendingShuttlePreparations != 0)
+                    ChangePrice();
+                pending = system.PendingShuttlePreparations != 0 ||
+                    entities.System<DeferredPurchaseSystem>().IsPending(console, buyer, "ship:Wyvern_mini");
+            });
             await Task.Delay(1);
         }
         await server.WaitAssertion(() =>
         {
             Assert.That(pending, Is.False);
-            var purchased = action == "success";
+            Assert.That(repriced, Is.True);
+            var purchased = action is "success" or "price" or "refresh-price";
             Assert.That(entities.HasComponent<ShuttleDeedComponent>(card), Is.EqualTo(purchased));
             Assert.That(entities.System<BankSystem>().TryGetBalance(session, out var accountBalance), Is.True);
-            Assert.That(accountBalance, Is.EqualTo(balance - (purchased && !useVoucher ? 535787 : 0)),
+            Assert.That(accountBalance, Is.EqualTo(balance - (purchased && !useVoucher ? purchasePrice : 0)),
                 "Detaching clears the body's display component, but must not change the character's account.");
             if (useVoucher)
                 Assert.That(entities.GetComponent<ShipyardVoucherComponent>(card).RedemptionsLeft, Is.EqualTo(purchased ? 1 : 2));

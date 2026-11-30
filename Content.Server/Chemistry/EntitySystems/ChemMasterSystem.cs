@@ -5,8 +5,10 @@ using Content.Server.Storage.EntitySystems;
 using Content.Shared.Administration.Logs;
 using Content.Shared.Chemistry;
 using Content.Shared.Chemistry.Components;
+using Content.Shared.Chemistry.Components.SolutionManager;
 using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Chemistry.Reagent;
+using Content.Shared.Chemistry.Reaction;
 using Content.Shared.Containers.ItemSlots;
 using Content.Shared.Database;
 using Content.Shared.FixedPoint;
@@ -47,6 +49,8 @@ namespace Content.Server.Chemistry.EntitySystems
             base.Initialize();
 
             SubscribeLocalEvent<ChemMasterComponent, ComponentStartup>(SubscribeUpdateUiState);
+            SubscribeLocalEvent<ChemMasterComponent, SolutionRelayEvent<ReactionAttemptEvent>>(OnBufferReactionAttempt);
+            SubscribeLocalEvent<ContainedSolutionComponent, ComponentInit>(OnBufferSolutionInit);
             SubscribeLocalEvent<ChemMasterComponent, SolutionContainerChangedEvent>(SubscribeUpdateUiState);
             SubscribeLocalEvent<ChemMasterComponent, EntInsertedIntoContainerMessage>(SubscribeUpdateUiState);
             SubscribeLocalEvent<ChemMasterComponent, EntRemovedFromContainerMessage>(SubscribeUpdateUiState);
@@ -59,6 +63,29 @@ namespace Content.Server.Chemistry.EntitySystems
             SubscribeLocalEvent<ChemMasterComponent, ChemMasterCreatePillsMessage>(OnCreatePillsMessage);
             SubscribeLocalEvent<ChemMasterComponent, ChemMasterOutputToBottleMessage>(OnOutputToBottleMessage);
             SubscribeLocalEvent<ChemMasterComponent, ChemMasterOutputDrawSourceMessage>(OnSetDrawSourceMessage);
+        }
+
+        private void OnBufferSolutionInit(Entity<ContainedSolutionComponent> entity, ref ComponentInit args)
+        {
+            if (entity.Comp.ContainerName != SharedChemMaster.BufferSolutionName ||
+                !HasComp<ChemMasterComponent>(entity.Comp.Container) || !TryComp<SolutionComponent>(entity, out var solution))
+                return;
+
+            // ComponentStartup updates all loaded solutions. Restore these invariants first:
+            // legacy buffers defaulted to reactive and could outgrow their saved capacity
+            // because ChemMaster stores separated reagents without the normal mixing API.
+            solution.Solution.CanReact = false;
+            if (solution.Solution.MaxVolume < solution.Solution.Volume)
+                solution.Solution.MaxVolume = solution.Solution.Volume;
+        }
+
+        private void OnBufferReactionAttempt(Entity<ChemMasterComponent> ent, ref SolutionRelayEvent<ReactionAttemptEvent> args)
+        {
+            // The buffer holds separated reagents, including incompatible ones. Loading its
+            // solution runs UpdateChemicals before any UI interaction; legacy saves may still
+            // have CanReact=true. Keep the buffer inert without affecting dispensed solutions.
+            if (args.Name == SharedChemMaster.BufferSolutionName)
+                args.Event.Cancelled = true;
         }
 
         private void SubscribeUpdateUiState<T>(Entity<ChemMasterComponent> ent, ref T ev)
