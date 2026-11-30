@@ -120,6 +120,10 @@ namespace Content.Server.NPC.Pathfinding
             _stopwatch.Restart();
             diagnostic?.Invoke("npc.pathfinding.pending_requests", 0, _pathRequests.Count);
             var amount = Math.Min(PathTickLimit, _pathRequests.Count);
+
+            if (amount == 0)
+                return;
+
             var results = ArrayPool<PathResult>.Shared.Rent(amount);
 
 
@@ -352,6 +356,7 @@ namespace Content.Server.NPC.Pathfinding
             {
                 var node = path.Path[i];
                 distance += GetTileCost(request, lastNode, node);
+                lastNode = node;
             }
 
             return distance;

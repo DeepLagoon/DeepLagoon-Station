@@ -130,17 +130,11 @@ public sealed partial class PathfindingSystem
         }
 
         var route = ReconstructPath(request.CameFrom, currentNode);
-        var path = new Queue<EntityCoordinates>(route.Count);
 
         foreach (var node in route)
         {
-            // Due to partial planning some nodes may have been invalidated.
             if (!node.IsValid())
-            {
                 return PathResult.NoPath;
-            }
-
-            path.Enqueue(node.Coordinates);
         }
 
         DebugTools.Assert(route.Count > 0);

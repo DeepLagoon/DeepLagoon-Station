@@ -67,9 +67,9 @@ public sealed class PathfindingBudgetTests
                     var grid = maps.CreateGridEntity(mapId);
                     var component = entities.EnsureComponent<GridPathfindingComponent>(grid.Owner);
 #pragma warning disable RA0002 // Seed the same queue used by collision/tile changes, without unrelated systems ticking.
-                    component.DirtyChunks.Clear();
+                    pathfinding.ClearDirtyNavChunks(component);
                     for (var chunk = 0; chunk < 33; chunk++)
-                        component.DirtyChunks.Add(new Vector2i(chunk, i));
+                        pathfinding.MarkDirtyNavChunk(grid.Owner, component, new Vector2i(chunk, i));
                     component.NextUpdate = TimeSpan.Zero;
 #pragma warning restore RA0002
                     grids.Add((grid.Owner, component));
@@ -79,11 +79,11 @@ public sealed class PathfindingBudgetTests
                 // work in its disposable world so those unrelated queues do not
                 // consume the four-grids fairness observation window.
                 var workload = grids.Select(grid => grid.Owner).ToHashSet();
-                var background = entities.EntityQueryEnumerator<GridPathfindingComponent>();
+                var background = entities.AllEntityQueryEnumerator<GridPathfindingComponent>();
                 while (background.MoveNext(out var uid, out var component))
                     if (!workload.Contains(uid))
 #pragma warning disable RA0002
-                        component.DirtyChunks.Clear();
+                        pathfinding.ClearDirtyNavChunks(component);
 #pragma warning restore RA0002
 
                 var batches = 0;
@@ -135,12 +135,12 @@ public sealed class PathfindingBudgetTests
                     workload.Add(grid.Owner);
                     entities.EnsureComponent<GridPathfindingComponent>(grid.Owner);
                 }
-                // Use the scheduler's actual query order, independent of entity allocation order.
+                // Collect the workload independently of entity allocation order.
                 var grids = new List<Entity<GridPathfindingComponent>>();
                 var query = entities.AllEntityQueryEnumerator<GridPathfindingComponent>();
                 while (query.MoveNext(out var uid, out var component))
                 {
-                    component.DirtyChunks.Clear();
+                    pathfinding.ClearDirtyNavChunks(component);
                     if (workload.Contains(uid))
                         grids.Add((uid, component));
                 }
@@ -150,7 +150,7 @@ public sealed class PathfindingBudgetTests
                     var component = grids[i].Comp;
                     component.NextUpdate = TimeSpan.Zero;
                     for (var chunk = 0; chunk < (i == 0 ? 1 : 100); chunk++)
-                        component.DirtyChunks.Add(new Vector2i(chunk, i));
+                        pathfinding.MarkDirtyNavChunk(grids[i].Owner, component, new Vector2i(chunk, i));
                 }
                 entities.DiagnosticWorkTiming += oneGridBudget;
                 var serviced = new List<int>();
@@ -160,7 +160,7 @@ public sealed class PathfindingBudgetTests
                     // B/C remain dirty throughout. An index into the changing filtered list
                     // used to yield A,C,C,A,C,C..., never servicing B.
                     if (tick % 3 == 2 && grids[0].Comp.DirtyChunks.Count == 0)
-                        grids[0].Comp.DirtyChunks.Add(new Vector2i(1000 + tick, 0));
+                        pathfinding.MarkDirtyNavChunk(grids[0].Owner, grids[0].Comp, new Vector2i(1000 + tick, 0));
                     var before = grids.Select(g => g.Comp.DirtyChunks.Count).ToArray();
                     pathfinding.Update(0);
                     var served = Enumerable.Range(0, 3)
@@ -177,11 +177,11 @@ public sealed class PathfindingBudgetTests
 
                 // A waiting cooldown entry must survive, and a deleted queue entry must
                 // neither block the remaining work nor leave a stale component reference.
-                grids[0].Comp.DirtyChunks.Clear();
-                grids[0].Comp.DirtyChunks.Add(new Vector2i(2000, 0));
+                pathfinding.ClearDirtyNavChunks(grids[0].Comp);
+                pathfinding.MarkDirtyNavChunk(grids[0].Owner, grids[0].Comp, new Vector2i(2000, 0));
                 grids[0].Comp.NextUpdate = TimeSpan.MaxValue;
-                grids[1].Comp.DirtyChunks.Clear();
-                grids[1].Comp.DirtyChunks.Add(new Vector2i(2000, 1));
+                pathfinding.ClearDirtyNavChunks(grids[1].Comp);
+                pathfinding.MarkDirtyNavChunk(grids[1].Owner, grids[1].Comp, new Vector2i(2000, 1));
                 entities.DeleteEntity(grids[2].Owner);
                 for (var i = 0; i < 4; i++)
                     pathfinding.Update(0);

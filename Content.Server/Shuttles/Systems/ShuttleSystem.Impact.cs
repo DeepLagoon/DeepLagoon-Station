@@ -84,6 +84,11 @@ public sealed partial class ShuttleSystem
     private HashSet<EntityUid> _intersecting = new();
     // for _adminLogSpacing
     private Dictionary<EntityUid, TimeSpan> _impactedAt = new();
+    private readonly List<EntityUid> _expiredImpacts = new();
+
+    private TimeSpan _nextImpactCleanup;
+
+    private static readonly TimeSpan ImpactCleanupInterval = TimeSpan.FromSeconds(60);
 
     private void InitializeImpact()
     {
@@ -93,7 +98,6 @@ public sealed partial class ShuttleSystem
         _projQuery = GetEntityQuery<ProjectileComponent>();
 
         Subs.CVar(_cfg, CCVars.ImpactEnabled, value => _enabled = value, true);
-        Subs.CVar(_cfg, CCVars.MinimumImpactInertia, value => _minimumImpactInertia = value, true);
         Subs.CVar(_cfg, CCVars.MinimumImpactInertia, value => _minimumImpactInertia = value, true);
         Subs.CVar(_cfg, CCVars.MinimumImpactVelocity, value => _minimumImpactVelocity = value, true);
         Subs.CVar(_cfg, CCVars.TileBreakEnergyMultiplier, value => _tileBreakEnergyMultiplier = value, true);
@@ -114,6 +118,29 @@ public sealed partial class ShuttleSystem
         _platingMass = _protoManager.Index(_platingId).Mass;
     }
 
+    private void CleanupImpactHistory()
+    {
+        var now = _gameTiming.CurTime;
+
+        if (now < _nextImpactCleanup)
+            return;
+
+        _nextImpactCleanup = now + ImpactCleanupInterval;
+
+        _expiredImpacts.Clear();
+
+        foreach (var (uid, time) in _impactedAt)
+        {
+            if (now >= time + _adminLogSpacing)
+                _expiredImpacts.Add(uid);
+        }
+
+        foreach (var uid in _expiredImpacts)
+            _impactedAt.Remove(uid);
+
+        _expiredImpacts.Clear();
+    }
+
     /// <summary>
     /// Handles collision between two shuttles, applying impact damage and effects.
     /// </summary>
@@ -131,6 +158,7 @@ public sealed partial class ShuttleSystem
             return;
 
         ReportImpactTiming();
+        CleanupImpactHistory();
         _impactTick = _gameTiming.CurTick;
         _impactEvents++;
         _impactPoints += args.PointCount;
@@ -564,6 +592,6 @@ public sealed partial class ShuttleSystem
     /// </summary>
     private bool CheckShouldLog(EntityUid uid)
     {
-        return !(_impactedAt.ContainsKey(uid) && _gameTiming.CurTime < _impactedAt[uid] + _adminLogSpacing);
+        return !_impactedAt.TryGetValue(uid, out var time) || _gameTiming.CurTime >= time + _adminLogSpacing;
     }
 }

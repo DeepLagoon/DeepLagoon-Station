@@ -52,16 +52,17 @@ public sealed class PathfindingBreadcrumbTests
             entities.SpawnEntity("Airlock", new EntityCoordinates(world.Grid, new System.Numerics.Vector2(1.5f, .5f)));
             entities.SpawnEntity("Table", new EntityCoordinates(world.Grid, new System.Numerics.Vector2(2.5f, .5f)));
             var component = entities.EnsureComponent<GridPathfindingComponent>(world.Grid);
+            var pathfinding = entities.System<PathfindingSystem>();
 #pragma warning disable RA0002 // Isolate the actual mesh scheduler from unrelated startup grids.
             var query = entities.AllEntityQueryEnumerator<GridPathfindingComponent>();
-            while (query.MoveNext(out _, out var other)) other.DirtyChunks.Clear();
+            while (query.MoveNext(out _, out var other)) pathfinding.ClearDirtyNavChunks(other);
             foreach (var origin in new[] { new Vector2i(0, 0), new(1, 0), new(0, 1), new(1, 1) })
-                component.DirtyChunks.Add(origin);
+                pathfinding.MarkDirtyNavChunk(world.Grid, component, origin);
             component.NextUpdate = TimeSpan.Zero;
 #pragma warning restore RA0002
             var scheduler = new UnavailableWorkers();
             typeof(PathfindingSystem).GetMethod("UpdateGrid", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(entities.System<PathfindingSystem>(), new object[] { new ParallelOptions { TaskScheduler = scheduler } });
+                .Invoke(pathfinding, new object[] { new ParallelOptions { TaskScheduler = scheduler } });
             Assert.That(scheduler.Queued, Is.Zero);
             Assert.That(component.DirtyChunks, Is.Empty);
             var points = component.Chunks[new Vector2i(0, 0)].Points;

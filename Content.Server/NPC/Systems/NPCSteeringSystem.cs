@@ -522,19 +522,31 @@ public sealed partial class NPCSteeringSystem : SharedNPCSteeringSystem
             return;
         }
 
-        steering.PathfindToken = new CancellationTokenSource();
+        var token = new CancellationTokenSource();
+        steering.PathfindToken = token;
 
-        var flags = steering.Walk ? steering.Flags : _pathfindingSystem.GetFlags(uid);
+        var flags = steering.Walk
+            ? steering.Flags
+            : _pathfindingSystem.GetFlags(uid);
 
         var result = await _pathfindingSystem.GetPathSafe(
             uid,
             xform.Coordinates,
             steering.Coordinates,
             steering.Range,
-            steering.PathfindToken.Token,
+            token.Token,
             flags);
 
+        if (!ReferenceEquals(steering.PathfindToken, token))
+            return;
+
         steering.PathfindToken = null;
+
+        if (token.IsCancellationRequested ||
+            TerminatingOrDeleted(uid))
+        {
+            return;
+        }
 
         if (result.Result == PathResult.NoPath)
         {

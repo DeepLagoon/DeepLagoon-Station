@@ -44,6 +44,14 @@ public abstract partial class BaseWorldSystem : EntitySystem
 
         return WorldGen.WorldToChunkCoords(_transformSystem.GetWorldPosition(xform));
     }
+    protected bool TryGetExistingChunk(
+    Vector2i chunk,
+    WorldControllerComponent controller,
+    out EntityUid entity)
+    {
+        return _worldController.TryGetExistingChunk(
+            chunk, controller, out entity);
+    }
 
     /// <summary>
     ///     Attempts to get a chunk, creating it if it doesn't exist.

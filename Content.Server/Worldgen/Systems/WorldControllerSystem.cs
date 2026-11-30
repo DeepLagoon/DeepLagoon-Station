@@ -30,6 +30,9 @@ public sealed partial class WorldControllerSystem : EntitySystem
     private float _updateAccumulator = 0f;
     private Dictionary<EntityUid, Dictionary<Vector2i, List<EntityUid>>> _chunksToLoad = new();
     // </Mono>
+    private const int MaxPooledLoaderLists = 4096;
+
+    private readonly Stack<List<EntityUid>> _chunkLoaderPool = new();
 
     private ISawmill _sawmill = default!;
 
@@ -60,6 +63,31 @@ public sealed partial class WorldControllerSystem : EntitySystem
         }
 
         controller.Chunks.Remove(component.Coordinates);
+    }
+
+    private List<EntityUid> RentChunkLoaderList()
+    {
+        if (_chunkLoaderPool.TryPop(out var list))
+            return list;
+
+        return new List<EntityUid>(4);
+    }
+
+    private void ResetChunkDemand()
+    {
+        foreach (var chunks in _chunksToLoad.Values)
+        {
+            foreach (var loaders in chunks.Values)
+            {
+                if (_chunkLoaderPool.Count >= MaxPooledLoaderLists)
+                    break;
+
+                loaders.Clear();
+                _chunkLoaderPool.Push(loaders);
+            }
+        }
+
+        _chunksToLoad.Clear();
     }
 
     /// <summary>
@@ -102,7 +130,7 @@ public sealed partial class WorldControllerSystem : EntitySystem
         _updateAccumulator -= _updateInterval; // Mono - Delay between updates
 
         //there was a to-do here about every frame alloc but it turns out it's a nothing burger here.
-        _chunksToLoad.Clear();
+        ResetChunkDemand();
 
         var controllerEnum = EntityQueryEnumerator<WorldControllerComponent>();
         while (controllerEnum.MoveNext(out var uid, out _))
@@ -204,7 +232,11 @@ public sealed partial class WorldControllerSystem : EntitySystem
                 }
 
                 if (c is not null)
-                    c.Loaders = loaders;
+                {
+                    c.Loaders ??= new List<EntityUid>(loaders.Count);
+                    c.Loaders.Clear();
+                    c.Loaders.AddRange(loaders);
+                }
             }
         }
 
@@ -213,6 +245,14 @@ public sealed partial class WorldControllerSystem : EntitySystem
             var timeSpan = _gameTiming.RealTime - startTime;
             _sawmill.Debug($"Loaded {count} chunks in {timeSpan.TotalMilliseconds:N2}ms.");
         }
+    }
+
+    public bool TryGetExistingChunk(
+    Vector2i chunk,
+    WorldControllerComponent controller,
+    out EntityUid entity)
+    {
+        return controller.Chunks.TryGetValue(chunk, out entity);
     }
 
     /// <summary>
@@ -297,7 +337,11 @@ public sealed partial class WorldControllerSystem : EntitySystem
         while (chunks.MoveNext(out var chunk))
         {
             if (!set.TryGetValue(chunk.Value, out var loaders))
-                set[chunk.Value] = loaders = new List<EntityUid>(4);
+            {
+                loaders = RentChunkLoaderList();
+                set[chunk.Value] = loaders;
+            }
+
             loaders.Add(uid);
         }
 

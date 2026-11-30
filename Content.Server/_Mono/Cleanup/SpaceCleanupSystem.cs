@@ -57,6 +57,8 @@ public sealed partial class SpaceCleanupSystem : BaseCleanupSystem<PhysicsCompon
     private readonly record struct Sweep(EntityCoordinates Coordinates, float Radius, float Aggression);
 
     private readonly PriorityQueue<Sweep, (TimeSpan Due, long Sequence)> _sweepQueue = new();
+
+    private readonly HashSet<(Sweep Request, TimeSpan Due)> _queuedSweeps = new();
     private long _sweepSequence;
     private readonly HashSet<Entity<PhysicsComponent>> _sweepEnts = new();
     private HashSet<Entity<PhysicsComponent>>.Enumerator _sweepCandidates;
@@ -171,9 +173,21 @@ public sealed partial class SpaceCleanupSystem : BaseCleanupSystem<PhysicsCompon
         return false;
     }
 
-    public void QueueSweep(EntityCoordinates coordinates, TimeSpan delay, float radius, float aggression)
+    public void QueueSweep(
+        EntityCoordinates coordinates,
+        TimeSpan delay,
+        float radius,
+        float aggression)
     {
-        _sweepQueue.Enqueue(new Sweep(coordinates, radius, aggression), (_timing.CurTime + delay, _sweepSequence++));
+        var request = new Sweep(coordinates, radius, aggression);
+        var due = _timing.CurTime + delay;
+
+        if (!_queuedSweeps.Add((request, due)))
+            return;
+
+        _sweepQueue.Enqueue(
+            request,
+            (due, _sweepSequence++));
     }
 
     public override void Update(float frameTime)
@@ -199,7 +213,11 @@ public sealed partial class SpaceCleanupSystem : BaseCleanupSystem<PhysicsCompon
                     break;
 
                 lookups++;
-                BeginSweep(_sweepQueue.Dequeue());
+
+                var sweep = _sweepQueue.Dequeue();
+                _queuedSweeps.Remove((sweep, priority.Due));
+
+                BeginSweep(sweep);
                 continue;
             }
 
@@ -228,6 +246,12 @@ public sealed partial class SpaceCleanupSystem : BaseCleanupSystem<PhysicsCompon
 
             if (ShouldEntityCleanup(uid, _activeAggression) && CleanupEnt(uid))
                 queued++;
+        }
+
+        if (_remainingSweepCandidates == 0 && _sweepEnts.Count > 0)
+        {
+            _sweepCandidates = default;
+            _sweepEnts.Clear();
         }
 
         var end = Stopwatch.GetTimestamp();
@@ -259,6 +283,7 @@ public sealed partial class SpaceCleanupSystem : BaseCleanupSystem<PhysicsCompon
 
     private void OnRoundCleanup(RoundRestartCleanupEvent _)
     {
+        _queuedSweeps.Clear();
         _sweepQueue.Clear();
         _sweepCandidates = default;
         _sweepEnts.Clear();

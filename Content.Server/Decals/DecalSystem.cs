@@ -46,10 +46,6 @@ namespace Content.Server.Decals
         private UpdatePlayerJob _updateJob;
         private List<ICommonSession> _sessions = new();
 
-        // DeepLagoon - Decal optimization
-        private const float DecalUpdateInterval = 0.2f;
-        private float _decalUpdateAccumulator;
-
         // If this ever gets parallelised then you'll want to increase the pooled count.
         private ObjectPool<HashSet<Vector2i>> _chunkIndexPool =
             new DefaultObjectPool<HashSet<Vector2i>>(
@@ -471,17 +467,6 @@ namespace Content.Server.Decals
         public override void Update(float frameTime)
         {
             base.Update(frameTime);
-
-            // DeepLagoon - Decal optimization
-            _decalUpdateAccumulator += frameTime;
-
-            if (_dirtyChunks.Count == 0 &&
-                _decalUpdateAccumulator < DecalUpdateInterval)
-            {
-                return;
-            }
-
-            _decalUpdateAccumulator = 0f;
 
             foreach (var ent in _dirtyChunks.Keys)
             {

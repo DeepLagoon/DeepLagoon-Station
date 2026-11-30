@@ -24,6 +24,7 @@ public sealed partial class PathfindingSystem
     private static readonly TimeSpan NavTimePerTick = TimeSpan.FromMilliseconds(2);
     private readonly Queue<EntityUid> _dirtyNavGrids = new();
     private readonly HashSet<EntityUid> _queuedNavGrids = new();
+    private int _pendingNavChunks;
     private TimeSpan _nextSlowNavReport;
 
     // What relevant collision groups we track for pathfinding.
@@ -79,7 +80,7 @@ public sealed partial class PathfindingSystem
             }
         }
 
-        component.DirtyChunks.Clear();
+        ClearDirtyNavChunks(component);
         component.Chunks.Clear();
     }
 
@@ -95,18 +96,8 @@ public sealed partial class PathfindingSystem
         _stopwatch.Restart();
         var chunksRemaining = NavChunksPerTick;
 
-        // We defer chunk updates because rebuilding a navmesh is hella costly
-        // Still run even when paused.
-        var query = AllEntityQuery<GridPathfindingComponent>();
-        var pendingChunks = 0;
-        while (query.MoveNext(out var dirtyUid, out var dirtyComp))
-        {
-            if (dirtyComp.DirtyChunks.Count == 0)
-                continue;
-            QueueDirtyGrid(dirtyUid);
-            pendingChunks += dirtyComp.DirtyChunks.Count;
-        }
-        EntityManager.DiagnosticWorkTiming?.Invoke("npc.pathfinding.pending_chunks", 0, pendingChunks);
+        EntityManager.DiagnosticWorkTiming?.Invoke(
+    "npc.pathfinding.pending_chunks", 0, _pendingNavChunks);
 
         // Keep the waiting order across ticks. Rebuilding an index into a filtered
         // list can starve a persistent grid whenever earlier grids become clean
@@ -147,7 +138,11 @@ public sealed partial class PathfindingSystem
                     dirt.Add(GetChunk(origin, uid, pathfinding));
             }
 
-            comp.DirtyChunks.ExceptWith(origins);
+            foreach (var origin in origins)
+            {
+                if (comp.DirtyChunks.Remove(origin))
+                    _pendingNavChunks--;
+            }
             if (comp.DirtyChunks.Count > 0)
                 QueueDirtyGrid(uid);
             if (dirt.Count == 0)
@@ -303,6 +298,24 @@ public sealed partial class PathfindingSystem
             _dirtyNavGrids.Enqueue(uid);
     }
 
+    public void MarkDirtyNavChunk(
+        EntityUid uid,
+        GridPathfindingComponent component,
+        Vector2i origin)
+    {
+        if (component.DirtyChunks.Add(origin))
+            _pendingNavChunks++;
+
+        QueueDirtyGrid(uid);
+    }
+
+    public void ClearDirtyNavChunks(
+        GridPathfindingComponent component)
+    {
+        _pendingNavChunks -= component.DirtyChunks.Count;
+        component.DirtyChunks.Clear();
+    }
+
     private bool DropEmptyBiomeNavChunk(EntityUid uid, MapGridComponent grid, GridPathfindingComponent pathfinding,
         Vector2i origin)
     {
@@ -442,9 +455,10 @@ public sealed partial class PathfindingSystem
         if (comp.DirtyChunks.Count == 0 && comp.NextUpdate < currentTime && !MetaData(gridUid).EntityPaused)
             comp.NextUpdate = currentTime + UpdateCooldown;
 
-        var chunks = comp.DirtyChunks;
-        // TODO: Change these args around.
-        chunks.Add(GetOrigin(coordinates, gridUid));
+        MarkDirtyNavChunk(
+            gridUid,
+            comp,
+            GetOrigin(coordinates, gridUid));
     }
 
     private void DirtyChunkArea(EntityUid gridUid, Box2 aabb)
@@ -457,17 +471,21 @@ public sealed partial class PathfindingSystem
         if (comp.DirtyChunks.Count == 0 && comp.NextUpdate < currentTime && !MetaData(gridUid).EntityPaused)
             comp.NextUpdate = currentTime + UpdateCooldown;
 
-        var chunks = comp.DirtyChunks;
-
         // This assumes you never have bounds equal to or larger than 2 * ChunkSize.
-        var corners = new Vector2[] { aabb.BottomLeft, aabb.TopRight, aabb.BottomRight, aabb.TopLeft };
+        ReadOnlySpan<Vector2> corners = stackalloc Vector2[]
+        {
+    aabb.BottomLeft,
+    aabb.TopRight,
+    aabb.BottomRight,
+    aabb.TopLeft
+        };
         foreach (var corner in corners)
         {
             var sampledPoint = new Vector2i(
                 (int) Math.Floor((corner.X) / ChunkSize),
                 (int) Math.Floor((corner.Y) / ChunkSize));
 
-            chunks.Add(sampledPoint);
+            MarkDirtyNavChunk(gridUid, comp, sampledPoint);
         }
     }
 
@@ -526,7 +544,8 @@ public sealed partial class PathfindingSystem
         // On unit tiles every sampled point lies inside this chunk's bounds.
         // Other grid scales retain the original per-tile query entirely.
         var size = grid.Comp.TileSize;
-        var occupied = new bool[ChunkSize * ChunkSize];
+        Span<bool> occupied = stackalloc bool[ChunkSize * ChunkSize];
+        occupied.Clear();
         var candidates = new HashSet<EntityUid>();
         if (size == 1)
         {
@@ -782,17 +801,17 @@ public sealed partial class PathfindingSystem
     /// </summary>
     private void ClearPoly(PathPoly poly)
     {
-        if (poly.HasNeighbors) // Mono - guard check
+        if (poly.HasNeighbors)
         {
             foreach (var neighbor in poly.Neighbors)
             {
                 neighbor.Neighbors.Remove(poly);
             }
-            poly.Neighbors.Clear(); // Mono
+
+            poly.Neighbors.Clear();
         }
-        // If any paths have a ref to it let them know that the class is no longer a valid node.
+
         poly.Data.Flags = PathfindingBreadcrumbFlag.Invalid;
-        poly.Neighbors.Clear();
     }
 
     private void ClearOldPolys(GridPathfindingChunk chunk)
@@ -841,8 +860,6 @@ public sealed partial class PathfindingSystem
 
     private void BuildNavmesh(GridPathfindingChunk chunk, Entity<GridPathfindingComponent> pathfinding)
     {
-        var sw = new Stopwatch();
-        sw.Start();
 
         var chunkPolys = chunk.Polygons;
         var component = pathfinding.Comp;

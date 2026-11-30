@@ -156,17 +156,32 @@ public sealed partial class OrbitalDebrisSystem : EntitySystem
     {
         if (!TryComp<SpaceEnvironmentComponent>(observer.Map, out var environment)) return false;
         var quota = Quota(viewer, observer.Map);
+
+        if (quota <= 0)
+            return false;
+
         var nearby = 0;
         var owned = 0;
         var inMap = 0;
+
         foreach (var (uid, pile) in _piles)
         {
-            if (pile.Map != observer.Map) continue;
-            inMap++;
-            if (pile.Sponsor == viewer.Session) owned++;
-            if (Visible(observer, pile.Map, PilePosition(uid, pile), 100f)) nearby++;
+            if (pile.Map != observer.Map)
+                continue;
+
+            if (++inMap >= MapLimit)
+                return false;
+
+            if (pile.Sponsor == viewer.Session && ++owned >= quota)
+                return false;
+
+            if (Visible(observer, pile.Map,
+                    PilePosition(uid, pile), 100f) &&
+                ++nearby >= quota)
+            {
+                return false;
+            }
         }
-        if (inMap >= MapLimit || owned >= quota || nearby >= quota) return false;
         if (TrySpawnSite(viewer, observer, environment)) return true;
         var random = new SectorRandom(SectorRandom.Derive(environment.Definition.Seed, $"debris/{_sequence++}"));
         for (var attempt = 0; attempt < 12; attempt++)
