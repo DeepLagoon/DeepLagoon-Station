@@ -1,0 +1,27 @@
+- type: trait
+  id: DamagedShockAbsorbers
+  category: Physical
+  points: 1
+  requirements:
+  - kind: Species
+    values:
+    - IPC
+    - Synth
+  - kind: Trait
+    values:
+    - Bodybuilder
+  mutuallyExclusiveTraits:
+  - LightStep
+  functions:
+  - !type:TraitReplaceComponent
+    components:
+    - type: FootstepModifier
+      footstepSoundCollection:
+        collection: HeavyMechanicalFootsteps
+        params:
+          variation: 0.05
+    - type: FootstepVolumeModifier
+      sprintVolumeModifier: -9
+      walkVolumeModifier: -11
+  name: trait-name-DamagedShockAbsorbers
+  description: trait-description-DamagedShockAbsorbers
