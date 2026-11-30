@@ -27,6 +27,7 @@ public sealed class ShipyardDirectTransferTests
         var world = await pair.CreateTestMap();
         var transfers = new List<(EntityUid Grid, EntityUid Destination)>();
         EntityUid? result = null;
+        EntityUid station = default;
         var completed = 0;
         var released = 0;
         var rejected = false;
@@ -51,7 +52,7 @@ public sealed class ShipyardDirectTransferTests
             await pair.Server.WaitAssertion(() => {
                 var system = entities.System<ShipyardSystem>();
                 if (existingShipyard) system.SetupShipyardIfNeeded();
-                var station = entities.SpawnEntity(null, MapCoordinates.Nullspace);
+                station = entities.SpawnEntity(null, MapCoordinates.Nullspace);
 #pragma warning disable RA0002
                 entities.EnsureComponent<StationDataComponent>(station).Grids.Add(world.Grid);
 #pragma warning restore RA0002
@@ -84,7 +85,17 @@ public sealed class ShipyardDirectTransferTests
                 Assert.That(transfers.Where(t => t.Grid == grid).Select(t => t.Destination),
                     Is.EqualTo(new[] { world.MapUid }), "Publication must not visit an intermediate active map.");
                 if (!existingShipyard)
+                {
                     Assert.That(entities.System<ShipyardSystem>().ShipyardMap, Is.Null);
+                    var sale = entities.System<ShipyardSystem>().TrySellShuttle(station, grid, world.Grid, out _, validateOnly: true);
+                    Assert.That(sale.Error, Is.EqualTo(ShipyardSystem.ShipyardSaleError.Undocked),
+                        "A directly delivered shuttle must reach docking validation without a legacy shipyard map.");
+                    entities.RemoveComponent<ShuttleComponent>(world.Grid);
+                    Assert.That(entities.System<ShipyardSystem>().TrySellShuttle(station, world.Grid, world.Grid, out _, validateOnly: true).Error,
+                        Is.EqualTo(ShipyardSystem.ShipyardSaleError.InvalidShip), "Non-shuttle grids must remain unsellable.");
+                    Assert.That(entities.System<ShipyardSystem>().ShipyardMap, Is.Null,
+                        "Sale validation must not create an intermediate map.");
+                }
             });
         }
         finally { await pair.Server.WaitAssertion(() => transforms.OnGlobalMoveEvent -= Moved); }

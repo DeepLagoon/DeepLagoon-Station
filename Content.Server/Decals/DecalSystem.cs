@@ -46,6 +46,12 @@ namespace Content.Server.Decals
         private UpdatePlayerJob _updateJob;
         private List<ICommonSession> _sessions = new();
 
+        private static readonly TimeSpan VisibilityUpdateInterval = TimeSpan.FromSeconds(0.2);
+        private const int VisibilityUpdateBuckets = 6;
+        private readonly Dictionary<ICommonSession, (TimeSpan Next, TimeSpan Phase)> _visibilityUpdates = new();
+        private int _nextVisibilityBucket;
+        private readonly Dictionary<ICommonSession, TimeSpan> _resyncRequests = new();
+
         // If this ever gets parallelised then you'll want to increase the pooled count.
         private ObjectPool<HashSet<Vector2i>> _chunkIndexPool =
             new DefaultObjectPool<HashSet<Vector2i>>(
@@ -72,6 +78,7 @@ namespace Content.Server.Decals
 
             SubscribeNetworkEvent<RequestDecalPlacementEvent>(OnDecalPlacementRequest);
             SubscribeNetworkEvent<RequestDecalRemovalEvent>(OnDecalRemovalRequest);
+            SubscribeNetworkEvent<RequestDecalChunkResyncEvent>(OnChunkResyncRequest);
             SubscribeLocalEvent<PostGridSplitEvent>(OnGridSplit);
 
             Subs.CVar(_conf, CVars.NetPVS, OnPvsToggle, true);
@@ -91,7 +98,7 @@ namespace Content.Server.Decals
 
             foreach (var playerData in _previousSentChunks.Values)
             {
-                playerData.Clear();
+                ReturnToPoolContents(playerData);
             }
 
             var query = AllEntityQuery<DecalGridComponent, MetaDataComponent>();
@@ -160,6 +167,8 @@ namespace Content.Server.Decals
             base.Shutdown();
 
             _playerManager.PlayerStatusChanged -= OnPlayerStatusChanged;
+            _visibilityUpdates.Clear();
+            _resyncRequests.Clear();
         }
 
         private void OnTileChanged(ref TileChangedEvent args)
@@ -210,10 +219,16 @@ namespace Content.Server.Decals
             switch (e.NewStatus)
             {
                 case SessionStatus.InGame:
+                    if (_previousSentChunks.TryGetValue(e.Session, out var previous))
+                        ReturnToPoolContents(previous);
                     _previousSentChunks[e.Session] = new();
+                    _visibilityUpdates[e.Session] = NewVisibilitySchedule();
                     break;
                 case SessionStatus.Disconnected:
-                    _previousSentChunks.Remove(e.Session);
+                    if (_previousSentChunks.Remove(e.Session, out var sent))
+                        ReturnToPoolContents(sent);
+                    _visibilityUpdates.Remove(e.Session);
+                    _resyncRequests.Remove(e.Session);
                     break;
             }
         }
@@ -468,6 +483,8 @@ namespace Content.Server.Decals
         {
             base.Update(frameTime);
 
+            var changed = _dirtyChunks.Count > 0;
+
             foreach (var ent in _dirtyChunks.Keys)
             {
                 if (TryGetEntity(ent, out var uid) &&
@@ -486,7 +503,18 @@ namespace Content.Server.Decals
                     if (session.Status != SessionStatus.InGame)
                         continue;
 
+                    if (!_visibilityUpdates.TryGetValue(session, out var schedule))
+                        schedule = NewVisibilitySchedule();
+
+                    var now = _timing.CurTime;
+                    if (!changed && now < schedule.Next)
+                        continue;
+
                     _sessions.Add(session);
+                    var next = now.Ticks / VisibilityUpdateInterval.Ticks * VisibilityUpdateInterval.Ticks + schedule.Phase.Ticks;
+                    if (next <= now.Ticks)
+                        next += VisibilityUpdateInterval.Ticks;
+                    _visibilityUpdates[session] = (TimeSpan.FromTicks(next), schedule.Phase);
                 }
 
                 if (_sessions.Count > 0)
@@ -496,6 +524,35 @@ namespace Content.Server.Decals
             _dirtyChunks.Clear();
         }
 
+        private (TimeSpan Next, TimeSpan Phase) NewVisibilitySchedule()
+        {
+            var bucket = _nextVisibilityBucket;
+            _nextVisibilityBucket = (bucket + 1) % VisibilityUpdateBuckets;
+            return (TimeSpan.Zero, TimeSpan.FromTicks(VisibilityUpdateInterval.Ticks * bucket / VisibilityUpdateBuckets));
+        }
+
+        private void OnChunkResyncRequest(RequestDecalChunkResyncEvent ev, EntitySessionEventArgs args)
+        {
+            var session = args.SenderSession;
+            var now = _timing.RealTime;
+            if (session.Status != SessionStatus.InGame || !PvsEnabled
+                || _resyncRequests.TryGetValue(session, out var next) && now < next)
+                return;
+            _resyncRequests[session] = now + TimeSpan.FromSeconds(1);
+            if (_previousSentChunks.TryGetValue(session, out var sent))
+                ReturnToPoolContents(sent);
+            _visibilityUpdates.Remove(session);
+        }
+
+        private void ReturnToPoolContents(Dictionary<NetEntity, HashSet<Vector2i>> chunks)
+        {
+            foreach (var indices in chunks.Values)
+            {
+                indices.Clear();
+                _chunkIndexPool.Return(indices);
+            }
+            chunks.Clear();
+        }
 
         public void UpdatePlayer(ICommonSession player)
         {
@@ -580,17 +637,14 @@ namespace Content.Server.Decals
 
             //send all gridChunks to client
             SendChunkUpdates(player, updatedChunks, staleChunks);
+            // The sets now belong to previouslySent; only return the empty outer dictionary.
+            chunksInRange.Clear();
+            _chunkViewerPool.Return(chunksInRange);
         }
 
         private void ReturnToPool(Dictionary<NetEntity, HashSet<Vector2i>> chunks)
         {
-            foreach (var (_, previous) in chunks)
-            {
-                previous.Clear();
-                _chunkIndexPool.Return(previous);
-            }
-
-            chunks.Clear();
+            ReturnToPoolContents(chunks);
             _chunkViewerPool.Return(chunks);
         }
 
@@ -599,6 +653,13 @@ namespace Content.Server.Decals
             Dictionary<NetEntity, HashSet<Vector2i>> updatedChunks,
             Dictionary<NetEntity, HashSet<Vector2i>> staleChunks)
         {
+            if (updatedChunks.Count == 0 && staleChunks.Count == 0)
+            {
+                ReturnToPool(updatedChunks);
+                ReturnToPool(staleChunks);
+                return;
+            }
+
             var updatedDecals = new Dictionary<NetEntity, Dictionary<Vector2i, DecalChunk>>();
             foreach (var (netGrid, chunks) in updatedChunks)
             {

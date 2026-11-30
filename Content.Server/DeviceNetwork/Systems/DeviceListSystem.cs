@@ -92,7 +92,10 @@ public sealed partial class DeviceListSystem : SharedDeviceListSystem
             return;
         }
 
-        HashSet<DeviceNetworkComponent> filteredRecipients = new(args.Recipients.Count);
+        var capacity = component.IsAllowList
+            ? Math.Min(args.Recipients.Count, component.Devices.Count)
+            : args.Recipients.Count;
+        HashSet<DeviceNetworkComponent> filteredRecipients = new(capacity);
 
         foreach (var recipient in args.Recipients)
         {

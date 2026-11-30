@@ -213,6 +213,26 @@ class EngineCompatibilityTests(unittest.TestCase):
         with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed engine changes"):
             gate.check(self.root)
 
+    def test_dry_run_codec_and_local_hierarchy_are_development_only(self):
+        self.changed = [
+            "Robust.Shared/Serialization/IRobustSerializer.cs",
+            "Robust.Shared/Serialization/RobustSerializer.cs",
+            "Robust.Shared.IntegrationTests/Physics/LocalHierarchyLookupTests.cs",
+            "Robust.Server/GameStates/PvsSystem.ComponentCandidates.cs",
+            "Robust.Server.IntegrationTests/GameStates/PvsComponentCandidateTests.cs",
+        ]
+        self.assertEqual(self.contract["official_engine_version"],
+                         gate.check(self.root, development_engine=self.engine)["engine_version"])
+        with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed engine changes"):
+            gate.check(self.root)
+
+    def test_contact_regression_fixture_is_local_development_only(self):
+        self.changed = ["Robust.Shared.IntegrationTests/Physics/ContactRegistrationTests.cs"]
+        self.assertEqual(self.contract["official_engine_version"],
+                         gate.check(self.root, development_engine=self.engine)["engine_version"])
+        with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed engine changes"):
+            gate.check(self.root)
+
     def test_development_source_rejects_protected_tracked_or_untracked_files(self):
         for tracked in (True, False):
             with self.subTest(tracked=tracked):

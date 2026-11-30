@@ -1,5 +1,6 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="..\RobustToolbox\MSBuild\Robust.Properties.targets" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../MSBuild/Content.props" />
+  <Import Project="$(DeepLagoonEngineRoot)\MSBuild\Robust.Properties.targets" />
   <PropertyGroup>
     <OutputPath>..\bin\Content.Benchmarks\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
@@ -8,7 +9,6 @@
     <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
     <Nullable>disable</Nullable>
   </PropertyGroup>
-  <Import Project="../MSBuild/Content.props" />
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
 
@@ -24,10 +24,10 @@
     <ProjectReference Include="..\Content.IntegrationTests\Content.IntegrationTests.csproj" />
   </ItemGroup>
 
-  <Import Project="..\RobustToolbox\Imports\Lidgren.props" />
-  <Import Project="..\RobustToolbox\Imports\Client.props" />
-  <Import Project="..\RobustToolbox\Imports\Server.props" />
-  <Import Project="..\RobustToolbox\Imports\Shared.props" />
-  <Import Project="..\RobustToolbox\Imports\Benchmarks.props" />
-  <Import Project="..\RobustToolbox\Imports\Testing.props" />
+  <Import Project="$(DeepLagoonEngineRoot)\Imports\Lidgren.props" />
+  <Import Project="$(DeepLagoonEngineRoot)\Imports\Client.props" />
+  <Import Project="$(DeepLagoonEngineRoot)\Imports\Server.props" />
+  <Import Project="$(DeepLagoonEngineRoot)\Imports\Shared.props" />
+  <Import Project="$(DeepLagoonEngineRoot)\Imports\Benchmarks.props" />
+  <Import Project="$(DeepLagoonEngineRoot)\Imports\Testing.props" />
 </Project>

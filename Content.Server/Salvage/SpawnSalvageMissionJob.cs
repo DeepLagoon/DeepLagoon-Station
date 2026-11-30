@@ -376,7 +376,7 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
             if (shuttleUid is not { Valid: true } ship ||
                 !_entManager.TryGetComponent<ShuttleComponent>(ship, out var shuttle) ||
                 _entManager.HasComponent<ForceAnchorComponent>(ship) ||
-                _entManager.HasComponent<FTLComponent>(ship) ||
+                _salvage.IsExpeditionFtlBusy(ship) ||
                 _salvage.IsExpeditionShuttleDocked(ship))
                 throw new InvalidOperationException("Expedition shuttle is unavailable, anchored or docked.");
 
@@ -386,6 +386,7 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
             var landing = new EntityCoordinates(mapUid, coords);
             var sectorLanding = _entManager.HasComponent<Content.Server._DeepLagoon.Voyages.SectorExpeditionShipComponent>(ship);
             if (sectorLanding) landing = _entManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().PrepareSectorLanding(ship, mapUid, coords);
+            _salvage.ClearPlanetLandingCooldown(ship);
             _shuttle.FTLToCoordinates(ship, shuttle, landing, 0f, massStartupTime, HyperSpaceTime, safeExpeditionReturn: sectorLanding);
             _entManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().ConfigurePlanetFlight(ship);
         }

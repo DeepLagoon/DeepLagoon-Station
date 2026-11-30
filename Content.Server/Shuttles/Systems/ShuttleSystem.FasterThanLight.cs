@@ -243,9 +243,12 @@ public sealed partial class ShuttleSystem
     /// Returns true if the grid can FTL. Used to block protected shuttles like the emergency shuttle.
     /// </summary>
     public bool CanFTL(EntityUid shuttleUid, [NotNullWhen(false)] out string? reason)
+        => CanFTL(shuttleUid, out reason, ignoreCooldown: false);
+
+    public bool CanFTL(EntityUid shuttleUid, [NotNullWhen(false)] out string? reason, bool ignoreCooldown)
     {
         // Currently in FTL already
-        if (HasComp<FTLComponent>(shuttleUid))
+        if (TryComp<FTLComponent>(shuttleUid, out var currentFtl) && (!ignoreCooldown || currentFtl.State != FTLState.Cooldown))
         {
             reason = Loc.GetString("shuttle-console-in-ftl");
             return false;

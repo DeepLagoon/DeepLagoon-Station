@@ -162,7 +162,7 @@ public sealed partial class SalvageSystem
                 return;
 
             // Frontier: check for FTL component - if one exists, the station won't be taken into FTL.
-            if (HasComp<FTLComponent>(grid))
+            if (IsExpeditionFtlBusy(grid))
             {
                 PlayDenySound(uid, component);
                 _popupSystem.PopupEntity(Loc.GetString("shuttle-ftl-recharge"), uid, PopupType.MediumCaution);
@@ -346,7 +346,7 @@ public sealed partial class SalvageSystem
 
     private bool CanOfferExpeditionDeparture(EntityUid source) =>
         GetExpeditionDepartureGrid(source) is { Valid: true } grid &&
-        HasComp<ShuttleComponent>(grid) && !HasComp<FTLComponent>(grid);
+        HasComp<ShuttleComponent>(grid) && !IsExpeditionFtlBusy(grid);
 
     private void PlayDenySound(EntityUid uid, SalvageExpeditionConsoleComponent component)
     {

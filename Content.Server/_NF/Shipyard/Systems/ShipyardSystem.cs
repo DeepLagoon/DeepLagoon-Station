@@ -200,8 +200,7 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
 
         if (!TryComp<StationDataComponent>(stationUid, out var stationGrid)
             || !HasComp<ShuttleComponent>(shuttleUid)
-            || !TryComp(shuttleUid, out TransformComponent? xform)
-            || ShipyardMap == null)
+            || !TryComp(shuttleUid, out TransformComponent? xform))
         {
             result.Error = ShipyardSaleError.InvalidShip;
             return result;

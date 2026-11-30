@@ -266,6 +266,15 @@ REVIEWED_DEVELOPMENT_ENGINE_PATHS = frozenset({
     # Byte counting only; emitted data and PVS budgets stay unchanged.
     "Robust.Server/GameStates/PvsStateSizeCounter.cs",
     "Robust.Shared.IntegrationTests/GameState/PvsStateSizeCounterTests.cs",
+    # Internal dry-run codec entry point omits accounting only; public API and emitted bytes are unchanged.
+    "Robust.Shared/Serialization/IRobustSerializer.cs",
+    "Robust.Shared/Serialization/RobustSerializer.cs",
+    "Robust.Shared.IntegrationTests/Physics/LocalHierarchyLookupTests.cs",
+    # Contact registration regressions use internal engine APIs only; no client or wire API is added.
+    "Robust.Shared.IntegrationTests/Physics/ContactRegistrationTests.cs",
+    # Bounded per-tick component-reference filters retain per-recipient authorization and state construction.
+    "Robust.Server/GameStates/PvsSystem.ComponentCandidates.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsComponentCandidateTests.cs",
     # The transport regression fixture directly uses Lidgren types.
     "Robust.Server.IntegrationTests/Robust.Server.IntegrationTests.csproj",
     # Private bus-local event IDs preserve dispatch and remove per-entity Type references.

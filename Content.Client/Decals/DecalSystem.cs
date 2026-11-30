@@ -30,6 +30,7 @@ namespace Content.Client.Decals
 
             SubscribeLocalEvent<DecalGridComponent, ComponentHandleState>(OnHandleState);
             SubscribeNetworkEvent<DecalChunkUpdateEvent>(OnChunkUpdate);
+            InitializePendingChunks();
         }
 
         public void ToggleOverlay()
@@ -52,6 +53,7 @@ namespace Content.Client.Decals
         public override void Shutdown()
         {
             base.Shutdown();
+            ClearPendingChunks();
 
             if (_overlay == null || _pausedOverlay == null)
                 return;
@@ -88,6 +90,8 @@ namespace Content.Client.Decals
                 }
                 case DecalGridState state:
                 {
+                    // Full component states (PVS disabled) supersede earlier incremental messages.
+                    ForgetPendingChunks(GetNetEntity(gridUid));
                     modifiedChunks = state.Chunks;
                     foreach (var key in gridComp.ChunkCollection.ChunkCollection.Keys)
                     {
@@ -115,15 +119,14 @@ namespace Content.Client.Decals
                 if (updatedGridChunks.Count == 0)
                     continue;
 
-                var gridId = GetEntity(netGrid);
-
-                if (!TryComp(gridId, out DecalGridComponent? gridComp))
+                if (!TryGetEntity(netGrid, out var gridId) || !TryComp(gridId, out DecalGridComponent? gridComp))
                 {
-                    Log.Error($"Received decal information for an entity without a decal component: {ToPrettyString(gridId)}");
+                    QueuePendingChunks(netGrid, updatedGridChunks);
                     continue;
                 }
 
-                UpdateChunks(gridId, gridComp, updatedGridChunks);
+                ApplyPendingChunks(netGrid, gridId.Value, gridComp);
+                UpdateChunks(gridId.Value, gridComp, updatedGridChunks);
             }
 
             // Now we'll cull old chunks out of range as the server will send them to us anyway.
@@ -132,15 +135,11 @@ namespace Content.Client.Decals
                 if (chunks.Count == 0)
                     continue;
 
-                var gridId = GetEntity(netGrid);
-
-                if (!TryComp(gridId, out DecalGridComponent? gridComp))
-                {
-                    Log.Error($"Received decal information for an entity without a decal component: {ToPrettyString(gridId)}");
+                RemovePendingChunks(netGrid, chunks);
+                if (!TryGetEntity(netGrid, out var gridId) || !TryComp(gridId, out DecalGridComponent? gridComp))
                     continue;
-                }
 
-                RemoveChunks(gridId, gridComp, chunks);
+                RemoveChunks(gridId.Value, gridComp, chunks);
             }
         }
 
