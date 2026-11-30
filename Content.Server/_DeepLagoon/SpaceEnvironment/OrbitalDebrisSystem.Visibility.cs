@@ -36,8 +36,19 @@ public sealed partial class OrbitalDebrisSystem
         => observer.Map == map && MathF.Abs(position.X - observer.Position.X) <= observer.Range + padding
             && MathF.Abs(position.Y - observer.Position.Y) <= observer.Range + padding;
 
-    private bool SeenByAnyone(EntityUid map, Vector2 position, float padding = 8f)
-        => _observers.Exists(view => Visible(view, map, position, padding));
+    private bool SeenByAnyone(
+        EntityUid map,
+        Vector2 position,
+        float padding = 8f)
+    {
+        foreach (var observer in _observers)
+        {
+            if (Visible(observer, map, position, padding))
+                return true;
+        }
+
+        return false;
+    }
 
     private void CollectObservers()
     {
@@ -96,16 +107,53 @@ public sealed partial class OrbitalDebrisSystem
         return FairShare(players, ordinal);
     }
 
-    private bool CanAddAt(EntityUid map, Vector2 position, float padding = 8f)
+    private static bool SeenByViews(
+    List<Observer> views,
+    EntityUid map,
+    Vector2 position,
+    float padding)
+    {
+        foreach (var view in views)
+        {
+            if (Visible(view, map, position, padding))
+                return true;
+        }
+
+        return false;
+    }
+    private bool CanAddAt(
+        EntityUid map,
+        Vector2 position,
+        float padding = 8f)
     {
         foreach (var viewer in _activeViewers)
         {
-            if (!viewer.Views.Exists(view => Visible(view, map, position, padding))) continue;
+            if (!SeenByViews(
+                    viewer.Views, map, position, padding))
+            {
+                continue;
+            }
+
             var count = 0;
+
             foreach (var (uid, pile) in _piles)
-                if (viewer.Views.Exists(view => Visible(view, pile.Map, PilePosition(uid, pile), pile.HalfExtent))) count++;
-            if (count >= VisibleLimit) return false;
+            {
+                var pilePosition = PilePosition(uid, pile);
+
+                if (!SeenByViews(
+                        viewer.Views,
+                        pile.Map,
+                        pilePosition,
+                        pile.HalfExtent))
+                {
+                    continue;
+                }
+
+                if (++count >= VisibleLimit)
+                    return false;
+            }
         }
+
         return true;
     }
 

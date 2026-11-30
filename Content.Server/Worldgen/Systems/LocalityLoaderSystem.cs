@@ -70,18 +70,21 @@ public sealed partial class LocalityLoaderSystem : BaseWorldSystem
                 continue;
             }
 
-            var coords = GetChunkCoords(uid, xform);
-            var done = false;
             var worldPos = _xformSys.GetWorldPosition(xform);
+            var coords = WorldGen.WorldToChunkCoords(worldPos).Floored();
+            var done = false;
 
             for (var i = -1; i < 2 && !done; i++)
             {
                 for (var j = -1; j < 2 && !done; j++)
                 {
-                    var chunk = GetOrCreateChunk(
-                        coords + (i, j),
-                        xform.MapUid!.Value,
-                        controller);
+                    if (!TryGetExistingChunk(
+                            coords + (i, j),
+                            controller,
+                            out var chunk))
+                    {
+                        continue;
+                    }
 
                     if (!_loadedQuery.TryGetComponent(
                             chunk, out var loaded) ||

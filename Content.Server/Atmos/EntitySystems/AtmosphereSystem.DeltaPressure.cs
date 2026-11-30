@@ -39,17 +39,12 @@ public sealed partial class AtmosphereSystem
          so simple vector operations like min/max/abs can be performed on them.
          */
 
-        var tiles = new TileAtmosphere?[Atmospherics.Directions];
-        for (var i = 0; i < Atmospherics.Directions; i++)
-        {
-            var direction = (AtmosDirection)(1 << i);
-            var offset = ent.Comp.CurrentPosition.Offset(direction);
-            tiles[i] = gridAtmosComp.Tiles.GetValueOrDefault(offset);
-        }
-
         Span<float> pressures = stackalloc float[Atmospherics.Directions];
 
-        GetBulkTileAtmospherePressures(tiles, pressures);
+        GetBulkTileAtmospherePressures(
+            gridAtmosComp,
+            ent.Comp.CurrentPosition,
+            pressures);
 
         Span<float> opposingGroupA = stackalloc float[DeltaPressurePairCount];
         Span<float> opposingGroupB = stackalloc float[DeltaPressurePairCount];
@@ -98,31 +93,38 @@ public sealed partial class AtmosphereSystem
     /// as the tile array.</param>
     /// <remarks>This is for internal use of the DeltaPressure system -
     /// it may not be a good idea to use this generically.</remarks>
-    private static void GetBulkTileAtmospherePressures(TileAtmosphere?[] tiles, Span<float> pressures)
+    private static void GetBulkTileAtmospherePressures(
+    GridAtmosphereComponent gridAtmosComp,
+    Vector2i position,
+    Span<float> pressures)
     {
-        #if DEBUG
-        // Just in case someone tries to use this method incorrectly.
-        if (tiles.Length != pressures.Length || tiles.Length != Atmospherics.Directions)
-            throw new ArgumentException("Length of arrays must be the same and of Atmospherics.Directions length.");
-        #endif
+#if DEBUG
+        if (pressures.Length != Atmospherics.Directions)
+            throw new ArgumentException(
+                "Invalid pressure array length.");
+#endif
 
-        // This hardcoded direction limit is stopping goobers from
-        // overflowing the stack with massive arrays.
-        // If this method is pulled into a more generic place,
-        // it should be replaced with method params.
-        Span<float> mixtVol = stackalloc float[Atmospherics.Directions];
-        Span<float> mixtTemp = stackalloc float[Atmospherics.Directions];
-        Span<float> mixtMoles = stackalloc float[Atmospherics.Directions];
-        Span<float> atmosR = stackalloc float[Atmospherics.Directions];
+        Span<float> mixtVol =
+            stackalloc float[Atmospherics.Directions];
 
-        for (var i = 0; i < tiles.Length; i++)
+        Span<float> mixtTemp =
+            stackalloc float[Atmospherics.Directions];
+
+        Span<float> mixtMoles =
+            stackalloc float[Atmospherics.Directions];
+
+        Span<float> atmosR =
+            stackalloc float[Atmospherics.Directions];
+
+        for (var i = 0; i < Atmospherics.Directions; i++)
         {
-            if (tiles[i] is not { Air: { } mixture })
+            var direction = (AtmosDirection)(1 << i);
+            var offset = position.Offset(direction);
+
+            if (gridAtmosComp.Tiles.GetValueOrDefault(offset)
+                is not { Air: { } mixture })
             {
                 pressures[i] = 0f;
-
-                // To prevent any NaN/Div/0 errors, we just bite the bullet
-                // and set everything to the lowest possible value.
                 mixtVol[i] = 1;
                 mixtTemp[i] = 1;
                 mixtMoles[i] = float.Epsilon;
@@ -136,13 +138,6 @@ public sealed partial class AtmosphereSystem
             atmosR[i] = Atmospherics.R;
         }
 
-        /*
-         Retrieval of single tile pressures requires calling a get method for each tile,
-         which does a bunch of scalar operations.
-
-         So we go ahead and batch-retrieve the pressures of all tiles
-         and process them in bulk.
-         */
         NumericsHelpers.Multiply(mixtMoles, atmosR);
         NumericsHelpers.Multiply(mixtMoles, mixtTemp);
         NumericsHelpers.Divide(mixtMoles, mixtVol, pressures);

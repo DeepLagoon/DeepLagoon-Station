@@ -158,6 +158,7 @@ namespace Content.Server.Atmos.EntitySystems
                 if (!connected)
                 {
                     RemoveActiveTile(atmos, tile);
+                    atmos.MapTiles.Remove(tile);
                     atmos.Tiles.Remove(tile.GridIndices);
                 }
             }
@@ -356,8 +357,12 @@ namespace Content.Server.Atmos.EntitySystems
             }
 
             var number = 0;
-            while (gridAtmosphere.CurrentRunExcitedGroups.TryDequeue(out var excitedGroup))
+            while (gridAtmosphere.CurrentRunExcitedGroups.TryDequeue(
+                       out var excitedGroup))
             {
+                if (excitedGroup.Disposed)
+                    continue;
+
                 excitedGroup.BreakdownCooldown++;
                 excitedGroup.DismantleCooldown++;
 
@@ -483,27 +488,30 @@ namespace Content.Server.Atmos.EntitySystems
                 atmosphere.DeltaPressureDamageResults.Clear();
             }
 
-            var remaining = count - atmosphere.DeltaPressureCursor;
-            var batchSize = Math.Max(50, DeltaPressureParallelProcessPerIteration);
-            var toProcess = Math.Min(batchSize, remaining);
+            var batchSize = Math.Max(
+                50,
+                DeltaPressureParallelProcessPerIteration);
 
-            var timeCheck1 = 0;
             while (atmosphere.DeltaPressureCursor < count)
             {
-                var job = new DeltaPressureParallelJob(this,
+                var remaining = count - atmosphere.DeltaPressureCursor;
+                var toProcess = Math.Min(batchSize, remaining);
+
+                var job = new DeltaPressureParallelJob(
+                    this,
                     atmosphere,
                     atmosphere.DeltaPressureCursor,
                     DeltaPressureParallelBatchSize);
+
                 _parallel.ProcessNow(job, toProcess);
 
                 atmosphere.DeltaPressureCursor += toProcess;
 
-                if (timeCheck1++ < LagCheckIterations)
-                    continue;
-
-                timeCheck1 = 0;
-                if (_simulationStopwatch.Elapsed.TotalMilliseconds >= AtmosMaxProcessTime)
+                if (_simulationStopwatch.Elapsed.TotalMilliseconds
+                    >= AtmosMaxProcessTime)
+                {
                     return false;
+                }
             }
 
             var timeCheck2 = 0;

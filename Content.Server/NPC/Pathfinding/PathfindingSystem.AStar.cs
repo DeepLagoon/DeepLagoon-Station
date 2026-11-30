@@ -19,8 +19,10 @@ public sealed partial class PathfindingSystem
         // TODO: Need partial planning that uses best node.
         PathPoly? currentNode = null;
 
+        var firstRun = !request.Started;
+
         // First run
-        if (!request.Started)
+        if (firstRun)
         {
             request.Frontier = new PriorityQueue<(float, PathPoly)>(PathPolyComparer);
             request.Started = true;
@@ -59,9 +61,17 @@ public sealed partial class PathfindingSystem
             return PathResult.NoPath;
         }
 
-        currentNode = startNode;
-        request.Frontier.Add((0.0f, startNode));
-        request.CostSoFar[startNode] = 0.0f;
+        if (firstRun)
+        {
+            request.InitialStartPoly = startNode;
+            request.Frontier.Add((0.0f, startNode));
+            request.CostSoFar[startNode] = 0.0f;
+        }
+        else if (!ReferenceEquals(request.InitialStartPoly, startNode))
+        {
+            return PathResult.NoPath;
+        }
+
         var count = 0;
         var arrived = false;
 
@@ -124,23 +134,17 @@ public sealed partial class PathfindingSystem
             }
         }
 
-        if (!arrived)
+        if (!arrived || currentNode == null)
         {
             return PathResult.NoPath;
         }
 
         var route = ReconstructPath(request.CameFrom, currentNode);
-        var path = new Queue<EntityCoordinates>(route.Count);
 
         foreach (var node in route)
         {
-            // Due to partial planning some nodes may have been invalidated.
             if (!node.IsValid())
-            {
                 return PathResult.NoPath;
-            }
-
-            path.Enqueue(node.Coordinates);
         }
 
         DebugTools.Assert(route.Count > 0);

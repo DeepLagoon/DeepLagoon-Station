@@ -30,6 +30,7 @@ public sealed partial class AgeCleanupSystem : BaseCleanupSystem<PhysicsComponen
     [Dependency] private SharedContainerSystem _containers = default!;
     [Dependency] private IPrototypeManager _prototypes = default!;
     private readonly HashSet<EntityUid> _tracked = new();
+    private readonly Stack<EntityUid> _playerCheckStack = new();
     private static readonly TimeSpan DebrisLifetime = TimeSpan.FromMinutes(15);
     public int TrackedCount => _tracked.Count;
 
@@ -93,46 +94,78 @@ public sealed partial class AgeCleanupSystem : BaseCleanupSystem<PhysicsComponen
 
     public bool IsDue(EntityUid uid)
     {
-        if (TerminatingOrDeleted(uid) || EntityManager.IsQueuedForDeletion(uid))
+        if (TerminatingOrDeleted(uid) ||
+            EntityManager.IsQueuedForDeletion(uid))
             return false;
-        // Anatomy has its own lifetime even in space; legacy space cleanup must not shorten it.
+
         if (HasComp<Content.Shared.Body.Organ.OrganComponent>(uid) &&
-            (!TryComp<AgeCleanupComponent>(uid, out var organAge) || organAge.Kind != AgeCleanupKind.LooseOrgan))
+            (!TryComp<AgeCleanupComponent>(uid, out var organAge) ||
+             organAge.Kind != AgeCleanupKind.LooseOrgan))
         {
-            if (organAge != null) RemComp<AgeCleanupComponent>(uid);
-            if (IsLooseOrgan(uid)) Mark(uid, AgeCleanupKind.LooseOrgan, TimeSpan.FromMinutes(10));
+            if (organAge != null)
+                RemComp<AgeCleanupComponent>(uid);
+
+            if (IsLooseOrgan(uid))
+                Mark(uid, AgeCleanupKind.LooseOrgan,
+                    TimeSpan.FromMinutes(10));
+
             return false;
         }
-        var space = IsSpaceDebris(uid) && !HasPlayerTow(uid);
+
         if (!TryComp<AgeCleanupComponent>(uid, out var age))
         {
-            if (space)
-                Mark(uid, AgeCleanupKind.SpaceDebris, DebrisLifetime);
-            else if (TryComp<NpcDroneCleanupComponent>(uid, out var drone) && drone.Defeated && IsUnclaimedDefeatedDrone(uid))
-                Mark(uid, AgeCleanupKind.DefeatedDrone, DebrisLifetime);
+            if (IsSpaceDebris(uid) && !HasPlayerTow(uid))
+            {
+                Mark(uid, AgeCleanupKind.SpaceDebris,
+                    DebrisLifetime);
+            }
+            else if (TryComp<NpcDroneCleanupComponent>(
+                         uid, out var drone) &&
+                     drone.Defeated &&
+                     IsUnclaimedDefeatedDrone(uid))
+            {
+                Mark(uid, AgeCleanupKind.DefeatedDrone,
+                    DebrisLifetime);
+            }
+
             return false;
         }
 
         var eligible = age.Kind switch
         {
-            AgeCleanupKind.SpaceDebris => space,
-            AgeCleanupKind.OpenedMail => TryComp<MailComponent>(uid, out var mail) && !mail.IsEnabled
-                && (!_containers.TryGetContainer(uid, "contents", out var contents) || contents.ContainedEntities.Count == 0),
-            AgeCleanupKind.DefeatedDrone => IsUnclaimedDefeatedDrone(uid),
-            AgeCleanupKind.LooseOrgan => IsLooseOrgan(uid),
+            AgeCleanupKind.SpaceDebris =>
+                IsSpaceDebris(uid) && !HasPlayerTow(uid),
+
+            AgeCleanupKind.OpenedMail =>
+                TryComp<MailComponent>(uid, out var mail) &&
+                !mail.IsEnabled &&
+                (!_containers.TryGetContainer(
+                    uid, "contents", out var contents) ||
+                 contents.ContainedEntities.Count == 0),
+
+            AgeCleanupKind.DefeatedDrone =>
+                IsUnclaimedDefeatedDrone(uid),
+
+            AgeCleanupKind.LooseOrgan =>
+                IsLooseOrgan(uid),
+
             _ => false,
         };
+
         if (!eligible)
         {
-            // Mail can temporarily contain an item; retain its deadline and wait until empty.
             if (age.Kind != AgeCleanupKind.OpenedMail)
                 RemComp<AgeCleanupComponent>(uid);
+
             return false;
         }
-        return !MetaData(uid).EntityPaused && _clock.CurTime >= age.Due && !ContainsPlayer(uid)
-            && (age.Kind != AgeCleanupKind.LooseOrgan || !IsOrganObserved(uid));
-    }
 
+        return !MetaData(uid).EntityPaused &&
+               _clock.CurTime >= age.Due &&
+               !ContainsPlayer(uid) &&
+               (age.Kind != AgeCleanupKind.LooseOrgan ||
+                !IsOrganObserved(uid));
+    }
     private void OnParentChanged(EntityUid uid, AgeCleanupComponent age, ref EntParentChangedMessage args)
     {
         if (age.Kind == AgeCleanupKind.LooseOrgan && !IsLooseOrgan(uid))
@@ -168,17 +201,32 @@ public sealed partial class AgeCleanupSystem : BaseCleanupSystem<PhysicsComponen
 
     private bool ContainsPlayer(EntityUid root)
     {
-        var pending = new Stack<EntityUid>();
-        pending.Push(root);
-        while (pending.TryPop(out var uid))
+        _playerCheckStack.Clear();
+        _playerCheckStack.Push(root);
+
+        try
         {
-            if (HasComp<ActorComponent>(uid) || TryComp<MindContainerComponent>(uid, out var mind) && mind.HasMind)
-                return true;
-            var children = Transform(uid).ChildEnumerator;
-            while (children.MoveNext(out var child))
-                pending.Push(child);
+            while (_playerCheckStack.TryPop(out var uid))
+            {
+                if (HasComp<ActorComponent>(uid) ||
+                    TryComp<MindContainerComponent>(
+                        uid, out var mind) && mind.HasMind)
+                {
+                    return true;
+                }
+
+                var children = Transform(uid).ChildEnumerator;
+
+                while (children.MoveNext(out var child))
+                    _playerCheckStack.Push(child);
+            }
+
+            return false;
         }
-        return false;
+        finally
+        {
+            _playerCheckStack.Clear();
+        }
     }
 
     private bool IsDroneCore(EntityUid uid) => Prototype(uid) is { } prototype &&

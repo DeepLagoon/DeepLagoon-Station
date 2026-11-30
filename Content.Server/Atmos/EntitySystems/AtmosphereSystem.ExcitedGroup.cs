@@ -116,7 +116,9 @@ namespace Content.Server.Atmos.EntitySystems
         /// <summary>
         /// This de-activates and removes all tiles in an excited group.
         /// </summary>
-        private void DeactivateGroupTiles(GridAtmosphereComponent gridAtmosphere, ExcitedGroup excitedGroup)
+        private void DeactivateGroupTiles(
+            GridAtmosphereComponent gridAtmosphere,
+            ExcitedGroup excitedGroup)
         {
             foreach (var tile in excitedGroup.Tiles)
             {
@@ -125,6 +127,8 @@ namespace Content.Server.Atmos.EntitySystems
             }
 
             excitedGroup.Tiles.Clear();
+
+            ExcitedGroupDispose(gridAtmosphere, excitedGroup);
         }
 
         /// <summary>

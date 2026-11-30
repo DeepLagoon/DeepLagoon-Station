@@ -273,7 +273,11 @@ public sealed partial class HTNSystem : EntitySystem
         // we get to the remaining ones instead of iterating over the beginning again.
         for (var i = 0; i < count; i++)
         {
-            query.MoveNext(out _, out _);
+            if (!query.MoveNext(out _, out _))
+            {
+                count = 0;
+                return;
+            }
         }
 
         var visited = count; // DS14: count is a raw query cursor, not the number of executed updates.

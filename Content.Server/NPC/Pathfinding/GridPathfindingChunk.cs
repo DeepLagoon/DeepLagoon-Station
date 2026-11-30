@@ -19,7 +19,7 @@ public sealed class GridPathfindingChunk
     /// <summary>
     /// Store the recalculated polygons to know what needs changing.
     /// </summary>
-    internal readonly List<PathPoly>[] BufferPolygons = new List<PathPoly>[SharedPathfindingSystem.ChunkSize * SharedPathfindingSystem.ChunkSize];
+    internal readonly List<(Box2 Box, PathfindingData Data)>[] BufferPolygons = new List<(Box2 Box, PathfindingData Data)>[SharedPathfindingSystem.ChunkSize * SharedPathfindingSystem.ChunkSize];
 
     /// <summary>
     /// The relevant polygon for this chunk's portals
@@ -38,7 +38,7 @@ public sealed class GridPathfindingChunk
         for (var x = 0; x < Polygons.Length; x++)
         {
             Polygons[x] = new List<PathPoly>();
-            BufferPolygons[x] = new List<PathPoly>();
+            BufferPolygons[x] = new();
         }
     }
 }
