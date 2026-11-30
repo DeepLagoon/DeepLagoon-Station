@@ -351,7 +351,8 @@ namespace Content.Server.VendingMachines
 
             var totalPrice = GetPurchasePrice(uid, proto, component);
             if (EntityManager.System<Content.Server._DeepLagoon.Economy.SectorEconomySystem>().Enabled &&
-                (type == InventoryType.Contraband ? component.ContrabandInventory : type == InventoryType.Emagged ? component.EmaggedInventory : component.Inventory).GetValueOrDefault(itemId) is { } displayed && displayed.Price != totalPrice)
+                (type == InventoryType.Contraband ? component.ContrabandInventory : type == InventoryType.Emagged ? component.EmaggedInventory : component.Inventory).GetValueOrDefault(itemId) is { } displayed &&
+                (displayed.Price == null || totalPrice > displayed.Price))
             {
                 RefreshPrices(uid, component);
                 Deny(uid, component);

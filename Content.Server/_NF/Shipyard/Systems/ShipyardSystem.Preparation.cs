@@ -155,25 +155,20 @@ public sealed partial class ShipyardSystem
                 { FinishPreparation(work, false); continue; }
                 var publishAt = PreparationClock.GetTimestamp();
                 var publishGc = GC.GetTotalPauseDuration();
-                SetupShipyardIfNeeded();
                 var grid = work.Result.Grid;
                 work.DestinationMap = Transform(target).MapUid;
-                var shipyard = _map.GetMap(ShipyardMap!.Value);
-                _transform.SetCoordinates(grid, new EntityCoordinates(shipyard, new Vector2(500f + _shuttleIndex, 1f)));
-                work.Result.Published = work.BeforePublish == null;
                 // A committed entitlement now owns a real grid. Later publication/setup errors
                 // retain it for the caller's idempotent completion rather than consuming the claim.
-                _shuttleIndex += Comp<MapGridComponent>(grid).LocalAABB.Width + ShuttleSpawnBuffer;
                 var bought = new ShipBoughtEvent(RepairSnapshotPrepared: true);
                 RaiseLocalEvent(grid, bought);
                 _shuttle.TryFTLDock(grid, Comp<ShuttleComponent>(grid), target);
+                // Docking can use proximity instead. Only a real map adoption permits payment.
+                if (work.DestinationMap == null || Transform(grid).MapUid != work.DestinationMap)
+                { FinishPreparation(work, false); continue; }
+                work.Result.Published = true;
                 if (work.BeforePublish != null)
                 {
-                    // TryFTLDock returns false for a successful proximity fallback too. The
-                    // authoritative publication witness is adoption by the destination map.
-                    if (work.DestinationMap == null || Transform(grid).MapUid != work.DestinationMap)
-                    { FinishPreparation(work, false); continue; }
-                    work.Result.Published = true; work.Result.RetainGrid = true;
+                    work.Result.RetainGrid = true;
                 }
                 var publishMs = PreparationClock.GetElapsedTime(publishAt).TotalMilliseconds;
                 var publishGcMs = (GC.GetTotalPauseDuration() - publishGc).TotalMilliseconds;
@@ -243,7 +238,7 @@ public sealed partial class ShipyardSystem
     }
 
     private bool QueueConsoleShuttle(EntityUid console, ShipyardConsoleComponent component,
-        ShipyardConsolePurchaseMessage args, EntityUid buyer, EntityUid card, EntityUid station, ResPath file, int quote)
+        ShipyardConsolePurchaseMessage args, EntityUid buyer, EntityUid card, EntityUid station, ResPath file)
     {
         if (_preparingConsoles.Contains(console) || _preparingBuyers.Contains(buyer) || _preparingCards.Contains(card)
             || !TryComp<ActorComponent>(buyer, out var actor))
@@ -258,7 +253,7 @@ public sealed partial class ShipyardSystem
         void Release() { _preparingConsoles.Remove(console); _preparingBuyers.Remove(buyer); _preparingCards.Remove(card); }
         _preparingConsoles.Add(console); _preparingBuyers.Add(buyer); _preparingCards.Add(card);
         if (TryQueuePurchaseShuttle(station, file, Valid,
-                ready => PurchaseShuttle(console, component, request, refreshed: true, ready, quote), Release))
+                ready => PurchaseShuttle(console, component, request, refreshed: true, ready), Release))
             return true;
         Release();
         return false;

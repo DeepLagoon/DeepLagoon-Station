@@ -2,6 +2,7 @@ using System.Linq;
 using Content.Server.Construction; //Mono
 using Content.Server.Power.Components;
 using Content.Server.Research.Systems;
+using Content.Server.DeviceLinking.Systems;
 using Content.Shared.UserInterface;
 using Content.Server.Xenoarchaeology.Equipment.Components;
 using Content.Server.Xenoarchaeology.XenoArtifacts;
@@ -45,6 +46,8 @@ public sealed partial class ArtifactAnalyzerSystem : EntitySystem
     [Dependency] private SharedPowerReceiverSystem _receiver = default!;
     [Dependency] private TraversalDistorterSystem _traversalDistorter = default!;
     [Dependency] private UserInterfaceSystem _ui = default!;
+    [Dependency] private IComponentFactory _componentFactory = default!;
+    [Dependency] private DeviceLinkSystem _deviceLinks = default!;
 
     /// <inheritdoc/>
     public override void Initialize()
@@ -166,9 +169,29 @@ public sealed partial class ArtifactAnalyzerSystem : EntitySystem
         }
         // End Frontier
 
+        RestoreAfterLoad(uid, component);
+    }
+
+    /// <summary>Rebuild runtime analyzer links without replaying MapInit on a saved machine.</summary>
+    internal void RestoreAfterLoad(EntityUid uid, ArtifactAnalyzerComponent component)
+    {
+        if (TryComp<ApcPowerReceiverComponent>(uid, out var power))
+        {
+            // Legacy snapshots saved the idle load, but not the original scanning load.
+            if (component.OriginalLoad <= 0 && Prototype(uid) is { } prototype &&
+                prototype.TryComp<ApcPowerReceiverComponent>(out var original, _componentFactory))
+                component.OriginalLoad = original.Load;
+            SetPowerSwitch(component, power, HasComp<ActiveArtifactAnalyzerComponent>(uid));
+        }
+
+        if (!TryComp<DeviceLinkSinkComponent>(uid, out var sink))
+            return;
+
         foreach (var source in sink.LinkedSources)
         {
-            if (!TryComp<AnalysisConsoleComponent>(source, out var analysis))
+            if (!TryComp<AnalysisConsoleComponent>(source, out var analysis) ||
+                !TryComp<DeviceLinkSourceComponent>(source, out var links) ||
+                !_deviceLinks.GetLinks(source, uid, links).Any(port => port.source == analysis.LinkingPort))
                 continue;
             component.Console = source;
             analysis.AnalyzerEntity = uid;
@@ -203,6 +226,20 @@ public sealed partial class ArtifactAnalyzerSystem : EntitySystem
     {
         if (!Resolve(uid, ref component, false))
             return;
+
+        // Also recover consoles already loaded by an older parking implementation.
+        if (!HasComp<ArtifactAnalyzerComponent>(component.AnalyzerEntity) &&
+            TryComp<DeviceLinkSourceComponent>(uid, out var source))
+        {
+            foreach (var (target, ports) in source.LinkedPorts)
+            {
+                if (!ports.Any(port => port.Source == component.LinkingPort) ||
+                    !TryComp<ArtifactAnalyzerComponent>(target, out var restored))
+                    continue;
+                RestoreAfterLoad(target, restored);
+                break;
+            }
+        }
 
         EntityUid? artifact = null;
         FormattedMessage? msg = null;

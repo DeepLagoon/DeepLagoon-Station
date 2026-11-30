@@ -220,10 +220,9 @@ public sealed partial class MoverController : SharedMoverController
 
         // Don't use EntityQueryEnumerator because admin ghosts have to move on
         // paused maps. Pausing movers is handled via ActiveInputMoverComponent.
-        var inputQueryEnumerator = AllEntityQuery<ActiveInputMoverComponent, InputMoverComponent>();
-        while (inputQueryEnumerator.MoveNext(out var uid, out var activeComp, out var moverComp))
+        var inputQueryEnumerator = AllEntityQuery<ActiveInputMoverComponent, InputMoverComponent, MetaDataComponent>();
+        while (inputQueryEnumerator.MoveNext(out var uid, out var activeComp, out var moverComp, out var meta))
         {
-            var meta = MetaData(uid);
             if (meta.EntityLifeStage >= EntityLifeStage.Terminating || EntityManager.IsQueuedForDeletion(uid))
                 continue;
 

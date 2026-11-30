@@ -21,6 +21,7 @@ using Robust.Shared.Prototypes;
 using Robust.Shared.Random;
 using Robust.Shared.Timing;
 using System.Linq;
+using System.Diagnostics.CodeAnalysis;
 
 using TimedDespawnComponent = Robust.Shared.Spawners.TimedDespawnComponent;
 
@@ -75,20 +76,33 @@ public sealed partial class SmokeSystem : EntitySystem
             if (curTime < smoke.NextSecond)
                 continue;
 
+            if (!TryGetLiveSmoke(smoke.SmokeEntity, out var source))
+            {
+                if (!TryGetContactingSmoke(uid, EntityUid.Invalid, out var replacement))
+                {
+                    RemComp(uid, smoke);
+                    continue;
+                }
+
+                smoke.SmokeEntity = replacement.Owner;
+                source = replacement.Comp;
+            }
+
             smoke.NextSecond += TimeSpan.FromSeconds(1);
-            SmokeReact(uid, smoke.SmokeEntity);
+            SmokeReact(uid, smoke.SmokeEntity, source);
         }
     }
 
     private void OnStartCollide(Entity<SmokeComponent> entity, ref StartCollideEvent args)
     {
-        if (_smokeAffectedQuery.HasComponent(args.OtherEntity))
+        if (TerminatingOrDeleted(args.OtherEntity) || TerminatingOrDeleted(entity.Owner))
             return;
 
-        if (TerminatingOrDeleted(args.OtherEntity)) // Mono: Testfail fix
+        if (_smokeAffectedQuery.TryGetComponent(args.OtherEntity, out var smokeAffected) &&
+            TryGetLiveSmoke(smokeAffected.SmokeEntity, out _))
             return;
 
-        var smokeAffected = AddComp<SmokeAffectedComponent>(args.OtherEntity);
+        smokeAffected ??= AddComp<SmokeAffectedComponent>(args.OtherEntity);
         smokeAffected.SmokeEntity = entity;
         smokeAffected.NextSecond = _timing.CurTime + TimeSpan.FromSeconds(1);
     }
@@ -102,29 +116,48 @@ public sealed partial class SmokeSystem : EntitySystem
                 return;
         }
 
-        var exists = Exists(entity);
-
-        if (!TryComp<PhysicsComponent>(args.OtherEntity, out var body))
-            return;
-
         if (TerminatingOrDeleted(args.OtherEntity)) // Mono: Testfail fix
             return;
 
-        foreach (var ent in _physics.GetContactingEntities(args.OtherEntity, body))
+        if (TryGetContactingSmoke(args.OtherEntity, entity.Owner, out var replacement))
         {
-            if (exists && ent == entity.Owner)
-                continue;
-
-            if (!_smokeQuery.HasComponent(ent))
-                continue;
-
-            smokeAffectedComponent ??= EnsureComp<SmokeAffectedComponent>(args.OtherEntity);
-            smokeAffectedComponent.SmokeEntity = ent;
-            return; // exit the function so we don't remove the component.
+            if (smokeAffectedComponent == null)
+            {
+                smokeAffectedComponent = AddComp<SmokeAffectedComponent>(args.OtherEntity);
+                smokeAffectedComponent.NextSecond = _timing.CurTime + TimeSpan.FromSeconds(1);
+            }
+            smokeAffectedComponent.SmokeEntity = replacement.Owner;
+            return;
         }
 
         if (smokeAffectedComponent != null)
             RemComp(args.OtherEntity, smokeAffectedComponent);
+    }
+
+    private bool TryGetLiveSmoke(EntityUid uid, [NotNullWhen(true)] out SmokeComponent? smoke)
+    {
+        if (!TerminatingOrDeleted(uid) && _smokeQuery.TryGetComponent(uid, out smoke))
+            return true;
+
+        smoke = null;
+        return false;
+    }
+
+    private bool TryGetContactingSmoke(EntityUid uid, EntityUid excluded, out Entity<SmokeComponent> smoke)
+    {
+        smoke = default;
+        if (!TryComp<PhysicsComponent>(uid, out var body))
+            return false;
+
+        foreach (var contact in _physics.GetContactingEntities(uid, body))
+        {
+            if (contact == excluded || !TryGetLiveSmoke(contact, out var component))
+                continue;
+
+            smoke = (contact, component);
+            return true;
+        }
+        return false;
     }
 
     private void OnSmokeSpread(Entity<SmokeComponent> entity, ref SpreadNeighborsEvent args)

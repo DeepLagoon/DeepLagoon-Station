@@ -174,16 +174,33 @@ namespace Content.Server.Shuttles.Systems
             // This little gem is for docking deserialization
             if (component.DockedWith != null)
             {
+                var otherUid = component.DockedWith.Value;
+                if (!TryComp<MetaDataComponent>(otherUid, out var otherMeta) ||
+                    otherMeta.EntityLifeStage >= EntityLifeStage.Terminating)
+                {
+                    ClearSavedDockingLink(component);
+                    return;
+                }
                 // They're still initialising so we'll just wait for both to be ready.
-                if (MetaData(component.DockedWith.Value).EntityLifeStage < EntityLifeStage.Initialized)
+                if (otherMeta.EntityLifeStage < EntityLifeStage.Initialized)
                     return;
 
-                var otherDock = Comp<DockingComponent>(component.DockedWith.Value);
-                DebugTools.Assert(otherDock.DockedWith != null);
+                if (!TryComp<DockingComponent>(otherUid, out var otherDock) || otherDock.DockedWith != uid)
+                {
+                    ClearSavedDockingLink(component);
+                    return;
+                }
 
-                Dock((uid, component), (component.DockedWith.Value, otherDock));
+                Dock((uid, component), (otherUid, otherDock));
                 DebugTools.Assert(component.Docked && otherDock.Docked);
             }
+        }
+
+        private static void ClearSavedDockingLink(DockingComponent component)
+        {
+            component.DockedWith = null;
+            component.DockJoint = null;
+            component.DockJointId = null;
         }
 
         private void OnAnchorChange(Entity<DockingComponent> entity, ref AnchorStateChangedEvent args)
