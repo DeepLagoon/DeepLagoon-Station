@@ -250,7 +250,12 @@ namespace Content.Server.NPC.Pathfinding
             }
 
             handle = _portalIndex++;
-            var portal = new PathPortal(handle, coordsA, coordsB);
+            var portal = new PathPortal(
+                handle,
+                gridUidA.Value,
+                gridUidB.Value,
+                coordsA,
+                coordsB);
             _portals[handle] = portal;
             var originA = GetOrigin(coordsA, gridUidA.Value);
             var originB = GetOrigin(coordsB, gridUidB.Value);
@@ -272,32 +277,39 @@ namespace Content.Server.NPC.Pathfinding
 
         public bool RemovePortal(int handle)
         {
-            if (!_portals.TryGetValue(handle, out var portal))
-            {
+            if (!_portals.Remove(handle, out var portal))
                 return false;
-            }
 
-            _portals.Remove(handle);
-
-            var gridUidA = _transform.GetGrid(portal.CoordinatesA);
-            var gridUidB = _transform.GetGrid(portal.CoordinatesB);
-
-            if (!TryComp<GridPathfindingComponent>(gridUidA, out var gridA) ||
-                !TryComp<GridPathfindingComponent>(gridUidB, out var gridB))
-            {
-                return false;
-            }
-
-            gridA.PortalLookup.Remove(portal);
-            gridB.PortalLookup.Remove(portal);
-            var chunkA = GetChunk(GetOrigin(portal.CoordinatesA, gridUidA.Value), gridUidA.Value, gridA);
-            var chunkB = GetChunk(GetOrigin(portal.CoordinatesB, gridUidB.Value), gridUidB.Value, gridB);
-            chunkA.Portals.Remove(portal);
-            chunkB.Portals.Remove(portal);
-            DirtyChunk(gridUidA.Value, portal.CoordinatesA);
-            DirtyChunk(gridUidB.Value, portal.CoordinatesB);
+            RemovePortalEndpoint(portal.GridA, portal);
+            RemovePortalEndpoint(portal.GridB, portal);
 
             return true;
+        }
+
+        private void RemovePortalEndpoint(EntityUid gridUid, PathPortal portal)
+        {
+            if (!TryComp<GridPathfindingComponent>(gridUid, out var comp))
+                return;
+
+            if (!comp.PortalLookup.Remove(portal, out var origin))
+                return;
+
+            if (comp.Chunks.TryGetValue(origin, out var chunk))
+                chunk.Portals.Remove(portal);
+
+            if (TerminatingOrDeleted(gridUid))
+                return;
+
+            var currentTime = _timing.CurTime;
+
+            if (comp.DirtyChunks.Count == 0 &&
+                comp.NextUpdate < currentTime &&
+                !MetaData(gridUid).EntityPaused)
+            {
+                comp.NextUpdate = currentTime + UpdateCooldown;
+            }
+
+            MarkDirtyNavChunk(gridUid, comp, origin);
         }
 
         public async Task<PathResultEvent> GetRandomPath(

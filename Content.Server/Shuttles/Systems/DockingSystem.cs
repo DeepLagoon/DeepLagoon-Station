@@ -118,6 +118,7 @@ namespace Content.Server.Shuttles.Systems
         private void Cleanup(EntityUid dockAUid, DockingComponent dockA)
         {
             _pathfinding.RemovePortal(dockA.PathfindHandle);
+            dockA.PathfindHandle = -1;
 
             if (dockA.DockJoint != null)
                 _jointSystem.RemoveJoint(dockA.DockJoint);
@@ -137,6 +138,7 @@ namespace Content.Server.Shuttles.Systems
             dockB.DockedWith = null;
             dockB.DockJoint = null;
             dockB.DockJointId = null;
+            dockB.PathfindHandle = -1;
 
             dockA.DockJoint = null;
             dockA.DockedWith = null;

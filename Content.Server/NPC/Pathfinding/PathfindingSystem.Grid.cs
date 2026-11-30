@@ -69,16 +69,26 @@ public sealed partial class PathfindingSystem
     }
 
 
-    private void OnGridPathShutdown(EntityUid uid, GridPathfindingComponent component, ComponentShutdown args)
+    private void OnGridPathShutdown(
+        EntityUid uid,
+        GridPathfindingComponent component,
+        ComponentShutdown args)
     {
+        foreach (var portal in component.PortalLookup.Keys.ToArray())
+        {
+            RemovePortal(portal.Handle);
+        }
+
         foreach (var chunk in component.Chunks)
         {
-            // Invalidate all polygons in case there's portals or the likes.
             foreach (var poly in chunk.Value.Polygons)
             {
                 ClearTilePolys(poly);
             }
         }
+
+        component.PortalLookup.Clear();
+        component.DirtyPortals.Clear();
 
         ClearDirtyNavChunks(component);
         component.Chunks.Clear();
@@ -207,7 +217,7 @@ public sealed partial class PathfindingSystem
                     if (index != it1)
                         return;
 
-                    ClearOldPolys(chunk);
+                    ClearOldPolys(chunk, uid);
                 });
             }
 
@@ -774,7 +784,7 @@ public sealed partial class PathfindingSystem
                         (Vector2) (poly.TopRight + Vector2i.One) / SubStep + polyOffset);
                     var polyData = points[x * SubStep + poly.Left, y * SubStep + poly.Bottom].Data;
 
-                    tilePoly.Add(new PathPoly(grid, chunk.Origin, GetIndex(x, y), box, polyData)); // Mono - neighbors optional field, don't make it unless necessary
+                    tilePoly.Add((box, polyData));
                 }
             }
         }
@@ -814,49 +824,58 @@ public sealed partial class PathfindingSystem
         poly.Data.Flags = PathfindingBreadcrumbFlag.Invalid;
     }
 
-    private void ClearOldPolys(GridPathfindingChunk chunk)
+private void ClearOldPolys(
+    GridPathfindingChunk chunk,
+    EntityUid gridUid)
+{
+    var chunkPolys = chunk.Polygons;
+    var bufferPolygons = chunk.BufferPolygons;
+
+    for (var x = 0; x < ChunkSize; x++)
     {
-        // Can't do this in BuildBreadcrumbs because it mutates neighbors
-        // but also we need this entirely done before BuildNavmesh
-        var chunkPolys = chunk.Polygons;
-        var bufferPolygons = chunk.BufferPolygons;
-
-        for (var x = 0; x < ChunkSize; x++)
+        for (var y = 0; y < ChunkSize; y++)
         {
-            for (var y = 0; y < ChunkSize; y++)
+            var index = x * ChunkSize + y;
+            var polys = bufferPolygons[index];
+            var existing = chunkPolys[index];
+
+            var isEquivalent = polys.Count == existing.Count;
+
+            if (isEquivalent)
             {
-                var index = x * ChunkSize + y;
-                var polys = bufferPolygons[index];
-                var existing = chunkPolys[index];
-
-                var isEquivalent = true;
-
-                if (polys.Count == existing.Count)
+                for (var i = 0; i < existing.Count; i++)
                 {
-                    // May want to update damage or the likes if it's different but not invalidate the ref.
-                    for (var i = 0; i < existing.Count; i++)
+                    var ePoly = existing[i];
+                    var poly = polys[i];
+
+                    if (!ePoly.Box.Equals(poly.Box) ||
+                        !ePoly.Data.IsEquivalent(poly.Data))
                     {
-                        var ePoly = existing[i];
-                        var poly = polys[i];
-
-                        if (!ePoly.IsEquivalent(poly))
-                        {
-                            isEquivalent = false;
-                            break;
-                        }
-
-                        ePoly.Data.Damage = poly.Data.Damage;
+                        isEquivalent = false;
+                        break;
                     }
 
-                    if (isEquivalent)
-                        continue;
+                    ePoly.Data.Damage = poly.Data.Damage;
                 }
+            }
 
-                ClearTilePolys(existing);
-                existing.AddRange(polys);
+            if (isEquivalent)
+                continue;
+
+            ClearTilePolys(existing);
+
+            foreach (var poly in polys)
+            {
+                existing.Add(new PathPoly(
+                    gridUid,
+                    chunk.Origin,
+                    GetIndex(x, y),
+                    poly.Box,
+                    poly.Data));
             }
         }
     }
+}
 
     private void BuildNavmesh(GridPathfindingChunk chunk, Entity<GridPathfindingComponent> pathfinding)
     {

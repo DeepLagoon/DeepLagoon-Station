@@ -13,6 +13,75 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class PathfindingBudgetTests
 {
+
+    [Test]
+    public async Task DeletedGridRemovesNavigationPortal()
+    {
+        await using var pair = await PoolManager.GetServerClient(
+            new PoolSettings
+            {
+                Destructive = true,
+                InLobby = true
+            });
+
+        await pair.Server.WaitAssertion(() =>
+        {
+            var entities = pair.Server.EntMan;
+            var maps = entities.System<SharedMapSystem>();
+            var pathfinding = entities.System<PathfindingSystem>();
+
+            var map = maps.CreateMap(out var mapId);
+
+            try
+            {
+                var gridA = maps.CreateGridEntity(mapId);
+                var gridB = maps.CreateGridEntity(mapId);
+
+                var compA = entities.EnsureComponent<GridPathfindingComponent>(
+                    gridA.Owner);
+
+                entities.EnsureComponent<GridPathfindingComponent>(
+                    gridB.Owner);
+
+                var coordsA = new EntityCoordinates(
+                    gridA.Owner, Vector2.Zero);
+
+                var coordsB = new EntityCoordinates(
+                    gridB.Owner, Vector2.Zero);
+
+                Assert.That(
+                    pathfinding.TryCreatePortal(
+                        coordsA, coordsB, out var handle),
+                    Is.True);
+
+                Assert.That(
+                    compA.PortalLookup.Count,
+                    Is.EqualTo(1));
+
+                entities.DeleteEntity(gridB.Owner);
+
+                Assert.That(compA.PortalLookup, Is.Empty);
+
+                Assert.That(
+                    compA.Chunks.Values.All(
+                        chunk => chunk.Portals.All(
+                            portal => portal.Handle != handle)),
+                    Is.True);
+
+                Assert.That(
+                    pathfinding.RemovePortal(handle),
+                    Is.False,
+                    "Deleted grid must remove its global portal.");
+            }
+            finally
+            {
+                entities.DeleteEntity(map);
+            }
+        });
+
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task CancelledRequestsAreCompletedWithoutStartingSearch()
     {
