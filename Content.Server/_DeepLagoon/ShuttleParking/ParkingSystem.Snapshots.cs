@@ -16,6 +16,7 @@ using Content.Server.Ame.Components;
 using Content.Server.Ame.EntitySystems;
 using Content.Server.Lathe;
 using Content.Server.Materials;
+using Content.Server.Storage.Components;
 using Content.Server.Xenoarchaeology.Equipment.Components;
 using Content.Server.Xenoarchaeology.Equipment.Systems;
 using Content.Server._Mono.FireControl;
@@ -36,6 +37,7 @@ using Content.Shared.Item;
 using Content.Shared.Power.Generator;
 using Content.Shared.Research.Components;
 using Content.Shared.Storage;
+using Content.Shared.Storage.Components;
 using Content.Shared.Tag;
 using Content.Shared.Stacks;
 using Content.Shared.Whitelist;
@@ -558,6 +560,15 @@ public sealed partial class ParkingSystem
 
             _upgradePower.RestoreUpgradeBases(entity);
             _construction.RestoreMachineParts(entity);
+
+            // These legacy fields contain absolute times from the source session.
+            // Post-mapinit snapshots skip the magnets' MapInit timer reset.
+            if (TryComp<MaterialStorageMagnetPickupComponent>(entity, out var storageMagnet))
+                storageMagnet.NextScan = _timing.CurTime;
+            if (TryComp<MaterialReclaimerMagnetPickupComponent>(entity, out var reclaimerMagnet))
+                reclaimerMagnet.NextScan = _timing.CurTime;
+            if (TryComp<MagnetPickupComponent>(entity, out var pickupMagnet))
+                pickupMagnet.NextScan = _timing.CurTime;
 
             if (TryComp<GunComponent>(entity, out var gun))
                 EntityManager.System<SharedGunSystem>().RefreshModifiers((entity, gun));
