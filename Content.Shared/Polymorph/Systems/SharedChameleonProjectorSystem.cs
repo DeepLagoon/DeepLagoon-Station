@@ -14,6 +14,9 @@ using Robust.Shared.Network;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.Manager;
 using System.Diagnostics.CodeAnalysis;
+using Robust.Shared.Physics.Components;
+using Robust.Shared.Physics.Systems;
+using Robust.Shared.Maths;
 
 namespace Content.Shared.Polymorph.Systems;
 
@@ -23,6 +26,7 @@ namespace Content.Shared.Polymorph.Systems;
 /// </summary>
 public abstract partial class SharedChameleonProjectorSystem : EntitySystem
 {
+    [Dependency] private SharedPhysicsSystem _physics = default!;
     [Dependency] private DamageableSystem _damageable = default!;
     [Dependency] private EntityWhitelistSystem _whitelist = default!;
     [Dependency] private INetManager _net = default!;
@@ -39,6 +43,8 @@ public abstract partial class SharedChameleonProjectorSystem : EntitySystem
     {
         base.Initialize();
 
+        SubscribeLocalEvent<ChameleonDisguisedComponent, MoveEvent>(OnDisguisedMove);
+        SubscribeLocalEvent<ChameleonDisguisedComponent, AnchorStateChangedEvent>(OnDisguisedAnchorChanged);
         SubscribeLocalEvent<ChameleonDisguiseComponent, InteractHandEvent>(OnDisguiseInteractHand, before: [typeof(SharedItemSystem)]);
         SubscribeLocalEvent<ChameleonDisguiseComponent, DamageChangedEvent>(OnDisguiseDamaged);
         SubscribeLocalEvent<ChameleonDisguiseComponent, InsertIntoEntityStorageAttemptEvent>(OnDisguiseInsertAttempt);
@@ -144,29 +150,116 @@ public abstract partial class SharedChameleonProjectorSystem : EntitySystem
         return true;
     }
 
-    private void OnToggleNoRot(Entity<ChameleonProjectorComponent> ent, ref DisguiseToggleNoRotEvent args)
+    private void OnToggleNoRot(
+        Entity<ChameleonProjectorComponent> ent,
+        ref DisguiseToggleNoRotEvent args)
     {
-        if (ent.Comp.Disguised is not {} uid)
+        if (_net.IsClient ||
+            ent.Comp.Disguised is not { } uid ||
+            !TryComp<ChameleonDisguisedComponent>(uid, out var disguised))
             return;
 
-        var xform = Transform(uid);
-        _xform.SetLocalRotationNoLerp(uid, 0, xform);
-        xform.NoLocalRotation = !xform.NoLocalRotation;
+        disguised.DisguiseRotationLocked =
+            !disguised.DisguiseRotationLocked;
+
+        UpdateDisguiseRotation(uid, disguised);
+
         args.Handled = true;
     }
 
-    private void OnToggleAnchored(Entity<ChameleonProjectorComponent> ent, ref DisguiseToggleAnchoredEvent args)
+    private void UpdateDisguiseRotation(
+    EntityUid uid,
+    ChameleonDisguisedComponent disguised)
     {
-        if (ent.Comp.Disguised is not {} uid)
+        if (!TryComp<TransformComponent>(
+                disguised.Disguise, out var disguiseXform))
+            return;
+
+        if (disguiseXform.ParentUid != uid)
+            return;
+
+        var rotation = disguised.DisguiseRotationLocked
+            ? -Transform(uid).LocalRotation
+            : Angle.Zero;
+
+        _xform.SetLocalRotationNoLerp(
+            disguised.Disguise,
+            rotation,
+            disguiseXform);
+    }
+
+    private void OnDisguisedMove(
+        Entity<ChameleonDisguisedComponent> ent,
+        ref MoveEvent args)
+    {
+        if (_net.IsClient ||
+            !ent.Comp.DisguiseRotationLocked ||
+            args.OldRotation == args.NewRotation)
+            return;
+
+        UpdateDisguiseRotation(ent, ent.Comp);
+    }
+
+    private void OnToggleAnchored(
+    Entity<ChameleonProjectorComponent> ent,
+    ref DisguiseToggleAnchoredEvent args)
+    {
+        if (_net.IsClient ||
+            ent.Comp.Disguised is not { } uid ||
+            !TryComp<ChameleonDisguisedComponent>(uid, out var disguised))
             return;
 
         var xform = Transform(uid);
+
         if (xform.Anchored)
-            _xform.Unanchor(uid, xform);
+        {
+            UnanchorDisguise(uid, disguised, xform);
+        }
         else
-            _xform.AnchorEntity((uid, xform));
+        {
+            if (TryComp<PhysicsComponent>(uid, out var physics))
+                disguised.BodyTypeBeforeAnchor = physics.BodyType;
+
+            if (!_xform.AnchorEntity((uid, xform)))
+                disguised.BodyTypeBeforeAnchor = null;
+        }
 
         args.Handled = true;
+    }
+
+    private void UnanchorDisguise(
+    EntityUid uid,
+    ChameleonDisguisedComponent disguised,
+    TransformComponent xform)
+    {
+        _xform.Unanchor(
+            uid,
+            xform,
+            setPhysics: disguised.BodyTypeBeforeAnchor == null);
+
+        RestoreDisguiseBodyType(uid, disguised);
+    }
+
+    private void RestoreDisguiseBodyType(
+        EntityUid uid,
+        ChameleonDisguisedComponent disguised)
+    {
+        if (Transform(uid).Anchored ||
+            disguised.BodyTypeBeforeAnchor is not { } bodyType)
+            return;
+
+        disguised.BodyTypeBeforeAnchor = null;
+        _physics.TrySetBodyType(uid, bodyType);
+    }
+
+    private void OnDisguisedAnchorChanged(
+        Entity<ChameleonDisguisedComponent> ent,
+        ref AnchorStateChangedEvent args)
+    {
+        if (_net.IsClient)
+            return;
+
+        RestoreDisguiseBodyType(ent, ent.Comp);
     }
 
     private void OnDeselected(Entity<ChameleonProjectorComponent> ent, ref HandDeselectedEvent args)
@@ -262,8 +355,8 @@ public abstract partial class SharedChameleonProjectorSystem : EntitySystem
         }
 
         var xform = Transform(ent);
-        xform.NoLocalRotation = false;
-        _xform.Unanchor(ent, xform);
+
+        UnanchorDisguise(ent, ent.Comp, xform);
 
         Del(ent.Comp.Disguise);
         RemComp<ChameleonDisguisedComponent>(ent);
@@ -297,6 +390,28 @@ public abstract partial class SharedChameleonProjectorSystem : EntitySystem
         var dest = AddComp<T>(ent);
         _serMan.CopyTo(src, ref dest, notNullableOverride: true);
         Dirty(ent, dest);
+        return false;
+    }
+
+    protected bool GetSrcEntity<T>(
+    ChameleonDisguiseComponent comp,
+    out Entity<T?> src) where T : Component, new()
+    {
+        if (TryComp<T>(comp.SourceEntity, out var liveComp))
+        {
+            src = (comp.SourceEntity, liveComp);
+            return true;
+        }
+
+        if (comp.SourceProto is { } protoId
+            && _proto.TryIndex<EntityPrototype>(protoId, out var proto)
+            && proto.TryComp<T>(out var protoComp, EntityManager.ComponentFactory))
+        {
+            src = (EntityUid.Invalid, protoComp);
+            return true;
+        }
+
+        src = default;
         return false;
     }
 

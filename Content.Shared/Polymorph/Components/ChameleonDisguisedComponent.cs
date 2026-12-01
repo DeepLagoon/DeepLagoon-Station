@@ -1,5 +1,6 @@
 using Content.Shared.Polymorph.Systems;
 using Robust.Shared.GameStates;
+using Robust.Shared.Physics;
 
 namespace Content.Shared.Polymorph.Components;
 
@@ -11,6 +12,11 @@ namespace Content.Shared.Polymorph.Components;
 [AutoGenerateComponentState]
 public sealed partial class ChameleonDisguisedComponent : Component
 {
+    [DataField]
+    public BodyType? BodyTypeBeforeAnchor;
+
+    [DataField]
+    public bool DisguiseRotationLocked;
     /// <summary>
     /// The disguise entity parented to the player.
     /// </summary>

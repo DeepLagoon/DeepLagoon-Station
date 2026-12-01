@@ -36,7 +36,7 @@
     sprite: /Textures/Mobs/Species/Human/parts.rsi
     state: full
   - type: Transform
-    noRot: true # players rotation and anchor is used instead
+    noRot: false
   - type: InteractionOutline
   - type: Clickable
   - type: Damageable
