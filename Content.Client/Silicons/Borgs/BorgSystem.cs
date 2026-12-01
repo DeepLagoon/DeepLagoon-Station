@@ -1,8 +1,10 @@
-﻿using Content.Shared.Mobs;
+using Content.Shared.Mobs;
 using Content.Shared.Silicons.Borgs;
 using Content.Shared.Silicons.Borgs.Components;
 using Robust.Client.GameObjects;
 using Robust.Shared.Containers;
+using Content.Shared._Arcane.SiliconStanding;
+using Content.Client._Arcane.SiliconStanding;
 
 namespace Content.Client.Silicons.Borgs;
 
@@ -10,6 +12,7 @@ namespace Content.Client.Silicons.Borgs;
 public sealed partial class BorgSystem : SharedBorgSystem
 {
     [Dependency] private AppearanceSystem _appearance = default!;
+    [Dependency] private SiliconRestingVisualizerSystem _restingVisualizer = default!;
 
     public override void Initialize()
     {
@@ -51,6 +54,15 @@ public sealed partial class BorgSystem : SharedBorgSystem
     {
         if (!Resolve(uid, ref component, ref appearance, ref sprite))
             return;
+        if (HasComp<SiliconRestingComponent>(uid))
+        {
+            _restingVisualizer.Refresh(
+                uid,
+                sprite,
+                overrideResting: true);
+
+            return;
+        }
 
         if (_appearance.TryGetData<MobState>(uid, MobStateVisuals.State, out var state, appearance))
         {

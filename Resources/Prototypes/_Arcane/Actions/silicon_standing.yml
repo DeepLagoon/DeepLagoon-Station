@@ -1,0 +1,12 @@
+- type: entity
+  id: ActionToggleSiliconResting
+  categories: [ HideSpawnMenu ]
+  name: Toggle Rest
+  description: Lie down or stand up.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: _Arcane/Interface/Actions/silicon_standing.rsi
+      state: rest
+    event: !type:ToggleSiliconRestingEvent
