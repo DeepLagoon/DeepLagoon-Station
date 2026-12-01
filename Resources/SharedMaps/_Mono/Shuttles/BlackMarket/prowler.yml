@@ -697,7 +697,7 @@ entities:
       rot: 1.5707963267948966 rad
       pos: -1.5,-7.5
       parent: 1
-- proto: ComputerIFF
+- proto: ComputerIFFSyndicate
   entities:
   - uid: 91
     components:
@@ -708,6 +708,10 @@ entities:
       powerLoad: 5
     - type: Battery
       startingCharge: 0
+    - type: Anchorable
+      flags: Anchorable
+    missingComponents:
+    - Construction
 - proto: ComputerShuttleKPV63RWR
   entities:
   - uid: 92
