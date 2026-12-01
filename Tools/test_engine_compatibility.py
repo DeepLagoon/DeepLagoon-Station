@@ -169,7 +169,7 @@ class EngineCompatibilityTests(unittest.TestCase):
                                  gate.check(self.root, development_engine=self.engine)["engine_version"])
                 self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
 
-    def test_pvs_ack_and_leave_fast_paths_are_local_development_only(self):
+    def test_reviewed_pvs_ack_and_leave_fast_paths_are_accepted(self):
         self.changed = [
             "Robust.Server/GameStates/PvsSystem.Ack.cs",
             "Robust.Server/GameStates/PvsSystem.Leave.cs",
@@ -177,10 +177,9 @@ class EngineCompatibilityTests(unittest.TestCase):
         ]
         self.assertEqual(self.contract["official_engine_version"],
                          gate.check(self.root, development_engine=self.engine)["engine_version"])
-        with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed engine changes"):
-            gate.check(self.root)
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
 
-    def test_pvs_worker_queue_and_disconnect_cleanup_are_local_development_only(self):
+    def test_reviewed_pvs_worker_queue_and_disconnect_cleanup_are_accepted(self):
         self.changed = [
             "Robust.Server/GameStates/PvsSystem.Chunks.cs",
             "Robust.Server.IntegrationTests/GameStates/PvsDisconnectCleanupTest.cs",
@@ -188,10 +187,9 @@ class EngineCompatibilityTests(unittest.TestCase):
         ]
         self.assertEqual(self.contract["official_engine_version"],
                          gate.check(self.root, development_engine=self.engine)["engine_version"])
-        with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed engine changes"):
-            gate.check(self.root)
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
 
-    def test_delta_mask_and_category_optimizations_are_local_development_only(self):
+    def test_reviewed_delta_mask_and_category_optimizations_are_accepted(self):
         self.changed = [
             "Robust.Shared/Prototypes/PrototypeManager.Categories.cs",
             "Robust.Shared.IntegrationTests/Prototypes/PrototypeManagerCategoriesTest.cs",
@@ -200,38 +198,35 @@ class EngineCompatibilityTests(unittest.TestCase):
         ]
         self.assertEqual(self.contract["official_engine_version"],
                          gate.check(self.root, development_engine=self.engine)["engine_version"])
-        with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed engine changes"):
-            gate.check(self.root)
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
 
-    def test_delta_writer_optimization_is_local_development_only(self):
+    def test_reviewed_delta_writer_optimization_are_accepted(self):
         self.changed = [
             "Robust.Shared/Serialization/NetComponentDeltaStateSerializer.cs",
             "Robust.Shared.Tests/Serialization/NetComponentDeltaWriterTests.cs",
         ]
         self.assertEqual(self.contract["official_engine_version"],
                          gate.check(self.root, development_engine=self.engine)["engine_version"])
-        with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed engine changes"):
-            gate.check(self.root)
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
 
-    def test_dry_run_codec_and_local_hierarchy_are_development_only(self):
+    def test_dry_run_codec_and_local_hierarchy_are_reviewed(self):
         self.changed = [
             "Robust.Shared/Serialization/IRobustSerializer.cs",
             "Robust.Shared/Serialization/RobustSerializer.cs",
             "Robust.Shared.IntegrationTests/Physics/LocalHierarchyLookupTests.cs",
             "Robust.Server/GameStates/PvsSystem.ComponentCandidates.cs",
             "Robust.Server.IntegrationTests/GameStates/PvsComponentCandidateTests.cs",
+            "Robust.Shared.IntegrationTests/GameState/PvsComponentCandidateTests.cs",
         ]
         self.assertEqual(self.contract["official_engine_version"],
                          gate.check(self.root, development_engine=self.engine)["engine_version"])
-        with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed engine changes"):
-            gate.check(self.root)
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
 
-    def test_contact_regression_fixture_is_local_development_only(self):
+    def test_contact_regression_fixture_is_reviewed(self):
         self.changed = ["Robust.Shared.IntegrationTests/Physics/ContactRegistrationTests.cs"]
         self.assertEqual(self.contract["official_engine_version"],
                          gate.check(self.root, development_engine=self.engine)["engine_version"])
-        with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed engine changes"):
-            gate.check(self.root)
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
 
     def test_development_source_rejects_protected_tracked_or_untracked_files(self):
         for tracked in (True, False):

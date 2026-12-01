@@ -57,7 +57,9 @@ public sealed class PoiProductionTests
                     Assert.That(entities.GetComponent<ResearchPointSourceComponent>(uid).PointsPerSecond, Is.EqualTo(5));
             }
 
-            Assert.That(machines, Is.EqualTo(2));
+            var expectedMachines = file == "derelictdrillsite" ? 0 : 2;
+            Assert.That(machines, Is.EqualTo(expectedMachines),
+                "The drill site no longer distributes StationLaserDrill; other POIs retain their limited production.");
             var prototypes = pair.Server.ResolveDependency<IPrototypeManager>();
             var farm = prototypes.Index(PlayerDataFarm);
             Assert.That(farm.TryComp<ResearchPointSourceComponent>(out var pointSource, entities.ComponentFactory), Is.True);

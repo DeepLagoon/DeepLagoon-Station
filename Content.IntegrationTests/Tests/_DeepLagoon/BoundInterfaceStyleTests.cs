@@ -61,7 +61,13 @@ public sealed class BoundInterfaceStyleTests
                         cfg.SetCVar(WebUiCVars.WindowStyles, entry.Key + (tgui ? "=1" : "=2"));
                         change.Invoke(bui, new object[] { tgui });
                         Assert.That(bui.IsOpened, Is.True, entry.Key);
-                        if (oldWeb != null) Assert.That(oldWeb.Disposed, Is.True, entry.Key);
+                        if (oldWeb != null)
+                        {
+                            Assert.That(oldWeb.IsOpen, Is.False, entry.Key);
+                            Assert.That(oldWeb.Parent, Is.Null, entry.Key);
+                            // Audio views keep the signed CEF view alive through its asynchronous close callback.
+                            Assert.That(oldWeb.Disposed, Is.EqualTo(entry.Key is not ("Jukebox" or "Music")), entry.Key);
+                        }
                         var currentNative = (BaseWindow) nativeField.GetValue(bui);
                         if (currentNative != null)
                         {
@@ -84,7 +90,9 @@ public sealed class BoundInterfaceStyleTests
                 Assert.That(ui.TryGetPosition(owner, key, out _), Is.True, entry.Key);
                 bui.Dispose();
                 Assert.That(native.Disposed, Is.True, "Final BUI disposal owns the native window: " + entry.Key);
-                Assert.That(closingWindow.Disposed, Is.True, entry.Key);
+                Assert.That(closingWindow.IsOpen, Is.False, entry.Key);
+                Assert.That(closingWindow.Parent, Is.Null, entry.Key);
+                Assert.That(closingWindow.Disposed, Is.EqualTo(!startTgui || entry.Key is not ("Jukebox" or "Music")), entry.Key);
             }
         });
         await pair.CleanReturnAsync();

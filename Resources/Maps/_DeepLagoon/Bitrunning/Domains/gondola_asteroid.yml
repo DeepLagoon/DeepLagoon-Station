@@ -7,16 +7,16 @@ grids: [1]
 orphans: [1]
 nullspace: []
 tilemap:
-  "0": Space
-  "1": BitrunMapTileOpenMiscAsteroid
-  "2": BitrunMapTileOpenIndestructibleBitrunningTransport
-  "3": BitrunMapTileOpenFloorPlating
-  "4": BitrunMapTileOpenFloorIronWhite
-  "5": BitrunMapTileOpenFloorGrass
-  "6": BitrunMapTileOpenFloor
-  "7": FloorAsteroidSand
-  "8": FloorGreenCircuit
-  "9": FloorHull
+  0: Space
+  1: BitrunMapTileOpenMiscAsteroid
+  2: BitrunMapTileOpenIndestructibleBitrunningTransport
+  3: BitrunMapTileOpenFloorPlating
+  4: BitrunMapTileOpenFloorIronWhite
+  5: BitrunMapTileOpenFloorGrass
+  6: BitrunMapTileOpenFloor
+  7: FloorAsteroidSand
+  8: FloorGreenCircuit
+  9: FloorHull
 entities:
   - proto: ""
     entities:

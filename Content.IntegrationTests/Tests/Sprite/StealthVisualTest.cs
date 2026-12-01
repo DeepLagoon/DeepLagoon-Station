@@ -15,7 +15,7 @@ namespace Content.IntegrationTests.Tests.Sprite;
 public sealed class StealthVisualTest
 {
     private const string OtherPass = "test-pass";
-    private static readonly ProtoId<ShaderPrototype> OtherShader = "unshaded";
+    private const string OtherShader = "unshaded";
 
     [Test]
     public async Task StealthBoxPostShaderFollowsServerState()
@@ -58,7 +58,7 @@ public sealed class StealthVisualTest
             entities.EventBus.RaiseLocalEvent(uid, ref ev);
             Assert.That(sprite.Color.R, Is.LessThan(1f), "The render event must apply the current visibility.");
 
-            var shader = pair.Client.ResolveDependency<IPrototypeManager>().Index(OtherShader).Instance();
+            var shader = pair.Client.ResolveDependency<IPrototypeManager>().Index<ShaderPrototype>(OtherShader).Instance();
             entities.System<SpriteSystem>().SetPostShader(sprite, new SpriteComponent.PostShaderArgs(OtherPass, shader));
         });
 

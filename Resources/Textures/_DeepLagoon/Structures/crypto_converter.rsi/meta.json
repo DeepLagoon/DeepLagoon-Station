@@ -4,8 +4,8 @@
     "x": 32,
     "y": 32
   },
-  "license": "Custom",
-  "copyright": "Supplied by the project owner as tk_comp.dmi on 2026-11-29. Original author and license were not specified. Source: Tools/crypto_converter/sources/tk_comp.dmi.",
+  "license": "CC-BY-SA-3.0",
+  "copyright": "Created by iamAsay for DeepLagoon. Source: Tools/crypto_converter/sources/tk_comp.dmi.",
   "states": [
     {
       "name": "oldcomp",

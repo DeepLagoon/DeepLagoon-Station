@@ -1874,7 +1874,7 @@
     - components:
       - type: DeadStartupButton
         sound:
-          path: /Audio/Effects/Silicon/startup.ogg
+          path: /Audio/_EinsteinEngines/Effects/Silicon/startup.ogg
       fields:
       - sound
     - components:
@@ -1964,7 +1964,8 @@
       - speechSounds
     - components:
       - type: Vocal
-        wilhelm: /Audio/Voice/IPC/wilhelm.ogg
+        wilhelm:
+          path: /Audio/_EinsteinEngines/Voice/IPC/wilhelm.ogg
         sounds:
           Male: UnisexIPC
           Female: UnisexIPC

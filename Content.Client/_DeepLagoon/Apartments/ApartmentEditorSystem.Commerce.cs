@@ -43,7 +43,8 @@ public sealed partial class ApartmentEditorSystem
     {
         if (model.ExistingOnly) return 1;
         if (_commerce?.Products.FirstOrDefault(item => item.Id == model.StockKey) is { } product) return product.Stock;
-        if (!_prototypes.TryIndex<ApartmentFurniturePrototype>(model.StockKey, out var root)) return 0;
+        var root = Catalog(model.StockKey);
+        if (root == null) return 0;
         return _state?.Layout.Concat(_state.Stored).Count(item => Catalog(item.Furniture)?.StockKey == root.ID) ?? 0;
     }
 
@@ -57,6 +58,7 @@ public sealed partial class ApartmentEditorSystem
             .Array("products", (_commerce?.Products ?? []).Select(item => new TguiData()
                 .String("id", item.Id).String("name", item.Name).String("category", item.Category).Number("price", item.Price)
                 .Number("packSize", item.PackSize).Number("stock", item.Stock)
+                .Bool("available", item.Available)
                 .Array("variants", item.Variants.Select(id => new TguiData().String("id", id)))));
     }
 

@@ -86,6 +86,8 @@ public sealed class MantisTests
             Assert.That(Classify(system, entities, device, wisp), Is.EqualTo(NoosphericSignatureType.Anomalous));
 
             var plain = entities.SpawnEntity("MobHuman", map.GridCoords);
+            entities.RemoveComponent<PsionicComponent>(plain);
+            Assert.That(entities.HasComponent<PsionicComponent>(plain), Is.False);
             Assert.That(Classify(system, entities, device, plain), Is.Null);
 
             entities.DeleteEntity(plain);
@@ -127,7 +129,7 @@ public sealed class MantisTests
             var component = entities.GetComponent<PsiSpectrometerComponent>(device);
             var baseRange = system.EffectiveRange(component);
 
-            system.SetHunterMode(device, true);
+            system.SetHunterMode((device, component), true);
             Assert.That(component.HunterMode, Is.True);
             Assert.That(system.EffectiveRange(component), Is.GreaterThan(baseRange), "Hunter mode must extend the sweep");
             Assert.That(component.HunterFaction, Is.EqualTo("NoosphericHunter"),
@@ -137,7 +139,7 @@ public sealed class MantisTests
             Assert.That(factions.IsFactionHostile("GlimmerMonster", "NoosphericHunter"), Is.True,
                 "Glimmer creatures must actually be hostile to a hunter");
 
-            system.SetHunterMode(device, false);
+            system.SetHunterMode((device, component), false);
             Assert.That(component.HunterMode, Is.False);
             Assert.That(system.EffectiveRange(component), Is.EqualTo(baseRange));
             Assert.That(factions.IsMember(holder, component.HunterFaction), Is.False,
@@ -202,11 +204,13 @@ public sealed class MantisTests
 
             var wisp = entities.SpawnEntity("MobGlimmerWisp", map.GridCoords);
             var human = entities.SpawnEntity("MobHuman", map.GridCoords);
+            var attacker = entities.SpawnEntity("MobHuman", map.GridCoords);
 
-            Assert.That(ModifiersFor(entities, weapon, wisp), Is.EqualTo(1), "A Veil entity must receive the bonus");
-            Assert.That(ModifiersFor(entities, weapon, human), Is.EqualTo(0), "An ordinary target must not");
+            Assert.That(ModifiersFor(entities, weapon, wisp, attacker), Is.EqualTo(1), "A Veil entity must receive the bonus");
+            Assert.That(ModifiersFor(entities, weapon, human, attacker), Is.EqualTo(0), "An ordinary target must not");
 
             Assert.That(component.Modifiers.Coefficients, Is.Not.Empty);
+            entities.DeleteEntity(attacker);
             entities.DeleteEntity(human);
             entities.DeleteEntity(wisp);
             entities.DeleteEntity(weapon);
@@ -215,9 +219,9 @@ public sealed class MantisTests
         await pair.CleanReturnAsync();
     }
 
-    private static int ModifiersFor(IEntityManager entities, EntityUid weapon, EntityUid target)
+    private static int ModifiersFor(IEntityManager entities, EntityUid weapon, EntityUid target, EntityUid attacker)
     {
-        var ev = new MeleeHitEvent(new List<EntityUid> { target }, EntityUid.Invalid, weapon,
+        var ev = new MeleeHitEvent(new List<EntityUid> { target }, attacker, weapon,
             new Content.Shared.Damage.DamageSpecifier(), null);
         entities.EventBus.RaiseLocalEvent(weapon, ev);
         return ev.ModifiersList.Count;

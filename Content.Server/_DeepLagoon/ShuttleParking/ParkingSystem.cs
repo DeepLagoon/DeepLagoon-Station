@@ -242,6 +242,7 @@ public sealed partial class ParkingSystem : EntitySystem
     }
     private async Task PublishState(EntityUid console, EntityUid actor, string message)
     {
+        await WaitForSaveWriter();
         if (!Exists(actor) || !Exists(console) || !_viewers.TryGetValue(console, out var viewers) || !viewers.Contains(actor)) return;
         var context = GetContext(console, actor);
         var state = new ParkingUpdate { Message = message, RepairEnabled = _configuration.GetCVar(ShuttleParkingCVars.RepairEnabled) };

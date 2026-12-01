@@ -7,25 +7,25 @@ grids: [1]
 orphans: [1]
 nullspace: []
 tilemap:
-  "0": Space
-  "1": BitrunMapTileOpenMiscAsteroid
-  "2": BitrunMapTileOpenIndestructibleBitrunningTransport
-  "3": BitrunMapTileOpenFloorIronAirlessStateStairsMinusM
-  "4": BitrunMapTileOpenFloorPodDark
-  "5": BitrunMapTileOpenFloorPlating
-  "6": BitrunMapTileOpenFloorIronAirlessStateStairsMinusL
-  "7": BitrunMapTileOpenFloorIronWhite
-  "8": BitrunMapTileOpenFloorIronVaporwave
-  "9": BitrunMapTileOpenMiscBeachCoastDirection2
-  "10": BitrunMapTileOpenFloorIronAirlessStateStairsMinusR
-  "11": BitrunMapTileOpenMiscBeachSand
-  "12": BitrunMapTileOpenFloor
-  "13": BitrunMapTileOpenFloorIronAirlessStateRechargeFloorAsteroid
-  "14": FloorGreenCircuit
-  "15": FloorHull
-  "16": FloorRiverbed
-  "17": Plating
-  "18": PlatingDamaged
+  0: Space
+  1: BitrunMapTileOpenMiscAsteroid
+  2: BitrunMapTileOpenIndestructibleBitrunningTransport
+  3: BitrunMapTileOpenFloorIronAirlessStateStairsMinusM
+  4: BitrunMapTileOpenFloorPodDark
+  5: BitrunMapTileOpenFloorPlating
+  6: BitrunMapTileOpenFloorIronAirlessStateStairsMinusL
+  7: BitrunMapTileOpenFloorIronWhite
+  8: BitrunMapTileOpenFloorIronVaporwave
+  9: BitrunMapTileOpenMiscBeachCoastDirection2
+  10: BitrunMapTileOpenFloorIronAirlessStateStairsMinusR
+  11: BitrunMapTileOpenMiscBeachSand
+  12: BitrunMapTileOpenFloor
+  13: BitrunMapTileOpenFloorIronAirlessStateRechargeFloorAsteroid
+  14: FloorGreenCircuit
+  15: FloorHull
+  16: FloorRiverbed
+  17: Plating
+  18: PlatingDamaged
 entities:
   - proto: ""
     entities:

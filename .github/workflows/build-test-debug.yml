@@ -53,10 +53,32 @@ jobs:
     - name: Release build servers before tests
       run: dotnet build-server shutdown
 
+    - name: Start isolated PostgreSQL for exchange tests
+      if: matrix.shard == 0
+      run: |
+        docker run --detach --name exchange-test \
+          --publish 127.0.0.1:15432:5432 \
+          --env POSTGRES_USER=ci --env POSTGRES_PASSWORD=ci-only \
+          --env POSTGRES_DB=exchange_test_ci postgres:16-alpine
+        for attempt in $(seq 1 30); do
+          if docker exec exchange-test pg_isready -U ci -d exchange_test_ci; then
+            exit 0
+          fi
+          sleep 1
+        done
+        docker logs exchange-test
+        exit 1
+
     - name: Run Content.Tests
       if: matrix.shard == 0
+      env:
+        DL_EXCHANGE_TEST_PG: Host=127.0.0.1;Port=15432;Database=exchange_test_ci;Username=ci;Password=ci-only
       shell: pwsh
       run: dotnet test --no-build --configuration DebugOpt Content.Tests/Content.Tests.csproj -- NUnit.ConsoleOut=0 NUnit.TestOutputXml="logs" NUnit.WorkDirectory="$(pwd)/test_results"
+
+    - name: Remove isolated PostgreSQL
+      if: always() && matrix.shard == 0
+      run: docker rm --force exchange-test
 
     - name: Run Content.IntegrationTests
       run: python Tools/run_integration_tests.py --shard-index ${{ matrix.shard }} --shard-count 4
@@ -71,9 +93,10 @@ jobs:
         compression-level: 9
   ci-success:
     name: Build & Test Debug
+    if: always()
     needs:
       - build
     runs-on: ubuntu-latest
     steps:
       - name: CI succeeded
-        run: exit 0
+        run: test "${{ needs.build.result }}" = success

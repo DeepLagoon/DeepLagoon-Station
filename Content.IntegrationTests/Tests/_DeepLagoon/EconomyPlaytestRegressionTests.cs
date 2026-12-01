@@ -20,6 +20,7 @@ using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
+using Robust.Shared.Localization;
 using Robust.Shared.Maths;
 using Robust.Shared.Prototypes;
 
@@ -103,8 +104,15 @@ public sealed class EconomyPlaytestRegressionTests
             var console = entities.SpawnEntity("ComputerMarketConsoleNFNormal", MapCoordinates.Nullspace);
             using var bui = new MarketConsoleBoundUserInterface(console, Content.Shared._NF.Market.MarketConsoleUiKey.Default);
             typeof(MarketConsoleBoundUserInterface).GetMethod("Open", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(bui, null);
-            var menu = (MarketMenu) typeof(MarketConsoleBoundUserInterface).GetField("_menu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(bui)!;
-            Assert.That(Descendants(menu).OfType<Button>().Count(button => button.Text == menu.PlayerMarketButton.Text), Is.EqualTo(1));
+            var menu = (Content.Client._DeepLagoon.Economy.TradeWindow) typeof(MarketConsoleBoundUserInterface)
+                .GetField("_menu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(bui)!;
+            var tabs = (TabContainer) typeof(Content.Client._DeepLagoon.Economy.TradeWindow)
+                .GetField("_tabs", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(menu)!;
+            Assert.That(Enumerable.Range(0, tabs.ChildCount).Count(index =>
+                tabs.GetActualTabTitle(index) == Loc.GetString("dl-trade-local")), Is.EqualTo(1));
+            Assert.That(tabs.GetTabVisible(4), Is.True);
+            Assert.That(Descendants(menu).OfType<MarketMenu>(), Is.Empty);
+
             var prototypes = pair.Client.ResolveDependency<IPrototypeManager>();
             var food = prototypes.Index<CargoBountyPrototype>("DLEconomyFoodPizza");
             using var order = new BountyEntry(new CargoBountyData(food, 1) { FundedReward = 4500, FoodAccount = SectorBankAccount.Medical }, TimeSpan.Zero);

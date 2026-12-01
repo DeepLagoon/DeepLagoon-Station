@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using BenchmarkDotNet.Running;
 using BenchmarkDotNet.Configs;
 using Robust.Benchmarks.Configs;
@@ -22,7 +23,9 @@ namespace Content.Benchmarks
 #endif
             var config = ManualConfig.Create(baseConfig);
             config.BuildTimeout = TimeSpan.FromMinutes(5);
-            BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args, config);
+            var summaries = BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args, config);
+            if (summaries.Any(summary => summary.HasCriticalValidationErrors || summary.Reports.Any(report => !report.Success)))
+                Environment.ExitCode = 1;
         }
     }
 }

@@ -13,34 +13,34 @@ orphans:
   - 1
 nullspace: []
 tilemap:
-  '0': Plating
-  '1': FloorSteelMono
-  '2': Space
-  '3': FloorElevatorShaft
-  '4': BitrunMapTileOpenFloorIronSmoothHalfDirection2
-  '5': FloorFreezer
-  '6': BitrunMapTileOpenFloorPlatingAbductor2
-  '7': FloorWhiteMono
-  '8': FloorWoodLarge
-  '9': FloorSteel
-  '10': FloorMaintGrid
-  '11': Lattice
-  '12': BitrunMapTileOpenFloor
-  '13': FloorMetalDiamond
-  '14': BitrunMapTileOpenFloorIronWhiteTexturedLarge
-  '15': BitrunMapTileOpenFloorEighties
-  '16': FloorXenoborg
-  '17': FloorRGlass
-  '18': FloorGlass
-  '19': FloorAstroSnow
-  '20': BitrunMapTileOpenFloorIronDarkSideDirection2
-  '21': BitrunMapTileOpenFloorIronDarkSideDirection1
-  '22': BitrunMapTileOpenFloorCatwalkFloorIron
-  '23': BitrunMapTileOpenFloorPodLight
-  '24': FloorDarkPlastic
-  '25': BitrunMapTileOpenFloorIronDarkTexturedLarge
-  '26': FloorDarkMonoAlt
-  '27': FloorDark
+  0: Plating
+  1: FloorSteelMono
+  2: Space
+  3: FloorElevatorShaft
+  4: BitrunMapTileOpenFloorIronSmoothHalfDirection2
+  5: FloorFreezer
+  6: BitrunMapTileOpenFloorPlatingAbductor2
+  7: FloorWhiteMono
+  8: FloorWoodLarge
+  9: FloorSteel
+  10: FloorMaintGrid
+  11: Lattice
+  12: BitrunMapTileOpenFloor
+  13: FloorMetalDiamond
+  14: BitrunMapTileOpenFloorIronWhiteTexturedLarge
+  15: BitrunMapTileOpenFloorEighties
+  16: FloorXenoborg
+  17: FloorRGlass
+  18: FloorGlass
+  19: FloorAstroSnow
+  20: BitrunMapTileOpenFloorIronDarkSideDirection2
+  21: BitrunMapTileOpenFloorIronDarkSideDirection1
+  22: BitrunMapTileOpenFloorCatwalkFloorIron
+  23: BitrunMapTileOpenFloorPodLight
+  24: FloorDarkPlastic
+  25: BitrunMapTileOpenFloorIronDarkTexturedLarge
+  26: FloorDarkMonoAlt
+  27: FloorDark
 entities:
   - proto: ''
     entities:

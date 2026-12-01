@@ -96,7 +96,7 @@ export const ApartmentFurnishingCatalog = ({ data, room, draft, brush, selected,
           const variants = variantsFor(item, definitions), count = placed.get(item.id) || 0;
           const storedCount = stored.get(item.id) || 0, available = item.stock - count - storedCount;
           const canPlace = !before && !pending && !transaction && available > 0;
-          const canBuy = ready && !pending && !transaction && item.price >= 1 && item.price <= 500 && data.balance >= item.price;
+          const canBuy = item.available !== false && ready && !pending && !transaction && item.price >= 1 && item.price <= 500 && data.balance >= item.price;
           const thumbnail = variants.length >= 3 ? [variants[1], variants[0], variants[2]] : variants;
           return <article key={item.id} data-product={item.id} className={variants.some(variant => variant.id === brush) || active === item.id ? 'selected' : ''}>
             <button className="ApartmentEditor__productArt" aria-label={`Выбрать ${item.name}`} onClick={() => setActive(active === item.id ? null : item.id)}>{thumbnail.map(variant => <Sprite key={variant.id} images={variant.images} />)}</button>

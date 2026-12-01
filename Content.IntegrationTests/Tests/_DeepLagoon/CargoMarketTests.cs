@@ -138,6 +138,7 @@ public sealed class CargoMarketTests
             transform.SetCoordinates(actor, coordinates);
             var marketConsole = entities.SpawnEntity("ComputerMarketConsoleNFNormal", coordinates);
             var cart = entities.GetComponent<MarketConsoleComponent>(marketConsole);
+            LinkTelepad(entities, marketConsole, coordinates);
 
             var found = entities.SpawnEntity(armorId, coordinates);
             var regularPrice = pricing.GetPrice(found);
@@ -155,12 +156,10 @@ public sealed class CargoMarketTests
             Assert.That(cart.CartDataList, Is.Empty);
             Assert.That(market.MarketDataList.Count(lot => lot.Prototype.Id == armorId), Is.EqualTo(2));
 
-            var machine = entities.SpawnEntity("CrateMachine", coordinates);
             entities.EventBus.RaiseLocalEvent(marketConsole, new MarketConsoleCartMessage(1, armorId) { Actor = actor });
             entities.EventBus.RaiseLocalEvent(marketConsole, new MarketConsoleCartMessage(1, armorId) { Actor = actor });
             Assert.That(cart.CartDataList, Has.Count.EqualTo(2));
             entities.EventBus.RaiseLocalEvent(marketConsole, new MarketPurchaseMessage { Actor = actor });
-            entities.EventBus.RaiseLocalEvent(machine, new CrateMachineOpenedEvent(machine));
             var crate = entities.EntityQuery<EntityStorageComponent, TransformComponent>(true)
                 .Single(entry => entry.Item2.GridUid == map.Grid.Owner).Item1;
             var purchased = crate.Contents.ContainedEntities;
@@ -203,6 +202,17 @@ public sealed class CargoMarketTests
         await pair.CleanReturnAsync();
     }
 
+    private static void LinkTelepad(IEntityManager entities, EntityUid console, EntityCoordinates coordinates)
+    {
+        var pad = entities.SpawnEntity("CargoTelepad", coordinates);
+        entities.System<SharedTransformSystem>().AnchorEntity(pad);
+        var power = entities.GetComponent<ApcPowerReceiverComponent>(pad);
+        power.NeedsPower = false;
+        power.Powered = true;
+        entities.System<Content.Shared.DeviceLinking.SharedDeviceLinkSystem>()
+            .SaveLinks(null, console, pad, [("OrderSender", "OrderReceiver")]);
+        Assert.That(entities.System<CargoSystem>().HasMarketTelepad(console), Is.True);
+    }
     private static void Print(IEntityManager entities, EntityUid machine, EntityUid actor, LatheRecipePrototype recipe)
     {
         var materials = entities.System<SharedMaterialStorageSystem>();
@@ -314,7 +324,7 @@ public sealed class CargoMarketTests
                 listing.StackPrototype = listing.Prototype.Id;
 
             var console = entities.SpawnEntity("ComputerMarketConsoleNFNormal", coordinates);
-            var machine = entities.SpawnEntity("CrateMachine", coordinates);
+            LinkTelepad(entities, console, coordinates);
             var actor = entities.SpawnEntity("MobHumanDummy", coordinates);
             var session = pair.Server.PlayerMan.Sessions.Single();
             pair.Server.PlayerMan.SetAttachedEntity(session, actor);
@@ -332,8 +342,7 @@ public sealed class CargoMarketTests
             Assert.That(cost, Is.EqualTo(quantity * 3000));
 
             entities.EventBus.RaiseLocalEvent(console, new MarketPurchaseMessage { Actor = actor });
-            Assert.That(entities.GetComponent<BankAccountComponent>(actor).Balance, Is.EqualTo(balance.Value - cost));
-            entities.EventBus.RaiseLocalEvent(machine, new CrateMachineOpenedEvent(machine));
+            Assert.That(entities.GetComponent<BankAccountComponent>(actor).Balance, Is.EqualTo(balance.Value - cost - entities.GetComponent<MarketConsoleComponent>(console).TransactionCost));
 
             var crate = entities.EntityQuery<EntityStorageComponent, TransformComponent>(true)
                 .Single(entry => entry.Item2.GridUid == map.Grid.Owner).Item1;

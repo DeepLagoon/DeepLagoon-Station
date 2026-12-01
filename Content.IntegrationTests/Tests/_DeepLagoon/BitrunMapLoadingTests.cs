@@ -239,7 +239,9 @@ public sealed class BitrunMapLoadingTests
                         Assert.That(maps.GetAllTiles(grid.Owner, grid.Comp).Any(), Is.True, file.ToString());
                         Assert.That(entities.GetComponent<GridEnvironmentComponent>(grid.Owner).SafeAtmosphere, Is.True,
                             file.ToString());
-                        Assert.That(entities.GetComponent<ImplicitRoofComponent>(grid.Owner).Color, Is.EqualTo(Color.White),
+                        Assert.That(entities.GetComponent<ImplicitRoofComponent>(grid.Owner).Color, Is.EqualTo(Color.Black),
+                            file.ToString());
+                        Assert.That(entities.HasComponent<BitrunAreaLightingComponent>(grid.Owner), Is.True,
                             file.ToString());
                         Assert.That(attackerMarkers, Is.Not.Empty, file.ToString());
                         Assert.That(HasMarker<BitrunExitComponent>(entities, grid.Owner), Is.True, file.ToString());

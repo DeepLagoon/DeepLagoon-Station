@@ -10,7 +10,6 @@ using Content.Shared.Mind;
 using Content.Shared.Mobs.Components;
 using Content.Shared.Mobs.Systems;
 using Content.Shared.Tag;
-using Robust.Server.GameObjects;
 using Robust.Server.Player;
 using Robust.Shared.Console;
 using Robust.Shared.GameObjects;
@@ -242,7 +241,6 @@ public sealed class SuicideCommandTests
         var handsSystem = entManager.System<SharedHandsSystem>();
         var mindSystem = entManager.System<SharedMindSystem>();
         var mobStateSystem = entManager.System<MobStateSystem>();
-        var transformSystem = entManager.System<TransformSystem>();
         var damageableSystem = entManager.System<DamageableSystem>();
 
         // We need to know the player and whether they can be hurt, killed, and whether they have a mind
@@ -268,7 +266,10 @@ public sealed class SuicideCommandTests
         // Spawn the weapon of choice and put it in the player's hands
         await server.WaitPost(() =>
         {
-            var item = entManager.SpawnEntity("SharpTestObject", transformSystem.GetMapCoordinates(player));
+            damageableSystem.SetAllDamage(player, damageableComp, 0);
+            if (handsComponent.ActiveHand!.HeldEntity is { } held)
+                Assert.That(handsSystem.TryDrop(player, held), Is.True);
+            var item = entManager.SpawnEntity("SharpTestObject", entManager.GetComponent<TransformComponent>(player).Coordinates);
             Assert.That(handsSystem.TryPickup(player, item, handsComponent.ActiveHand!));
             entManager.TryGetComponent<ExecutionComponent>(item, out var executionComponent);
             Assert.That(executionComponent, Is.Not.EqualTo(null));
@@ -317,7 +318,6 @@ public sealed class SuicideCommandTests
         var handsSystem = entManager.System<SharedHandsSystem>();
         var mindSystem = entManager.System<SharedMindSystem>();
         var mobStateSystem = entManager.System<MobStateSystem>();
-        var transformSystem = entManager.System<TransformSystem>();
         var damageableSystem = entManager.System<DamageableSystem>();
 
         // We need to know the player and whether they can be hurt, killed, and whether they have a mind
@@ -343,7 +343,10 @@ public sealed class SuicideCommandTests
         // Spawn the weapon of choice and put it in the player's hands
         await server.WaitPost(() =>
         {
-            var item = entManager.SpawnEntity("MixedDamageTestObject", transformSystem.GetMapCoordinates(player));
+            damageableSystem.SetAllDamage(player, damageableComp, 0);
+            if (handsComponent.ActiveHand!.HeldEntity is { } held)
+                Assert.That(handsSystem.TryDrop(player, held), Is.True);
+            var item = entManager.SpawnEntity("MixedDamageTestObject", entManager.GetComponent<TransformComponent>(player).Coordinates);
             Assert.That(handsSystem.TryPickup(player, item, handsComponent.ActiveHand!));
             entManager.TryGetComponent<ExecutionComponent>(item, out var executionComponent);
             Assert.That(executionComponent, Is.Not.EqualTo(null));

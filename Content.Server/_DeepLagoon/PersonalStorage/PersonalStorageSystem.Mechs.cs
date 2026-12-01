@@ -23,7 +23,7 @@ public sealed partial class PersonalStorageSystem
         var state = EnsureComp<PersonalStorageMechStateComponent>(uid);
         state.Integrity = mech.Integrity; state.Energy = mech.Energy; state.MaxEnergy = mech.MaxEnergy;
         state.SelectedEquipment = mech.CurrentSelectedEquipment; state.Valid = true;
-        Dirty(uid, state);
+        // This snapshot-only component has no network state.
     }
 
     private void OnMechStateStartup(EntityUid uid, PersonalStorageMechStateComponent state, ComponentStartup args)

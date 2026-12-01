@@ -42,7 +42,8 @@ public sealed partial class StealthSystem : SharedStealthSystem
 
     private void SetShader(EntityUid uid, bool enabled, StealthComponent component)
     {
-        if (!TryComp(uid, out SpriteComponent? sprite) || _sprites.HasPostShader(sprite, StealthPass) == enabled)
+        if (!TryComp(uid, out SpriteComponent? sprite) || sprite.LifeStage < ComponentLifeStage.Initialized ||
+            _sprites.HasPostShader(sprite, StealthPass) == enabled)
             return;
 
         _sprites.SetColor((uid, sprite), Color.White);

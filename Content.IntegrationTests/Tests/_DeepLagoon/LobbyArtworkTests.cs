@@ -7,6 +7,8 @@ using Robust.Shared.Maths;
 using Content.Shared.CCVar;
 using Content.Shared.GameTicking;
 using Content.Server.AutoVote;
+using Content.Server.GameTicking.Presets;
+using Robust.Shared.Prototypes;
 using Content.Server.Voting;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
@@ -16,6 +18,16 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class LobbyArtworkTests
 {
+    [TestPrototypes]
+    private const string VotePreset = """
+        - type: gamePreset
+          id: LobbyArtworkTestVote
+          name: mono-standard-title
+          showInVote: false
+          minPlayers: 1
+          maxPlayers: 1
+        """;
+
     [Test]
     public async Task ServerInformationMovesAboveChatOnlyWhileItsFullTextFits()
     {
@@ -93,6 +105,8 @@ public sealed class LobbyArtworkTests
             config.SetCVar(CCVars.AutoVoteEnabled, true);
             config.SetCVar(CCVars.MapAutoVoteEnabled, false);
             config.SetCVar(CCVars.PresetAutoVoteEnabled, true);
+            // Test prototypes are loaded in every test world; enable voting only here.
+            pair.Server.ResolveDependency<IPrototypeManager>().Index<GamePresetPrototype>("LobbyArtworkTestVote").ShowInVote = true;
             var votes = pair.Server.ResolveDependency<Content.Server.Voting.Managers.IVoteManager>();
             foreach (var vote in votes.ActiveVotes.ToArray())
                 vote.Cancel();

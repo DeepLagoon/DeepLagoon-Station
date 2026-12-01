@@ -15,6 +15,8 @@ public sealed partial class ParkingSystem
 
     private async Task WaitForSaveWriter()
     {
+        while (_controlWrite is { IsCompleted: false } controlWriter)
+            try { await controlWriter; } catch { /* The controller receives the failure. */ }
         // Do not let another console's synchronous SQLite mutation wait on a
         // background writer while holding the simulation thread.
         while ((_saveWork?.Finish ?? _saveWork?.Commit) is { IsCompleted: false } writer)

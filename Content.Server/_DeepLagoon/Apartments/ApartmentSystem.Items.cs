@@ -22,8 +22,8 @@ public sealed partial class ApartmentSystem
         return instance != null && await SaveApartmentAsync(instance, ApartmentSaveReason.Decoration);
     }
 
-    private List<ApartmentShopEntry> ShopItems() => _prototypes.EnumeratePrototypes<ApartmentItemPrototype>()
-        .Where(p => p.Price is >= 1 and <= 500).OrderBy(p => p.Category).ThenBy(p => p.Price).ThenBy(p => p.ID)
+    private List<ApartmentShopEntry> ShopItems() => EffectiveItems()
+        .Where(p => CatalogEnabled("item", p.ID) && p.Price is >= 1 and <= 500).OrderBy(p => p.Category).ThenBy(p => p.Price).ThenBy(p => p.ID)
         .Select(p => new ApartmentShopEntry { Id = p.ID, Entity = p.Entity, Name = _prototypes.Index(p.Entity).Name,
             Category = p.Category, Price = p.Price }).ToList();
 
@@ -37,13 +37,14 @@ public sealed partial class ApartmentSystem
         }
         else
         {
-            if (ev.Order == Guid.Empty || !_prototypes.TryIndex<ApartmentItemPrototype>(ev.Template, out var item) ||
+            var item = EffectiveItem(ev.Template);
+            if (ev.Order == Guid.Empty || item == null || !CatalogEnabled("item", item.ID) ||
                 item.Price is < 1 or > 500 || ev.UnitPrice != item.Price)
             { PublishShop(session, "Цена изменилась или предмет недоступен. Проверьте каталог."); return; }
             order = await Store.BeginItemOrderAsync(session.UserId.UserId, ev.Order, item.ID, item.Price);
         }
         if (order.Delivered) { PublishShop(session, "Этот заказ уже доставлен."); return; }
-        var product = _prototypes.Index<ApartmentItemPrototype>(order.Product);
+        var product = EffectiveItem(order.Product) ?? throw new InvalidOperationException("Модель ожидающего товара отсутствует");
         // Validate the destination and entity before charging. The same receipt is reused
         // after any ambiguous database response or an interrupted snapshot write.
         _prototypes.Index(product.Entity);

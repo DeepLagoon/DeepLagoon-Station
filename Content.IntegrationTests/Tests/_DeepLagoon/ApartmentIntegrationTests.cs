@@ -234,6 +234,7 @@ public sealed class ApartmentIntegrationTests
         EntityUid originalUniform = default;
         EntityUid grid = default;
         NetEntity originalSofa = default;
+        string[] expectedFurniture = [];
         await pair.Server.WaitAssertion(() =>
         {
             var entities = pair.Server.EntMan;
@@ -275,7 +276,20 @@ public sealed class ApartmentIntegrationTests
             Assert.That(air.GetMoles(Gas.Oxygen), Is.GreaterThan(20));
             Assert.That(air.Pressure, Is.InRange(90, 110));
         });
-        await pair.Server.WaitAssertion(() => Assert.That(pair.Server.EntMan.System<ApartmentSystem>().OpenEditor(pair.Server.PlayerMan.Sessions.Single()), Is.True));
+        await pair.Server.WaitAssertion(() =>
+        {
+            var entities = pair.Server.EntMan;
+            var system = entities.System<ApartmentSystem>();
+            var session = pair.Server.PlayerMan.Sessions.Single();
+            Assert.That(system.OpenEditor(session), Is.True);
+            var instance = system.Instances[session.UserId];
+            var baseline = instance.Template.Furniture.Select(item => item.Id).ToArray();
+            Assert.That(baseline, Has.Length.EqualTo(6));
+            var mapped = instance.Furniture.Where(item => !baseline.Contains(item.Key)).ToArray();
+            Assert.That(mapped, Has.Length.EqualTo(1));
+            Assert.That(entities.HasComponent<ApartmentTerminalComponent>(mapped.Single().Value), Is.True);
+            expectedFurniture = baseline.Concat(mapped.Select(item => item.Key)).ToArray();
+        });
         await pair.RunTicksSync(35);
         await pair.Client.WaitAssertion(() =>
         {
@@ -288,7 +302,8 @@ public sealed class ApartmentIntegrationTests
             Assert.That(entities.GetComponent<MapLightComponent>(clientMap!.Value).AmbientLightColor, Is.EqualTo(Color.White));
             Assert.That(entities.GetComponent<ImplicitRoofComponent>(entities.GetComponent<TransformComponent>(clientBody).GridUid!.Value).Color, Is.EqualTo(Color.White));
             Assert.That(editor.IsOpen, Is.True);
-            Assert.That(editor.Draft, Has.Count.EqualTo(6));
+            editor.Update(0);
+            Assert.That(editor.Draft.Select(item => item.Id), Is.EquivalentTo(expectedFurniture));
             Assert.That(entities.GetComponent<SpriteComponent>(entities.GetEntity(originalSofa)).Visible, Is.False);
             // Client draft is isolated until an explicit network apply.
             editor.Draft.Single(p => p.Id == "base_sofa_01").X = 3;
@@ -308,6 +323,11 @@ public sealed class ApartmentIntegrationTests
             method.Invoke(editor, new object[] { "apply", System.Text.Json.JsonSerializer.Serialize(new { layout }) });
         });
         await pair.RunTicksSync(35);
+        await pair.Server.WaitPost(() => typeof(ApartmentSystem)
+            .GetMethod("AwaitApartmentOperations", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(pair.Server.EntMan.System<ApartmentSystem>(), null));
+        await pair.RunTicksSync(5);
+        await pair.Client.WaitPost(() => pair.Client.EntMan.System<ApartmentEditorSystem>().Update(0));
         await pair.Server.WaitAssertion(() =>
         {
             var entities = pair.Server.EntMan;
@@ -344,6 +364,14 @@ public sealed class ApartmentIntegrationTests
             Assert.That(migrated.Template.ID, Is.EqualTo("DLApartmentBasic"));
             Assert.That(migrated.Frozen, Is.False);
             Assert.That(entities.GetComponent<MetaDataComponent>(migrated.Grid).EntityPaused, Is.False);
+            // Retired rooms use the same asynchronous idle-unload path as empty apartments.
+            instance.IdleSince = TimeSpan.FromSeconds(-10000);
+            typeof(ApartmentSystem).GetField("_nextUpdate", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(system, TimeSpan.Zero);
+            system.Update(1);
+            typeof(ApartmentSystem).GetMethod("AwaitApartmentOperations", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(system, null);
+            var deletion = entities.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>();
+            for (var i = 0; i < 1000 && deletion.PendingCount > 0; i++) deletion.Update(0);
+            Assert.That(deletion.PendingCount, Is.Zero);
             Assert.That(entities.EntityExists(grid), Is.False);
             Assert.That(system.Leave(session.UserId, out message), Is.True, message);
             Assert.That(entities.System<InventorySystem>().TryGetSlotEntity(body, "jumpsuit", out restored), Is.True);
@@ -352,7 +380,12 @@ public sealed class ApartmentIntegrationTests
             entities.DeleteEntity(body);
         });
         await pair.RunTicksSync(15);
-        await pair.Client.WaitAssertion(() => Assert.That(pair.Client.EntMan.System<ApartmentEditorSystem>().IsOpen, Is.False));
+        await pair.Client.WaitAssertion(() =>
+        {
+            var editor = pair.Client.EntMan.System<ApartmentEditorSystem>();
+            editor.Update(0);
+            Assert.That(editor.IsOpen, Is.False);
+        });
         await pair.CleanReturnAsync();
     }
 }

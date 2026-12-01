@@ -17,6 +17,8 @@
   name: MOD storage module
   description: Adds a backpack-sized storage compartment to the suit.
   components:
+  - type: Item
+    size: Large
   - type: Sprite
     state: storage
   - type: ModModule
@@ -39,6 +41,8 @@
   name: MOD extended storage module
   description: Adds a large compartment for equipment.
   components:
+  - type: Item
+    size: Huge
   - type: Sprite
     state: storage_large
   - type: ModModule

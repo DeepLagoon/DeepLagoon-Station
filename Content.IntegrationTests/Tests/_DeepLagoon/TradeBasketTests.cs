@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections;
 using System.IO;
@@ -217,7 +218,7 @@ public sealed class TradeBasketTests
         await PoolManager.WaitUntil(server, async () => (await db.ReadEconomyAccountAsync(buyer.UserId.UserId, account.Slot)).Bank == account.Bank - 6600);
         await Task.Delay(650);
         await server.WaitAssertion(() => Request(new() { Console = e.GetNetEntity(console), Action = TradeAction.Deal,
-            Token = Token(market, buyer.UserId), Offer = second, Group = "sale:SheetSteel" }));
+            Token = Token(market, buyer.UserId), Offer = second, Group = "sale:SheetSteel", Price = 4200, StackUnits = 30 }));
         await PoolManager.WaitUntil(server, async () =>
         {
             var current = await db.ReadTradeBoardAsync(buyer.UserId.UserId, account.Profile);

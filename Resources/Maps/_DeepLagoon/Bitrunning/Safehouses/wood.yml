@@ -7,12 +7,12 @@ grids: [1]
 orphans: [1]
 nullspace: []
 tilemap:
-  "0": Space
-  "1": BitrunMapTileOpenIndestructibleBitrunningTransport
-  "2": BitrunMapTileOpenFloorWoodStateWood
-  "3": BitrunMapTileOpenFloorPlating
-  "4": FloorWood
-  "5": Plating
+  0: Space
+  1: BitrunMapTileOpenIndestructibleBitrunningTransport
+  2: BitrunMapTileOpenFloorWoodStateWood
+  3: BitrunMapTileOpenFloorPlating
+  4: FloorWood
+  5: Plating
 entities:
   - proto: ""
     entities:

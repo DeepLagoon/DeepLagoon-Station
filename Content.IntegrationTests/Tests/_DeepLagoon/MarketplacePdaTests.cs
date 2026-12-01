@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -90,7 +91,7 @@ public sealed class MarketplacePdaTests
             Assert.That((bool)typeof(PlayerTradeSystem).GetMethod("CanUse", Private)!.Invoke(system, [player, pda])!, Is.True);
             Assert.That(e.System<BankSystem>().IsCharacter(player, account.Slot), Is.True);
             Await((Task)typeof(PlayerTradeSystem).GetMethod("Board", Private)!.Invoke(system,
-                [player, pda, account.Slot, "", 0, TradeFilter.All, TradeSort.Newest, "", "", 0, null, false, offer])!);
+                [player, pda, account.Slot, "", 0, TradeFilter.All, TradeSort.Newest, "", "", 0, null, false, offer, TradeCurrency.Spessos])!);
         });
         foreach (var action in Enum.GetValues<TradeAction>().Where(a => a is not (TradeAction.Refresh or TradeAction.Comment))) await Request(action);
         await Request(TradeAction.Comment, "<b>Есть в наличии?</b>");

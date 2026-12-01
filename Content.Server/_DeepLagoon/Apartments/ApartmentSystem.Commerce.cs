@@ -23,7 +23,7 @@ public sealed partial class ApartmentSystem
     }
 
     private IEnumerable<ApartmentFurniturePrototype> ProductVariants(string product) =>
-        _prototypes.EnumeratePrototypes<ApartmentFurniturePrototype>().Where(item => !item.ExistingOnly && item.StockKey == product);
+        EffectiveFurniture().Where(item => !item.ExistingOnly && item.StockKey == product);
 
     private Dictionary<string, int> LegacyFurniture(Instance instance) => instance.Furniture.Values
         .Select(uid => TryComp<ApartmentFurnitureIdentityComponent>(uid, out var identity) && !identity.PlacedWithPurchase
@@ -45,19 +45,19 @@ public sealed partial class ApartmentSystem
     {
         var tier = Math.Max(account.State.ExternalTier, account.State.PassTicks > 0 ? account.State.PassTier : 0);
         var legacy = LegacyFurniture(instance);
-        return _prototypes.EnumeratePrototypes<ApartmentFurniturePrototype>()
+        return EffectiveFurniture()
             .Where(item => item.IsForSale).GroupBy(item => item.StockKey)
             .Select(group =>
             {
                 var product = Catalog(group.Key);
                 if (product == null || !product.IsForSale || product.StockKey != product.ID)
                     return null;
-                return new ApartmentProduct { Id = product.ID, Name = Loc.GetString(product.Name), Category = product.Category,
+                return new ApartmentProduct { Id = product.ID, Name = CatalogText(product.Name), Category = product.Category,
                     PackSize = product.MaxCount, Stock = ApartmentFurnitureStock.Capacity(product, group,
                         account.State.FurnitureStock, account.State.Furniture, legacy.GetValueOrDefault(product.ID)),
-                    Price = LagoonEconomyRules.DecorPrice(product.Price, tier),
+                    Price = LagoonEconomyRules.DecorPrice(product.Price, tier), Available = CatalogEnabled("furniture", product.ID),
                     Variants = group.OrderBy(item => item.ID == product.ID ? 0 : 1).ThenBy(item => item.ID).Select(item => item.ID).ToArray() };
-            }).OfType<ApartmentProduct>().OrderBy(item => item.Category).ThenBy(item => item.Price).ThenBy(item => item.Id).ToList();
+            }).OfType<ApartmentProduct>().Where(item => item.Available || item.Stock > 0).OrderBy(item => item.Category).ThenBy(item => item.Price).ThenBy(item => item.Id).ToList();
     }
 
     private void PublishCommerce(ICommonSession session, Guid token, LagoonEconomySnapshot account, Guid order = default,
@@ -103,13 +103,13 @@ public sealed partial class ApartmentSystem
         try
         {
             var product = Catalog(ev.Product);
-            if (product == null || !product.IsForSale || product.StockKey != product.ID)
+            if (product == null || !product.IsForSale || !CatalogEnabled("furniture", product.ID) || product.StockKey != product.ID)
                 throw new ArgumentException("Этот набор отсутствует в каталоге квартиры.");
             var purchase = new LagoonEconomyPurchase("furniture-pack:" + session.UserId.UserId.ToString("N") + ":" + ev.Order.ToString("N"),
                 "furniture-pack", product.ID, product.Price, _economy.ExternalTier(session), ev.Quantity, product.MaxCount, ev.UnitPrice);
             var result = await _economyDatabase.PurchaseEconomyAsync(session.UserId, purchase);
             _economy.Remember(session, result);
-            _coins.NotifyEconomyOperation(session.UserId, result, "Наборы декора: " + Loc.GetString(product.Name));
+            _coins.NotifyEconomyOperation(session.UserId, result, "Наборы декора: " + CatalogText(product.Name));
             PublishCommerce(session, ev.Token, result, ev.Order, true, "Наборы добавлены в каталог обустройства.");
         }
         catch (InsufficientLagoonCoinsException) { await CommerceFailure(session, ev.Token, ev.Order, "Недостаточно Lagoon Coin.", true); }

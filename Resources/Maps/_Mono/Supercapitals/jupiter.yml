@@ -40100,7 +40100,7 @@ entities:
       components:
         - type: Transform
           parent: 1
-          pos: 17.5,35.5
+          pos: 14.5,39.5
           anchored: true
         - type: ApartmentHubGate
           group: frontier

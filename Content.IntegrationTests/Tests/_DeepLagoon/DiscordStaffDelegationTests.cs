@@ -27,7 +27,8 @@ public sealed class DiscordStaffDelegationTests
         var uid = new NetUserId(Guid.NewGuid());
         var actor = new NetUserId(Guid.NewGuid());
         var path = Path.Combine(Path.GetTempPath(), "discord-staff-" + Guid.NewGuid(), "links.db");
-        using var store = new DiscordLinkStore(path);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        using var store = new DiscordLinkStore(path, () => now);
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var enabled = typeof(DiscordLinkSystem).GetField("_enabled", flags)!;
         var storeField = typeof(DiscordLinkSystem).GetField("_store", flags)!;
@@ -44,14 +45,18 @@ public sealed class DiscordStaffDelegationTests
                     Flags = new[] { "ADMIN", "BAN", "VIEWNOTES" }.Select(f => new AdminRankFlag { Flag = f }).ToList() });
                 return true;
             });
-            async Task<JsonElement> Call(string operation, string? authority, string? selectedKind = null, bool wrongContext = false)
+            async Task<JsonElement> Call(string operation, string? authority, string? selectedKind = null, bool wrongContext = false, bool advanceTime = true)
             {
                 var data = new { Operation = operation, Uid = uid.ToString(), ActorUid = actor.ToString(),
                     Kind = selectedKind ?? kind, ActorStaffRole = authority,
                     StaffApplicationId = (kind == "trial") != wrongContext ? "1565299000000000000" : null };
                 var request = JsonSerializer.Deserialize(JsonSerializer.Serialize(data), requestType)!;
                 Task task = null!;
-                await server.WaitPost(() => task = (Task) moderate.Invoke(system, new[] { request, (object) uid, actor })!);
+                await server.WaitPost(() =>
+                {
+                    if (advanceTime) now += 61;
+                    task = (Task) moderate.Invoke(system, new[] { request, (object) uid, actor })!;
+                });
                 await PoolManager.WaitUntil(server, () => task.IsCompleted);
                 await task;
                 var result = task.GetType().GetProperty("Result")!.GetValue(task)!;
@@ -63,6 +68,7 @@ public sealed class DiscordStaffDelegationTests
             Assert.That((await Call("ban", role)).GetProperty("error").GetString(), Is.EqualTo("permissions_denied"));
             Assert.That((await Call("staff_flags", role)).GetProperty("error").GetString(), Is.EqualTo("permissions_denied"));
             Assert.That((await Call("staff_add", role)).GetProperty("ok").GetBoolean(), Is.True);
+            Assert.That((await Call("staff_add", role, advanceTime: false)).GetProperty("error").GetString(), Is.EqualTo("rate_limited"));
             Assert.That((await Call("staff_status", role)).GetProperty("kind").GetString(), Is.EqualTo(kind));
             Assert.That(await database.GetAdminDataForAsync(actor), Is.Null);
             Assert.That(store.StaffGrant(uid.UserId)!.Value.Kind, Is.EqualTo(kind));

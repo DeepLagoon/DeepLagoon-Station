@@ -47,7 +47,8 @@ public sealed class EconomyPaymentTests
             var comp = e.GetComponent<VendingMachineComponent>(vendor);
             var vending = e.System<VendingMachineSystem>();
             var prototypes = server.ResolveDependency<IPrototypeManager>();
-            var entry = comp.Inventory.Values.First(item => vending.GetPurchasePrice(vendor, prototypes.Index<EntityPrototype>(item.ID), comp) is > 0 and < 50000);
+            var coinCatalogue = e.GetComponent<LagoonCoinVendingCatalogComponent>(vendor);
+            var entry = comp.Inventory.Values.First(item => !coinCatalogue.Prices.ContainsKey(item.ID) && vending.GetPurchasePrice(vendor, prototypes.Index<EntityPrototype>(item.ID), comp) is > 0 and < 50000);
             var price = vending.GetPurchasePrice(vendor, prototypes.Index<EntityPrototype>(entry.ID), comp);
             Assert.That(account.Bank, Is.GreaterThanOrEqualTo(price));
             Assert.That(vending.IsAuthorized(vendor, body, comp), Is.True);

@@ -1,6 +1,7 @@
 """Repository invariants that prevent CI setup from masking content test results."""
 from pathlib import Path
 import unittest
+import xml.etree.ElementTree as ET
 
 import yaml
 
@@ -13,6 +14,59 @@ def workflow(name):
 
 
 class WorkflowContracts(unittest.TestCase):
+    def test_every_workflow_is_an_enabled_valid_mapping(self):
+        for path in WORKFLOWS.glob("*.yml"):
+            with self.subTest(workflow=path.name):
+                data = workflow(path.name)
+                self.assertIsInstance(data, dict)
+                self.assertTrue(data.get("on"), "Commented-out workflows must not remain as empty .yml files")
+                self.assertTrue(data.get("jobs"))
+
+    def test_aggregate_checks_fail_when_their_dependency_fails(self):
+        for name in ("build-test-debug.yml", "build-map-renderer.yml", "nf-shipyard-tests.yml"):
+            with self.subTest(workflow=name):
+                job = workflow(name)["jobs"]["ci-success"]
+                self.assertEqual("always()", job["if"])
+                self.assertEqual('test "${{ needs.build.result }}" = success', job["steps"][0]["run"])
+
+    def test_stock_client_tests_do_not_build_the_fork_server(self):
+        project = "Content.Client.CompatibilityTests/Content.Client.CompatibilityTests.csproj"
+        steps = workflow("official-client-compatibility.yml")["jobs"]["stock-client"]["steps"]
+        command = next(step["run"] for step in steps if step.get("name") == "Check JSON parser and stock sandbox contracts")
+        self.assertIn("dotnet build " + project, command)
+        self.assertIn("dotnet test " + project, command)
+        self.assertIn("FullyQualifiedName~TguiActionDataTests", command)
+        self.assertIn("FullyQualifiedName~ClientSandboxTest.ClientModulesPassEngineTypeChecks", command)
+        tree = ET.parse(ROOT / project)
+        references = [node.get("Include", "") for node in tree.iter("ProjectReference")]
+        self.assertTrue(any("Content.Client/" in path for path in references))
+        self.assertFalse(any("Content.Server/" in path or "Content.IntegrationTests/" in path for path in references))
+        imports = [node.get("Project", "") for node in tree.iter("Import")]
+        self.assertFalse(any(path.endswith(("Server.props", "Testing.props")) for path in imports))
+        self.assertEqual(2, len(list(tree.iter("Compile"))))
+
+    def test_engine_sync_validates_the_client_without_building_stock_server(self):
+        project = "Content.Client.CompatibilityTests/Content.Client.CompatibilityTests.csproj"
+        steps = workflow("sync-engine.yml")["jobs"]["sync"]["steps"]
+        command = next(step['run'] for step in steps if step.get('name') == 'Validate content against official client source')
+        self.assertIn('dotnet build ' + project, command)
+        self.assertIn('dotnet test ' + project, command)
+        self.assertNotIn('Content.Tests/Content.Tests.csproj', command)
+        self.assertIn('bin/Content.Client.CompatibilityTests/', command)
+
+    def test_engine_sync_checks_regressions_before_publishing_the_pointer(self):
+        steps = workflow("sync-engine.yml")["jobs"]["sync"]["steps"]
+        verify = next(step for step in steps if step.get("name") == "Verify candidate PVS, physics and codec regressions")
+        publish = next(step for step in steps if step.get("name") == "Publish verified engine pointer")
+        self.assertLess(steps.index(verify), steps.index(publish))
+        for fixture in ("GameStates", "PvsComponentCandidateTests", "ContactRegistrationTests", "NetComponentDeltaWriterTests"):
+            self.assertIn(fixture, verify["run"])
+        self.assertEqual("steps.engine.outputs.changed == 'true'", verify["if"])
+    def test_map_renderer_runs_the_built_release_without_recompiling(self):
+        steps = workflow("build-map-renderer.yml")["jobs"]["build"]["steps"]
+        command = next(step["run"] for step in steps if step.get("name") == "Run Map Renderer")
+        self.assertIn("--configuration Release --no-build -- Dev", command)
+
     def test_content_builds_prepare_the_engine_before_dotnet(self):
         for name in ("build-test-debug.yml", "build-map-renderer.yml", "yaml-linter.yml",
                      "test-packaging.yml", "nf-shipyard-tests.yml", "publish.yml", "publish-testing.yml"):
@@ -74,6 +128,31 @@ class WorkflowContracts(unittest.TestCase):
         self.assertIn('BASE_FILTER = "FullyQualifiedName!~ShipyardTest"', runner)
         self.assertIn("NUnit.MapWarningTo=Failed", runner)
 
+    def test_shard_zero_runs_postgres_contracts_on_a_disposable_database(self):
+        steps = workflow("build-test-debug.yml")["jobs"]["build"]["steps"]
+        start = next(step for step in steps if step.get('name') == 'Start isolated PostgreSQL for exchange tests')
+        units = next(step for step in steps if step.get('name') == 'Run Content.Tests')
+        cleanup = next(step for step in steps if step.get('name') == 'Remove isolated PostgreSQL')
+        integration = next(step for step in steps if step.get('name') == 'Run Content.IntegrationTests')
+        self.assertEqual('matrix.shard == 0', start['if'])
+        self.assertIn('127.0.0.1:15432:5432', start['run'])
+        self.assertIn('POSTGRES_DB=exchange_test_ci', start['run'])
+        self.assertIn('Database=exchange_test_ci;', units['env']['DL_EXCHANGE_TEST_PG'])
+        self.assertEqual('always() && matrix.shard == 0', cleanup['if'])
+        self.assertLess(steps.index(start), steps.index(units))
+        self.assertLess(steps.index(units), steps.index(cleanup))
+        self.assertLess(steps.index(cleanup), steps.index(integration))
+
+    def test_shipyard_uses_the_same_non_rendering_memory_budget(self):
+        steps = workflow("nf-shipyard-tests.yml")["jobs"]["build"]["steps"]
+        test = next(step for step in steps if step.get("name") == "Run Shipyard Tests")
+        self.assertEqual('0', test['env']['DOTNET_gcServer'])
+        self.assertEqual('0x140000000', test['env']['DOTNET_GCHeapHardLimit'])
+        self.assertEqual('9', test['env']['DOTNET_GCConserveMemory'])
+        self.assertEqual('1', test['env']['DEEPLAGOON_HEADLESS_TESTS'])
+        self.assertIn('FullyQualifiedName~ShipyardTest', test['run'])
+        self.assertTrue(any(step.get('run') == 'dotnet build-server shutdown' for step in steps[:steps.index(test)]))
+
     def test_ci_shard_matrix_matches_the_runner_and_keeps_unique_reports(self):
         job = workflow("build-test-debug.yml")["jobs"]["build"]
         shards = job["strategy"]["matrix"]["shard"]
@@ -85,6 +164,18 @@ class WorkflowContracts(unittest.TestCase):
         self.assertIn("${{ matrix.shard }}", reports["with"]["name"])
         self.assertEqual("false", job["strategy"]["fail-fast"])
 
+    def test_benchmarks_use_the_checked_out_fork_and_keep_results(self):
+        job = workflow("benchmarks.yml")["jobs"]["benchmark"]
+        steps = job["steps"]
+        commands = "\n".join(step.get("run", "") for step in steps)
+        self.assertTrue(any(step.get("uses") == "./.github/actions/prepare-engine" for step in steps))
+        self.assertFalse(any("ssh-action" in step.get("uses", "") for step in steps))
+        self.assertNotIn("space-wizards/space-station-14", commands)
+        self.assertIn('--filter "$BENCHMARK_FILTER"', commands)
+        self.assertIn("--configuration Release --no-build", commands)
+        artifacts = next(step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@"))
+        self.assertEqual("always()", artifacts["if"])
+        self.assertEqual("BenchmarkDotNet.Artifacts/**", artifacts["with"]["path"])
     def test_yaml_linter_runs_the_configuration_it_built(self):
         steps = workflow("yaml-linter.yml")["jobs"]["build"]["steps"]
         commands = [step.get("run", "") for step in steps]

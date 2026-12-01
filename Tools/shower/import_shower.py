@@ -30,8 +30,8 @@ def main():
         metadata = {
             "version": 1,
             "size": {"x": size[0], "y": size[1]},
-            "license": "Custom",
-            "copyright": "Supplied by the project owner as shower.dmi on 2026-11-26. Original author and license were not specified. Source: Tools/shower/sources/shower.dmi.",
+            "license": "CC-BY-SA-3.0",
+            "copyright": "Shower, water and mist sprites by tgstation contributors, from https://github.com/tgstation/tgstation/blob/master/icons/obj/watercloset.dmi. Imported from the subset supplied by iamAsay as Tools/shower/sources/shower.dmi. Asset license: https://github.com/tgstation/tgstation#license.",
             "states": [],
         }
         OUTPUT.mkdir(parents=True, exist_ok=True)

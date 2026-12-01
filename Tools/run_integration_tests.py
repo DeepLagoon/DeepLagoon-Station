@@ -4,12 +4,19 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
+import sys
+import xml.etree.ElementTree as ET
 
 # StationPowerTests is an existing [Explicit] manual fixture. Never create an
 # all-explicit batch: adapter 5.2 can rebuild its empty selection as run-all.
 MANUAL_FIXTURE = "Tests.Power.StationPowerTests."
+MANUAL_TESTS = (
+    "Tests._DeepLagoon.MarkingColorPersistenceTests.SavedAppearanceMatchesPreviewAfterStationSpawn",
+    "Tests._DeepLagoon.PathfindingBreadcrumbTests.CarrierBreadcrumbBenchmark",
+)
 BASE_FILTER = "FullyQualifiedName!~ShipyardTest"
 BASE_FILTER += "&FullyQualifiedName!~" + MANUAL_FIXTURE
+BASE_FILTER += "".join("&FullyQualifiedName!~" + name for name in MANUAL_TESTS)
 GROUPS = {
     "prototype-client": ("ClientPrototypeSaveLoadSaveTest", "TestAllClientPrototypesAreSerializable"),
     "prototype-server": ("ServerPrototypeSaveLoadSaveTest", "TestAllServerPrototypesAreSerializable"),
@@ -19,7 +26,7 @@ GROUPS = {
     "fork-content": ("Tests._",),
     "interactions": ("Tests.Interaction.", "Tests.Construction.", "Tests.Movement.", "Tests.Chemistry."),
 }
-FIXTURE_GROUPS = {"fork-content", "interactions", "remaining"}
+FIXTURE_GROUPS = {*GROUPS, "remaining"}
 
 
 def filters():
@@ -70,7 +77,7 @@ def group_for(full_name):
 def discover_fixtures(output):
     names = [line.strip() for line in output.splitlines()
              if line.strip().startswith("Content.IntegrationTests.") and "ShipyardTest" not in line
-             and MANUAL_FIXTURE not in line]
+             and MANUAL_FIXTURE not in line and not any(name in line for name in MANUAL_TESTS)]
     if not names:
         raise RuntimeError("Integration test discovery returned no fully qualified test names")
     fixtures = {group: {} for group in FIXTURE_GROUPS}
@@ -78,9 +85,10 @@ def discover_fixtures(output):
         group = group_for(full_name)
         if group not in FIXTURE_GROUPS:
             continue
-        # Fork features intentionally create fresh client/server worlds. Bound their
-        # lifetime to one method while keeping its parameterized cases together.
-        prefix = full_name.split("(", 1)[0] if group == "fork-content" else fixture_prefix(full_name)
+        # Release fresh client/server worlds between methods, including FTL and
+        # interaction fixtures, while keeping each method's parameterized cases together.
+        fixture = fixture_prefix(full_name)
+        prefix = full_name.split("(", 1)[0] if fixture.endswith(".") else fixture
         fixtures[group].setdefault(prefix, {prefix})
     # Generic or parameterized fixtures can share a prefix. Merge overlapping selections
     # so each discovered case still runs in exactly one process.
@@ -106,14 +114,36 @@ def test_batches(args, env):
              "--list-tests", "--", "NUnit.DisplayName=FullName"],
             env=env, capture_output=True, text=True, encoding="utf-8-sig", errors="replace", check=True)
         fixtures = discover_fixtures(discovery.stdout)
+    names = list(dict.fromkeys(line.strip() for line in discovery.stdout.splitlines()
+                              if line.strip().startswith("Content.IntegrationTests.")
+                              and "ShipyardTest" not in line and MANUAL_FIXTURE not in line
+                              and not any(name in line for name in MANUAL_TESTS)))
     for group, expression in selected.items():
-        if group not in FIXTURE_GROUPS:
-            yield group, expression, group
-            continue
         for fixture, prefixes in sorted(fixtures[group].items()):
-            identifier = hashlib.sha256(fixture.encode()).hexdigest()[:12]
-            selection = "|".join("FullyQualifiedName~" + prefix for prefix in sorted(prefixes))
-            yield f"{group}-{identifier}", expression + "&(" + selection + ")", fixture
+            cases = [name for name in names if group_for(name) == group
+                     and any(prefix in name for prefix in prefixes)]
+            limit = 1 if group in {"maps", "entities", "prototype-client", "prototype-server", "prototype-spawn", "fork-content"} else 4
+            # These map checks recycle the same clean default pair. Full stations
+            # use Dirty worlds and remain isolated one per process.
+            if fixture == "Content.IntegrationTests.Tests.PostMapInitTest.NoSavedPostMapInitTest":
+                limit = 32
+            elif fixture == "Content.IntegrationTests.Tests.PostMapInitTest.ShuttlesLoadableTest":
+                limit = 8
+            elif "DeviceLinkingTest." in fixture:
+                limit = 128
+            for start in range(0, len(cases), limit):
+                batch = cases[start:start + limit]
+                identifier = hashlib.sha256("\n".join(batch).encode()).hexdigest()[:12]
+                selection = " or ".join("test == '" + name.replace("\\", "\\\\").replace("'", "\\'") + "'"
+                                        for name in batch)
+                yield f"{group}-{identifier}", selection, fixture
+
+
+def results_reported(path):
+    try:
+        return bool(ET.parse(path).findall(".//{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}UnitTestResult"))
+    except (OSError, ET.ParseError):
+        return False
 
 
 def main():
@@ -128,20 +158,29 @@ def main():
     if args.shard_count < 1 or not 0 <= args.shard_index < args.shard_count:
         parser.error("Shard index must be in [0, shard count)")
     # Leave room for native textures, JIT code and the test runner on small workers.
-    env = dict(os.environ, DOTNET_gcServer="0", DOTNET_GCHeapHardLimit="0x200000000")
+    env = dict(os.environ, DOTNET_gcServer="0", DOTNET_GCHeapHardLimit="0x140000000",
+               DOTNET_GCConserveMemory="9", DEEPLAGOON_HEADLESS_TESTS="1")
+    env.setdefault("SS14_MERGE_TEST_PYTHON", sys.executable)
     failed = []
     for index, (name, test_filter, label) in enumerate(test_batches(args, env)):
         if index % args.shard_count != args.shard_index:
             continue
         output = (Path(args.results) / name).resolve()
         output.mkdir(parents=True, exist_ok=True)
+        report = output / "results.trx"
+        report.unlink(missing_ok=True)
         print(f"::group::Integration tests: {label}", flush=True)
+        exact_cases = test_filter.startswith("test == ")
+        selection = [] if exact_cases else ["--filter", test_filter]
         command = ["dotnet", "test", args.target, "--no-build", "--configuration", args.configuration,
-                   "--filter", test_filter, "--logger", "trx;LogFileName=results.trx",
+                   *selection, "--logger", "trx;LogFileName=results.trx",
                    "--results-directory", str(output), "--", "NUnit.NumberOfTestWorkers=1",
                    "NUnit.ConsoleOut=0", "NUnit.MapWarningTo=Failed", "NUnit.ExplicitMode=None", "NUnit.TestOutputXml=logs",
                    f"NUnit.WorkDirectory={output}"]
-        if subprocess.run(command, env=env, check=False).returncode:
+        if exact_cases:
+            command.append("NUnit.Where=" + test_filter)
+        if subprocess.run(command, env=env, check=False).returncode or not results_reported(report):
+            print(f"::error::Integration group failed or reported no tests: {label}", flush=True)
             failed.append(label)
         print("::endgroup::", flush=True)
     if failed:

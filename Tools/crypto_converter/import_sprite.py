@@ -31,8 +31,8 @@ def main():
         index = offset + frames - 1
         x, y = index % cols * size[0], index // cols * size[1]
         off = atlas.crop((x, y, x + size[0], y + size[1])).convert("RGBA")
-        metadata = {"version": 1, "size": {"x": size[0], "y": size[1]}, "license": "Custom",
-                    "copyright": "Supplied by the project owner as tk_comp.dmi on 2026-11-29. Original author and license were not specified. Source: Tools/crypto_converter/sources/tk_comp.dmi.",
+        metadata = {"version": 1, "size": {"x": size[0], "y": size[1]}, "license": "CC-BY-SA-3.0",
+                    "copyright": "Created by iamAsay for DeepLagoon. Source: Tools/crypto_converter/sources/tk_comp.dmi.",
                     "states": [attrs, {"name": "off"}]}
         OUTPUT.mkdir(parents=True, exist_ok=True)
         for name, image in ((state, sheet), ("off", off)):

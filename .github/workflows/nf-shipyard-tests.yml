@@ -45,16 +45,23 @@ jobs:
     - name: Build Project
       run: dotnet build --configuration DebugOpt --no-restore /p:WarningsAsErrors=nullable /m
 
+    - name: Release build servers before tests
+      run: dotnet build-server shutdown
+
     - name: Run Shipyard Tests
+      env:
+        DOTNET_gcServer: '0'
+        DOTNET_GCHeapHardLimit: '0x140000000'
+        DOTNET_GCConserveMemory: '9'
+        DEEPLAGOON_HEADLESS_TESTS: '1'
       shell: pwsh
-      run: |
-        $env:DOTNET_gcServer=1
-        dotnet test --no-build --configuration DebugOpt Content.IntegrationTests/Content.IntegrationTests.csproj --filter FullyQualifiedName~ShipyardTest -- NUnit.ConsoleOut=0 NUnit.MapWarningTo=Failed
+      run: dotnet test --no-build --configuration DebugOpt Content.IntegrationTests/Content.IntegrationTests.csproj --filter FullyQualifiedName~ShipyardTest -- NUnit.ConsoleOut=0 NUnit.MapWarningTo=Failed
   ci-success:
     name: Build & Run Shipyard Tests
+    if: always()
     needs:
       - build
     runs-on: ubuntu-latest
     steps:
       - name: CI succeeded
-        run: exit 0
+        run: test "${{ needs.build.result }}" = success

@@ -686,6 +686,8 @@ class MapArt:
                 self.missing[atom.path]["native visual states need a dedicated adapter"] += 1
                 return target
             self.inhand_components(source, state, mapped)
+            if 'BitrunDishDriveBoard' in components:
+                mapped.insert(0, {'type': 'MachineBoard', 'prototype': 'BitrunMappedDishDrive'})
             for light_component in light_components:
                 existing = next((c for c in mapped if c['type'] == light_component['type']), None)
                 if existing is not None:
@@ -873,7 +875,7 @@ class MapArt:
                     atlas = source.get(field, '').strip("'")
                     if atlas in self.available and mode in self.atlas(atlas)[2]:
                         inhands[side] = [self.add(atlas, mode)]
-                modes[index] = {'inhandVisuals': inhands}
+                modes[index] = {'prototype': 'BitrunSourceObjItemMeleeBatonAbductor', 'inhandVisuals': inhands}
             return [{'type': 'Sprite', 'layers': [{**self.add(path, states[0]), 'map': ['source-mode']}]},
                     {'type': 'Appearance'}, {'type': 'BitrunAbductorBaton', 'modeVisuals': modes},
                     {'type': 'GenericVisualizer', 'visuals': {'enum.BitrunEquipmentVisuals.Mode': {

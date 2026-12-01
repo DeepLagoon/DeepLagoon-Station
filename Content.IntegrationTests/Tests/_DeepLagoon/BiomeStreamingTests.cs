@@ -23,8 +23,8 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class BiomeStreamingTests
 {
-    private static readonly ProtoId<BiomeTemplatePrototype> EmptyBiome = "DLTestStreamingGround";
-    private static readonly ProtoId<BiomeTemplatePrototype> RockBiome = "DLTestStreamingRocks";
+    private const string EmptyBiome = "DLTestStreamingGround";
+    private const string RockBiome = "DLTestStreamingRocks";
     private const string Marker = "DLTestStreamingMarker";
 
     // Cancellation fixture injects the loader's reservation before stepping its private iterator.
@@ -152,7 +152,7 @@ public sealed class BiomeStreamingTests
         var entities = pair.Server.EntMan;
         await pair.Server.WaitAssertion(() =>
         {
-            var (map, grid, biome, _) = SpawnPlanet(entities, pair.Server.ProtoMan.Index(RockBiome));
+            var (map, grid, biome, _) = SpawnPlanet(entities, pair.Server.ProtoMan.Index<BiomeTemplatePrototype>(RockBiome));
             biome.Enabled = false; // Drive just the cooperative operation, without observer scheduling.
             var biomes = entities.System<BiomeSystem>();
             var maps = entities.System<SharedMapSystem>();
@@ -185,7 +185,7 @@ public sealed class BiomeStreamingTests
         var entities = pair.Server.EntMan;
         await pair.Server.WaitAssertion(() =>
         {
-            var (map, grid, biome, _) = SpawnPlanet(entities, pair.Server.ProtoMan.Index(RockBiome));
+            var (map, grid, biome, _) = SpawnPlanet(entities, pair.Server.ProtoMan.Index<BiomeTemplatePrototype>(RockBiome));
             var biomes = entities.System<BiomeSystem>();
             const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
             var type = typeof(BiomeSystem);
@@ -263,7 +263,7 @@ public sealed class BiomeStreamingTests
 
         await pair.Server.WaitAssertion(() =>
         {
-            (map, grid, biome, ghost) = SpawnPlanet(entities, pair.Server.ProtoMan.Index(RockBiome));
+            (map, grid, biome, ghost) = SpawnPlanet(entities, pair.Server.ProtoMan.Index<BiomeTemplatePrototype>(RockBiome));
             var tiles = pair.Server.ResolveDependency<ITileDefinitionManager>();
             editedTile = new Tile(tiles["FloorSteel"].TileId);
             Assert.That(entities.System<BiomeSystem>().TryGetBiomeTile(map, grid, authored, out var generated), Is.True);
@@ -324,7 +324,7 @@ public sealed class BiomeStreamingTests
 
         await pair.Server.WaitAssertion(() =>
         {
-            (map, _, biome, _) = SpawnPlanet(entities, pair.Server.ProtoMan.Index(EmptyBiome));
+            (map, _, biome, _) = SpawnPlanet(entities, pair.Server.ProtoMan.Index<BiomeTemplatePrototype>(EmptyBiome));
             var biomes = entities.System<BiomeSystem>();
             biomes.AddMarkerLayer(map, biome, Marker);
             biomes.Preload(map, biome, new Box2(40, 40, 41, 41));
@@ -350,8 +350,8 @@ public sealed class BiomeStreamingTests
         var entities = pair.Server.EntMan;
         await pair.Server.WaitAssertion(() =>
         {
-            var (firstMap, _, firstBiome, _) = SpawnPlanet(entities, pair.Server.ProtoMan.Index(EmptyBiome));
-            var (otherMap, _, otherBiome, _) = SpawnPlanet(entities, pair.Server.ProtoMan.Index(EmptyBiome));
+            var (firstMap, _, firstBiome, _) = SpawnPlanet(entities, pair.Server.ProtoMan.Index<BiomeTemplatePrototype>(EmptyBiome));
+            var (otherMap, _, otherBiome, _) = SpawnPlanet(entities, pair.Server.ProtoMan.Index<BiomeTemplatePrototype>(EmptyBiome));
             var biomes = entities.System<BiomeSystem>();
             biomes.AddMarkerLayer(firstMap, firstBiome, Marker);
             biomes.AddMarkerLayer(otherMap, otherBiome, Marker);

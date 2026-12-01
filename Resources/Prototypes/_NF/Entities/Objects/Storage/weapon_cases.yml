@@ -142,6 +142,7 @@
       - BlueprintAutolathe
       - Document
       - Paper
+      - PointDisk
 
 - type: entity
   name: weapon case

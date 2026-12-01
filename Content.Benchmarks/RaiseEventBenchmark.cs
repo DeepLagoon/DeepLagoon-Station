@@ -21,7 +21,7 @@ public class RaiseEventBenchmark
     {
         ProgramShared.PathOffset = "../../../../";
         PoolManager.Startup(typeof(BenchSystem).Assembly);
-        _pair = PoolManager.GetServerClient().GetAwaiter().GetResult();
+        _pair = PoolManager.GetServerClient(testContext: new Robust.UnitTesting.Pool.ExternalTestContext(nameof(RaiseEventBenchmark), System.Console.Out)).GetAwaiter().GetResult();
         var entMan = _pair.Server.EntMan;
         _sys = entMan.System<BenchSystem>();
 

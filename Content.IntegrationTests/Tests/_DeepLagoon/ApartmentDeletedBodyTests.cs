@@ -220,5 +220,7 @@ public sealed class ApartmentDeletedBodyTests
         typeof(ApartmentSystem).GetField("_nextUpdate", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(apartments, TimeSpan.Zero);
         apartments.Update(0);
+        typeof(ApartmentSystem).GetMethod("AwaitApartmentOperations", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(apartments, null);
     }
 }

@@ -16,7 +16,6 @@ using Robust.Server.Player;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
-using Robust.Shared.Network;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
 
@@ -99,14 +98,14 @@ public sealed class AhelpNavigationTests
     [Test]
     public async Task BodyGhostAndShipAreResolvedSeparatelyWithoutClientVisibility()
     {
-        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
         var map = await pair.CreateTestMap();
         await pair.Server.WaitAssertion(() =>
         {
             var entities = pair.Server.EntMan;
             var nav = entities.System<AhelpTeleportSystem>();
             var minds = entities.System<SharedMindSystem>();
-            var player = new NetUserId(Guid.NewGuid());
+            var player = pair.Server.ResolveDependency<IPlayerManager>().Sessions.Single().UserId;
             var mind = minds.CreateMind(player);
             var body = entities.SpawnEntity(null, map.GridCoords);
             var ghost = entities.SpawnEntity("MobObserver", new EntityCoordinates(map.Grid, new Vector2(1000, 1000)));

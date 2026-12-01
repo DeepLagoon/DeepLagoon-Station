@@ -26,6 +26,7 @@
     <File Path="README.md" />
   </Folder>
   <Project Path="Content.Benchmarks/Content.Benchmarks.csproj" />
+  <Project Path="Content.Client.CompatibilityTests/Content.Client.CompatibilityTests.csproj" />
   <Project Path="Content.Client/Content.Client.csproj">
     <BuildDependency Project="RobustToolbox/Lidgren.Network/Lidgren.Network.csproj" />
   </Project>

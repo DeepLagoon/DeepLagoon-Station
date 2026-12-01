@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
 using System.Reflection;
@@ -102,11 +103,14 @@ public sealed class ApartmentArtTests
                     new ApartmentShopAction(tokens[session.UserId], action, product, order, price), new EntitySessionEventArgs(session) });
             });
             var busy = true;
-            for (var i = 0; i < 150 && busy; i++)
+            var elapsed = Stopwatch.StartNew();
+            while (busy && elapsed.Elapsed < TimeSpan.FromSeconds(30))
             {
                 await pair.RunTicksSync(3);
                 await pair.Server.WaitPost(() => busy = ((HashSet<NetUserId>) typeof(ApartmentSystem)
                     .GetField("_shopping", Private)!.GetValue(apartments)!).Contains(session.UserId));
+                if (busy)
+                    await Task.Delay(10);
             }
             Assert.That(busy, Is.False, "The item purchase must complete or retain a retryable order.");
         }

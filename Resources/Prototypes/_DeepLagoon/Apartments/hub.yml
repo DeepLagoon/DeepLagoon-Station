@@ -10,7 +10,7 @@
     group: central
   - type: NoDeconstruct
   - type: NavMapBeacon
-    defaultText: Жилой хаб
+    defaultText: dl-apartment-hub-beacon
 
 - type: entity
   id: DLApartmentHubMarker

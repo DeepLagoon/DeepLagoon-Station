@@ -14,7 +14,7 @@ public sealed partial class ApartmentSystem
     public async Task<(string? Error, bool AlreadyOwned)> GrantTemplateAsync(NetUserId owner, string templateId)
     {
         if (!Enabled) return ("apartments_disabled", false);
-        if (!_prototypes.TryIndex<ApartmentTemplatePrototype>(templateId, out var template) || !Available(template))
+        if (!TryTemplate(templateId, out var template) || !Available(template) || !CatalogOwnerAllowed(templateId, owner))
             return ("apartment_unavailable", false);
         var alreadyOwned = OwnsTemplate(owner, template);
         if (alreadyOwned) return (null, true);

@@ -215,7 +215,7 @@ public sealed partial class ApartmentSystem : EntitySystem
     }
 
     private ApartmentFurniturePrototype? Catalog(string id) =>
-        _prototypes.TryIndex<ApartmentFurniturePrototype>(id, out var furniture) ? furniture : null;
+        EffectiveFurniture(id);
 
     public bool Enter(ICommonSession session, NetUserId owner, out string message, string? templateId = null, EntityCoordinates? returnPoint = null, bool spawnAtBed = false)
     {
@@ -314,7 +314,8 @@ public sealed partial class ApartmentSystem : EntitySystem
     private Instance CreateFresh(NetUserId owner, string templateId, bool ignoreSaved)
     {
         var saved = ignoreSaved ? null : SelectedLayout(owner);
-        var template = _prototypes.Index<ApartmentTemplatePrototype>(saved?.Template ?? templateId);
+        var template = Template(saved?.Template ?? templateId);
+        if (!CatalogOwnerAllowed(template.ID, owner)) throw new InvalidOperationException("Эта квартира доступна только её владельцу.");
         if (!ignoreSaved && (template.ExistingOnly || template.GrantOnly) && !OwnsTemplate(owner, template))
             throw new InvalidOperationException("Apartment template is restricted to existing owners.");
         if (template.Width is < 5 or > 32 || template.Height is < 5 or > 32) throw new InvalidOperationException("Unsupported template bounds.");
@@ -427,7 +428,7 @@ public sealed partial class ApartmentSystem : EntitySystem
 
     private EntityUid SpawnFurniture(ApartmentPlacement item, EntityUid parent, bool purchased)
     {
-        var definition = _prototypes.Index<ApartmentFurniturePrototype>(item.Furniture);
+        var definition = Catalog(item.Furniture) ?? throw new InvalidOperationException("Модель мебели отсутствует");
         var entity = Spawn(definition.Entity, new EntityCoordinates(parent, new Vector2(item.X + .5f, item.Y + .5f)));
         var identity = EnsureComp<ApartmentFurnitureIdentityComponent>(entity);
         identity.Id = item.Id;
@@ -591,7 +592,7 @@ public sealed partial class ApartmentSystem : EntitySystem
         RaiseNetworkEvent(new ApartmentEditorEvent(GetNetEntity(instance.Grid), instance.Template.ID, instance.Delta.Revision, token,
             CurrentLayout(instance), instance.Furniture.Where(p => Exists(p.Value) && Transform(p.Value).ParentUid == instance.Grid)
                 .ToDictionary(p => p.Key, p => GetNetEntity(p.Value)),
-            CaptureRoom(instance), Number(instance.Owner), EditableMapFurniture(instance).ToList(), ownedFurniture: _economy.Cached(session.UserId)?.State.Furniture.ToArray(), stored: StoredFurniture(instance)), session);
+            CaptureRoom(instance), Number(instance.Owner), EditableMapFurniture(instance).ToList(), ownedFurniture: _economy.Cached(session.UserId)?.State.Furniture.ToArray(), stored: StoredFurniture(instance), catalog: LiveCatalog(instance.Template)), session);
         return true;
     }
 

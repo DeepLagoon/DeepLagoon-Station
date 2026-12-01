@@ -4,6 +4,16 @@ Nfsd: true
 LPBravo: true
 Cove: true
 
+# The Syndicate FOB intentionally provides its own faction radio key.
+Underground:
+- EncryptionKeySyndie
+
+# Preserve the capital pirate ship's mapped power storage. Other maps still
+# require ordinary APCs unless reviewed separately.
+Europa:
+- APCHighCapacity
+- APCSuperCapacity
+
 # TECHNICAL DEBT BELOW. These ones were added to this list to ensure other PR's would not break upon merging. It is
 # the intention for this list to become empty in separate PR's.
 Tinnia:

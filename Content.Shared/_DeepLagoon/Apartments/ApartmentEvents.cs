@@ -44,8 +44,9 @@ public sealed class ApartmentRoomScene
 [Serializable, NetSerializable]
 public sealed class ApartmentEditorEvent(NetEntity grid, string template, int revision, Guid token,
     List<ApartmentPlacement> layout, Dictionary<string, NetEntity> entities, ApartmentRoomScene? scene = null, int number = 0,
-    List<ApartmentMapFurniture>? mapFurniture = null, bool lobby = false, string[]? ownedFurniture = null, List<ApartmentPlacement>? stored = null) : EntityEventArgs
+    List<ApartmentMapFurniture>? mapFurniture = null, bool lobby = false, string[]? ownedFurniture = null, List<ApartmentPlacement>? stored = null, ApartmentLiveCatalog? catalog = null) : EntityEventArgs
 {
+    public readonly ApartmentLiveCatalog? Catalog = catalog;
     public readonly List<ApartmentPlacement> Stored = stored ?? new();
     public readonly string[] OwnedFurniture = ownedFurniture ?? [];
     public readonly bool Lobby = lobby;

@@ -238,43 +238,38 @@ REVIEWED_ENGINE_PATHS = frozenset({
     'Robust.Shared/GameObjects/EntityEventBus.Common.cs',
     'Robust.Shared/GameObjects/RobustMemoryManager.cs',
     'Robust.Shared/Threading/ParallelManager.cs',
+    # Reviewed ACK/worker scheduling and bounded recipient filters; authorization is per recipient.
+    # Delta codecs retain identical bytes, hashes and readers; category traversal retains set semantics.
+    "Robust.Server.IntegrationTests/GameStates/ChunkEntitySystemTest.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsCachedLifecycleTest.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsComponentCandidateTests.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsDisconnectCleanupTest.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsStableVisibilityTest.cs",
+    "Robust.Server/GameStates/PvsSystem.Ack.cs",
+    "Robust.Server/GameStates/PvsSystem.ComponentCandidates.cs",
+    "Robust.Server/GameStates/PvsSystem.Leave.cs",
+    "Robust.Shared.IntegrationTests/Physics/ContactRegistrationTests.cs",
+    "Robust.Shared.IntegrationTests/Physics/LocalHierarchyLookupTests.cs",
+    "Robust.Shared.IntegrationTests/Prototypes/PrototypeManagerCategoriesTest.cs",
+    "Robust.Shared.Tests/Serialization/NetComponentDeltaWriterTests.cs",
+    "Robust.Shared/GameObjects/EntityManager.ComponentDeltas.cs",
+    "Robust.Shared/Prototypes/PrototypeManager.Categories.cs",
+    "Robust.Shared/Serialization/IRobustSerializer.cs",
+    "Robust.Shared/Serialization/NetComponentDeltaStateSerializer.cs",
+    "Robust.Shared/Serialization/RobustSerializer.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsComponentCandidateTests.cs",
 })
 
 # Explicit local development only; never accepted as release metadata.
 REVIEWED_DEVELOPMENT_ENGINE_PATHS = frozenset({
     # Bound PVS worker queues without dropping work; release session references after disconnection.
     "Robust.Server/GameStates/PvsSystem.Chunks.cs",
-    "Robust.Server.IntegrationTests/GameStates/PvsDisconnectCleanupTest.cs",
-    "Robust.Server.IntegrationTests/GameStates/PvsStableVisibilityTest.cs",
-    "Robust.Server.IntegrationTests/GameStates/PvsCachedLifecycleTest.cs",
-    # Same visibility/ACK history; reuse spans and distribute each session once.
-    "Robust.Server/GameStates/PvsSystem.Ack.cs",
-    "Robust.Server/GameStates/PvsSystem.Leave.cs",
-    # Category union visits each ancestor once; public traversal/order and category rules stay unchanged.
-    "Robust.Shared/Prototypes/PrototypeManager.Categories.cs",
-    "Robust.Shared.IntegrationTests/Prototypes/PrototypeManagerCategoriesTest.cs",
-    # Release tests preserve the existing duplicate-chunk rejection assertion.
-    "Robust.Server.IntegrationTests/GameStates/ChunkEntitySystemTest.cs",
-    # Hoist the existing dirty-field array; keep the same delta mask for every baseline.
-    "Robust.Shared/GameObjects/EntityManager.ComponentDeltas.cs",
-    # Resolve the existing delta field writer at IL generation; byte/reader compatibility tested.
-    "Robust.Shared/Serialization/NetComponentDeltaStateSerializer.cs",
-    "Robust.Shared.Tests/Serialization/NetComponentDeltaWriterTests.cs",
     # Read-only broadphase query transform reuse, discarded before contact callbacks.
     "Robust.Shared/Physics/Systems/SharedBroadphaseSystem.cs",
     "Robust.Shared.IntegrationTests/Physics/BroadphaseQueryTransformCacheTests.cs",
     # Byte counting only; emitted data and PVS budgets stay unchanged.
     "Robust.Server/GameStates/PvsStateSizeCounter.cs",
     "Robust.Shared.IntegrationTests/GameState/PvsStateSizeCounterTests.cs",
-    # Internal dry-run codec entry point omits accounting only; public API and emitted bytes are unchanged.
-    "Robust.Shared/Serialization/IRobustSerializer.cs",
-    "Robust.Shared/Serialization/RobustSerializer.cs",
-    "Robust.Shared.IntegrationTests/Physics/LocalHierarchyLookupTests.cs",
-    # Contact registration regressions use internal engine APIs only; no client or wire API is added.
-    "Robust.Shared.IntegrationTests/Physics/ContactRegistrationTests.cs",
-    # Bounded per-tick component-reference filters retain per-recipient authorization and state construction.
-    "Robust.Server/GameStates/PvsSystem.ComponentCandidates.cs",
-    "Robust.Server.IntegrationTests/GameStates/PvsComponentCandidateTests.cs",
     # The transport regression fixture directly uses Lidgren types.
     "Robust.Server.IntegrationTests/Robust.Server.IntegrationTests.csproj",
     # Private bus-local event IDs preserve dispatch and remove per-entity Type references.

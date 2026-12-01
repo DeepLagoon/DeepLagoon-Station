@@ -1,4 +1,5 @@
 using Content.Server.GameTicking;
+using Content.Server.GameTicking.Presets;
 using Content.Server.GameTicking.Rules;
 using Content.Server.GameTicking.Rules.Components;
 using Content.Shared.GameTicking.Components;
@@ -14,7 +15,7 @@ namespace Content.IntegrationTests.Tests.GameRules
         [Test]
         public async Task RestartTest()
         {
-            await using var pair = await PoolManager.GetServerClient(new PoolSettings { InLobby = true });
+            await using var pair = await PoolManager.GetServerClient(new PoolSettings { InLobby = true, Destructive = true });
             var server = pair.Server;
 
             Assert.That(server.EntMan.Count<GameRuleComponent>(), Is.Zero);
@@ -25,14 +26,16 @@ namespace Content.IntegrationTests.Tests.GameRules
             var sGameTiming = server.ResolveDependency<IGameTiming>();
 
             MaxTimeRestartRuleComponent maxTime = null;
+            EntityUid ruleEntity = default;
             await server.WaitPost(() =>
             {
-                sGameTicker.StartGameRule("MaxTimeRestart", out var ruleEntity);
+                sGameTicker.SetGamePreset((GamePresetPrototype) null);
+                sGameTicker.StartGameRule("MaxTimeRestart", out ruleEntity);
                 Assert.That(entityManager.TryGetComponent<MaxTimeRestartRuleComponent>(ruleEntity, out maxTime));
             });
 
-            Assert.That(server.EntMan.Count<GameRuleComponent>(), Is.EqualTo(1));
-            Assert.That(server.EntMan.Count<ActiveGameRuleComponent>(), Is.EqualTo(1));
+            Assert.That(entityManager.HasComponent<GameRuleComponent>(ruleEntity), Is.True);
+            Assert.That(sGameTicker.IsGameRuleActive(ruleEntity), Is.True);
 
             await server.WaitAssertion(() =>
             {
@@ -41,8 +44,8 @@ namespace Content.IntegrationTests.Tests.GameRules
                 sGameTicker.StartRound();
             });
 
-            Assert.That(server.EntMan.Count<GameRuleComponent>(), Is.EqualTo(1));
-            Assert.That(server.EntMan.Count<ActiveGameRuleComponent>(), Is.EqualTo(1));
+            Assert.That(entityManager.GetComponent<MaxTimeRestartRuleComponent>(ruleEntity), Is.SameAs(maxTime));
+            Assert.That(sGameTicker.IsGameRuleActive(ruleEntity), Is.True);
 
             await server.WaitAssertion(() =>
             {
