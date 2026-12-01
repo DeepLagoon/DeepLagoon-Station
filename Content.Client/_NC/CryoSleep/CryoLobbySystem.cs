@@ -26,6 +26,11 @@ public sealed class CryoLobbySystem : EntitySystem
         RaiseNetworkEvent(new CryoCharacterListRequest());
     }
 
+    public void DeepSleep(Guid id)
+    {
+        RaiseNetworkEvent(new CryoCharacterDeepSleepRequest { Id = id });
+    }
+
     public void Wakeup(Guid id)
     {
         RaiseNetworkEvent(new CryoCharacterWakeupRequest

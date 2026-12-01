@@ -232,7 +232,9 @@ namespace Content.Server.GameTicking
             EntityManager.System<ParkingSystem>().NotifyAutoParkedOwner(session);
         }
 
-        private void PlayerJoinLobby(ICommonSession session)
+        private void PlayerJoinLobby(
+            ICommonSession session,
+            bool forceLobby = false)
         {
             _playerGameStatuses[session.UserId] = LobbyEnabled || !DiscordAdmission.CanEnterRound(session) ? PlayerGameStatus.NotReadyToPlay : PlayerGameStatus.ReadyToPlay;
             if (!DiscordAdmission.CanEnterRound(session))

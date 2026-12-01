@@ -1,5 +1,6 @@
 using System.Linq;
 using Content.Server.GameTicking.Events;
+using Content.Server._NF.CryoSleep;
 using Content.Server.Station.Components;
 using Content.Shared._DeepLagoon.Loadouts;
 using Content.Shared.Clothing;
@@ -17,7 +18,7 @@ namespace Content.Server.GameTicking;
 
 public sealed partial class GameTicker
 {
-    private sealed record EquipmentReview(int Request, int Round, int CharacterSlot, EntityUid Station, string Job, bool LateJoin);
+    private sealed record EquipmentReview(int Request, int Round, int CharacterSlot, Guid CharacterId, EntityUid Station, string Job, bool LateJoin);
     private readonly Dictionary<NetUserId, EquipmentReview> _startingEquipmentReviews = new();
     private int _nextEquipmentReview;
 
@@ -28,7 +29,9 @@ public sealed partial class GameTicker
             !_prefsManager.TryGetCachedPreferences(player.UserId, out var prefs))
             return false;
 
-        var review = new EquipmentReview(++_nextEquipmentReview, RoundId, prefs.SelectedCharacterIndex, station, job.ID, lateJoin);
+        var characterId = EntityManager.System<CryoSleepSystem>()
+            .GetRoundCharacterId(player.UserId, prefs.SelectedCharacterIndex);
+        var review = new EquipmentReview(++_nextEquipmentReview, RoundId, prefs.SelectedCharacterIndex, characterId, station, job.ID, lateJoin);
         _startingEquipmentReviews[player.UserId] = review;
         RaiseNetworkEvent(new StartingEquipmentReviewEvent(review.Request, review.Job, review.CharacterSlot), player.Channel);
         return true;
@@ -80,6 +83,7 @@ public sealed partial class GameTicker
 
         if (!_prefsManager.TryGetCachedPreferences(player.UserId, out var prefs) ||
             prefs.SelectedCharacterIndex != review.CharacterSlot || prefs.SelectedCharacter is not HumanoidCharacterProfile selected ||
+            EntityManager.System<CryoSleepSystem>().GetRoundCharacterId(player.UserId, review.CharacterSlot) != review.CharacterId ||
             !_prototypeManager.TryIndex<JobPrototype>(review.Job, out var assigned) ||
             TerminatingOrDeleted(review.Station) || !HasComp<StationSpawningComponent>(review.Station) ||
             !TryComp<StationJobsComponent>(review.Station, out var jobs) ||
@@ -89,6 +93,9 @@ public sealed partial class GameTicker
             _chatManager.DispatchServerMessage(player, Loc.GetString("starting-equipment-review-unavailable"));
             return false;
         }
+
+        if (!CheckCryoCharacterSpawn(player, selected))
+            return false;
 
         var allowed = new IsJobAllowedEvent(player, new ProtoId<JobPrototype>(review.Job));
         RaiseLocalEvent(ref allowed);
