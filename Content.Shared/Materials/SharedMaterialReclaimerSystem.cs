@@ -42,6 +42,7 @@ public abstract partial class SharedMaterialReclaimerSystem : EntitySystem
         SubscribeLocalEvent<MaterialReclaimerComponent, MapInitEvent>(OnMapInit);
         SubscribeLocalEvent<CollideMaterialReclaimerComponent, StartCollideEvent>(OnCollide);
         SubscribeLocalEvent<ActiveMaterialReclaimerComponent, ComponentStartup>(OnActiveStartup);
+        SubscribeLocalEvent<ActiveMaterialReclaimerComponent, ComponentShutdown>(OnActiveShutdown);
     }
 
     private void OnMapInit(EntityUid uid, MaterialReclaimerComponent component, MapInitEvent args)
@@ -88,6 +89,14 @@ public abstract partial class SharedMaterialReclaimerSystem : EntitySystem
         component.ReclaimingContainer = Container.EnsureContainer<Container>(uid, ActiveReclaimerContainerId);
     }
 
+    private void OnActiveShutdown(EntityUid uid, ActiveMaterialReclaimerComponent component, ComponentShutdown args)
+    {
+        // State synchronization can remove the active operation before the client's
+        // finish callback runs. Its predicted loop must stop on either side.
+        if (TryComp<MaterialReclaimerComponent>(uid, out var reclaimer) && reclaimer.CutOffSound)
+            reclaimer.Stream = _audio.Stop(reclaimer.Stream);
+    }
+
     /// <summary>
     /// Tries to start processing an item via a <see cref="MaterialReclaimerComponent"/>.
     /// </summary>
@@ -96,7 +105,7 @@ public abstract partial class SharedMaterialReclaimerSystem : EntitySystem
         if (!Resolve(uid, ref component))
             return false;
 
-        if (!CanStart(uid, component))
+        if (uid == item || !CanStart(uid, component))
             return false;
 
         if (HasComp<MobStateComponent>(item) && !CanGib(uid, item, component)) // whitelist? We be gibbing, boy!
@@ -106,7 +115,22 @@ public abstract partial class SharedMaterialReclaimerSystem : EntitySystem
             _whitelistSystem.IsBlacklistPass(component.Blacklist, item))
             return false;
 
-        if (Container.TryGetContainingContainer((item, null, null), out _) && !Container.TryRemoveFromContainer(item))
+        var duration = GetReclaimingDuration(uid, item, component);
+        if (duration != TimeSpan.Zero)
+        {
+            var active = EnsureComp<ActiveMaterialReclaimerComponent>(uid);
+            // Insertion can be rejected (for example by an unfolded item). Do not start
+            // the processing loop or empty the input's contents until it succeeds.
+            if (!Container.Insert(item, active.ReclaimingContainer))
+            {
+                RemComp(uid, active);
+                return false;
+            }
+
+            active.Duration = duration;
+            active.EndTime = Timing.CurTime + duration;
+        }
+        else if (Container.TryGetContainingContainer((item, null, null), out _) && !Container.TryRemoveFromContainer(item))
             return false;
 
         if (user != null)
@@ -133,18 +157,11 @@ public abstract partial class SharedMaterialReclaimerSystem : EntitySystem
         var reclaimedEvent = new GotReclaimedEvent(Transform(uid).Coordinates);
         RaiseLocalEvent(item, ref reclaimedEvent);
 
-        var duration = GetReclaimingDuration(uid, item, component);
         // if it's instant, don't bother with all the active comp stuff.
         if (duration == TimeSpan.Zero)
         {
             Reclaim(uid, item, 1, component);
-            return true;
         }
-
-        var active = EnsureComp<ActiveMaterialReclaimerComponent>(uid);
-        active.Duration = duration;
-        active.EndTime = Timing.CurTime + duration;
-        Container.Insert(item, active.ReclaimingContainer);
         return true;
     }
 
@@ -161,6 +178,9 @@ public abstract partial class SharedMaterialReclaimerSystem : EntitySystem
         if (!Resolve(uid, ref component, ref active, false))
             return false;
 
+        // Old snapshots and interrupted insertions can leave an empty active operation.
+        if (active.ReclaimingContainer.ContainedEntities.Count == 0 && component.CutOffSound)
+            component.Stream = _audio.Stop(component.Stream);
         RemCompDeferred(uid, active);
         return true;
     }
@@ -180,7 +200,7 @@ public abstract partial class SharedMaterialReclaimerSystem : EntitySystem
         component.ItemsProcessed++;
         if (component.CutOffSound)
         {
-            _audio.Stop(component.Stream);
+            component.Stream = _audio.Stop(component.Stream);
         }
 
         Dirty(uid, component);
