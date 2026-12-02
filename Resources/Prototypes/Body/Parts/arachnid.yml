@@ -21,6 +21,17 @@
   name: "arachnid torso"
   parent: [PartArachnid, BaseTorso]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 600
+    integrityCap: 600
+    thresholds:
+      Minor: 180
+      Moderate: 120
+      Severe: 60
+      Critical: 30
+      Mangled: 0
+    canRemove: false
   - type: Sprite
     sprite: Mobs/Species/Arachnid/parts.rsi
     state: "torso_m"
@@ -37,6 +48,17 @@
   name: "arachnid head"
   parent: [PartArachnid, BaseHead]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    boneEntity: BoneNeck
+    integrity: 125
+    integrityCap: 125
+    thresholds:
+      Minor: 110
+      Moderate: 70
+      Severe: 50
+      Critical: 20
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Arachnid/parts.rsi
     state: "head_m"
@@ -53,6 +75,16 @@
   name: "left arachnid arm"
   parent: [PartArachnid, BaseLeftArm]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Arachnid/parts.rsi
     state: "l_arm"
@@ -62,6 +94,16 @@
   name: "right arachnid arm"
   parent: [PartArachnid, BaseRightArm]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Arachnid/parts.rsi
     state: "r_arm"
@@ -71,6 +113,16 @@
   name: "left arachnid hand"
   parent: [PartArachnid, BaseLeftHand]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 50
+    integrityCap: 50
+    thresholds:
+      Minor: 42
+      Moderate: 36
+      Severe: 26
+      Critical: 15
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Arachnid/parts.rsi
     state: "l_hand"
@@ -80,6 +132,16 @@
   name: "right arachnid hand"
   parent: [PartArachnid, BaseRightHand]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Arachnid/parts.rsi
     state: "r_hand"
@@ -89,6 +151,16 @@
   name: "left arachnid leg"
   parent: [PartArachnid, BaseLeftLeg]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Arachnid/parts.rsi
     state: "l_leg"
@@ -99,6 +171,16 @@
   name: "right arachnid leg"
   parent: [PartArachnid, BaseRightLeg]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Arachnid/parts.rsi
     state: "r_leg"
@@ -109,6 +191,16 @@
   name: "left arachnid foot"
   parent: [PartArachnid, BaseLeftFoot]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Arachnid/parts.rsi
     state: "l_foot"
@@ -118,6 +210,16 @@
   name: "right arachnid foot"
   parent: [PartArachnid, BaseRightFoot]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Arachnid/parts.rsi
     state: "r_foot"

@@ -234,6 +234,8 @@ public partial class SharedBodySystem
             AddPart(ent.Comp.Body.Value, (insertedUid, part), slotId);
             RecursiveBodyUpdate((insertedUid, part), ent.Comp.Body.Value);
             CheckBodyPart((insertedUid, part), GetTargetBodyPart(part), false); // Shitmed Change
+            EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>()
+                .RefreshAnatomy(part.Body ?? ent.Comp.Body.GetValueOrDefault());
         }
 
         if (TryComp(insertedUid, out OrganComponent? organ) && slotId.Contains(OrganSlotContainerIdPrefix + organ.SlotId)) // Shitmed Change
@@ -259,8 +261,11 @@ public partial class SharedBodySystem
             if (part.Body is not null)
             {
                 CheckBodyPart((removedUid, part), GetTargetBodyPart(part), true);
-                RemovePart(part.Body.Value, (removedUid, part), slotId);
+                var oldBody = part.Body.Value;
+                RemovePart(oldBody, (removedUid, part), slotId);
                 RecursiveBodyUpdate((removedUid, part), null);
+                EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>()
+                    .RefreshAnatomy(oldBody);
             }
         }
 

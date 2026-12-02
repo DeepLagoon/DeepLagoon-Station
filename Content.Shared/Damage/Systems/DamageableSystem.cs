@@ -306,6 +306,25 @@ namespace Content.Shared.Damage
                     uncappedDamage: damage);
             }
 
+            // DeepLagoon: external trauma is generated only after normal damage and wound events.
+            if (_netMan.IsServer && !TerminatingOrDeleted(uid.Value)
+                && !EntityManager.IsQueuedForDeletion(uid.Value)
+                && HasComp<Content.Shared.Body.Components.BodyComponent>(uid.Value)
+                && delta.GetTotal() > 0)
+            {
+                var explosion = originFlag == DamageOriginFlag.Explosion;
+                // SharedProjectileSystem supplies the actual projectile as tool, not the shooter.
+                var projectile = !explosion && tool is { } shot
+                    && HasComp<Content.Shared.Projectiles.ProjectileComponent>(shot)
+                    && delta.DamageDict.TryGetValue("Piercing", out var penetratingDamage)
+                    && penetratingDamage > 0;
+                if (explosion || projectile)
+                {
+                    var damageApplied = new DeepLagoonExplosionDamageAppliedEvent(delta, projectile, projectile ? targetPart : null);
+                    RaiseLocalEvent(uid.Value, ref damageApplied);
+                }
+            }
+
             return delta;
         }
 

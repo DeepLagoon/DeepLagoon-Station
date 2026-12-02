@@ -1,0 +1,4 @@
+- type: shader
+  id: DeepLagoonOrganVisionMask
+  kind: source
+  path: /Textures/_DeepLagoon/Shaders/organ_vision_mask.swsl

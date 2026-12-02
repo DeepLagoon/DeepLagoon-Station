@@ -76,6 +76,7 @@ public abstract partial class SharedSurgerySystem : EntitySystem
         //SubscribeLocalEvent<SurgeryRemoveLarvaComponent, SurgeryCompletedEvent>(OnRemoveLarva);
 
         InitializeSteps();
+        InitializeTraumaTreatment();
     }
 
     private void OnRoundRestartCleanup(RoundRestartCleanupEvent ev)

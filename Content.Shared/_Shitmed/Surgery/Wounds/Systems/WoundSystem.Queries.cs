@@ -413,9 +413,12 @@ public sealed partial class WoundSystem
     /// </summary>
     /// <param name="protoId">The prototype ID to be validated.</param>
     /// <returns>True if the wound prototype is valid, otherwise false.</returns>
+    // DeepLagoon: the item Blunt already uses that entity prototype ID.
+    private static string GetWoundPrototypeId(string id) => id == "Blunt" ? "WoundBlunt" : id;
+
     private bool IsWoundPrototypeValid(string protoId)
     {
-        return _prototype.TryIndex<EntityPrototype>(protoId, out var woundPrototype)
+        return _prototype.TryIndex<EntityPrototype>(GetWoundPrototypeId(protoId), out var woundPrototype)
                && woundPrototype.TryGetComponent<WoundComponent>(out _, _factory);
     }
 
@@ -466,24 +469,36 @@ public sealed partial class WoundSystem
 
     private bool RemoveWound(EntityUid woundEntity, WoundComponent? wound = null)
     {
-        if (!_timing.IsFirstTimePredicted)
+        if (!_timing.IsFirstTimePredicted || _timing.ApplyingState)
             return false;
 
         if (!Resolve(woundEntity, ref wound, false)
             || !TryComp(wound.HoldingWoundable, out WoundableComponent? woundable))
             return false;
 
-        UpdateWoundableIntegrity(wound.HoldingWoundable, woundable);
-        CheckWoundableSeverityThresholds(wound.HoldingWoundable, woundable);
+        // The container removal handler clears HoldingWoundable.
+        var part = wound.HoldingWoundable;
 
         // We prevent removal if theres at least one wound holding traumas left.
         foreach (var trauma in _trauma.GetAllWoundTraumas(woundEntity))
         {
             if (_trauma.TraumaBlocksHealing(trauma.Comp.TraumaType))
+            {
+                UpdateWoundableIntegrity(part, woundable);
+                CheckWoundableSeverityThresholds(part, woundable);
                 return false;
+            }
         }
 
-        _container.Remove(woundEntity, woundable.Wounds!, false, true);
+        if (!_container.Remove(woundEntity, woundable.Wounds!, false, true))
+            return false;
+
+        // Recalculate from the remaining wounds, not from the removed wound.
+        if (!TerminatingOrDeleted(part) && !EntityManager.IsQueuedForDeletion(part))
+        {
+            UpdateWoundableIntegrity(part, woundable);
+            CheckWoundableSeverityThresholds(part, woundable);
+        }
 
         return true;
     }
@@ -680,7 +695,7 @@ public sealed partial class WoundSystem
             || !Resolve(uid, ref woundable))
             return false;
 
-        var wound = EntityManager.PredictedSpawn(woundProtoId); // why isnt predicted spawn not exposed to entitysystems?
+        var wound = EntityManager.PredictedSpawn(GetWoundPrototypeId(woundProtoId)); // why isnt predicted spawn not exposed to entitysystems?
         if (AddWound(uid, wound, severity, damageGroup))
         {
             woundCreated = (wound, Comp<WoundComponent>(wound));
@@ -717,10 +732,11 @@ public sealed partial class WoundSystem
             || !Resolve(uid, ref woundable))
             return false;
 
-        var proto = _prototype.Index(id);
+        var proto = _prototype.Index(GetWoundPrototypeId(id));
+        var damageType = proto.ID == "WoundBlunt" ? "Blunt" : proto.ID;
         foreach (var wound in GetWoundableWounds(uid, woundable))
         {
-            if (proto.ID != wound.Comp.DamageType
+            if (damageType != wound.Comp.DamageType
                 || wound.Comp.IsScar)
                 continue;
 

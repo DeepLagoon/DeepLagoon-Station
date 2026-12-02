@@ -104,6 +104,10 @@ public partial class MobStateSystem
         if (oldState == newState || !component.AllowedStates.Contains(newState))
             return;
 
+        if (oldState == MobState.Dead && newState != MobState.Dead
+            && EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonOrganExposureSystem>().HasFatalOrganFailure(target))
+            return;
+
         if (oldState == MobState.Dead && HasComp<DebrainedComponent>(target)) // Shitmed Change
             return;
 

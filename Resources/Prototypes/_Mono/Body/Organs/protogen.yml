@@ -52,6 +52,12 @@
   - type: Sprite
     state: brain
   - type: Organ
+    intCap: 200
+    integrity: 200
+    integrityThresholds:
+      Normal: 200
+      Damaged: 100
+      Destroyed: 0
     slotId: brain # Shitmed Change
   - type: Input
     context: "ghost"
@@ -92,6 +98,12 @@
   description: "Emits LED lights to resemble eyes."
   components:
   - type: Organ # Shitmed Change
+    intCap: 60
+    integrity: 60
+    integrityThresholds:
+      Normal: 60
+      Damaged: 30
+      Destroyed: 0
     slotId: eyes # Shitmed Change
   - type: Eyes # Shitmed Change
   - type: Sprite
@@ -204,6 +216,12 @@
   description: "Gross. This is hard to stomach."
   components:
   - type: Organ # Shitmed Change
+    intCap: 140
+    integrity: 140
+    integrityThresholds:
+      Normal: 140
+      Damaged: 70
+      Destroyed: 0
     slotId: stomach # Shitmed Change
   - type: Sprite
     state: stomach

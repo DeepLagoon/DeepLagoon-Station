@@ -22,6 +22,17 @@
   id: TorsoRodentia
   name: "rodentia torso"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 600
+    integrityCap: 600
+    thresholds:
+      Minor: 180
+      Moderate: 120
+      Severe: 60
+      Critical: 30
+      Mangled: 0
+    canRemove: false
   - type: Extractable
     juiceSolution:
       reagents:
@@ -35,6 +46,17 @@
   id: HeadRodentia
   name: "rodentia head"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    boneEntity: BoneNeck
+    integrity: 125
+    integrityCap: 125
+    thresholds:
+      Minor: 110
+      Moderate: 70
+      Severe: 50
+      Critical: 20
+      Mangled: 0
   - type: Extractable
     juiceSolution:
       reagents:
@@ -47,38 +69,126 @@
   parent: [ PartRodentiaBase, BaseLeftArm ]
   id: LeftArmRodentia
   name: "left rodentia arm"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   parent: [ PartRodentiaBase, BaseRightArm ]
   id: RightArmRodentia
   name: "right rodentia arm"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   parent: [ PartRodentiaBase, BaseLeftHand ]
   id: LeftHandRodentia
   name: "left rodentia hand"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 50
+    integrityCap: 50
+    thresholds:
+      Minor: 42
+      Moderate: 36
+      Severe: 26
+      Critical: 15
+      Mangled: 0
 
 - type: entity
   parent: [ PartRodentiaBase, BaseRightHand ]
   id: RightHandRodentia
   name: "right rodentia hand"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
 
 - type: entity
   parent: [ PartRodentiaBase, BaseLeftLeg ]
   id: LeftLegRodentia
   name: "left rodentia leg"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   parent: [ PartRodentiaBase, BaseRightLeg ]
   id: RightLegRodentia
   name: "right rodentia leg"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   parent: [ PartRodentiaBase, BaseLeftFoot ]
   id: LeftFootRodentia
   name: "left rodentia foot"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
 
 - type: entity
   parent: [ PartRodentiaBase, BaseRightFoot ]
   id: RightFootRodentia
   name: "right rodentia foot"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0

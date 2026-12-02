@@ -28,6 +28,13 @@
     specialDigestibleOnly: true
     # Lua end
   - type: Organ
+    slotId: stomach
+    intCap: 140
+    integrity: 140
+    integrityThresholds:
+      Normal: 140
+      Damaged: 70
+      Destroyed: 0
   - type: Metabolizer
     # mm yummy
     maxReagents: 3

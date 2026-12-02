@@ -72,6 +72,8 @@
   suffix: Goblin
   description: "They breathe business."
   components:
+  - type: Organ
+    slotId: lungs
   - type: Sprite
     sprite: _NF/Mobs/Species/Goblin/organs.rsi
     layers:
@@ -121,6 +123,13 @@
   description: "Shrooms go in here."
   categories: [ HideSpawnMenu ]
   components:
+  - type: Organ
+    intCap: 140
+    integrity: 140
+    integrityThresholds:
+      Normal: 140
+      Damaged: 70
+      Destroyed: 0
   - type: Sprite
     sprite: _NF/Mobs/Species/Goblin/organs.rsi
     state: stomach

@@ -51,10 +51,13 @@ public partial class SharedBodySystem
         // Shitmed Change End
 
         Dirty(organEnt, organEnt.Comp);
+        EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonOrganExposureSystem>()
+            .RefreshFunctions(bodyUid);
     }
 
     private void RemoveOrgan(Entity<OrganComponent> organEnt, EntityUid parentPartUid)
     {
+        var oldBody = organEnt.Comp.Body;
         var removedEv = new OrganRemovedEvent(parentPartUid);
         RaiseLocalEvent(organEnt, ref removedEv);
 
@@ -76,6 +79,9 @@ public partial class SharedBodySystem
 
         organEnt.Comp.Body = null;
         Dirty(organEnt, organEnt.Comp);
+        if (oldBody is { } previousBody)
+            EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonOrganExposureSystem>()
+                .RefreshFunctions(previousBody);
     }
 
     /// <summary>

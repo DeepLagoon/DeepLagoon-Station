@@ -5,6 +5,9 @@
   name: synthetic heart
   description: "Whirrs and pumps blood."
   components:
+  - type: DeepLagoonNonOrganicOrgan
+  - type: Organ
+    slotId: heart
   - type: Sprite
     state: heart-on
   - type: Metabolizer
@@ -23,6 +26,9 @@
   name: synthetic liver
   description: "Filters toxins from the bloodstream at higher rate than old 'ganic liver."
   components:
+  - type: DeepLagoonNonOrganicOrgan
+  - type: Organ
+    slotId: liver
   - type: Sprite
     state: liver
   - type: Metabolizer
@@ -44,6 +50,9 @@
   name: synthetic kidneys
   description: "Filters toxins from the bloodstream at higher rate than old 'ganic liver."
   components:
+  - type: DeepLagoonNonOrganicOrgan
+  - type: Organ
+    slotId: kidneys
   - type: Sprite
     layers:
       - state: kidney-l

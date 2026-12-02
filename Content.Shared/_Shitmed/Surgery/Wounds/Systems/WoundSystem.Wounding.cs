@@ -47,6 +47,10 @@ public sealed partial class WoundSystem
     {
         if (ent.Comp.WoundableSeverity == WoundableSeverity.Severed)
             CheckWoundableSeverityThresholds(ent, ent.Comp);
+
+        // Relay attachment to other systems without registering the same component/event pair twice.
+        var attached = new DeepLagoonWoundableAttachedEvent();
+        RaiseLocalEvent(ent.Owner, ref attached);
     }
     // Arcane-End
 
@@ -94,6 +98,10 @@ public sealed partial class WoundSystem
 
     private void OnWoundRemoved(EntityUid woundEntity, WoundComponent wound, EntGotRemovedFromContainerMessage args)
     {
+        // Do not delete a wound just because its container is being synchronized on the client.
+        if (_timing.ApplyingState)
+            return;
+
         if (wound.HoldingWoundable == EntityUid.Invalid)
             return;
 
@@ -157,6 +165,10 @@ public sealed partial class WoundSystem
 
     private void OnWoundSeverityChanged(EntityUid wound, WoundComponent woundComponent, WoundSeverityChangedEvent args)
     {
+        // A replicated healed state is not a request to delete the replicated entity.
+        if (_timing.ApplyingState)
+            return;
+
         if (args.NewSeverity != WoundSeverity.Healed)
             return;
 
@@ -165,6 +177,10 @@ public sealed partial class WoundSystem
 
     private void OnWoundSeverityPointChanged(EntityUid uid, WoundComponent component, WoundSeverityPointChangedEvent args)
     {
+        // Only gameplay, not state application, may destroy the woundable.
+        if (_timing.ApplyingState)
+            return;
+
         if (TerminatingOrDeleted(uid)
             || TerminatingOrDeleted(component.HoldingWoundable)
             || !TryComp<WoundableComponent>(component.HoldingWoundable, out var woundable)
@@ -279,6 +295,10 @@ public sealed partial class WoundSystem
 
     private void OnTraumaBeingRemoved(Entity<TraumaInflicterComponent> ent, ref TraumaBeingRemovedEvent args)
     {
+        // Do not cascade predicted deletion from a replicated state.
+        if (_timing.ApplyingState)
+            return;
+
         if (TryComp<WoundComponent>(ent, out var woundComp))
         {
             if (woundComp.WoundSeverity != WoundSeverity.Healed)

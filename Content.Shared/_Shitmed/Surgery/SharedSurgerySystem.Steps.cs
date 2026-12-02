@@ -772,7 +772,7 @@ public abstract partial class SharedSurgerySystem
             && surgerySpeedMod is not null)
             duration = duration / surgerySpeedMod.SpeedModifier;
         if (user == body)
-            duration = duration * 4;
+            duration = duration * 2.5f;
 
         var doAfter = new DoAfterArgs(EntityManager, user, TimeSpan.FromSeconds(duration), ev, body, part)
         {

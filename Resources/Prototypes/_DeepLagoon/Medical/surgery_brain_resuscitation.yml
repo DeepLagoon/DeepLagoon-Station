@@ -1,0 +1,30 @@
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryBrainResuscitation
+  name: Brain resuscitation
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepBrainResuscitation
+  - type: SurgeryPartPresentCondition
+  - type: DeepLagoonBrainResuscitation
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepBrainResuscitation
+  name: Defibrillate the brain
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Defibrillator
+      zapHeal:
+        types:
+          Asphyxiation: 0
+    duration: 12
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/manipulation.rsi
+    state: insertion
+  - type: DeepLagoonBrainResuscitation

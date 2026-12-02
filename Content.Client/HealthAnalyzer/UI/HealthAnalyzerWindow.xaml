@@ -2,9 +2,9 @@
     xmlns="https://spacestation14.io"
     xmlns:controls="clr-namespace:Content.Client.UserInterface.Controls"
     xmlns:graphics="clr-namespace:Robust.Client.Graphics;assembly=Robust.Client"
-    SetHeight="650"
-    SetWidth="350"
-    Resizable="False"> <!-- Shitmed Change -->
+    SetHeight="710"
+    SetWidth="570"
+    Resizable="True"> <!-- Shitmed Change -->
     <PanelContainer VerticalExpand="True" HorizontalExpand="True" Margin="4 4 4 4">
         <PanelContainer.PanelOverride>
             <graphics:StyleBoxFlat BorderThickness="2" BorderColor="#525252" BackgroundColor="#3d474d"/>
@@ -21,8 +21,14 @@
             <Label
                 Name="NoPatientDataText"
                 Text="{Loc health-analyzer-window-no-patient-data-text}"/>
+            <BoxContainer Orientation="Horizontal" Margin="4">
+                <Button Name="DlDamageButton" Text="{Loc dl-analyzer-damage}" HorizontalExpand="True"/>
+                <Button Name="DlBodyButton" Text="{Loc dl-analyzer-body}" HorizontalExpand="True"/>
+                <Button Name="DlOrgansButton" Text="{Loc dl-analyzer-organs}" HorizontalExpand="True"/>
+                <Button Name="DlChemicalsButton" Text="{Loc dl-analyzer-chemicals}" HorizontalExpand="True"/>
+            </BoxContainer>
             <!-- Shitmed Change Start -->
-                <PanelContainer VerticalExpand="False" HorizontalExpand="True" Margin="2 2 2 2" MinHeight="40">
+                <PanelContainer Name="DlReturnPanel" Visible="False" VerticalExpand="False" HorizontalExpand="True" Margin="2 2 2 2" MinHeight="30">
                     <PanelContainer.PanelOverride>
                         <graphics:StyleBoxFlat BorderThickness="4" BorderColor="#333333" BackgroundColor="#050505"/>
                     </PanelContainer.PanelOverride>
@@ -260,7 +266,7 @@
                             Visible="False"
                             StyleClasses="LowDivider"/>
 
-            <PanelContainer VerticalExpand="False" HorizontalExpand="True" Margin="4 4 4 4" SetHeight="62">
+            <PanelContainer Name="DlAlertsPanel" Visible="False" VerticalExpand="False" HorizontalExpand="True" Margin="4 4 4 4" SetHeight="62">
                 <PanelContainer.PanelOverride>
                     <graphics:StyleBoxFlat BorderThickness="4" BorderColor="#333333" BackgroundColor="#141414"/>
                 </PanelContainer.PanelOverride>

@@ -310,14 +310,20 @@ public sealed partial class WoundSystem
     public void UpdateWoundableIntegrity(EntityUid uid, WoundableComponent? component = null, DamageableComponent? damageable = null)
     {
         if (!Resolve(uid, ref component, false)
-            || !Resolve(uid, ref damageable, false)
             || component.Wounds == null)
             return;
 
         var damage = FixedPoint2.Zero;
         foreach (var woundEntity in component.Wounds.ContainedEntities)
         {
-            var woundComp = Comp<WoundComponent>(woundEntity);
+            // A server-side wound pending deletion no longer contributes damage.
+            if (_net.IsServer && (TerminatingOrDeleted(woundEntity) || EntityManager.IsQueuedForDeletion(woundEntity)))
+                continue;
+
+            // A referenced wound may not be available while a client state is being applied.
+            // Do not calculate integrity from an incomplete set of wounds.
+            if (!TryComp<WoundComponent>(woundEntity, out var woundComp))
+                return;
             if (!woundComp.IsScar)
                 damage += woundComp.WoundIntegrityDamage;
         }

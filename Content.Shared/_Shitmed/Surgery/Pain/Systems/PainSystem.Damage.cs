@@ -932,8 +932,8 @@ public partial class PainSystem
 
         nerveSys.LastThresholdType = nearestReflex;
 
-        //Disabled until better implementation
-        //ApplyPainReflexesEffects(organ.Body.Value, (uid, nerveSys), nearestReflex);
+        // DeepLagoon: enable physical pain reactions.
+        ApplyPainReflexesEffects(organ.Body.Value, (uid, nerveSys), nearestReflex);
     }
 
     private FixedPoint2 ApplyModifiersToPain(

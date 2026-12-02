@@ -6,7 +6,7 @@ namespace Content.Shared._Shitmed.Medical.Surgery.Traumas.Components;
 public sealed partial class TraumaBloodlossComponent : Component
 {
     /// <summary>
-    /// Constant bleed floor this trauma maintains on the body while embedded.
+    /// Persistent internal blood loss in percent of maximum blood volume per minute.
     /// </summary>
     [DataField]
     public float Amount = 0.6f;

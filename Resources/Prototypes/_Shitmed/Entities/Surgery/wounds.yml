@@ -12,7 +12,7 @@
         ents: [ ]
 
 - type: entity
-  id: Blunt
+  id: WoundBlunt
   parent: WoundBase
   components:
   - type: Wound
@@ -66,7 +66,7 @@
       Dismemberment: 0
       OrganDamage: 0.08
       BoneDamage: -0.1
-      VeinsDamage: -0.4 # goes through rather easy.
+      VeinsDamage: 0.06 # Penetrating hits can injure blood vessels.
       NerveDamage: -0.4
     mangledMultipliers:
       BoneDamage: 0.1
@@ -353,6 +353,8 @@
   components:
   - type: Trauma
     traumaType: VeinsDamage
+  - type: TraumaBloodloss
+    amount: 1.5
 
 - type: entity
   id: NerveDamage

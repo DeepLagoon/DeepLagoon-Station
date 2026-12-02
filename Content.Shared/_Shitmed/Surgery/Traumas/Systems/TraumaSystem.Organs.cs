@@ -1,5 +1,7 @@
 using System.Linq;
 using Content.Shared._Shitmed.CCVar;
+using Content.Shared._DeepLagoon.Medical;
+using Content.Shared.Mobs;
 using Content.Shared._Shitmed.Medical.Surgery.Pain;
 using Content.Shared._Shitmed.Medical.Surgery.Wounds.Components;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas.Components;
@@ -38,7 +40,7 @@ public partial class TraumaSystem
         if (!_consciousness.TryGetNerveSystem(args.Organ.Comp.Body.Value, out var nerveSys))
             return;
 
-        var organs = _body.GetPartOrgans(args.Organ.Comp.Body.Value).ToList();
+        var organs = _body.GetPartOrgans(bodyPart.Owner).ToList();
         var totalIntegrity = organs.Aggregate(FixedPoint2.Zero, (current, organ) => current + organ.Component.OrganIntegrity);
         var totalIntegrityCap = organs.Aggregate(FixedPoint2.Zero, (current, organ) => current + organ.Component.IntegrityCap);
 
@@ -69,6 +71,15 @@ public partial class TraumaSystem
         if (organ.Comp.Body == null)
             return;
 
+        if (_net.IsServer)
+            EntityManager.System<DeepLagoonOrganExposureSystem>().RefreshFunctions(organ.Comp.Body.Value);
+
+        // A destroyed vital organ kills by mob state, not by artificial body damage.
+        if (_net.IsServer && args.NewIntegrity <= 0
+            && EntityManager.System<DeepLagoonOrganExposureSystem>().HasFatalOrganFailure(organ.Comp.Body.Value)
+            && !_mobState.IsDead(organ.Comp.Body.Value))
+            _mobState.ChangeMobState(organ.Comp.Body.Value, MobState.Dead);
+
         if (args.NewIntegrity < organ.Comp.IntegrityCap || !TryGetBodyTraumas(organ.Comp.Body.Value, out var traumas, OrganDamage))
             return;
 
@@ -82,6 +93,7 @@ public partial class TraumaSystem
     {
         var body = args.Organ.Comp.Body;
         if (body == null
+            || !_dlNerveEffects.IsOrganicOrgan(args.Organ.Owner)
             || args.NewSeverity < args.OldSeverity)
             return;
 
@@ -117,6 +129,15 @@ public partial class TraumaSystem
                 true,
                 _cfg.GetCVar(SurgeryCVars.OrganTraumaWalkSpeedSlowdown),
                 _cfg.GetCVar(SurgeryCVars.OrganTraumaRunSpeedSlowdown));
+        }
+
+        // Keep destroyed organic organs in their slots so they can be diagnosed
+        // and restored. Do not create a zero-severity host wound for brain death.
+        if (HasComp<DeepLagoonOrganicPhysiologyComponent>(body.Value)
+            && EntityManager.System<DeepLagoonNerveEffectsSystem>().IsOrganicPart(bodyPart.Owner, bodyPart.Comp))
+        {
+            _audio.PlayPvs(args.Organ.Comp.OrganDestroyedSound, body.Value);
+            return;
         }
 
         if (TryGetWoundableTrauma(bodyPart, out var traumas, OrganDamage, bodyPart))
@@ -157,6 +178,28 @@ public partial class TraumaSystem
         }
 
         return false;
+    }
+
+    /// <summary>Heal only mild damage. Never repair a severely injured organ here.</summary>
+    public void HealMinorOrganDamage(EntityUid uid, OrganComponent organ)
+    {
+        if (!_net.IsServer || organ.IntegrityCap <= 0 || organ.OrganIntegrity >= organ.IntegrityCap
+            || organ.OrganIntegrity < organ.IntegrityCap * 0.9f || TerminatingOrDeleted(uid))
+            return;
+
+        var remaining = FixedPoint2.Min(organ.IntegrityCap - organ.OrganIntegrity,
+            FixedPoint2.Max(FixedPoint2.New(0.01f), organ.IntegrityCap * 0.005f));
+        // Removing a modifier may remove its associated trauma; take a snapshot.
+        foreach (var (key, value) in organ.IntegrityModifiers.ToArray())
+        {
+            if (remaining <= 0 || TerminatingOrDeleted(uid))
+                break;
+            if (value <= 0)
+                continue;
+            var amount = FixedPoint2.Min(value, remaining);
+            if (TryChangeOrganDamageModifier(uid, -amount, key.Item2, key.Item1, organ))
+                remaining -= amount;
+        }
     }
 
     public void RestoreOrganIntegrity(EntityUid uid, OrganComponent? organ = null)

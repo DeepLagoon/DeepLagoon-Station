@@ -282,11 +282,8 @@ public sealed partial class WoundSystem : EntitySystem
 
         component.WoundSeverityPoint = state.WoundSeverityPoint;
 
-        if (component.HoldingWoundable != EntityUid.Invalid)
-        {
-            UpdateWoundableIntegrity(component.HoldingWoundable);
-            CheckWoundableSeverityThresholds(component.HoldingWoundable);
-        }
+        // WoundableComponentState already carries the authoritative integrity and severity.
+        // Other wounds may not have received their components yet during this state update.
 
         component.WoundType = state.WoundType;
 
