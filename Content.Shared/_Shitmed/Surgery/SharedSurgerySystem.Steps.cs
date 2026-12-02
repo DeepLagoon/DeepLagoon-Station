@@ -279,7 +279,12 @@ public abstract partial class SharedSurgerySystem
             }
         }
 
-        if (_inventory.TryGetContainerSlotEnumerator(args.Body, out var containerSlotEnumerator, args.TargetSlots))
+        // Bluespace surgical gloves bypass clothing only while equipped by the surgeon.
+        var ignoresClothing = _inventory.TryGetSlotEntity(args.User, "gloves", out var gloves)
+            && HasComp<SurgeryIgnoreClothingComponent>(gloves);
+
+        if (!ignoresClothing &&
+            _inventory.TryGetContainerSlotEnumerator(args.Body, out var containerSlotEnumerator, args.TargetSlots))
         {
             while (containerSlotEnumerator.MoveNext(out var containerSlot))
             {
