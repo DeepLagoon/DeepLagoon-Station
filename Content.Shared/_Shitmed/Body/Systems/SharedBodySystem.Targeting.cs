@@ -22,6 +22,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Content.Shared.Inventory;
+using Content.Shared._Shitmed.Medical.Surgery.Wounds.Components;
 
 // Namespace has set accessors, leaving it on the default.
 namespace Content.Shared.Body.Systems;
@@ -75,6 +76,11 @@ public partial class SharedBodySystem
 
     private void ProcessIntegrityTick(Entity<BodyPartComponent> entity)
     {
+        // DeepLagoon: Woundmed handles its own healing.
+        if (TryComp<WoundableComponent>(entity, out var woundable)
+            && woundable.AllowWounds)
+            return;
+
         if (!TryComp<DamageableComponent>(entity, out var damageable))
             return;
 
@@ -99,6 +105,11 @@ public partial class SharedBodySystem
         using var query = EntityQueryEnumerator<BodyPartComponent>();
         while (query.MoveNext(out var ent, out var part))
         {
+            // DeepLagoon: Skip legacy healing for Woundmed limbs.
+            if (TryComp<WoundableComponent>(ent, out var woundable)
+                && woundable.AllowWounds)
+                continue;
+
             part.HealingTimer += frameTime;
 
             if (part.HealingTimer >= part.HealingTime)
