@@ -1,8 +1,10 @@
 using System.Linq;
 using System.Numerics;
 using System.Transactions;
+using Content.Server._Mono.Planets;
 using Content.Server.Gatherable;
 using Content.Server.Power.EntitySystems;
+using Content.Server.Salvage.Expeditions;
 using Content.Shared.Decals;
 using Content.Shared.Maps;
 using Robust.Shared.Map;
@@ -41,12 +43,18 @@ public partial class ShipDrillSystem : EntitySystem
 
         while (eQe.MoveNext(out var uid, out var comp))
         {
+            var xform = Transform(uid);
+            // Block all drilling on expedition and planet maps, including drills aboard visiting ships.
+            if (HasComp<SalvageExpeditionComponent>(xform.MapUid) ||
+                HasComp<PlanetMapComponent>(xform.MapUid))
+                continue;
+
             if (!this.IsPowered(uid, EntityManager))
                 continue;
 
             var coords = _xform.GetMapCoordinates(uid);
             var angle = _xform.GetWorldRotation(uid);
-            var dGrid = Transform(uid).GridUid;
+            var dGrid = xform.GridUid;
 
             if (!dGrid.HasValue)
                 continue;
