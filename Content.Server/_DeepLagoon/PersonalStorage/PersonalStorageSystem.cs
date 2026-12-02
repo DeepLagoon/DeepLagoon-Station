@@ -25,6 +25,8 @@ namespace Content.Server._DeepLagoon.PersonalStorage;
 /// <summary>Shared physical access points; all state and authorization are keyed by the acting account.</summary>
 public sealed partial class PersonalStorageSystem : EntitySystem
 {
+    private const float TransporterRange = 10f;
+
     [Dependency] private IServerDbManager _db = default!;
     [Dependency] private CrashRecoverySystem _recovery = default!;
     [Dependency] private UserInterfaceSystem _ui = default!;
@@ -49,7 +51,10 @@ public sealed partial class PersonalStorageSystem : EntitySystem
     private Task<bool>? _cleanupTask;
     private TimeSpan _cleanupRetry;
     private sealed record Context(EntityUid Console, EntityUid Actor, ICommonSession Session, int Profile, int Slot, string Scope, Guid Run)
-    { public Guid User => Session.UserId.UserId; }
+    {
+        public Guid User => Session.UserId.UserId;
+        public bool RequiresNearbyTerminal { get; init; }
+    }
     private sealed class Work(Context context, Guid request)
     {
         public readonly Context Context = context;
@@ -118,6 +123,30 @@ public sealed partial class PersonalStorageSystem : EntitySystem
         context.Session.AttachedEntity == context.Actor && !TerminatingOrDeleted(context.Actor) &&
         !TerminatingOrDeleted(context.Console) && _interaction.InRangeUnobstructed(context.Actor, context.Console);
 
+    private bool HasNearbyTerminal(EntityUid transporter)
+    {
+        if (TerminatingOrDeleted(transporter)) return false;
+        // Map coordinates include grid movement and rotation, including access across different grids.
+        var position = _transform.GetMapCoordinates(transporter);
+        if (position.MapId == MapId.Nullspace) return false;
+        var query = EntityQueryEnumerator<PersonalStorageTerminalComponent, TransformComponent, MetaDataComponent>();
+        while (query.MoveNext(out var uid, out _, out var transform, out var metadata))
+        {
+            if (TerminatingOrDeleted(uid) || metadata.EntityPaused || _containers.IsEntityOrParentInContainer(uid)) continue;
+            var terminalPosition = _transform.GetMapCoordinates(transform);
+            if (terminalPosition.MapId == position.MapId &&
+                (terminalPosition.Position - position.Position).LengthSquared() <= TransporterRange * TransporterRange)
+                return true;
+        }
+        return false;
+    }
+
+    private void RequireTransporterAccess(Context context)
+    {
+        if (context.RequiresNearbyTerminal && (!StillValid(context) || !HasNearbyTerminal(context.Console)))
+            throw new InvalidOperationException("storage_transporter_out_of_range");
+    }
+
     private async Task Publish(EntityUid console, EntityUid actor, string message = "", int page = 0)
     {
         if (!_reading.Add((console, actor))) return;
@@ -182,7 +211,12 @@ public sealed partial class PersonalStorageSystem : EntitySystem
             GetContext(uid, args.User, requireTerminal: false) is not { } context ||
             !_interaction.InRangeUnobstructed(args.User, target)) return;
         args.Handled = true;
-        Start(context, Guid.NewGuid(), work => Deposit(work, target));
+        if (!HasNearbyTerminal(uid))
+        {
+            Notice(context, "dl-storage-transporter-out-of-range");
+            return;
+        }
+        Start(context with { RequiresNearbyTerminal = true }, Guid.NewGuid(), work => Deposit(work, target));
     }
 
     private void Start(Context context, Guid request, Func<Work, IEnumerable<bool>> steps)

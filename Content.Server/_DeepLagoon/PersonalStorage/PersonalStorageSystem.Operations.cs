@@ -33,6 +33,7 @@ public sealed partial class PersonalStorageSystem
     private IEnumerable<bool> Deposit(Work work, EntityUid root)
     {
         work.IsDeposit = true;
+        RequireTransporterAccess(work.Context);
         if (root == work.Context.Console || !_interaction.InRangeUnobstructed(work.Context.Actor, root) || !_reserved.Add(root))
             throw new InvalidOperationException("storage_invalid_item");
         work.Reservations.Add(root);
@@ -43,6 +44,7 @@ public sealed partial class PersonalStorageSystem
         if (InAnotherActorsInventory(root, work.Context.Actor)) throw new InvalidOperationException("storage_graph_changed");
         var capture = new PersonalStorageCapture(EntityManager, _dependencies);
         foreach (var step in capture.Discover(root, work.Graph)) yield return step;
+        RequireTransporterAccess(work.Context);
         var contained = _containers.TryGetContainingContainer(root, out var currentContainer);
         if (!StillValid(work.Context) || !_interaction.InRangeUnobstructed(work.Context.Actor, root) ||
             Transform(root).ParentUid != work.Original.EntityId ||
@@ -93,6 +95,9 @@ public sealed partial class PersonalStorageSystem
                 throw new InvalidOperationException("storage_graph_changed");
             yield return true;
         }
+        // Check before the first commit only: a lost acknowledgement must still retry the
+        // same durable request, even if the transporter subsequently leaves the terminal.
+        RequireTransporterAccess(work.Context);
         while (!work.Committed)
         {
             if (work.CancelRequested || !Available || _recovery.RunIdentity != work.Context.Run) throw new InvalidOperationException("storage_run_closed");

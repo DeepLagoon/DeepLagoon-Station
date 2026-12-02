@@ -46,7 +46,7 @@
   id: DLPersonalStorageTransporter
   parent: BaseItem
   name: personal storage transporter
-  description: Use on a nearby unanchored object to place its complete contents in your private storage. Occupied mechs and living creatures cannot be stored.
+  description: Use on a nearby unanchored object to place its complete contents in your private storage. Occupied mechs and living creatures cannot be stored. Only works within 10 meters of a personal storage access box.
   components:
   - type: Sprite
     sprite: /Textures/Objects/Devices/hand_teleporter.rsi
