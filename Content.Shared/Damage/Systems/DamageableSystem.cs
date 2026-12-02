@@ -19,11 +19,13 @@ using Robust.Shared.Random;
 using Robust.Shared.Utility;
 using System.Linq;
 using static Content.Shared.Damage.DamageableSystem;
+using Robust.Shared.Timing;
 
 namespace Content.Shared.Damage
 {
     public sealed partial class DamageableSystem : EntitySystem
     {
+        [Dependency] private IGameTiming _timing = default!;
         [Dependency] private IPrototypeManager _prototypeManager = default!;
         [Dependency] private SharedAppearanceSystem _appearance = default!;
         [Dependency] private INetManager _netMan = default!;
@@ -153,12 +155,20 @@ namespace Content.Shared.Damage
         ///     This updates cached damage information, flags the component as dirty, and raises a damage changed event.
         ///     The damage changed event is used by other systems, such as damage thresholds.
         /// </remarks>
-        public void DamageChanged(EntityUid uid, DamageableComponent component, DamageSpecifier? damageDelta = null,
-            bool interruptsDoAfters = true, EntityUid? origin = null, bool? canSever = null, float armorPenetration = 0f,
-            DamageOriginFlag? originFlag = null) // Shitmed Change
+        public void DamageChanged(
+            EntityUid uid,
+            DamageableComponent component,
+            DamageSpecifier? damageDelta = null,
+            bool interruptsDoAfters = true,
+            EntityUid? origin = null,
+            bool? canSever = null,
+            float armorPenetration = 0f,
+            DamageOriginFlag? originFlag = null,
+            DamageSpecifier? uncappedDamage = null)
         {
             component.Damage.GetDamagePerGroup(_prototypeManager, component.DamagePerGroup);
             component.TotalDamage = component.Damage.GetTotal();
+            component.LastModifiedTime = _timing.CurTime;
             Dirty(uid, component);
 
             if (_appearanceQuery.TryGetComponent(uid, out var appearance) && damageDelta != null)
@@ -166,7 +176,16 @@ namespace Content.Shared.Damage
                 var data = new DamageVisualizerGroupData(component.DamagePerGroup.Keys.ToList());
                 _appearance.SetData(uid, DamageVisualizerKeys.DamageUpdateGroups, data, appearance);
             }
-            RaiseLocalEvent(uid, new DamageChangedEvent(component, damageDelta, interruptsDoAfters, origin, canSever ?? true, originFlag)); // Shitmed Change
+            RaiseLocalEvent(uid, new DamageChangedEvent(
+    component,
+    damageDelta,
+    interruptsDoAfters,
+    origin,
+    canSever ?? true,
+    originFlag)
+            {
+                UncappedDamage = uncappedDamage
+            });
         }
 
         // Mono: damage origin flags for if we can't or don't want to discern by UID
@@ -275,7 +294,17 @@ namespace Content.Shared.Damage
             }
 
             if (delta.DamageDict.Count > 0)
-                DamageChanged(uid.Value, damageable, delta, interruptsDoAfters, origin, canSever, originFlag: originFlag); // Shitmed Change
+            {
+                DamageChanged(
+                    uid.Value,
+                    damageable,
+                    delta,
+                    interruptsDoAfters,
+                    origin,
+                    canSever,
+                    originFlag: originFlag,
+                    uncappedDamage: damage);
+            }
 
             return delta;
         }
@@ -544,6 +573,10 @@ namespace Content.Shared.Damage
 
     public sealed class DamageChangedEvent : EntityEventArgs
     {
+        public DamageSpecifier? UncappedDamage { get; init; }
+
+        public bool IgnoreBlockers { get; init; }
+
         /// <summary>
         ///     This is the component whose damage was changed.
         /// </summary>

@@ -1103,7 +1103,7 @@ public partial class SharedBodySystem
         return false;
     }
 
-    private bool TryGetPartSlotContainerName(BodyPartType partType, out HashSet<string> containerNames)
+    public bool TryGetPartSlotContainerName(BodyPartType partType, out HashSet<string> containerNames)
     {
         containerNames = partType switch
         {
