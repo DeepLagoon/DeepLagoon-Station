@@ -362,6 +362,9 @@ trait-description-Photophobia =
     As a result, you may be blinded for a greater duration than others when exposed to sudden flashes of light.
     Your eyes are also more likely to be injured by flashes.
 
+trait-name-DamagedShockAbsorbers = Damaged Shock Absorbers
+trait-description-DamagedShockAbsorbers = Your leg suspension system is worn out and cannot handle your increased body mass. Every step produces a loud mechanical clank.
+
 examine-bionic-arm-message = {CAPITALIZE(POSS-ADJ($entity))} arms emit an ever present faint chirp of servomotors.
 examine-cybereyes-message = {CAPITALIZE(POSS-ADJ($entity))} eyes shine with a faint inner light.
 examine-thermal-vision-message = {CAPITALIZE(POSS-ADJ($entity))} eyes periodically pulse with a menacing red glare.

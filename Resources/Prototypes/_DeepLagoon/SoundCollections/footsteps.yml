@@ -1,0 +1,8 @@
+- type: soundCollection
+  id: HeavyMechanicalFootsteps
+  files:
+  - /Audio/_DeepLagoon/Effects/Footsteps/mechanical_step1.ogg
+  - /Audio/_DeepLagoon/Effects/Footsteps/mechanical_step2.ogg
+  - /Audio/_DeepLagoon/Effects/Footsteps/mechanical_step3.ogg
+  - /Audio/_DeepLagoon/Effects/Footsteps/mechanical_step4.ogg
+  - /Audio/_DeepLagoon/Effects/Footsteps/mechanical_step5.ogg
