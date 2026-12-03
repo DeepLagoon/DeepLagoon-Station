@@ -1,0 +1,1212 @@
+# Sprites imported from ArcaneSS14/arcane, commit d8060a32d909897557923e49a92b94979f4ef691.
+# See each RSI meta.json for original authors and license.
+
+- type: entity
+  id: DLArcaneBorgGenericDullahan
+  parent: BorgChassisGeneric
+  name: "Dullahan generic cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_generic_dullahan
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Generic/dullahan.rsi
+    layers:
+    - state: robot
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: robot_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: robot_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgEngineeringDullahaneng
+  parent: BorgChassisEngineer
+  name: "Dullahan engineering cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_engineering_dullahaneng
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Engineering/dullahaneng.rsi
+    layers:
+    - state: engineer
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: engineer_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: engineer_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgEngineeringFmekaengi
+  parent: BorgChassisEngineer
+  name: "Meka (F) engineering cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_engineering_fmekaengi
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Engineering/fmekaengi.rsi
+    layers:
+    - state: engineer
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: engineer_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: engineer_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgEngineeringK4tengi
+  parent: BorgChassisEngineer
+  name: "K4T engineering cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_engineering_k4tengi
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Engineering/k4tengi.rsi
+    layers:
+    - state: engineer
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: engineer_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: engineer_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgEngineeringK4tengiAlt1
+  parent: BorgChassisEngineer
+  name: "K4T Alt 1 engineering cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_engineering_k4tengi_alt1
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Engineering/k4tengi_alt1.rsi
+    layers:
+    - state: engineer
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: engineer_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: engineer_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgEngineeringMekaengi
+  parent: BorgChassisEngineer
+  name: "Meka engineering cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_engineering_mekaengi
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Engineering/mekaengi.rsi
+    layers:
+    - state: engineer
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: engineer_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: engineer_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgEngineeringMmekaengi
+  parent: BorgChassisEngineer
+  name: "Meka (M) engineering cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_engineering_mmekaengi
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Engineering/mmekaengi.rsi
+    layers:
+    - state: engineer
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: engineer_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: engineer_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgJanitorDullahanjani
+  parent: BorgChassisJanitor
+  name: "Dullahan janitor cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_janitor_dullahanjani
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Janitor/dullahanjani.rsi
+    layers:
+    - state: janitor
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: janitor_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: janitor_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgJanitorFmekajani
+  parent: BorgChassisJanitor
+  name: "Meka (F) janitor cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_janitor_fmekajani
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Janitor/fmekajani.rsi
+    layers:
+    - state: janitor
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: janitor_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: janitor_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgJanitorK4tjani
+  parent: BorgChassisJanitor
+  name: "K4T janitor cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_janitor_k4tjani
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Janitor/k4tjani.rsi
+    layers:
+    - state: janitor
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: janitor_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: janitor_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgJanitorK4tjaniAlt1
+  parent: BorgChassisJanitor
+  name: "K4T Alt 1 janitor cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_janitor_k4tjani_alt1
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Janitor/k4tjani_alt1.rsi
+    layers:
+    - state: janitor
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: janitor_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: janitor_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgJanitorMekajani
+  parent: BorgChassisJanitor
+  name: "Meka janitor cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_janitor_mekajani
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Janitor/mekajani.rsi
+    layers:
+    - state: janitor
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: janitor_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: janitor_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgJanitorMmekajani
+  parent: BorgChassisJanitor
+  name: "Meka (M) janitor cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_janitor_mmekajani
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Janitor/mmekajani.rsi
+    layers:
+    - state: janitor
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: janitor_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: janitor_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgMedicalDullahanmed
+  parent: BorgChassisMedical
+  name: "Dullahan medical cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_medical_dullahanmed
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Medical/dullahanmed.rsi
+    layers:
+    - state: medical
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: medical_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: medical_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgMedicalFmekamed
+  parent: BorgChassisMedical
+  name: "Meka (F) medical cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_medical_fmekamed
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Medical/fmekamed.rsi
+    layers:
+    - state: medical
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: medical_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: medical_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgMedicalK4tmed
+  parent: BorgChassisMedical
+  name: "K4T medical cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_medical_k4tmed
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Medical/k4tmed.rsi
+    layers:
+    - state: medical
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: medical_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: medical_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgMedicalK4tmedAlt1
+  parent: BorgChassisMedical
+  name: "K4T Alt 1 medical cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_medical_k4tmed_alt1
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Medical/k4tmed_alt1.rsi
+    layers:
+    - state: medical
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: medical_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: medical_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgMedicalMekamed
+  parent: BorgChassisMedical
+  name: "Meka medical cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_medical_mekamed
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Medical/mekamed.rsi
+    layers:
+    - state: medical
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: medical_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: medical_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgMedicalMmekamed
+  parent: BorgChassisMedical
+  name: "Meka (M) medical cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_medical_mmekamed
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Medical/mmekamed.rsi
+    layers:
+    - state: medical
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: medical_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: medical_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgMiningDullahanmine
+  parent: BorgChassisMining
+  name: "Dullahan mining cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_mining_dullahanmine
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Mining/dullahanmine.rsi
+    layers:
+    - state: miner
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: miner_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: miner_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgMiningFmekamine
+  parent: BorgChassisMining
+  name: "Meka (F) mining cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_mining_fmekamine
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Mining/fmekamine.rsi
+    layers:
+    - state: miner
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: miner_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: miner_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgMiningK4tmine
+  parent: BorgChassisMining
+  name: "K4T mining cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_mining_k4tmine
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Mining/k4tmine.rsi
+    layers:
+    - state: miner
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: miner_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: miner_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgMiningK4tmineAlt1
+  parent: BorgChassisMining
+  name: "K4T Alt 1 mining cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_mining_k4tmine_alt1
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Mining/k4tmine_alt1.rsi
+    layers:
+    - state: miner
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: miner_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: miner_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgMiningMekamine
+  parent: BorgChassisMining
+  name: "Meka mining cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_mining_mekamine
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Mining/mekamine.rsi
+    layers:
+    - state: miner
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: miner_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: miner_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgMiningMmekamine
+  parent: BorgChassisMining
+  name: "Meka (M) mining cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_mining_mmekamine
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Mining/mmekamine.rsi
+    layers:
+    - state: miner
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: miner_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: miner_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgServiceDullahanserv
+  parent: BorgChassisService
+  name: "Dullahan service cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_service_dullahanserv
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Service/dullahanserv.rsi
+    layers:
+    - state: service
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: service_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: service_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgServiceFmekaserv
+  parent: BorgChassisService
+  name: "Meka (F) service cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_service_fmekaserv
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Service/fmekaserv.rsi
+    layers:
+    - state: service
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: service_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: service_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgServiceK4tserve
+  parent: BorgChassisService
+  name: "K4T service cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_service_k4tserve
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Service/k4tserve.rsi
+    layers:
+    - state: service
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: service_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: service_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgServiceK4tserveAlt1
+  parent: BorgChassisService
+  name: "K4T Alt 1 service cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_service_k4tserve_alt1
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Service/k4tserve_alt1.rsi
+    layers:
+    - state: service
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: service_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: service_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgServiceK4tserveAlt2
+  parent: BorgChassisService
+  name: "K4T Alt 2 service cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_service_k4tserve_alt2
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Service/k4tserve_alt2.rsi
+    layers:
+    - state: service
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: service_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: service_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgServiceMekaserve
+  parent: BorgChassisService
+  name: "Meka service cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_service_mekaserve
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Service/mekaserve.rsi
+    layers:
+    - state: service
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: service_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: service_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgServiceMekaserveAlt
+  parent: BorgChassisService
+  name: "Meka Alt 1 service cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_service_mekaserve_alt
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Service/mekaserve_alt.rsi
+    layers:
+    - state: service
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: service_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: service_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgServiceMmekaserv
+  parent: BorgChassisService
+  name: "Meka (M) service cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_service_mmekaserv
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Service/mmekaserv.rsi
+    layers:
+    - state: service
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: service_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: service_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgCargoDullahancargo
+  parent: BorgChassisMining
+  name: "Dullahan cargo cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_cargo_dullahancargo
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Cargo/dullahancargo.rsi
+    layers:
+    - state: cargo
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: cargo_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: cargo_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgClownDullahanclown
+  parent: BorgChassisService
+  name: "Dullahan clown cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_clown_dullahanclown
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Clown/dullahanclown.rsi
+    layers:
+    - state: clown
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: clown_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: clown_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgScienceDullahansci
+  parent: BorgChassisGeneric
+  name: "Dullahan science cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_science_dullahansci
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Science/dullahansci.rsi
+    layers:
+    - state: science
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: science_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: science_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgSecurityFmekasec
+  parent: TSFBorgChassisAssault
+  name: "Meka (F) security cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_security_fmekasec
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Security/fmekasec.rsi
+    layers:
+    - state: security
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: security_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: security_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgSecurityK4tsec
+  parent: TSFBorgChassisAssault
+  name: "K4T security cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_security_k4tsec
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Security/k4tsec.rsi
+    layers:
+    - state: security
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: security_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: security_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgSecurityMekasec
+  parent: TSFBorgChassisAssault
+  name: "Meka security cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_security_mekasec
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Security/mekasec.rsi
+    layers:
+    - state: security
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: security_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: security_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgSecurityMmekasec
+  parent: TSFBorgChassisAssault
+  name: "Meka (M) security cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_security_mmekasec
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Security/mmekasec.rsi
+    layers:
+    - state: security
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: security_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: security_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgPeacekeeperDullahanpeace
+  parent: TSFBorgChassisAssault
+  name: "Dullahan peacekeeper cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_peacekeeper_dullahanpeace
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Peacekeeper/dullahanpeace.rsi
+    layers:
+    - state: peacekeeper
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: peacekeeper_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: peacekeeper_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgPeacekeeperFmekapeace
+  parent: TSFBorgChassisAssault
+  name: "Meka (F) peacekeeper cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_peacekeeper_fmekapeace
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Peacekeeper/fmekapeace.rsi
+    layers:
+    - state: peacekeeper
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: peacekeeper_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: peacekeeper_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgPeacekeeperK4tpeace
+  parent: TSFBorgChassisAssault
+  name: "K4T peacekeeper cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_peacekeeper_k4tpeace
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Peacekeeper/k4tpeace.rsi
+    layers:
+    - state: peacekeeper
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: peacekeeper_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: peacekeeper_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgPeacekeeperMekapeace
+  parent: TSFBorgChassisAssault
+  name: "Meka peacekeeper cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_peacekeeper_mekapeace
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Peacekeeper/mekapeace.rsi
+    layers:
+    - state: peacekeeper
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: peacekeeper_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: peacekeeper_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgPeacekeeperMmekapeace
+  parent: TSFBorgChassisAssault
+  name: "Meka (M) peacekeeper cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_peacekeeper_mmekapeace
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Peacekeeper/mmekapeace.rsi
+    layers:
+    - state: peacekeeper
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: peacekeeper_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: peacekeeper_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgSyndicateDullahansyndi
+  parent: PDVBorgChassisAssault
+  name: "Dullahan syndicate cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_syndicate_dullahansyndi
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Syndicate/dullahansyndi.rsi
+    layers:
+    - state: syndicate
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: syndicate_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: syndicate_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgSyndicateFmekasyndi
+  parent: PDVBorgChassisAssault
+  name: "Meka (F) syndicate cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_syndicate_fmekasyndi
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Syndicate/fmekasyndi.rsi
+    layers:
+    - state: syndicate
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: syndicate_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: syndicate_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgSyndicateK4tsyndi
+  parent: PDVBorgChassisAssault
+  name: "K4T syndicate cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_syndicate_k4tsyndi
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Syndicate/k4tsyndi.rsi
+    layers:
+    - state: syndicate
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: syndicate_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: syndicate_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgSyndicateMekasyndi
+  parent: PDVBorgChassisAssault
+  name: "Meka syndicate cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_syndicate_mekasyndi
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Syndicate/mekasyndi.rsi
+    layers:
+    - state: syndicate
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: syndicate_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: syndicate_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgSyndicateMmekasyndi
+  parent: PDVBorgChassisAssault
+  name: "Meka (M) syndicate cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_syndicate_mmekasyndi
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Syndicate/mmekasyndi.rsi
+    layers:
+    - state: syndicate
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: syndicate_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: syndicate_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgNinjaDullahanninja
+  parent: PDVBorgChassisAssault
+  name: "Dullahan ninja cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_ninja_dullahanninja
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Ninja/dullahanninja.rsi
+    layers:
+    - state: ninja
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: ninja_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: ninja_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgNinjaFmekaninja
+  parent: PDVBorgChassisAssault
+  name: "Meka (F) ninja cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_ninja_fmekaninja
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Ninja/fmekaninja.rsi
+    layers:
+    - state: ninja
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: ninja_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: ninja_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgNinjaK4tninja
+  parent: PDVBorgChassisAssault
+  name: "K4T ninja cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_ninja_k4tninja
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Ninja/k4tninja.rsi
+    layers:
+    - state: ninja
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: ninja_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: ninja_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgNinjaMekaninja
+  parent: PDVBorgChassisAssault
+  name: "Meka ninja cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_ninja_mekaninja
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Ninja/mekaninja.rsi
+    layers:
+    - state: ninja
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: ninja_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: ninja_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false
+
+- type: entity
+  id: DLArcaneBorgNinjaMmekaninja
+  parent: PDVBorgChassisAssault
+  name: "Meka (M) ninja cyborg"
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: BorgSwitchableSubtype
+    borgSubtype: dl_arcane_ninja_mmekaninja
+  - type: Sprite
+    sprite: _DeepLagoon/Arcane/Mobs/Silicon/Ninja/mmekaninja.rsi
+    layers:
+    - state: ninja
+      map: ["enum.BorgVisualLayers.Body", "movement"]
+    - state: ninja_e_r
+      map: ["enum.BorgVisualLayers.Light"]
+      shader: unshaded
+      visible: false
+    - state: ninja_l
+      shader: unshaded
+      map: ["light", "enum.BorgVisualLayers.LightStatus"]
+      visible: false

@@ -5,6 +5,7 @@ using Content.Shared.Movement.Components;
 using Content.Shared.Silicons.Borgs.Components;
 using Robust.Shared.Player;
 using Robust.Shared.Prototypes;
+using Content.Shared._Arcane.SiliconStanding;
 
 namespace Content.Shared.Silicons.Borgs;
 
@@ -16,6 +17,7 @@ public abstract partial class SharedBorgSwitchableTypeSystem : EntitySystem
 {
     // TODO: Allow borgs to be reset to default configuration.
 
+    [Dependency] private SharedSiliconStandingSystem _siliconStanding = default!;
     [Dependency] private SharedActionsSystem _actionsSystem = default!;
     [Dependency] private SharedUserInterfaceSystem _userInterface = default!;
     [Dependency] protected IPrototypeManager Prototypes = default!;
@@ -56,6 +58,40 @@ public abstract partial class SharedBorgSwitchableTypeSystem : EntitySystem
         }
     }
 
+    private void UpdateSiliconRestingAction(
+    EntityUid uid,
+    BorgSubtypePrototype subtypePrototype,
+    BorgTypePrototype typePrototype)
+    {
+        if (_siliconStanding.IsResting(uid))
+            _siliconStanding.SetResting(uid, false);
+
+        if (string.IsNullOrEmpty(subtypePrototype.RestBodyState))
+        {
+            RemComp<SiliconStandingComponent>(uid);
+            RemComp<SiliconRestingVisualsComponent>(uid);
+            return;
+        }
+
+        var standing = EnsureComp<SiliconStandingComponent>(uid);
+        var visuals = EnsureComp<SiliconRestingVisualsComponent>(uid);
+
+        visuals.RestBodyState = subtypePrototype.RestBodyState;
+
+        visuals.NormalBodyState =
+            subtypePrototype.BodyState
+            ?? typePrototype.SpriteBodyState;
+
+        Dirty(uid, visuals);
+
+        _actionsSystem.AddAction(
+            uid,
+            ref standing.ToggleRestingAction,
+            SiliconStandingComponent.ToggleRestingActionId);
+
+        Dirty(uid, standing);
+    }
+
     private void OnShutdown(Entity<BorgSwitchableTypeComponent> ent, ref ComponentShutdown args)
     {
         _actionsSystem.RemoveAction(ent, ent.Comp.SelectTypeAction);
@@ -77,6 +113,10 @@ public abstract partial class SharedBorgSwitchableTypeSystem : EntitySystem
             return;
 
         if (!Prototypes.HasIndex(args.Prototype) || !Prototypes.HasIndex(args.Subtype))
+            return;
+
+        // A client must not select a skin belonging to another borg type.
+        if (Prototypes.Index(args.Subtype).ParentBorgType != args.Prototype)
             return;
         //Mono: Selectable borg whitelist - Validation
         if (ent.Comp.TypeWhitelist.Count == 0)
@@ -109,6 +149,14 @@ public abstract partial class SharedBorgSwitchableTypeSystem : EntitySystem
         Dirty(ent);
         if (subtype != null)
             Dirty(ent.Owner, subtype);
+        if (Prototypes.TryIndex(borgSubtype, out var restSubtype) &&
+    Prototypes.TryIndex(borgType, out var restType))
+        {
+            UpdateSiliconRestingAction(
+                ent.Owner,
+                restSubtype,
+                restType);
+        }
 
         UpdateEntityAppearance(ent);
     }

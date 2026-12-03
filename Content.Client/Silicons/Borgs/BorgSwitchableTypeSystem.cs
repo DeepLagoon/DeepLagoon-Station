@@ -5,6 +5,8 @@ using Robust.Client.GameObjects;
 using Robust.Client.ResourceManagement;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.TypeSerializers.Implementations;
+using Content.Client._Arcane.SiliconStanding;
+using Content.Shared._Arcane.SiliconStanding;
 
 namespace Content.Client.Silicons.Borgs;
 
@@ -15,6 +17,7 @@ namespace Content.Client.Silicons.Borgs;
 /// <seealso cref="BorgSwitchableTypeComponent"/>
 public sealed partial class BorgSwitchableTypeSystem : SharedBorgSwitchableTypeSystem
 {
+    [Dependency] private SiliconRestingVisualizerSystem _restingVisualizer = default!;
     [Dependency] private BorgSystem _borgSystem = default!;
     [Dependency] private AppearanceSystem _appearance = default!;
     [Dependency] private IPrototypeManager _prototypeManager = default!;
@@ -44,26 +47,31 @@ public sealed partial class BorgSwitchableTypeSystem : SharedBorgSwitchableTypeS
         BorgTypePrototype prototype,
         BorgSubtypePrototype subtypePrototype)
     {
+        var bodyState = subtypePrototype.BodyState ?? prototype.SpriteBodyState;
+        var hasMindState = subtypePrototype.HasMindState ?? prototype.SpriteHasMindState;
+        var noMindState = subtypePrototype.NoMindState ?? prototype.SpriteNoMindState;
+        var toggleLightState = subtypePrototype.ToggleLightState ?? prototype.SpriteToggleLightState;
+
         if (TryComp(entity, out SpriteComponent? sprite))
         {
             var rsiPath = SpriteSpecifierSerializer.TextureRoot / subtypePrototype.SpritePath;
             if (_resourceCache.TryGetResource<RSIResource>(rsiPath, out var resource))
             {
-                _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.Body, resource.RSI, prototype.SpriteBodyState);
-                _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.Light, resource.RSI, prototype.SpriteBodyState);
-                _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.LightStatus, resource.RSI, prototype.SpriteToggleLightState);
+                _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.Body, resource.RSI, bodyState);
+                _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.Light, resource.RSI, subtypePrototype.NoMindState ?? bodyState);
+                _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.LightStatus, resource.RSI, toggleLightState);
             }
-            _sprite.LayerSetRsiState((entity, sprite), BorgVisualLayers.Body, prototype.SpriteBodyState);
-            _sprite.LayerSetRsiState((entity, sprite), BorgVisualLayers.LightStatus, prototype.SpriteBodyState);
-            _sprite.LayerSetRsiState((entity, sprite), BorgVisualLayers.LightStatus, prototype.SpriteToggleLightState);
+            _sprite.LayerSetRsiState((entity, sprite), BorgVisualLayers.Body, bodyState);
+            _sprite.LayerSetRsiState((entity, sprite), BorgVisualLayers.LightStatus, bodyState);
+            _sprite.LayerSetRsiState((entity, sprite), BorgVisualLayers.LightStatus, toggleLightState);
         }
 
         if (TryComp(entity, out BorgChassisComponent? chassis))
         {
             _borgSystem.SetMindStates(
                 (entity.Owner, chassis),
-                prototype.SpriteHasMindState,
-                prototype.SpriteNoMindState);
+                hasMindState,
+                noMindState);
 
             if (TryComp(entity, out AppearanceComponent? appearance))
             {
@@ -72,13 +80,13 @@ public sealed partial class BorgSwitchableTypeSystem : SharedBorgSwitchableTypeS
             }
         }
 
-        if (prototype.SpriteBodyMovementState is { } movementState)
+        if (!subtypePrototype.DisableMovementVisuals && prototype.SpriteBodyMovementState is { } movementState)
         {
             var spriteMovement = EnsureComp<SpriteMovementComponent>(entity);
             spriteMovement.NoMovementLayers.Clear();
             spriteMovement.NoMovementLayers["movement"] = new PrototypeLayerData
             {
-                State = prototype.SpriteBodyState,
+                State = bodyState,
             };
             spriteMovement.MovementLayers.Clear();
             spriteMovement.MovementLayers["movement"] = new PrototypeLayerData
@@ -92,5 +100,11 @@ public sealed partial class BorgSwitchableTypeSystem : SharedBorgSwitchableTypeS
         }
 
         base.UpdateEntityAppearance(entity, prototype, subtypePrototype);
+        if (HasComp<SiliconRestingComponent>(entity.Owner))
+        {
+            _restingVisualizer.Refresh(
+                entity.Owner,
+                overrideResting: true);
+        }
     }
 }
