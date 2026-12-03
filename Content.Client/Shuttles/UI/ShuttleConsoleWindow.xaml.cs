@@ -178,6 +178,11 @@ public sealed partial class ShuttleConsoleWindow : FancyWindow,
             CombatPanel.UpdateStatus(fireState);
             CombatRadar.UpdateControllables(owner, fireState.FireControllables);
         }
+        else
+        {
+            CombatPanel.ClearWeapons();
+            CombatRadar.UpdateControllables(owner, Array.Empty<Content.Shared._Mono.FireControl.FireControllableEntry>());
+        }
         MapContainer.UpdateState(cState.MapState);
         DockContainer.UpdateState(coordinates?.EntityId, cState.DockState);
     }

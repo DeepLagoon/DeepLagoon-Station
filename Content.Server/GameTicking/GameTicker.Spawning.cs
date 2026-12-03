@@ -62,6 +62,14 @@ namespace Content.Server.GameTicking
             return spawnableStations;
         }
 
+        public void RespawnToCharacterLobby(ICommonSession player)
+        {
+            _mind.WipeMind(player);
+            _respawn.Respawn(player);
+
+            PlayerJoinLobby(player, forceLobby: true);
+        }
+
         private bool CheckCryoCharacterSpawn(
     ICommonSession player,
     HumanoidCharacterProfile character)
@@ -71,13 +79,11 @@ namespace Content.Server.GameTicking
 
             var cryo = EntityManager.System<CryoSleepSystem>();
 
-            if (!cryo.IsCharacterInCryo(
-                player.UserId, slot, character.Name))
+            var block = cryo.GetCharacterSpawnBlock(player.UserId, slot);
+            if (block == null)
                 return true;
 
-            _chatManager.DispatchServerMessage(
-                player,
-                Loc.GetString("cryo-character-already-stored"));
+            _chatManager.DispatchServerMessage(player, Loc.GetString(block));
 
             return false;
         }
@@ -288,6 +294,7 @@ namespace Content.Server.GameTicking
             EntityManager.System<CryoSleepSystem>()
              .RegisterCharacterSlot(
                    mob,
+                   player.UserId,
                      _prefsManager.GetPreferences(
                         player.UserId).SelectedCharacterIndex);
 

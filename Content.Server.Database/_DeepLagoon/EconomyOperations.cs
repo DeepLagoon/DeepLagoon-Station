@@ -100,7 +100,19 @@ public static partial class EconomyOperations
         var profile = await Profile(db, request.User, request.Profile, cancel);
         var (row, state) = await Load<EconomyFinance>(db, FinanceId, Guid.Empty, cancel);
         var income = request.QuotaPayout >= 0 ? request.QuotaPayout : request.Payout - request.Principal;
-        var accepted = state.TrySpend(request.User, request.Costs, request.AllowProtected ? income : long.MaxValue, now, policy);
+        EconomySaleFunding? funding = null;
+        bool accepted;
+        if (request.FlexibleSale)
+        {
+            if (request.Payout != 0) throw new InvalidOperationException("flexible_sale_requires_cash");
+            funding = state.QuoteSale(request.AllowProtected ? request.User : Guid.Empty, request.Costs, income, now, policy);
+            if (request.MinimumFunding is { } minimum && funding.PaidCost < minimum)
+                return new(request.Operation, false, false, profile.BankBalance, "sale_quote_changed");
+            if (request.MinimumFunding is { } quoted) funding = funding.Limit(quoted);
+            accepted = funding.PaidCost >= 1 || request.Costs.Values.Sum() == 0;
+            if (accepted) state.CommitSale(request.User, funding, now);
+        }
+        else accepted = state.TrySpend(request.AllowProtected ? request.User : Guid.Empty, request.Costs, income, now, policy);
         // Durable parking claims wait for future funding; unsuccessful polls create no terminal receipt.
         if (!accepted && request.WaitForFunding) return new(request.Operation, false, false, profile.BankBalance, "procurement_exhausted");
         if (accepted)
@@ -109,9 +121,15 @@ public static partial class EconomyOperations
             if (request.Payout > 0) BankFinancialOperation.Record(db, request.User, profile, request.Payout, "procurement_sale");
             if (request.Recovery != null) await CrashRecoveryOperations.RemoveInTransaction(db, request.Recovery, cancel);
         }
-        var result = new EconomyPayment(request.Operation, true, accepted, profile.BankBalance, accepted ? "paid" : "procurement_exhausted");
+        var result = new EconomyPayment(request.Operation, true, accepted, profile.BankBalance, accepted ? "paid" : "procurement_exhausted")
+        { PaidCost = accepted ? funding?.PaidCost ?? request.Costs.Values.Sum() : 0,
+            FullCost = accepted ? funding?.FullCost ?? request.Costs.Values.Sum() : 0,
+            DiscountCost = accepted ? funding?.DiscountCost ?? 0 : 0 };
         row.Data = JsonSerializer.Serialize(state);
         db.LagoonEconomyRecords.Add(new() { Id = key, UserId = request.User, Data = JsonSerializer.Serialize(new PaymentReceipt(fingerprint, result)) });
+        db.LagoonEconomyRecords.Add(new() { Id = $"economy:npc-audit:{request.Operation:N}", UserId = request.User,
+            Data = JsonSerializer.Serialize(new { At = now, request.Round, request.User, request.Profile, request.Costs,
+                request.QuotaPayout, request.Principal, Result = result }) });
         await db.SaveChangesAsync(cancel);
         await tx.CommitAsync(cancel);
         return result;

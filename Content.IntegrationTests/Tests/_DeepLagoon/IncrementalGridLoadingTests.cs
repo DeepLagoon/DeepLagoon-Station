@@ -160,6 +160,63 @@ public sealed class IncrementalGridLoadingTests
     }
 
     [Test]
+    public async Task QueuedRetirementDeletesAMergedGridBeforeTransformInitialization()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false, Destructive = true });
+        var em = pair.Server.EntMan;
+        var maps = em.System<SharedMapSystem>();
+        MapLoaderSystem.IncrementalGridLoad job = default!;
+        EntityUid source = default, staging = default, grid = default;
+        EntityUid[] allocated = [];
+        await pair.Server.WaitAssertion(() =>
+        {
+            source = CreateFixture(em, pair.Server.ResolveDependency<ITileDefinitionManager>());
+            staging = maps.CreateMap(out var id, runMapInit: false);
+            job = em.System<MapLoaderSystem>().BeginIncrementalGridLoad(id, FixturePath);
+        });
+        var reached = false;
+        for (var tick = 0; tick < 1000 && !reached; tick++)
+        {
+            await pair.Server.WaitAssertion(() =>
+            {
+                for (var i = 0; i < 8; i++)
+                {
+                    Assert.That(job.MoveNext(), Is.True);
+                    if (job.Phase == GridLoadPhase.Hierarchy) { reached = true; break; }
+                }
+            });
+            if (!reached) await pair.Server.WaitRunTicks(1);
+        }
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(reached, Is.True);
+            allocated = job.Entities.ToArray();
+            grid = allocated.Single(uid => em.HasComponent<Robust.Shared.Map.Components.MapGridComponent>(uid));
+            var transform = em.GetComponent<TransformComponent>(grid);
+            Assert.That(transform.Initialized, Is.False);
+            Assert.That(transform.ParentUid, Is.EqualTo(staging));
+            Assert.That(em.GetComponent<TransformComponent>(staging).ChildCount, Is.GreaterThan(0));
+            job.Dispose();
+            em.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(staging);
+        });
+        await pair.Server.WaitRunTicks(100);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(em.EntityExists(grid), Is.False);
+            Assert.That(em.EntityExists(staging), Is.False);
+            // The loader's caller owns allocated entities whose transforms have
+            // not joined the live child hierarchy yet. They can still carry a
+            // serialized parent UID after the queued grid has been retired.
+            var retirement = em.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>();
+            foreach (var uid in allocated) retirement.DeleteBranch(uid);
+            Assert.That(allocated.Any(em.EntityExists), Is.False);
+            Assert.That(em.EntityExists(source), Is.True);
+            em.DeleteEntity(source);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
     public async Task EndingRuleDuringLoadingRetiresStagingAndOrphanedEntities()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false, Destructive = true });

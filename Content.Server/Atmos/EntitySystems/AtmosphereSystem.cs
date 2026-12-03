@@ -98,6 +98,7 @@ public sealed partial class AtmosphereSystem : SharedAtmosphereSystem
 
     public override void Update(float frameTime)
     {
+        using var adaptiveTiming = EntityManager.System<Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem>().MeasureAtmosphere();
         base.Update(frameTime);
 
         UpdateProcessing(frameTime);
@@ -109,8 +110,10 @@ public sealed partial class AtmosphereSystem : SharedAtmosphereSystem
             return;
 
         var query = EntityQueryEnumerator<AtmosExposedComponent, TransformComponent>();
+        var adaptive = EntityManager.System<Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem>();
         while (query.MoveNext(out var uid, out _, out var transform))
         {
+            if (adaptive.IsDormant(uid)) continue;
             var air = GetContainingMixture((uid, transform));
 
             if (air == null)

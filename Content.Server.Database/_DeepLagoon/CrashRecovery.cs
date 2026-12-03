@@ -19,9 +19,12 @@ public sealed record RecoveryAsset(
 public sealed record RecoveryPurchase(Guid Identity, Guid User, int Profile, long Amount,
     Guid[] Products, string State = "paid", Guid BankTransaction = default);
 
-public sealed record RecoveryRun(Guid Identity, string State, DateTime Heartbeat, int Round = 0, bool HasPersonalStorage = false);
+public sealed record RecoveryRun(Guid Identity, string State, DateTime Heartbeat, int Round = 0, bool HasPersonalStorage = false,
+    bool HasPendingDeliveries = false, bool HasManualReview = false);
+public sealed record RecoveryDelivery(Guid User, int Profile, Guid[] Assets, bool Published = false);
 public sealed record RecoveryIncident(RecoveryRun Run, RecoveryAsset[] Assets, RecoveryPurchase[] Purchases);
-public sealed record RecoveryBoot(RecoveryIncident[] Incidents);
+public sealed record RecoveryProfileOwner(Guid User, int Profile);
+public sealed record RecoveryBoot(RecoveryIncident[] Incidents, RecoveryProfileOwner[]? Profiles = null);
 public sealed record RecoveryClaim(long Balance, RecoveryAsset[] Assets);
 public sealed record RecoveryPayment(string Scope, Guid Run, Guid[] Products, long Total, Guid User, int Profile, long[]? UnitPrices = null);
 public sealed record RecoveryRemoval(string Scope, Guid Run, Guid[] Items);
@@ -33,6 +36,11 @@ public sealed record RecoveryExternal(string Scope, Guid Run, RecoveryAsset[] As
 /// </summary>
 public static class CrashRecoveryOperations
 {
+    public static async Task<bool> CanReassignProfile(ServerDbContext db, Guid user, int sourceProfile, int destinationProfile,
+        CancellationToken cancel = default) => destinationProfile > 0 && sourceProfile != destinationProfile &&
+        await db.Profile.AnyAsync(profile => profile.Id == destinationProfile && profile.Preference.UserId == user, cancel) &&
+        !await db.Profile.AnyAsync(profile => profile.Id == sourceProfile && profile.Preference.UserId == user, cancel);
+    public const string DefaultItemSnapshot = "uid: 1\ncomponents: []\n";
     public static async Task ImportExternal(ServerDbContext db, RecoveryExternal delivery, Guid user, int profile, CancellationToken cancel)
     {
         if (delivery.Assets.Length is < 1 or > PersonalStorageOperations.MaximumEntities || delivery.Assets.Any(a => a.User != user || a.Profile != profile ||
@@ -41,6 +49,8 @@ public static class CrashRecoveryOperations
         var run = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == RunKey(delivery.Scope, delivery.Run), cancel);
         if (Read<RecoveryRun>(run).State != "open") throw new InvalidOperationException("recovery_closed");
         foreach (var asset in delivery.Assets) db.LagoonEconomyRecords.Add(Row(AssetKey(delivery.Scope, delivery.Run, asset.Identity), user, asset));
+        await RegisterPendingDelivery(db, delivery.Scope, delivery.Run, delivery.Assets[0].Identity, user, profile,
+            delivery.Assets.Select(asset => asset.Identity).ToArray(), cancel);
     }
     public static string Prefix(string scope)
     {
@@ -136,10 +146,38 @@ public static class CrashRecoveryOperations
             var previous = Read<RecoveryRun>(row);
             if (previous.Identity == run)
                 continue;
+            if (previous.State == "manual-review") continue;
             if (previous.State == "open" && now - previous.Heartbeat < TimeSpan.FromSeconds(30))
                 throw new InvalidOperationException("The previous recovery writer still holds its 30-second lease.");
-            if (previous.State is "closed" or "settled")
+            if (previous.State is "closed" or "settled" or "delivery-pending")
             {
+                if (previous.HasPendingDeliveries)
+                {
+                    var deliveries = await db.LagoonEconomyRecords.AsNoTracking()
+                        .Where(record => record.Id.StartsWith(DeliveryPrefix(scope, previous.Identity))).ToListAsync(cancel);
+                    var pendingDeliveries = deliveries.Select(Read<RecoveryDelivery>).Where(delivery => !delivery.Published).ToArray();
+                    var pendingKeys = pendingDeliveries
+                        .SelectMany(delivery => delivery.Assets).Distinct().Select(id => AssetKey(scope, previous.Identity, id)).ToArray();
+                    if (pendingKeys.Length > 0)
+                    {
+                        var pendingRows = await db.LagoonEconomyRecords.AsNoTracking().Where(record => pendingKeys.Contains(record.Id)).ToListAsync(cancel);
+                        var pendingAssets = Normalize(pendingRows.Select(Read<RecoveryAsset>).ToArray());
+                        if (pendingAssets.Any(asset => asset.Location == RecoveryLocation.Carried))
+                        {
+                            previous = previous with { State = "delivery-pending" };
+                            row.Data = JsonSerializer.Serialize(previous);
+                            incidents.Add(new(previous, pendingAssets, []));
+                            continue;
+                        }
+                    }
+                    if (pendingDeliveries.Any(delivery => delivery.Profile == 0) && previous.HasPersonalStorage)
+                    {
+                        previous = previous with { State = "delivery-pending" };
+                        row.Data = JsonSerializer.Serialize(previous);
+                        incidents.Add(new(previous, [], []));
+                        continue;
+                    }
+                }
                 if (now - previous.Heartbeat > TimeSpan.FromDays(7))
                 {
                     var expired = Prefix(scope) + previous.Identity.ToString("N") + ":";
@@ -166,10 +204,16 @@ public static class CrashRecoveryOperations
             // Issued tombstones still prevent refunds of already restored purchases.
             // Consumers select Carried assets for materialization independently.
             var assets = Normalize(rawAssets);
+            if (assets.Any(asset => asset.Location == RecoveryLocation.Carried && asset.Kind == "item" &&
+                asset.Prototype.Length == 0 && asset.Data.Length == 0))
+            {
+                previous = previous with { HasManualReview = true };
+                row.Data = JsonSerializer.Serialize(previous);
+            }
             var purchases = rawPurchases;
             if (!previous.HasPersonalStorage && !assets.Any(a => a.Location == RecoveryLocation.Carried) && !purchases.Any(p => Refundable(p, assets)))
             {
-                row.Data = JsonSerializer.Serialize(previous with { State = "settled" });
+                row.Data = JsonSerializer.Serialize(previous with { State = previous.HasManualReview ? "manual-review" : "settled" });
                 continue;
             }
             incidents.Add(new(previous, assets, purchases));
@@ -178,7 +222,11 @@ public static class CrashRecoveryOperations
             db.LagoonEconomyRecords.Add(Row(RunKey(scope, run), Guid.Empty, new RecoveryRun(run, "open", now)));
         await db.SaveChangesAsync(cancel);
         await tx.CommitAsync(cancel);
-        return new(incidents.ToArray());
+        var profileIds = incidents.SelectMany(incident => incident.Assets.Select(asset => asset.Profile)
+            .Concat(incident.Purchases.Select(purchase => purchase.Profile))).Where(id => id > 0).Distinct().ToArray();
+        var profiles = await db.Profile.AsNoTracking().Where(profile => profileIds.Contains(profile.Id))
+            .Select(profile => new RecoveryProfileOwner(profile.Preference.UserId, profile.Id)).ToArrayAsync(cancel);
+        return new(incidents.ToArray(), profiles);
     }
 
     public static bool Refundable(RecoveryPurchase purchase, RecoveryAsset[] assets)
@@ -261,23 +309,46 @@ public static class CrashRecoveryOperations
 
     /// <summary>Transfer entitlements before materialization. A second crash recovers from the new run.</summary>
     public static async Task<RecoveryClaim> Claim(ServerDbContext db, string scope, Guid incident, Guid destination,
-        Guid user, int profile, Guid[] assets, Guid[] refunds, CancellationToken cancel = default, int round = 0)
+        Guid user, int profile, Guid[] assets, Guid[] refunds, CancellationToken cancel = default, int round = 0, int destinationProfile = 0,
+        Guid[]? defaultItems = null)
     {
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
         foreach (var key in new[] { RunKey(scope, incident), RunKey(scope, destination) }.Distinct().OrderBy(k => k, StringComparer.Ordinal))
             await db.LagoonEconomyRecords.Where(r => r.Id == key)
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.UserId, r => r.UserId), cancel);
         await AccountCurrencyOperations.LockAccount(db, user, cancel);
-        var character = await db.Profile.SingleAsync(p => p.Id == profile && p.Preference.UserId == user, cancel);
+        var targetProfile = destinationProfile > 0 ? destinationProfile : profile;
+        var character = await db.Profile.SingleAsync(p => p.Id == targetProfile && p.Preference.UserId == user, cancel);
+        if (targetProfile != profile && await db.Profile.AnyAsync(p => p.Id == profile && p.Preference.UserId == user, cancel))
+            throw new InvalidOperationException("An existing character's recovery cannot be reassigned.");
         var runRow = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == RunKey(scope, incident), cancel);
         await db.Entry(runRow).ReloadAsync(cancel);
-        if (Read<RecoveryRun>(runRow).State != "crashed") throw new InvalidOperationException("Only crashed rounds can be recovered.");
+        if (Read<RecoveryRun>(runRow).State is not ("crashed" or "delivery-pending")) throw new InvalidOperationException("Only crashed rounds or unpublished deliveries can be recovered.");
         var targetRun = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == RunKey(scope, destination), cancel);
         await db.Entry(targetRun).ReloadAsync(cancel);
         if (Read<RecoveryRun>(targetRun).State != "open") throw new InvalidOperationException("Recovery destination is not open.");
         var claimed = new List<RecoveryAsset>();
         var assetPrefix = Prefix(scope) + incident.ToString("N") + ":a:";
-        var assetRows = await db.LagoonEconomyRecords.Where(r => r.Id.StartsWith(assetPrefix)).ToListAsync(cancel);
+        List<LagoonEconomyRecord> assetRows;
+        if (refunds.Length > 0)
+            assetRows = await db.LagoonEconomyRecords.Where(r => r.Id.StartsWith(assetPrefix)).ToListAsync(cancel);
+        else
+        {
+            // Ownership normalization only follows ancestors. Ordinary item delivery must not
+            // download every unrelated/destroyed snapshot of a multi-day round for each player.
+            var requested = assets.Distinct().Select(id => AssetKey(scope, incident, id)).ToArray();
+            assetRows = await db.LagoonEconomyRecords.Where(record => requested.Contains(record.Id)).ToListAsync(cancel);
+            var visited = assetRows.Select(record => Read<RecoveryAsset>(record).Identity).ToHashSet();
+            var missing = assetRows.Select(Read<RecoveryAsset>).Where(asset => asset.Parent != null).Select(asset => asset.Parent!.Value).Where(id => !visited.Contains(id)).Distinct().ToArray();
+            while (missing.Length > 0)
+            {
+                foreach (var id in missing) visited.Add(id);
+                var parents = missing.Select(id => AssetKey(scope, incident, id)).ToArray();
+                var ancestors = await db.LagoonEconomyRecords.Where(record => parents.Contains(record.Id)).ToListAsync(cancel);
+                assetRows.AddRange(ancestors);
+                missing = ancestors.Select(Read<RecoveryAsset>).Where(asset => asset.Parent != null).Select(asset => asset.Parent!.Value).Where(id => !visited.Contains(id)).Distinct().ToArray();
+            }
+        }
         var effective = Normalize(assetRows.Select(Read<RecoveryAsset>).ToArray()).ToDictionary(a => a.Identity);
         foreach (var id in assets.Distinct())
         {
@@ -290,11 +361,13 @@ public static class CrashRecoveryOperations
                 if (priorTarget != null) claimed.Add(Read<RecoveryAsset>(priorTarget));
                 continue;
             }
+            if (asset.Data.Length == 0 && asset.Kind == "item" && asset.Prototype.Length > 0 && defaultItems?.Contains(id) == true)
+                asset = asset with { Data = DefaultItemSnapshot };
             if (asset.Location != RecoveryLocation.Carried || asset.Data.Length == 0 && asset.Kind == "item")
                 throw new InvalidOperationException("Asset is not recoverable.");
             var targetKey = AssetKey(scope, destination, id);
             if (!await db.LagoonEconomyRecords.AnyAsync(r => r.Id == targetKey, cancel))
-                db.LagoonEconomyRecords.Add(Row(targetKey, user, asset with { Revision = 1 }));
+                db.LagoonEconomyRecords.Add(Row(targetKey, user, asset with { Revision = 1, Profile = targetProfile }));
             row.Data = JsonSerializer.Serialize(asset with { Location = RecoveryLocation.Issued });
             if (asset.ContainerStore is { } boxId)
             {
@@ -303,7 +376,7 @@ public static class CrashRecoveryOperations
                 box.LastWithdrawn = DateTime.UtcNow;
                 box.LastWithdrawnRoundId = round;
             }
-            claimed.Add(asset);
+            claimed.Add(asset with { Profile = targetProfile });
         }
         foreach (var id in refunds.Distinct())
         {
@@ -329,8 +402,50 @@ public static class CrashRecoveryOperations
             BankFinancialOperation.Record(db, user, character, purchase.Amount, "bank_crash_refund");
             row.Data = JsonSerializer.Serialize(purchase with { State = "refunded" });
         }
+        var deliveryKey = DeliveryKey(scope, destination, incident, user, profile);
+        var deliveryRow = await db.LagoonEconomyRecords.SingleOrDefaultAsync(record => record.Id == deliveryKey, cancel);
+        if (deliveryRow == null)
+        {
+            db.LagoonEconomyRecords.Add(Row(deliveryKey, user, new RecoveryDelivery(user, profile, claimed.Select(asset => asset.Identity).ToArray())));
+            targetRun.Data = JsonSerializer.Serialize(Read<RecoveryRun>(targetRun) with { HasPendingDeliveries = true });
+        }
         await db.SaveChangesAsync(cancel);
         await tx.CommitAsync(cancel);
         return new(character.BankBalance, claimed.ToArray());
+    }
+
+    private static string DeliveryPrefix(string scope, Guid run) => Prefix(scope) + run.ToString("N") + ":d:";
+    private static string DeliveryKey(string scope, Guid run, Guid source, Guid user, int profile)
+        => DeliveryPrefix(scope, run) + source.ToString("N") + ":" + user.ToString("N") + ":" + profile;
+
+    public static async Task RegisterPendingDelivery(ServerDbContext db, string scope, Guid run, Guid source, Guid user,
+        int profile, Guid[] assets, CancellationToken cancel)
+    {
+        var key = DeliveryKey(scope, run, source, user, profile);
+        if (await db.LagoonEconomyRecords.AnyAsync(record => record.Id == key, cancel)) return;
+        db.LagoonEconomyRecords.Add(Row(key, user, new RecoveryDelivery(user, profile, assets)));
+        var head = await db.LagoonEconomyRecords.SingleAsync(record => record.Id == RunKey(scope, run), cancel);
+        head.Data = JsonSerializer.Serialize(Read<RecoveryRun>(head) with { HasPendingDeliveries = true });
+    }
+
+    public static async Task AcknowledgeDelivery(ServerDbContext db, string scope, Guid run, Guid source, Guid user, int profile,
+        CancellationToken cancel = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(cancel);
+        var runKey = RunKey(scope, run);
+        await db.LagoonEconomyRecords.Where(record => record.Id == runKey)
+            .ExecuteUpdateAsync(set => set.SetProperty(record => record.UserId, record => record.UserId), cancel);
+        var head = await db.LagoonEconomyRecords.SingleAsync(record => record.Id == runKey, cancel);
+        await db.Entry(head).ReloadAsync(cancel);
+        if (Read<RecoveryRun>(head).State != "open") throw new InvalidOperationException("Delivery destination is closed.");
+        var key = DeliveryKey(scope, run, source, user, profile);
+        var row = await db.LagoonEconomyRecords.SingleAsync(record => record.Id == key, cancel);
+        await db.Entry(row).ReloadAsync(cancel);
+        var delivery = Read<RecoveryDelivery>(row);
+        if (delivery.User != user || delivery.Profile != profile) throw new InvalidOperationException("Delivery owner mismatch.");
+        row.Data = JsonSerializer.Serialize(delivery with { Published = true });
+        if (profile == 0) await PersonalStorageOperations.AcknowledgeBoxPublication(db, scope, run, user, source, cancel);
+        await db.SaveChangesAsync(cancel);
+        await tx.CommitAsync(cancel);
     }
 }

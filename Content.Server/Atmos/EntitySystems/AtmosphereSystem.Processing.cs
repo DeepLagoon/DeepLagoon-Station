@@ -625,6 +625,7 @@ namespace Content.Server.Atmos.EntitySystems
         private void UpdateProcessing(float frameTime)
         {
             _simulationStopwatch.Restart();
+            var adaptive = EntityManager.System<Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem>();
 
             if (!_simulationPaused)
             {
@@ -643,6 +644,7 @@ namespace Content.Server.Atmos.EntitySystems
 
             for (; _currentRunAtmosphereIndex < _currentRunAtmosphere.Count; _currentRunAtmosphereIndex++)
             {
+                if (adaptive.Enabled && _simulationStopwatch.Elapsed.TotalMilliseconds >= AtmosMaxProcessTime) return;
                 var ent = _currentRunAtmosphere[_currentRunAtmosphereIndex];
                 var (owner, atmosphere, visuals, grid, xform) = ent;
 
@@ -656,6 +658,9 @@ namespace Content.Server.Atmos.EntitySystems
 
                 if (atmosphere.LifeStage >= ComponentLifeStage.Stopping || Paused(owner) || !atmosphere.Simulated)
                     continue;
+
+                // Retain every mixture and processing cursor. Frozen time is never replayed as a giant dt.
+                if (adaptive.IsDormant(owner)) continue;
 
                 atmosphere.Timer += frameTime;
 

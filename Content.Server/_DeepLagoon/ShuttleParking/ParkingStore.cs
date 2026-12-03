@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -87,6 +88,44 @@ public sealed partial class ParkingStore : IDisposable
         InitializeStoredOrigins();
     }
     public static string Hash(string grid) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(grid)));
+    public Task<Dictionary<Guid, string[]>> ReadStoredShipNamesAsync() => Task.Run(() =>
+    {
+        using var db = FreeParkingConnection();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            SELECT owner,json_extract(ship,'$.Name') FROM parking_slots WHERE ship IS NOT NULL AND phase='stored'
+            UNION ALL SELECT json_extract(metadata,'$.Owner'),json_extract(metadata,'$.Name') FROM free_parking WHERE phase='stored'
+            """;
+        using var reader = command.ExecuteReader();
+        var result = new Dictionary<Guid, List<string>>();
+        while (reader.Read())
+        {
+            var owner = Guid.Parse(reader.GetString(0));
+            if (!result.TryGetValue(owner, out var names)) result[owner] = names = new();
+            names.Add(reader.GetString(1));
+        }
+        return result.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());
+    });
+    public Task<HashSet<Guid>> ReadRecoveryIdentitiesAsync() => Task.Run(() =>
+    {
+        using var db = FreeParkingConnection();
+        using var transaction = db.BeginTransaction(deferred: true);
+        using var command = db.CreateCommand();
+        command.Transaction = transaction;
+        var result = new HashSet<Guid>();
+        command.CommandText = """
+            SELECT a.asset FROM free_parking_assets a JOIN free_parking p ON p.identity=a.identity AND p.revision=a.revision
+            WHERE p.phase IN ('stored','claiming','changing','pending_sale')
+            """;
+        using (var reader = command.ExecuteReader())
+            while (reader.Read()) result.Add(Guid.Parse(reader.GetString(0)));
+        command.CommandText = "SELECT ship FROM parking_slots WHERE ship IS NOT NULL";
+        using (var reader = command.ExecuteReader())
+            while (reader.Read()) Content.Server._DeepLagoon.CrashRecovery.RecoveryIdentityIndex.Collect(reader.GetString(0), result);
+        transaction.Commit();
+        return result;
+    });
+
     public bool ContainsRecoveryIdentity(Guid identity)
     {
         if (ContainsFreeParkingIdentity(identity)) return true;

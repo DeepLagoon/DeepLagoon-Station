@@ -43,7 +43,7 @@ public sealed partial class SalvageSystem
     private const int MissionLimit = 5;
     [Dependency] private IConfigurationManager _cfgManager = default!; // Frontier
 
-    private readonly JobQueue _salvageQueue = new();
+    private readonly Content.Server._DeepLagoon.Performance.AdaptiveJobQueue _salvageQueue = new();
     private readonly HashSet<EntityUid> _settledSectorSurfaces = new();
 
     private bool RetainSectorSurface(EntityUid map, SalvageExpeditionComponent expedition)
@@ -183,7 +183,18 @@ public sealed partial class SalvageSystem
     private void UpdateExpeditions()
     {
         var currentTime = _timing.CurTime;
-        _salvageQueue.Process();
+        ProcessAdaptiveGenerationQueue();
+        var adaptive = EntityManager.System<Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem>();
+        using (var slice = adaptive.BackgroundWork.Acquire(
+                   Content.Server._DeepLagoon.Performance.AdaptiveWorkKind.Generation, adaptive.GenerationBudgetSeconds))
+        {
+            if (slice.Granted)
+            {
+                _salvageQueue.BudgetSeconds = slice.Seconds;
+                foreach (var pending in _salvageJobs) pending.Job.MaxTime = slice.Seconds;
+                _salvageQueue.Process();
+            }
+        }
 
         foreach (var (job, cancelToken) in _salvageJobs.ToArray())
         {
@@ -342,7 +353,8 @@ public sealed partial class SalvageSystem
 
         var missions = component.Missions.Values.ToList();
         //return new SalvageExpeditionConsoleState(component.NextOffer, component.Claimed, component.Cooldown, component.ActiveMission, missions);
-        return new SalvageExpeditionConsoleState(component.NextOffer, component.Claimed, component.Cooldown, component.CanFinish, component.ActiveMission, missions); // Frontier
+        return new SalvageExpeditionConsoleState(component.NextOffer, component.Claimed, component.Cooldown, component.CanFinish, component.ActiveMission, missions)
+            { GenerationQueuePosition = GenerationQueuePosition(component.Owner) }; // Frontier
     }
 
     private void SpawnMission(SalvageMissionParams missionParams, EntityUid station, EntityUid dispatchConsole, EntityUid? coordinatesDisk)
@@ -370,7 +382,7 @@ public sealed partial class SalvageSystem
             cancelToken.Token);
 
         _salvageJobs.Add((job, cancelToken));
-        _salvageQueue.EnqueueJob(job);
+        EnqueueAdaptiveGeneration(job, cancelToken);
     }
 
     private void OnStructureExamine(EntityUid uid, SalvageStructureComponent component, ExaminedEvent args)

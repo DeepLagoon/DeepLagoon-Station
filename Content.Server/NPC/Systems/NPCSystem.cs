@@ -155,6 +155,7 @@ namespace Content.Server.NPC.Systems
         /// <inheritdoc />
         public override void Update(float frameTime)
         {
+            using var adaptiveTiming = EntityManager.System<Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem>().MeasureNpc();
             base.Update(frameTime);
 
             if (!Enabled)

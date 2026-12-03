@@ -34,6 +34,7 @@
         </BoxContainer>
         <Control MinSize="0 5" HorizontalExpand="True"/>
         <RichTextLabel Name="EconomyStatusLabel" Visible="False" HorizontalExpand="True" />
+        <RichTextLabel Name="SaleQuoteLabel" Visible="False" HorizontalExpand="True" />
         <Button Name="AppraiseButton"
                 Text="{Loc 'cargo-pallet-appraise-button'}"/>
         <Button Name="SellButton"

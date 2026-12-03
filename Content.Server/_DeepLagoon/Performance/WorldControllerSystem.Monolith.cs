@@ -20,6 +20,7 @@ public sealed partial class WorldControllerSystem
     private readonly Stack<EntityUid> _pendingHelmGrids = new();
     private TimeSpan _nextChunkCountLog;
     private int _skippedHelms;
+    private float _adaptiveWorldgenInterval;
     private bool _idleHelmsSkip;
     private float _unloadGrace;
 

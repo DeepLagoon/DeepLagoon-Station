@@ -17,4 +17,6 @@ public sealed class CryptoConverterUpdate : BoundUserInterfaceMessage
     public bool Bound, Powered, Busy, CanControl;
     public string Address = "", Balance = "—", Spot = "—", Average = "—", Chance = "—", Status = "";
     public int Remaining, Coins = 10, Produced;
+    public string Asset = "GOI", Reward = "TK", Accent = "#87d8c0", NextThreshold = "—";
+    public int HourlyRate = 100, Level, HoldRemaining;
 }

@@ -16,6 +16,7 @@ public sealed partial class CrashRecoverySystem
     /// protection again only through the existing owner/container discovery path.</summary>
     public void ExternalDeliveryPublished(EntityUid uid)
     {
+        MarkExternalPublished(uid);
         if (!_open || _closing || !_assets.TryGetValue(uid, out var previous)) return;
         var owner = FindOwner(uid);
         var current = previous with { Revision = ++_revision, Location = owner == null ? RecoveryLocation.Loose : RecoveryLocation.Carried,
@@ -59,7 +60,9 @@ public sealed partial class CrashRecoverySystem
         {
             var parent = Transform(uid).ParentUid;
             var state = states[uid];
-            if (states.TryGetValue(parent, out var owner)) state = state with { Parent = owner.Identity };
+            if (states.TryGetValue(parent, out var owner))
+                state = state with { Parent = owner.Identity,
+                    BodyPath = _containers.TryGetContainingContainer(uid, out var container) ? [container.ID] : [] };
             states[uid] = state;
             SaveImplantState(uid);
             EntityManager.System<Content.Server._DeepLagoon.PersonalStorage.PersonalStorageSystem>().SaveMechState(uid);

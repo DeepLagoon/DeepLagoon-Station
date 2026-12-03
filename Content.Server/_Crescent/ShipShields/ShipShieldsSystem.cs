@@ -33,6 +33,7 @@ public sealed partial class ShipShieldsSystem : EntitySystem
 
     private EntityQuery<ProjectileComponent> _projectileQuery;
     private EntityQuery<ShipWeaponProjectileComponent> _shipWeaponProjectileQuery;
+    private readonly HashSet<EntityUid> _pendingShieldRecovery = new();
     public override void Update(float frameTime)
     {
         base.Update(frameTime);
@@ -40,6 +41,11 @@ public sealed partial class ShipShieldsSystem : EntitySystem
         var query = EntityQueryEnumerator<ShipShieldEmitterComponent, ApcPowerReceiverComponent>();
         while (query.MoveNext(out var uid, out var emitter, out var power))
         {
+            // Wait for the first unpaused update: incremental map loads may still be
+            // starting the saved shield when the emitter starts up.
+            if (_pendingShieldRecovery.Remove(uid) && Transform(uid).GridUid is { } grid)
+                ClearInvalidShieldState(grid);
+
             emitter.Accumulator += frameTime;
 
             if (emitter.Accumulator < EmitterUpdateRate)
@@ -84,28 +90,35 @@ public sealed partial class ShipShieldsSystem : EntitySystem
             if (parent == null)
                 continue;
 
+            if (emitter.Shield is { } previous && TerminatingOrDeleted(previous))
+            {
+                emitter.Shield = null;
+                emitter.Shielded = null;
+            }
+
             var filter = _station.GetInOwningStation(uid);
+            var disabled = HasComp<ShipShieldDisabledGridComponent>(parent);
 
             if (emitter.Damage > emitter.DamageLimit)
                 emitter.OverloadAccumulator = emitter.DamageOverloadTimePunishment;
 
-            if (!emitter.Recharging && emitter.Shield is null && emitter.OverloadAccumulator < 1)
+            if (!disabled && !emitter.Recharging && emitter.Shield is null && emitter.OverloadAccumulator < 1)
             {
                 var shield = ShieldEntity(parent.Value, uid);
                 if (shield != EntityUid.Invalid)
                 {
                     emitter.Shield = shield;
                     emitter.Shielded = parent.Value;
+                    _audio.PlayGlobal(emitter.PowerUpSound, filter, true, emitter.PowerUpSound.Params);
                 }
-                _audio.PlayGlobal(emitter.PowerUpSound, filter, true, emitter.PowerUpSound.Params);
             }
-            else if ((emitter.Recharging || emitter.OverloadAccumulator > 0) && emitter.Shield is not null || HasComp<ShipShieldDisabledGridComponent>(Transform(uid).GridUid))
+            else if ((emitter.Recharging || emitter.OverloadAccumulator > 0 || disabled) && emitter.Shield is not null)
             {
-                UnshieldEntity(parent.Value);
+                var removed = UnshieldEntity(parent.Value);
                 emitter.Shield = null;
                 emitter.Shielded = null;
-                if (!HasComp<ShipShieldDisabledGridComponent>(Transform(uid).GridUid))
-                    _audio.PlayGlobal(emitter.PowerDownSound, filter, true, emitter.PowerUpSound.Params);
+                if (removed && !disabled)
+                    _audio.PlayGlobal(emitter.PowerDownSound, filter, true, emitter.PowerDownSound.Params);
             }
             RaiseShieldStateChanged(parent);
         }
@@ -181,11 +194,13 @@ public sealed partial class ShipShieldsSystem : EntitySystem
     /// <returns>The shield entity.</returns>
     private EntityUid ShieldEntity(EntityUid entity, EntityUid? source = null, MapGridComponent? mapGrid = null)
     {
-        if (TryComp<ShipShieldedComponent>(entity, out var existingShielded))
-            return existingShielded.Shield;
-
-        if (!Resolve(entity, ref mapGrid, false) || HasComp<ShipShieldDisabledGridComponent>(Transform(entity).GridUid))
+        if (!Resolve(entity, ref mapGrid, false) || HasComp<ShipShieldDisabledGridComponent>(entity))
             return EntityUid.Invalid;
+
+        if (TryGetGridShield(entity, out var existingShield))
+            return existingShield;
+
+        ClearInvalidShieldState(entity);
 
         var prototype = ShipShieldPrototype;
 
@@ -239,6 +254,35 @@ public sealed partial class ShipShieldsSystem : EntitySystem
         shieldedComp.Source = source;
 
         return shield;
+    }
+
+    private bool TryGetGridShield(EntityUid grid, out EntityUid shield)
+    {
+        shield = EntityUid.Invalid;
+        if (!TryComp<ShipShieldedComponent>(grid, out var shielded)
+            || TerminatingOrDeleted(shielded.Shield)
+            || !TryComp<ShipShieldComponent>(shielded.Shield, out var component)
+            || component.Shielded != grid)
+            return false;
+
+        shield = shielded.Shield;
+        return true;
+    }
+
+    private void ClearInvalidShieldState(EntityUid grid)
+    {
+        if (TryGetGridShield(grid, out _))
+            return;
+
+        // Saved grids contain the shield entities and marker, but not their runtime links.
+        // Recreate them through the emitter instead of retaining an unowned collider.
+        RemComp<ShipShieldedComponent>(grid);
+        var children = Transform(grid).ChildEnumerator;
+        while (children.MoveNext(out var child))
+        {
+            if (HasComp<ShipShieldComponent>(child))
+                TryQueueDel(child);
+        }
     }
 
     private bool UnshieldEntity(EntityUid uid, ShipShieldedComponent? component = null)

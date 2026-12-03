@@ -228,6 +228,9 @@ trait-description-BloodDeficiency = Организм перестаёт есте
 trait-name-Photophobia = Светобоязнь
 trait-description-Photophobia = Вспышки действуют на 50% дольше и с вероятностью 30% повреждают глаза.
 
+trait-name-DamagedShockAbsorbers = Неисправные амортизаторы
+trait-description-DamagedShockAbsorbers = Амортизационная система ваших нижних конечностей изношена и не справляется с повышенной массой корпуса. Каждый ваш шаг сопровождается громким металлическим грохотом.
+
 examine-bionic-arm-message = Обе руки заменены силовыми бионическими протезами.
 examine-cybereyes-message = Глаза заменены кибернетическими имплантами.
 examine-thermal-vision-message = В глазах заметны тепловизионные сенсоры.

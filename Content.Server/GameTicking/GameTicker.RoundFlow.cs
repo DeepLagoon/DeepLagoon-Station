@@ -376,10 +376,10 @@ namespace Content.Server.GameTicking
                 return;
 
             // Recovery preparation is a lobby wait, not a rejected game mode or a new round.
-            if (!EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>().Ready)
+            if (!EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>().CanStartRound())
             {
                 _roundStartTime = _gameTiming.CurTime;
-                DelayStart(TimeSpan.FromSeconds(30));
+                DelayStart(TimeSpan.FromSeconds(1));
                 return;
             }
 

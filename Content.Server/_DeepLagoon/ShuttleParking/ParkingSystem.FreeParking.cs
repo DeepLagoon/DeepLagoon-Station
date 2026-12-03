@@ -200,7 +200,8 @@ public sealed partial class ParkingSystem
     {
         if (!TryComp<BankCharacterComponent>(context.Actor, out var character)) return null;
         var owned = _freeParkingRecovered.Values.Where(snapshot => snapshot.Owner == context.Session.UserId.UserId &&
-            snapshot.Character == context.Character && CanAccessParkingOrigin(snapshot.Owner, snapshot.Profile, snapshot.OriginFaction,
+            (snapshot.Character == context.Character || AdoptsParkingProfile(context, snapshot.Profile)) &&
+            CanAccessParkingOrigin(snapshot.Owner, AdoptsParkingProfile(context, snapshot.Profile) ? character.Profile : snapshot.Profile, snapshot.OriginFaction,
                 character.User, character.Profile, GetParkingOriginFaction(context.Actor), snapshot.Vessel) && !_activeShips.ContainsKey(snapshot.Identity));
         if (TryComp<ParkingDeedIdentityComponent>(context.Card, out var deed) && deed.Owner == character.User && deed.Profile == character.Profile)
             return owned.FirstOrDefault(snapshot => snapshot.Identity == deed.Identity);
@@ -271,9 +272,12 @@ public sealed partial class ParkingSystem
             try
             {
                 var ship = Comp<ParkingShuttleComponent>(grid);
-                CheckVoucherParkingAllowed(grid); ValidateParkingOrigin(context.Actor, ship);
+                CheckVoucherParkingAllowed(grid);
                 if (ship.ParkingProfile != snapshot.Profile || ship.OriginFaction != snapshot.OriginFaction || ship.Identity != snapshot.Identity || ship.OwnerAccount != snapshot.Owner || !ship.Parked || OwnedShip(context) != null)
                     throw new InvalidDataException("Free-parking snapshot ownership mismatch.");
+                if (AdoptsParkingProfile(context, snapshot.Profile))
+                    ship.ParkingProfile = Comp<BankCharacterComponent>(context.Actor).Profile;
+                ValidateParkingOrigin(context.Actor, ship);
                 if (dock == null || !AvailableDocks(context.Console).Any(d => d.Entity == dock))
                     throw new InvalidOperationException("Выберите свободный шлюз.");
                 var targetDock = GetEntity(dock.Value); var target = Transform(targetDock).GridUid;

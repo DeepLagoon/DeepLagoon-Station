@@ -37,7 +37,6 @@ public sealed partial class ApartmentElevatorExitDoorComponent : Component;
 public sealed partial class ApartmentElevatorSystem : EntitySystem
 {
     private const float TransferSmokeLead = .75f;
-    private static readonly TimeSpan ArrivalClearanceTimeout = TimeSpan.FromSeconds(10);
     [Dependency] private ApartmentSystem _apartments = default!;
     [Dependency] private ApartmentTravelSystem _travel = default!;
     [Dependency] private ApartmentHubSystem _hub = default!;
@@ -444,10 +443,9 @@ public sealed partial class ApartmentElevatorSystem : EntitySystem
                 if (!closed) { Finish(trip, "Поездка отменена: двери открыты."); continue; }
                 if (trip.ArrivalBlockers.Count > 0)
                 {
-                    trip.ClearanceDeadline ??= _timing.CurTime + ArrivalClearanceTimeout;
-                    if (_timing.CurTime < trip.ClearanceDeadline)
-                        continue;
-
+                    // A standing player must not add another ten seconds to every arrival.
+                    // Reuse the checked free-floor relocation before publishing new passengers.
+                    trip.ClearanceDeadline ??= _timing.CurTime;
                     if (!ClearArrivalCabin(trip))
                     {
                         Finish(trip, "Поездка отменена: у выхода из лифта нет свободного места.");

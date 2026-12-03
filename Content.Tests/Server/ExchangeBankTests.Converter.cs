@@ -9,31 +9,30 @@ namespace Content.Tests.Server;
 
 public sealed partial class ExchangeBankTests
 {
-    private async Task<(ExchangeResult State, ExchangeWalletAccess Access)> ConverterWallet(long units = 50000)
+    private async Task<(ExchangeResult State, ExchangeWalletAccess Access)> ConverterWallet(long units = 50000, bool production = true)
     {
         await using var db = new SqliteServerDbContext(_options);
         var state = await ExchangeOperations.Deposit(db, _user, 0, "goida", units, Guid.NewGuid(), null, 0);
         var access = await ExchangeOperations.LoginAccess(db, _user, 0, new(state.Address, "converter-password", state.ProfileId));
+        if (production)
+            for (var minute = 0; minute <= 10; minute++)
+                await ExchangeOperations.Sample(db, [], minute * 60000L);
         return (state, access);
     }
 
     [Test]
-    public void ConverterChanceUsesSustainedPricesAndCapsAtConfiguredMaximum()
+    public void ConverterUsesThirtyMinuteWeightedPriceRatherThanTheLatestTrade()
     {
         var policy = new CryptoConversionPolicy();
-        Assert.That(policy.Units, Is.EqualTo(10000));
-        Assert.Throws<ArgumentException>(() => (policy with { Units = 9999 }).Validate());
+        Assert.That(policy.Units, Is.EqualTo(100));
+        Assert.Throws<ArgumentException>(() => (policy with { Units = 99 }).Validate());
         Assert.DoesNotThrow(() => policy.Validate());
-        Assert.That(policy.Chance(20000), Is.EqualTo(.25));
-        Assert.That(policy.Chance(40000), Is.EqualTo(.9));
-        Assert.That(policy.Chance(10000), Is.EqualTo(.0625));
         var market = ExchangeMarket.Create(0);
         market.Pools["goida"].History.Clear();
-        market.Pools["goida"].History.Add(new(0, 20000, 0));
-        market.Pools["goida"].History.Add(new(599000, 40000, 0));
-        Assert.That(CryptoConversionPolicy.Average(market, 600000, 600000), Is.EqualTo(20000m + 20000m / 600));
-        Assert.That(policy.Chance(CryptoConversionPolicy.Average(market, 600000, 600000)), Is.LessThan(.251));
-        Assert.That(CryptoConversionPolicy.Average(market, 1200000, 600000), Is.EqualTo(40000));
+        market.Pools["goida"].History.Add(new(0, 200, 0));
+        market.Pools["goida"].History.Add(new(599000, 400, 0));
+        Assert.That(CryptoConversionPolicy.Average(market, 600000, 600000), Is.EqualTo(200m + 200m / 600));
+        Assert.That(CryptoConversionPolicy.Average(market, 1200000, 600000), Is.EqualTo(400));
     }
 
     [Test]
@@ -45,7 +44,7 @@ public sealed partial class ExchangeBankTests
         {
             var result = await ExchangeOperations.ConvertGoida(db, _user, request, 600000);
             Assert.That(result.Won && result.Applied, Is.True);
-            Assert.That(result.Balance, Is.EqualTo(40000));
+            Assert.That(result.Balance, Is.EqualTo(49900));
             Assert.That(result.NextAt, Is.EqualTo(1200000));
         }
         await using (var db = new SqliteServerDbContext(_options))
@@ -54,7 +53,7 @@ public sealed partial class ExchangeBankTests
             Assert.That(retry.Won, Is.True);
             Assert.That(retry.Applied, Is.False);
             var current = await ExchangeOperations.Read(db, _user, 0, 1800000);
-            Assert.That(current.Wallet["goida"], Is.EqualTo(40000));
+            Assert.That(current.Wallet["goida"], Is.EqualTo(49900));
             Assert.That(current.Bank, Is.EqualTo(800000));
             Assert.That(current.Market.Pools.Values.Sum(p => p.Cash), Is.Zero);
             Assert.That(await db.BankFinancialOperations.CountAsync(r => r.Kind == "crypto_convert"), Is.EqualTo(1));
@@ -62,15 +61,15 @@ public sealed partial class ExchangeBankTests
     }
 
     [Test]
-    public async Task ConverterFailedRollDoesNotSpendCoinsAndSharesCooldownAcrossMachines()
+    public async Task ConverterSharedQuotaExhaustionDoesNotSpendCoins()
     {
-        var (state, access) = await ConverterWallet();
+        var (state, access) = await ConverterWallet(production: false);
         var request = new CryptoConversionRequest(Guid.NewGuid(), 0, state.ProfileId, access.Address, access.Version, new(), .99);
         await using (var db = new SqliteServerDbContext(_options))
         {
             var result = await ExchangeOperations.ConvertGoida(db, _user, request, 600000);
             Assert.That(result.Won, Is.False);
-            Assert.That(result.Status, Is.EqualTo("failed"));
+            Assert.That(result.Status, Is.EqualTo("quota"));
             Assert.That(result.Balance, Is.EqualTo(50000));
         }
         await using (var db = new SqliteServerDbContext(_options))
@@ -96,7 +95,29 @@ public sealed partial class ExchangeBankTests
         var results = await Task.WhenAll(Task.Run(Convert), Task.Run(Convert));
         Assert.That(results.Count(r => r.Won), Is.EqualTo(1));
         await using var check = new SqliteServerDbContext(_options);
-        Assert.That((await ExchangeOperations.Read(check, _user, 0, 600000)).Wallet["goida"], Is.EqualTo(40000));
+        Assert.That((await ExchangeOperations.Read(check, _user, 0, 600000)).Wallet["goida"], Is.EqualTo(49900));
+    }
+
+    [TestCase("contrib", "FMC")]
+    [TestCase("ideas", "MIC")]
+    [TestCase("goida", "TK")]
+    public async Task BatchedFactionConversionSharesQuotaAndRecordsExactOutput(string asset, string reward)
+    {
+        var (state, access) = await ConverterWallet();
+        await using var db = new SqliteServerDbContext(_options);
+        if (asset != "goida") await ExchangeOperations.Deposit(db, _user, 0, asset, 50000, Guid.NewGuid(), null, 600000,
+            walletAddress: access.Address, walletVersion: access.Version);
+        var request = new CryptoConversionRequest(Guid.NewGuid(), 0, state.ProfileId, access.Address, access.Version,
+            new(), 0, Asset: asset, Crystals: 16);
+        var result = await ExchangeOperations.ConvertGoida(db, _user, request, 600000);
+        Assert.That(result.Crystals, Is.EqualTo(16));
+        Assert.That(result.Balance, Is.EqualTo(48400));
+        var audit = System.Text.Json.JsonSerializer.Deserialize<ExchangeAudit>((await db.LagoonEconomyRecords
+            .SingleAsync(r => r.Id.StartsWith("exchange:audit:") && r.Data.Contains(request.Operation.ToString()))).Data)!;
+        Assert.That(audit.RewardCount, Is.EqualTo(16));
+        Assert.That(audit.RewardCurrency, Is.EqualTo(reward));
+        Assert.That(audit.Denomination, Is.EqualTo(10));
+        Assert.That((await ExchangeOperations.Read(db, _user, 0, 600000)).Market.Pools[asset].Production.Available, Is.LessThan(1));
     }
 
     [Test]
@@ -115,7 +136,7 @@ public sealed partial class ExchangeBankTests
     [Test]
     public async Task ConverterCannotChargeWalletForAnotherCharacterOrInsufficientFunds()
     {
-        var (state, access) = await ConverterWallet(9999);
+        var (state, access) = await ConverterWallet(99);
         await using (var db = new SqliteServerDbContext(_options))
         {
             Assert.ThrowsAsync<InvalidOperationException>(async () => await ExchangeOperations.ConvertGoida(db, _user,
@@ -126,6 +147,6 @@ public sealed partial class ExchangeBankTests
             new(Guid.NewGuid(), 0, state.ProfileId, access.Address, access.Version, new(), 0), 600000);
         Assert.That(result.Status, Is.EqualTo("insufficient_crypto"));
         Assert.That(result.Won, Is.False);
-        Assert.That(result.Balance, Is.EqualTo(9999));
+        Assert.That(result.Balance, Is.EqualTo(99));
     }
 }

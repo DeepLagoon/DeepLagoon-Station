@@ -52,6 +52,7 @@ public interface IApartmentLayoutStore : IDisposable
     void CancelItemOrder(Guid owner, Guid id);
     void FinishRound();
     bool ContainsRecoveryIdentity(Guid identity) => false;
+    Task<HashSet<Guid>> ReadRecoveryIdentitiesAsync() => Task.FromResult(new HashSet<Guid>());
 }
 
 /// <summary>Separate prototype DB. Never touches donation balances or the production schema.</summary>
@@ -62,6 +63,7 @@ public sealed class ApartmentLayoutStore : IApartmentLayoutStore
     public int PendingWrites => _writer.PendingCount;
     private readonly ThreadLocal<SqliteConnection> _readers;
     private readonly bool _memory;
+    private readonly string _recoveryReadString;
     private SqliteConnection ReadConnection => _writer.IsExecuting ? _connection : _readers.Value!;
     // Shared in-memory SQLite has table locks instead of WAL. Serialize its test-only readers as well.
     private T Read<T>(Func<T> read) => _memory && !_writer.IsExecuting ? _writer.Enqueue(read).GetAwaiter().GetResult() : read();
@@ -76,6 +78,7 @@ public sealed class ApartmentLayoutStore : IApartmentLayoutStore
         if (path == ":memory:") { builder.DataSource = "apartments-" + Guid.NewGuid().ToString("N"); builder.Mode = SqliteOpenMode.Memory; builder.Cache = SqliteCacheMode.Shared; }
         var connectionString = builder.ToString();
         var readString = _memory ? connectionString : new SqliteConnectionStringBuilder(connectionString) { Mode = SqliteOpenMode.ReadOnly }.ToString();
+        _recoveryReadString = readString;
         _readers = new ThreadLocal<SqliteConnection>(() => { var reader = new SqliteConnection(readString); reader.Open(); return reader; }, true);
         _connection = new SqliteConnection(connectionString);
         _connection.Open();
@@ -88,6 +91,22 @@ public sealed class ApartmentLayoutStore : IApartmentLayoutStore
     }
 
     private static readonly JsonSerializerOptions SnapshotJson = new() { IncludeFields = true };
+
+    public Task<HashSet<Guid>> ReadRecoveryIdentitiesAsync()
+    {
+        HashSet<Guid> ReadIndex()
+        {
+            using var db = new SqliteConnection(_recoveryReadString);
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT data FROM apartment_snapshots";
+            using var reader = command.ExecuteReader();
+            var result = new HashSet<Guid>();
+            while (reader.Read()) Content.Server._DeepLagoon.CrashRecovery.RecoveryIdentityIndex.Collect(reader.GetString(0), result);
+            return result;
+        }
+        return _memory ? _writer.Enqueue(ReadIndex) : Task.Run(ReadIndex);
+    }
 
     public bool ContainsRecoveryIdentity(Guid identity) => Read(() =>
     {

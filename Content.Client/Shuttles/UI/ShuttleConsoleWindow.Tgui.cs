@@ -126,6 +126,7 @@ public sealed partial class ShuttleConsoleWindow
 
     private void UpdateTguiMode()
     {
+        CombatRadar.PilotReadouts = !_nativeConsole && !_statusMode && _mode == ShuttleConsoleMode.Nav;
         if (_nativeConsole) return;
         UpdateHullMap();
         if (_statusMode || _mode != ShuttleConsoleMode.Nav)
@@ -149,6 +150,7 @@ public sealed partial class ShuttleConsoleWindow
     {
         if (_nativeConsole) return;
         _nativeConsole = true;
+        CombatRadar.PilotReadouts = false;
         if (_statusMode)
             HullViewChanged?.Invoke(false);
         _statusMode = false;
@@ -180,6 +182,11 @@ public sealed partial class ShuttleConsoleWindow
 
     private void TguiAction(string action, string payload)
     {
+        if (action == "weaponLayout")
+        {
+            if (TguiActionData.TryParse(payload, out var layout, 32768)) UpdateWeaponCardBounds(layout!.String("cards"));
+            return;
+        }
         if (!TguiActionData.TryParse(payload, out var args)) return;
         if (action == "viewport" && args!.TryFloat("x", out var x) && args.TryFloat("y", out var y)
             && args.TryFloat("w", out var w) && args.TryFloat("h", out var h))
@@ -202,6 +209,13 @@ public sealed partial class ShuttleConsoleWindow
             UpdateTguiMode();
         }
         else if (action == "close") Close();
+        else if (action == "weaponBind") OpenWeaponKey(args!.String("id"));
+        else if (action == "pilotSettings" && _mode == ShuttleConsoleMode.Nav)
+        {
+            ((CombatShuttleNavControl) CombatRadar).StopFiring();
+            if (_pilotSettings is { IsOpen: true }) _pilotSettings.MoveToFront();
+            else _pilotSettings = NavContainer.OpenPilotSettings();
+        }
         else if (action == "resetHullHistory") ResetHullHistory?.Invoke();
         else if (action == "saveRepairSnapshot") SaveRepairSnapshot?.Invoke();
         else if (action == "nav") NavContainer.TguiAction(args!);

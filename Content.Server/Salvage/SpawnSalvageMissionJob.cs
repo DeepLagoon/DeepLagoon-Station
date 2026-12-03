@@ -299,7 +299,10 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
         // Mining expeditions use biome markers and do not create a dungeon.
         if (config != SalvageMissionType.Mining)
             foreach (var tile in dungeon.AllTiles)
+            {
                 dungeonBox = dungeonBox.ExtendToContain(tile);
+                await SuspendIfOutOfTime();
+            }
 
         var shuttleUid = CoordinatesDisk.HasValue ? null : _salvage.GetExpeditionDepartureGrid(Station);
         Box2 shuttleBox = new Box2();
@@ -357,6 +360,7 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
         // We'll always add this loot if possible
         foreach (var lootProto in _prototypeManager.EnumeratePrototypes<SalvageLootPrototype>())
         {
+            await SuspendIfOutOfTime();
             if (!lootProto.Guaranteed)
                 continue;
             await SpawnDungeonLoot(dungeon, missionBiome, lootProto, mapUid, grid, random, reservedTiles);
@@ -448,6 +452,7 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
                     }
                     break;
             }
+            await SuspendIfOutOfTime();
         }
     }
 
@@ -465,6 +470,7 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
             for (var i = 0; i < _salvage.GetDifficulty(mission.Difficulty); i++)
             {
                 _biome.AddMarkerLayer(gridUid, biome, faction.Configs["Mining"]);
+                await SuspendIfOutOfTime();
             }
         }
     }
@@ -495,6 +501,7 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
 
             while (validSpawns.Count > 0)
             {
+                await SuspendIfOutOfTime();
                 var spawnTile = validSpawns[^1];
                 validSpawns.RemoveAt(validSpawns.Count - 1);
 
@@ -569,8 +576,10 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
 
                 foreach (var entry in EntitySpawnCollection.GetSpawns(mobGroup.Entries, random))
                 {
+                    await SuspendIfOutOfTime();
                     while (validSpawns.Count > 0)
                     {
+                        await SuspendIfOutOfTime();
                         var spawnTile = validSpawns[^1];
                         validSpawns.RemoveAt(validSpawns.Count - 1);
 

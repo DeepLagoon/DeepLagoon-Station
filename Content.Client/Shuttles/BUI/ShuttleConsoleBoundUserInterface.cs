@@ -10,6 +10,7 @@ using Robust.Shared.Map;
 using Content.Shared._Mono.Shuttles;
 using Content.Shared._Mono.FireControl;
 using System.Linq;
+using Content.Shared._DeepLagoon.Shuttles;
 
 namespace Content.Client.Shuttles.BUI;
 
@@ -40,6 +41,7 @@ public sealed partial class ShuttleConsoleBoundUserInterface : BoundUserInterfac
         _window.ToggleFTLLockRequest += OnToggleFTLLockRequest;
         _window.CombatPanel.OnServerRefresh += () => SendMessage(new FireControlConsoleRefreshServerMessage());
         _window.CombatPanel.OnWeaponSelectionChanged += UpdateSelectedWeapons;
+        _window.WeaponBindingRequested += (weapon, key) => SendMessage(new ShuttleWeaponBindingMessage(weapon, key));
         _window.CombatRadar.OnRadarClick += coordinates =>
         {
             var position = EntMan.GetNetCoordinates(coordinates);
@@ -132,6 +134,7 @@ public sealed partial class ShuttleConsoleBoundUserInterface : BoundUserInterfac
     protected override void ReceiveMessage(BoundUserInterfaceMessage message)
     {
         base.ReceiveMessage(message);
+        if (message is ShuttleWeaponBindingsMessage bindings) _window?.SetWeaponBindings(bindings.Bindings);
         if (message is ShuttleRepairSnapshotState snapshot) _window?.UpdateRepairSnapshot(snapshot);
         if (message is ShuttleHullStateMessage hull)
             _window?.UpdateHullState(hull.State);
@@ -149,6 +152,7 @@ public sealed partial class ShuttleConsoleBoundUserInterface : BoundUserInterfac
             return;
 
         _window?.UpdateState(Owner, cState);
+        _window?.RefreshWeaponBindings();
         _window?.UpdateShieldState(cState.ShieldState);
         _window?.UpdateHullState(cState.HullState);
         UpdateSelectedWeapons();

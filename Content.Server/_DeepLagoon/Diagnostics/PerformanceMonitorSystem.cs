@@ -279,10 +279,12 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
             MemoryAgeSeconds = _memoryAt == 0 ? -1 : Stopwatch.GetElapsedTime(_memoryAt).TotalSeconds,
             MemorySequence = _memoryAt,
             TickMetrics = fresh ? _summary.Select(pair => new PerformanceMetric(pair.Key, pair.Value)).Take(256).ToArray() : [],
-            ContextMetrics = fresh ? _context.Select(pair => new PerformanceMetric(pair.Key, pair.Value)).Take(128).ToArray() : [],
+            ContextMetrics = (fresh ? _context.Select(pair => new PerformanceMetric(pair.Key, pair.Value)).Take(128) :
+                    Enumerable.Empty<PerformanceMetric>()).Concat(AdaptiveMetrics()).ToArray(),
             PvsComponents = fresh ? _pvsComponents.Values.OrderByDescending(row => row.TotalMs).Take(32).ToArray() : [],
             JournalStatus = (_journalEnabled ? _journal.Status : "Запись журнала выключена; история доступна только за время сбора.")
-                + $" · пропущено входящих отчётов {Interlocked.Read(ref _droppedSummaries)}",
+                + $" · пропущено входящих отчётов {Interlocked.Read(ref _droppedSummaries)}"
+                + "\n" + EntityManager.System<Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem>().Status,
         };
     }
 

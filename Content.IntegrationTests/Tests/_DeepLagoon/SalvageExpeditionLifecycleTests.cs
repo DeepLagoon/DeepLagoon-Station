@@ -15,6 +15,7 @@ using Robust.Shared.Configuration;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
 using Robust.Shared.Timing;
+using Content.Server._DeepLagoon.Performance;
 using ClientExpedition = Content.Client.Salvage.SalvageExpeditionComponent;
 using ClientSalvage = Content.Client.Salvage.SalvageSystem;
 
@@ -228,7 +229,9 @@ public sealed class SalvageExpeditionLifecycleTests
             }
 
             Depart(departed.Owner);
-            Assert.That(entities.IsQueuedForDeletion(expeditionMap), Is.EqualTo(!anotherStationShuttle));
+            bool Retiring() => entities.IsQueuedForDeletion(expeditionMap)
+                || entities.System<StagedMapDeletionSystem>().IsPending(expeditionMap);
+            Assert.That(Retiring(), Is.EqualTo(!anotherStationShuttle));
             if (remaining != null)
             {
                 Assert.That(data.Claimed, Is.True, "Another ship of the expedition's station is still present.");
@@ -237,7 +240,7 @@ public sealed class SalvageExpeditionLifecycleTests
                 Depart(remaining.Value);
             }
 
-            Assert.That(entities.IsQueuedForDeletion(expeditionMap), Is.True,
+            Assert.That(Retiring(), Is.True,
                 "Debris and another station's ship must not keep the expedition active.");
             entities.DeleteEntity(expeditionMap);
             Assert.Multiple(() =>

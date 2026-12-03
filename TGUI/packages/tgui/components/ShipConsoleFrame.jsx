@@ -14,16 +14,16 @@ export const ConsoleKey = ({ children, selected, ...props }) => (
 );
 export const ConsolePlate = ({ children }) => <h3 className="ShuttleConsole__sticker">{children}</h3>;
 
-export const RadarScope = ({ title, indicator, active, statusLabel, footer, compact = false }) => {
+export const RadarScope = ({ title, indicator, active, statusLabel, footer, compact = false, bare = false }) => {
   const viewport = useRef(null);
   const area = useRef(null);
   return <section className="ShuttleConsole__scope">
-    {!compact && <div className="ShuttleConsole__scope-title"><ConsolePlate>{title}</ConsolePlate>
+    {!compact && !bare && <div className="ShuttleConsole__scope-title"><ConsolePlate>{title}</ConsolePlate>
       <span className="ShuttleConsole__indicator" role="status" aria-label={statusLabel}>
         <span className={`ShuttleConsole__lamp${active ? ' is-on' : ''}`} aria-hidden="true" />{indicator}</span>
     </div>}
     <RadarViewport viewport={viewport} area={area} compact={compact} />
-    {!compact && <footer>{footer}</footer>}
+    {!compact && !bare && <footer>{footer}</footer>}
   </section>;
 };
 

@@ -129,7 +129,7 @@ public sealed class PersonalStorageTests
     }
 
     [Test]
-    public async Task CleanEndInvalidatesOfflineStorageAndDeletesKnownSnapshotKeys()
+    public async Task IntermediateCleanLobbiesPreserveOfflineCrashStorageAndItsOriginalEpoch()
     {
         await Purchase(); var item = Item(); await Deposit(item);
         await using (var db = Db()) await PersonalStorageOperations.Expand(db, "test", _run, _user, Guid.NewGuid());
@@ -141,15 +141,55 @@ public sealed class PersonalStorageTests
         var reset = await Account();
         Assert.Multiple(() =>
         {
-            Assert.That(reset.Purchased, Is.False);
-            Assert.That(reset.CrashVoucher, Is.False);
+            Assert.That(reset.Purchased, Is.True);
+            Assert.That(reset.CrashVoucher, Is.True);
             Assert.That(reset.Capacity, Is.EqualTo(60), "LC-purchased capacity is permanent across clean rounds");
-            Assert.That(reset.Catalog, Is.Empty);
-            Assert.That(reset.Epoch, Is.EqualTo(1), "repeated lifecycle close must reset only once");
+            Assert.That(reset.Catalog.Single().Id, Is.EqualTo(item.Item.Id));
+            Assert.That(reset.Epoch, Is.EqualTo(0), "An unissued crash claim must retain the epoch owning its snapshots.");
+            Assert.That(reset.RecoveryOrigin, Is.EqualTo(original));
         });
         await using var read = Db();
-        Assert.That(await read.LagoonEconomyRecords.AnyAsync(r => r.Id.Contains(":item:")), Is.False);
+        Assert.That(await PersonalStorageOperations.CleanupStep(read, "test"), Is.False);
+        Assert.That(await read.LagoonEconomyRecords.AnyAsync(r => r.Id.Contains(":item:")), Is.True);
         Assert.That((await CrashRecoveryOperations.ReadIncident(read, "test", original)).Run.State, Is.EqualTo("crashed"));
+    }
+
+    [Test]
+    public async Task OrdinaryNonCrashedRoundStillExpiresItsStorage()
+    {
+        await Purchase(); await Deposit(Item());
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", _run, _clock);
+        await Crash();
+        var account = await Account();
+        Assert.That(account.Purchased, Is.False);
+        Assert.That(account.Catalog, Is.Empty);
+        await using var read = Db();
+        Assert.That(await read.LagoonEconomyRecords.AnyAsync(row => row.Id.Contains(":item:")), Is.False);
+    }
+
+    [Test]
+    public async Task PreparedButUnredeemedShipVoucherSurvivesAnotherCleanLobbyStop()
+    {
+        var identity = Guid.NewGuid();
+        await using (var db = Db())
+            await PersonalStorageOperations.RegisterShip(db, "test", _run,
+                new(identity, _user, _profile, "test-vessel", "Original shuttle", null, false, Guid.NewGuid(), _run, Revision: 1));
+        var original = _run;
+        await Crash();
+        await using (var db = Db())
+            Assert.That((await PersonalStorageOperations.GetShips(db, "test", _run, _user, [])).Single().State, Is.EqualTo("voucher"));
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", _run, _clock);
+        await Crash();
+        await using (var db = Db()) Assert.That(await PersonalStorageOperations.CleanupStep(db, "test"), Is.False);
+        await using (var db = Db())
+        {
+            var ready = (await PersonalStorageOperations.GetShips(db, "test", _run, _user, [])).Single();
+            Assert.That(ready.Identity, Is.EqualTo(identity));
+            Assert.That(ready.State, Is.EqualTo("voucher"));
+            var account = await PersonalStorageOperations.Get(db, "test", _run, _user);
+            Assert.That(account.RecoveryOrigin, Is.EqualTo(original));
+            Assert.That(account.Epoch, Is.Zero);
+        }
     }
 
     [Test]
@@ -314,6 +354,120 @@ public sealed class PersonalStorageTests
 
     private RecoveryShipModel Ship(Guid? identity = null, bool voucher = false) => new(identity ?? Guid.NewGuid(), _user, _profile,
         "Wyvern_mini", "Owned ship", "Syndicate", voucher, Guid.NewGuid(), _run, Revision: 1, OriginalPrice: 50000);
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task UnpublishedStorageWithdrawalSurvivesANormalStop(bool published)
+    {
+        var stored = Item(); await Deposit(stored); var claim = Guid.NewGuid(); var graph = Delivery();
+        var source = _run;
+        await using (var db = Db()) await PersonalStorageOperations.BeginWithdrawal(db, "test", _run, _user, stored.Item.Id, claim);
+        await using (var db = Db()) await PersonalStorageOperations.CompleteWithdrawal(db, "test", _run, _user, stored.Item.Id, claim, _profile, graph);
+        if (published)
+            await using (var db = Db()) await CrashRecoveryOperations.AcknowledgeDelivery(db, "test", _run, graph.Assets[0].Identity, _user, _profile);
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", _run, _clock);
+        await Crash();
+        await using var read = Db();
+        var boot = await CrashRecoveryOperations.Boot(read, "test", _run, _clock);
+        var pending = boot.Incidents.Where(incident => incident.Run.Identity == source).SelectMany(incident => incident.Assets).ToArray();
+        Assert.That(pending.Select(asset => asset.Identity), Is.EquivalentTo(published ? Array.Empty<Guid>() : new[] { graph.Assets[0].Identity }));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task PreparedStorageBoxRequiresPublicationBeforeItsCrashEntitlementExpires(bool published)
+    {
+        await Purchase(); await Crash();
+        var account = await Account();
+        await using (var db = Db()) await PersonalStorageOperations.ClaimBoxDelivery(db, "test", _run, _user,
+            account.BoxDelivery, new("test", _run, [Guid.NewGuid()]));
+        if (published)
+            await using (var db = Db()) await CrashRecoveryOperations.AcknowledgeDelivery(db, "test", _run, account.BoxDelivery, _user, 0);
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", _run, _clock);
+        await Crash();
+        var next = await Account();
+        Assert.That(next.CrashVoucher, Is.EqualTo(!published));
+        Assert.That(next.Purchased, Is.EqualTo(!published));
+        if (!published) Assert.That((await Account()).BoxDelivery, Is.EqualTo(next.BoxDelivery));
+    }
+
+    [Test]
+    public async Task RetainedEpochProtectsAnAlreadyRedeemedActiveShuttleUntilItsRunEnds()
+    {
+        var ship = Ship();
+        await using (var db = Db()) await PersonalStorageOperations.RegisterShip(db, "test", _run, ship);
+        await Crash();
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", _run, _clock);
+        await Crash(); // global epoch changed while the original owner remained offline
+        RecoveryShipModel voucher;
+        await using (var db = Db()) voucher = (await PersonalStorageOperations.GetShips(db, "test", _run, _user, [])).Single();
+        var operation = Guid.NewGuid();
+        await using (var db = Db()) await PersonalStorageOperations.BeginShipRedemption(db, "test", _run, _user,
+            ship.Identity, voucher.Claim, operation, new("test", _run, [Guid.NewGuid()]));
+        await using (var db = Db()) await PersonalStorageOperations.FinishShipRedemption(db, "test", _run, _user,
+            ship.Identity, operation, Guid.NewGuid(), true);
+        await using (var db = Db()) Assert.That(await PersonalStorageOperations.CleanupStep(db, "test"), Is.False);
+        await using (var db = Db()) Assert.That((await PersonalStorageOperations.GetShips(db, "test", _run, _user, [])).Single().State, Is.EqualTo("active"));
+        await Crash();
+        await using (var db = Db()) Assert.That((await PersonalStorageOperations.GetShips(db, "test", _run, _user, [])).Single().State, Is.EqualTo("voucher"));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TransferFromRetainedEpochToCurrentEpochLeavesOnlyTheNewOwnersClaim(bool returnToOriginal)
+    {
+        var ship = Ship(); var buyer = Guid.NewGuid();
+        await using (var db = Db())
+        {
+            db.Preference.Add(new Preference { UserId = buyer, AdminOOCColor = "#FF0000" }); await db.SaveChangesAsync();
+            await PersonalStorageOperations.RegisterShip(db, "test", _run, ship);
+        }
+        var backend = new ServerDbSqlite(() => _options, true, Mock.Of<IConfigurationManager>(), true, Mock.Of<ISawmill>());
+        await backend.SaveCharacterSlotAsync(new NetUserId(buyer), new HumanoidCharacterProfile(), 0);
+        int buyerProfile;
+        await using (var db = Db()) buyerProfile = (await db.Profile.SingleAsync(profile => profile.Preference.UserId == buyer)).Id;
+        await Crash();
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", _run, _clock);
+        await Crash();
+        await using (var db = Db()) await PersonalStorageOperations.GetShips(db, "test", _run, _user, []);
+        await using (var db = Db()) await PersonalStorageOperations.RegisterShip(db, "test", _run,
+            ship with { Owner = buyer, Profile = buyerProfile, Run = _run, PreviousOwner = _user, Revision = 2 });
+        // A delayed state update from the former owner's grid must not revive its transferred model.
+        await using (var db = Db()) await PersonalStorageOperations.ChangeShipState(db, "test", _run, _user,
+            ship.Identity, "active", 100);
+        if (returnToOriginal)
+            await using (var db = Db()) await PersonalStorageOperations.RegisterShip(db, "test", _run,
+                ship with { Run = _run, PreviousOwner = buyer, Revision = 3 });
+        await Crash();
+        var newOwner = returnToOriginal ? _user : buyer;
+        var oldOwner = returnToOriginal ? buyer : _user;
+        await using (var db = Db()) Assert.That(await PersonalStorageOperations.GetShips(db, "test", _run, oldOwner, []), Is.Empty);
+        await using (var db = Db())
+        {
+            var ready = await PersonalStorageOperations.GetShips(db, "test", _run, newOwner, []);
+            Assert.That(ready, Has.Length.EqualTo(1));
+            Assert.That(ready[0].Identity, Is.EqualTo(ship.Identity));
+            Assert.That(ready[0].Owner, Is.EqualTo(newOwner));
+        }
+    }
+
+    [Test]
+    public async Task FullyAcknowledgedOldCompensationDoesNotInsureNewDepositsAcrossANormalEnd()
+    {
+        await Purchase(); var original = Item(); await Deposit(original);
+        await Crash();
+        var account = await Account();
+        await using (var db = Db()) await PersonalStorageOperations.ClaimBoxDelivery(db, "test", _run, _user,
+            account.BoxDelivery, new("test", _run, [Guid.NewGuid()]));
+        await using (var db = Db()) await CrashRecoveryOperations.AcknowledgeDelivery(db, "test", _run, account.BoxDelivery, _user, 0);
+        var claim = Guid.NewGuid();
+        await using (var db = Db()) await PersonalStorageOperations.BeginWithdrawal(db, "test", _run, _user, original.Item.Id, claim);
+        await using (var db = Db()) await PersonalStorageOperations.CompleteWithdrawal(db, "test", _run, _user, original.Item.Id, claim, _profile, Delivery());
+        await Deposit(Item());
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", _run, _clock);
+        await Crash();
+        Assert.That((await Account()).Catalog, Is.Empty);
+    }
 
     [Test]
     public async Task ShipModelVoucherReplacesPaidRefundAndCanRecoverAfterAnotherCrash()

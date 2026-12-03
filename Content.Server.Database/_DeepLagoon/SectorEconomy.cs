@@ -5,12 +5,26 @@ using System.Linq;
 namespace Content.Server.Database;
 
 public sealed record EconomyPolicy(long HourlyPerPlayer = 20000, decimal ProtectedShare = .40m,
-    long ProtectedDaily = 60000, long SmallSale = 8000);
+    long ProtectedDaily = 60000, long SmallSale = 8000, decimal LiquidationShare = .15m);
 public sealed record EconomyProtectedPayment(Guid User, long At, decimal Amount);
 public sealed class EconomyPool
 {
     public decimal General { get; set; }
     public decimal Protected { get; set; }
+    public decimal Liquidation { get; set; }
+    public decimal LiquidationCapacity { get; set; }
+}
+public sealed record EconomySaleFunding(decimal FullCost, decimal DiscountCost,
+    Dictionary<string, (decimal Protected, decimal General, decimal Liquidation)> Uses)
+{
+    public decimal PaidCost => FullCost + DiscountCost;
+    public EconomySaleFunding Limit(decimal amount)
+    {
+        if (PaidCost <= amount) return this;
+        var factor = amount / PaidCost;
+        return new(FullCost * factor, DiscountCost * factor,
+            Uses.ToDictionary(p => p.Key, p => (p.Value.Protected * factor, p.Value.General * factor, p.Value.Liquidation * factor)));
+    }
 }
 public sealed class EconomyDemand
 {
@@ -36,7 +50,8 @@ public sealed class EconomyFinance
     {
         if (Epoch == epoch && now < LastSample) return;
         if (active is < 0 or > 10000 || policy.HourlyPerPlayer is < 1 or > 1000000 ||
-            policy.ProtectedShare is < 0 or > 1 || policy.ProtectedDaily < 0 || policy.SmallSale < 0)
+            policy.ProtectedShare is < 0 or > 1 || policy.LiquidationShare < 0 ||
+            policy.ProtectedShare + policy.LiquidationShare > 1 || policy.ProtectedDaily < 0 || policy.SmallSale < 0)
             throw new ArgumentException("invalid_economy_policy");
         foreach (var category in Shares.Keys) Pools.TryAdd(category, new());
         var elapsed = now - LastSample;
@@ -46,12 +61,16 @@ public sealed class EconomyFinance
                 var pool = Pools[category];
                 var rate = policy.HourlyPerPlayer * Math.Min(Active, active) * share;
                 var amount = rate * elapsed / 3600000m;
-                var general = Math.Min(pool.General + amount * (1 - policy.ProtectedShare), rate * 2 * (1 - policy.ProtectedShare));
+                var generalShare = 1 - policy.ProtectedShare - policy.LiquidationShare;
+                var general = Math.Min(pool.General + amount * generalShare, rate * 2 * generalShare);
                 var reserved = Math.Min(pool.Protected + amount * policy.ProtectedShare, rate * 2 * policy.ProtectedShare);
+                pool.LiquidationCapacity = rate * 2 * policy.LiquidationShare;
+                var liquidation = Math.Min(pool.Liquidation + amount * policy.LiquidationShare, pool.LiquidationCapacity);
                 Issued += amount;
-                Expired += pool.General + pool.Protected + amount - general - reserved;
+                Expired += pool.General + pool.Protected + pool.Liquidation + amount - general - reserved - liquidation;
                 pool.General = general;
                 pool.Protected = reserved;
+                pool.Liquidation = liquidation;
             }
         Epoch = epoch;
         LastSample = Math.Max(now, LastSample);
@@ -64,7 +83,7 @@ public sealed class EconomyFinance
     {
         if (costs.Count == 0 || costs.Any(p => p.Value < 0 || !Shares.ContainsKey(p.Key))) return false;
         ProtectedPayments.RemoveAll(p => p.At <= now - 86400000L);
-        var remaining = user != Guid.Empty && payout is > 0 && payout <= policy.SmallSale
+        var remaining = user != Guid.Empty && payout > 0
             ? Math.Max(0, policy.ProtectedDaily - ProtectedPayments.Where(p => p.User == user).Sum(p => p.Amount)) : 0;
         var uses = new List<(EconomyPool Pool, decimal General, decimal Protected)>();
         foreach (var (category, cost) in costs.OrderBy(p => p.Key, StringComparer.Ordinal))
@@ -83,6 +102,49 @@ public sealed class EconomyFinance
         return true;
     }
 
+    /// <summary>Funds a sale in order: personal protection, normal demand, then a continuously falling liquidation bid.</summary>
+    public EconomySaleFunding QuoteSale(Guid user, IReadOnlyDictionary<string, long> costs, long income,
+        long now, EconomyPolicy policy)
+    {
+        if (costs.Any(p => p.Value < 0 || !Shares.ContainsKey(p.Key))) throw new ArgumentException("invalid_sale");
+        var remaining = user == Guid.Empty || income <= 0 ? 0 : Math.Max(0, policy.ProtectedDaily -
+            ProtectedPayments.Where(p => p.User == user && p.At > now - 86400000L).Sum(p => p.Amount));
+        var uses = new Dictionary<string, (decimal, decimal, decimal)>();
+        decimal full = 0, discounted = 0;
+        foreach (var (category, cost) in costs.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            if (cost == 0) continue;
+            var pool = Pools.GetValueOrDefault(category) ?? new();
+            var protectedUse = Math.Min(cost, Math.Min(remaining, pool.Protected));
+            remaining -= protectedUse;
+            var general = Math.Min(cost - protectedUse, pool.General);
+            var rest = cost - protectedUse - general;
+            // Fixed depth gives the same continuous total bid for one batch or many subdivisions.
+            var liquidation = rest <= 0 || pool.LiquidationCapacity <= 0 ? 0 :
+                pool.Liquidation * (1m - (decimal)Math.Exp(-(double)(.25m * rest / pool.LiquidationCapacity)));
+            uses[category] = (protectedUse, general, liquidation);
+            full += protectedUse + general; discounted += liquidation;
+        }
+        return new(full, discounted, uses);
+    }
+
+    public void CommitSale(Guid user, EconomySaleFunding quote, long now)
+    {
+        foreach (var (category, use) in quote.Uses)
+            if (!Pools.TryGetValue(category, out var pool) || use.Protected < 0 || use.General < 0 || use.Liquidation < 0 ||
+                pool.Protected < use.Protected || pool.General < use.General || pool.Liquidation < use.Liquidation)
+                throw new InvalidOperationException("sale_quote_changed");
+        decimal protectedUsed = 0;
+        foreach (var (category, use) in quote.Uses)
+        {
+            var pool = Pools[category];
+            pool.Protected -= use.Protected; pool.General -= use.General; pool.Liquidation -= use.Liquidation;
+            protectedUsed += use.Protected;
+        }
+        if (protectedUsed > 0) ProtectedPayments.Add(new(user, now, protectedUsed));
+        Spent += quote.PaidCost;
+    }
+
     public void Purchase(string key, long units, long now)
     {
         if (string.IsNullOrWhiteSpace(key) || key.Length > 160 || units is < 1 or > 1000000) return;
@@ -98,8 +160,21 @@ public sealed record EconomyAccount(int Profile, int Slot, long Bank, string Cha
 public sealed record EconomyPublic(EconomyFinance Finance, Dictionary<string, double> MaterialFactors);
 public sealed record EconomyProcurement(Guid Operation, Guid User, int Profile, long Payout, long Principal,
     Dictionary<string, long> Costs, RecoveryRemoval? Recovery, bool WaitForFunding = false, bool AllowProtected = true,
-    long QuotaPayout = -1);
-public sealed record EconomyPayment(Guid Operation, bool Applied, bool Accepted, long Bank, string Reason);
+    long QuotaPayout = -1)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FlexibleSale { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public long? MinimumFunding { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int Round { get; init; }
+}
+public sealed record EconomyPayment(Guid Operation, bool Applied, bool Accepted, long Bank, string Reason)
+{
+    public decimal PaidCost { get; init; }
+    public decimal FullCost { get; init; }
+    public decimal DiscountCost { get; init; }
+}
 public sealed record EconomyPurchase(string Key, long Units);
 
 public sealed record TradeCriteria(int MinimumCondition = 100, int MinimumCharge = 0, int StackUnits = 1);

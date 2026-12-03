@@ -182,7 +182,7 @@ public sealed partial class ExchangeSystem : EntitySystem
                         new(transfer.Id, slot, transfer.Profile, address, transfer.Recipient.ProfileId, request.Asset, request.Units, transfer.SenderAddress, access!.Version), Now);
                 }
                 var display = _quotes.GetValueOrDefault(user);
-                Publish(session, device, transferResult, display?.Asset ?? "contrib", display?.Units ?? 1000,
+                Publish(session, device, transferResult, display?.Asset ?? "contrib", display?.Units ?? ExchangeMarket.UnitsPerCoin,
                     display?.Period ?? request.PeriodHours, request.Action == ExchangeAction.Transfer ? "transferred" : "");
                 return;
             }
@@ -198,7 +198,7 @@ public sealed partial class ExchangeSystem : EntitySystem
                 if (!Exists(coin) || !TryComp<StackComponent>(coin, out var stack) || stack.Count <= 0)
                     throw new InvalidOperationException("hold_coins");
                 var asset = ExchangeMarket.Assets.Single(a => a.CoinPrototype == MetaData(coin).EntityPrototype?.ID);
-                var units = checked((long)stack.Count * ExchangeMarket.UnitsPerCoin);
+                var units = checked((long)stack.Count * ExchangeMarket.PhysicalCoinUnits);
                 if (units > 1000000000 || _deposits.Count >= 256) throw new InvalidOperationException("busy");
                 var removal = _recovery.ConsumedItems([coin]);
                 var escrow = Spawn(null, MapCoordinates.Nullspace);
@@ -319,7 +319,7 @@ public sealed partial class ExchangeSystem : EntitySystem
             if (Exists(job.Escrow)) QueueDel(job.Escrow);
             _deposits.Remove(job.Id);
             var display = _quotes.GetValueOrDefault(job.Session.UserId.UserId);
-            Publish(job.Session, job.Pda, result, display?.Asset ?? job.Asset, display?.Units ?? 1000, display?.Period ?? 24, "deposited");
+            Publish(job.Session, job.Pda, result, display?.Asset ?? job.Asset, display?.Units ?? ExchangeMarket.UnitsPerCoin, display?.Period ?? 24, "deposited");
         }
         catch (InvalidOperationException e) when (e.Message is "character_changed" or "wallet_locked" &&
             job.Session.AttachedEntity is { } actor && Exists(actor))

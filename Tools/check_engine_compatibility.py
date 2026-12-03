@@ -247,6 +247,8 @@ REVIEWED_ENGINE_PATHS = frozenset({
     "Robust.Server.IntegrationTests/GameStates/PvsStableVisibilityTest.cs",
     "Robust.Server/GameStates/PvsSystem.Ack.cs",
     "Robust.Server/GameStates/PvsSystem.ComponentCandidates.cs",
+    # Opt-in, bounded server-side snapshots of recipient-independent native components.
+    "Robust.Server/GameStates/PvsSystem.CommonStates.cs",
     "Robust.Server/GameStates/PvsSystem.Leave.cs",
     "Robust.Shared.IntegrationTests/Physics/ContactRegistrationTests.cs",
     "Robust.Shared.IntegrationTests/Physics/LocalHierarchyLookupTests.cs",
@@ -258,6 +260,18 @@ REVIEWED_ENGINE_PATHS = frozenset({
     "Robust.Shared/Serialization/NetComponentDeltaStateSerializer.cs",
     "Robust.Shared/Serialization/RobustSerializer.cs",
     "Robust.Shared.IntegrationTests/GameState/PvsComponentCandidateTests.cs",
+    # Reviewed per-recipient deferred-update ACK baselines and lifecycle cleanup.
+    # Scheduling is opt-in; serialized state layouts and client readers are unchanged.
+    "Robust.Server/GameStates/PvsSystem.UpdateBudget.cs",
+    "Robust.Server/GameStates/PvsSystem.DataStorage.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsUpdateBudgetTest.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsAckSchedulingTest.cs",
+    # Server-only isolated-body dormancy and existing native delta-field indices.
+    "Robust.Shared.IntegrationTests/Physics/PhysicsDormancyTests.cs",
+    "Robust.Shared.IntegrationTests/GameState/NativeDirtyFieldMaskTests.cs",
+    # The preload opt-out is limited to ClydeHeadless with preloading disabled.
+    "Robust.Client/ResourceManagement/ResourceCache.Preload.cs",
+    "Robust.Shared.IntegrationTests/ContentPack/HeadlessTexturePreloadTests.cs",
 })
 
 # Explicit local development only; never accepted as release metadata.

@@ -11,17 +11,20 @@ export const CryptoConverter = () => {
     </div>
   );
   return (
-    <div className="dl-crypto-converter" style={{ padding: '18px', color: '#e2ecee' }}>
+    <div className="dl-crypto-converter" style={{ padding: '18px', color: '#e2ecee', borderTop: `3px solid ${data.accent}` }}>
       <header style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', marginBottom: '20px' }}>
         <strong style={{ fontSize: '18px' }}>{labels.title}</strong>
         <span style={{ color: data.powered ? '#68d6af' : '#e8b67c' }}>{data.powered ? labels.online : labels.offline}</span>
       </header>
       {metric(labels.wallet, data.bound ? data.address : labels.unbound)}
-      {data.bound && metric(labels.balance, `${data.balance} GOI`)}
+      {data.bound && metric(labels.balance, `${data.balance} ${data.asset}`)}
       {metric(labels.spot, data.spot)}
       {metric(labels.average, data.average)}
-      {metric(labels.chance, data.chance)}
-      {metric(labels.cost, `${data.coins} GOI → 1 TC`)}
+      {metric(labels.rate, `${data.rate} ${data.reward}/${labels.hour}`)}
+      {metric(labels.level, data.level)}
+      {metric(labels.threshold, `${data.threshold} / ${data.asset}`)}
+      {metric(labels.hold, `${Math.ceil((data.hold || 0) / 60)} ${labels.minutes}`)}
+      {metric(labels.cost, `${data.coins} ${data.asset} → 1 ${data.reward}`)}
       {data.bound && metric(labels.remaining, `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`)}
       {metric(labels.produced, data.produced)}
       <p role="status" style={{ minHeight: '32px', color: '#87d8c0' }}>{data.status}</p>

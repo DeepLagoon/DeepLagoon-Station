@@ -15,6 +15,15 @@ namespace Content.Shared.RCD.Components;
 [Access(typeof(RCDSystem))]
 public sealed partial class RCDComponent : Component
 {
+
+    // DeepLagoon - shuttle authorization.
+    [DataField, AutoNetworkedField]
+    public EntityUid? LinkedShuttleUid;
+
+    // Allows special RCD prototypes to bypass shuttle authorization.
+    [DataField, AutoNetworkedField]
+    public bool RequireGridAccess = true;
+
     /// <summary>
     /// List of RCD prototypes that the device comes loaded with
     /// </summary>

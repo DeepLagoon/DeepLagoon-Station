@@ -247,6 +247,7 @@ public sealed partial class SectorExpeditionSystem
     private void ReturnHome(EntityUid ship)
     {
         if (!_trips.TryGetValue(ship, out var trip)) throw new InvalidOperationException("Шаттл уже в родном секторе");
+        CancelQueuedPlanetPreparation(trip);
         if (trip.Phase == Phase.Planet) { trip.HomeAfterPlanet = true; LeavePlanet(ship); return; }
         if (trip.Phase != Phase.Orbit) throw new InvalidOperationException("Дождитесь завершения текущего перелёта");
         ValidateShip(ship);

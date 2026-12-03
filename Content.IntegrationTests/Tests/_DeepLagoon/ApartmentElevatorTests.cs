@@ -32,7 +32,7 @@ public sealed class ApartmentElevatorTests
 {
     [TestCase(true)]
     [TestCase(false)]
-    public async Task OccupiedArrivalWaitsForPlayerBeforeTransferringPassengers(bool leavesVoluntarily)
+    public async Task OccupiedArrivalDoesNotDelayTransferForAStandingPlayer(bool leavesVoluntarily)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
         var blockerSession = await pair.Server.AddDummySession();
@@ -94,7 +94,7 @@ public sealed class ApartmentElevatorTests
                 .RequestRide(driver, source.Item2.Owner, 0, true), Does.Contain("Двери закрываются"));
         });
 
-        await pair.RunTicksSync(tickRate * 13);
+        await pair.RunTicksSync(tickRate * 3);
         await pair.Server.WaitAssertion(() =>
         {
             var entities = pair.Server.EntMan;
@@ -110,17 +110,13 @@ public sealed class ApartmentElevatorTests
                 entities.System<SharedTransformSystem>().SetCoordinates(blocker, outsideDoor);
         });
 
-        await pair.RunTicksSync(leavesVoluntarily ? 2 : tickRate * 2);
-        if (!leavesVoluntarily)
+        await pair.RunTicksSync(tickRate * 10);
+        await pair.Server.WaitAssertion(() =>
         {
-            await pair.Server.WaitAssertion(() =>
-            {
-                var entities = pair.Server.EntMan;
-                AssertBlockerPosition(blockedPosition);
-                Assert.That(entities.HasComponent<ApartmentTripPendingComponent>(passenger), Is.True);
-            });
-            await pair.RunTicksSync(tickRate * 3);
-        }
+            Assert.That(pair.Server.EntMan.GetComponent<TransformComponent>(passenger).GridUid, Is.EqualTo(destinationGrid),
+                "A standing player must not add the old ten-second clearance wait.");
+        });
+        await pair.RunTicksSync(tickRate * 5);
 
         await pair.Server.WaitAssertion(() =>
         {

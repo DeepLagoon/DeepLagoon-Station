@@ -105,10 +105,16 @@ public static partial class PersonalStorageOperations
             var generationRow = await Find(db, GenerationKey(scope, generation), cancel) ?? throw new InvalidOperationException("storage_cleanup_index_missing");
             var manifest = Read<StorageGeneration>(generationRow);
             if (manifest.Epoch != epochId) throw new InvalidOperationException("storage_cleanup_generation_mismatch");
+            // A retained epoch may now contain a delivered, active shuttle. It is still live data.
+            if (await MustRetainOwnerEpoch(db, scope, manifest.Owner, epochId, cancel)) return false;
             var keysKey = KeyPage(scope, generation, epoch.Page);
             var keysRow = await Find(db, keysKey, cancel) ?? throw new InvalidOperationException("storage_cleanup_index_missing");
             var keys = Read<StorageKeys>(keysRow).Keys;
             if (keys.Length > CleanupPageSize) throw new InvalidOperationException("storage_cleanup_page_too_large");
+            var actualOwners = await db.LagoonEconomyRecords.AsNoTracking().Where(record => keys.Contains(record.Id))
+                .Select(record => record.UserId).Distinct().ToListAsync(cancel);
+            foreach (var owner in actualOwners.Where(owner => owner != Guid.Empty && owner != manifest.Owner))
+                if (await MustRetainOwnerEpoch(db, scope, owner, epochId, cancel)) return false;
             await db.LagoonEconomyRecords.Where(r => keys.Contains(r.Id)).ExecuteDeleteAsync(cancel);
             db.LagoonEconomyRecords.Remove(keysRow);
             if ((epoch.Page + 1) * CleanupPageSize >= manifest.Keys)

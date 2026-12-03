@@ -332,8 +332,21 @@ public partial class BaseShuttleControl : MapGridControl
         handle.DrawLine(start, end, color);
     }
 
+    public bool PilotReadouts { get; set; }
+
     protected void DrawCompassOverlay(DrawingHandleScreen handle, Angle heading)
     {
+        if (PilotReadouts)
+        {
+            var center = new Vector2(36f, 38f) * UIScale;
+            var radius = 24f * UIScale;
+            var color = Color.FromHex("#A2C6AF");
+            handle.DrawCircle(center, radius, color.WithAlpha(0.45f), false);
+            var text = $"{(-heading).Reduced().FlipPositive().Degrees:0.0}°";
+            var size = handle.GetDimensions(Font, text, UIScale * 0.9f);
+            handle.DrawString(Font, center - size / 2, text, UIScale * 0.9f, Color.FromHex("#D5E5CE"));
+            return;
+        }
         var compassCenter = new Vector2(44f, 44f);
         const float compassRadius = 24f;
         if (FitViewport && CircularRadar)

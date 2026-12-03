@@ -6,8 +6,8 @@ namespace Content.Tests.Shared;
 [TestFixture]
 public sealed class TradeCurrencyTests
 {
-    [TestCase("0.001", "goida", 1L)]
-    [TestCase("1,234", "ideas", 1234L)]
+    [TestCase("0.1", "goida", 1L)]
+    [TestCase("123,4", "ideas", 1234L)]
     [TestCase("1000", "spessos", 1000L)]
     public void PricesUseExactSmallestUnits(string input, string currency, long expected)
     {

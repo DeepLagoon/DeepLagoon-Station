@@ -10,10 +10,20 @@ public sealed partial class NativeInterfacePanel
     private int _parkingTab;
     private string _parkingDock = "";
     private string _parkingRecallDock = "";
+    private string _parkingStorageRecallSlot = "";
+    private string _parkingStorageRecallDock = "";
     private readonly NativeParkingDockMap.View _parkingMapView = new();
+    private readonly NativeParkingDockMap.View _parkingStorageMapView = new();
     private void Parking()
     {
         var data = _data;
+        if (_parkingStorageRecallSlot != data.String("storageRecallSlot"))
+        {
+            _parkingStorageRecallSlot = data.String("storageRecallSlot");
+            _parkingStorageRecallDock = "";
+            _parkingStorageMapView.Zoom = 1;
+            _parkingStorageMapView.CenterOffset = default;
+        }
         var usable = data.Bool("id") && !data.Bool("busy");
         void Act(string action, TguiData? fields = null) => Send(action, fields);
         void Rebuild() { _body.RemoveAllChildren(); Parking(); }
@@ -54,11 +64,11 @@ public sealed partial class NativeInterfacePanel
         else if (_parkingTab == 1)
         {
             Text(_body, data.String("description"));
-            DockSelector(data);
             foreach (var place in data.Array("places"))
             {
                 Text(_body, place.String("categoryName") + " · " + (place.String("name").Length == 0 ? "Свободно" : place.String("name")));
-                TguiData Fields() => new TguiData().String("slot", place.String("id")).String("dock", _parkingDock);
+                var selected = place.String("id") == _parkingStorageRecallSlot;
+                TguiData Fields() => new TguiData().String("slot", place.String("id")).String("dock", selected ? _parkingStorageRecallDock : "");
                 if (place.String("name").Length == 0)
                     Button(_body, "Сохранить текущий шаттл…", () => Act("preview", Fields()), usable && data.Bool("hasShip") && data.Int("shipCategory") <= place.Int("category"));
                 else
@@ -72,7 +82,21 @@ public sealed partial class NativeInterfacePanel
                         Text(_body, waiting ? "Бесплатный возврат пока недоступен."
                             : freeReturn ? "Возврат бесплатный" : "Выкуп: " + place.String("price") + " кр.");
                     if (place.Bool("paid")) Text(_body, "Оплата уже учтена. Повторного списания не будет.");
-                    var enabled = usable && !data.Bool("hasShip") && !waiting && _parkingDock.Length > 0;
+                    Button(_body, selected ? "Обновить карту портов" : "Выбрать порт на карте",
+                        () => Act("redeemPreview", new TguiData().String("slot", place.String("id"))), usable);
+                    var mapData = data.Object("storageRecallMap");
+                    if (selected)
+                    {
+                        if (!mapData.Array("ports").Any(port => port.String("id") == _parkingStorageRecallDock))
+                            _parkingStorageRecallDock = "";
+                        ParkingDockMapSelector(mapData, usable, _parkingStorageRecallDock, _parkingStorageMapView, (id, _) =>
+                        {
+                            _parkingStorageRecallDock = id;
+                            Rebuild();
+                        });
+                    }
+                    var fits = selected && mapData.Array("ports").Any(port => port.String("id") == _parkingStorageRecallDock && port.String("status") == "fits");
+                    var enabled = usable && !data.Bool("hasShip") && !waiting && fits;
                     if (freeReturn || place.Bool("recovering"))
                     {
                         Text(_body, place.Bool("preserveUpgrades") ? "С сохранением улучшений и щита" : "Со сбросом улучшений машин и щита");
@@ -165,6 +189,22 @@ public sealed partial class NativeInterfacePanel
 
     private void RecallDockSelector(NativeUiData data, bool usable)
     {
+        if (!data.Array("ports").Any(port => port.String("id") == _parkingRecallDock))
+            _parkingRecallDock = "";
+        var fits = data.Array("ports").Any(port => port.String("id") == _parkingRecallDock && port.String("status") == "fits");
+        var recall = new Button { Text = "Вернуть бесплатно", Disabled = !usable || !fits };
+        recall.OnPressed += _ => Send("recall", new TguiData().String("dock", _parkingRecallDock));
+        ParkingDockMapSelector(data, usable, _parkingRecallDock, _parkingMapView, (id, selectedFits) =>
+        {
+            _parkingRecallDock = id;
+            recall.Disabled = !usable || !selectedFits;
+        });
+        _body.AddChild(recall);
+    }
+
+    private void ParkingDockMapSelector(NativeUiData data, bool usable, string selected,
+        NativeParkingDockMap.View view, Action<string, bool> changed)
+    {
         var ports = data.Array("ports").ToArray();
         if (ports.Length == 0)
         {
@@ -172,37 +212,30 @@ public sealed partial class NativeInterfacePanel
             return;
         }
 
-        if (!ports.Any(port => port.String("id") == _parkingRecallDock))
-            _parkingRecallDock = "";
-
         Text(_body, "Колёсико меняет масштаб, перетаскивание перемещает схему, клик выбирает порт.");
-        var map = new NativeParkingDockMap(data, _parkingMapView);
+        var map = new NativeParkingDockMap(data, view);
         _body.AddChild(map);
         Button(_body, "Вся станция", map.ResetView);
         var status = new RichTextLabel { HorizontalExpand = true };
-        var recall = new Button { Text = "Вернуть бесплатно", Disabled = true };
-        recall.OnPressed += _ => Send("recall", new TguiData().String("dock", _parkingRecallDock));
         var options = Options(_body, new[] { ("", "Выберите стыковочный порт") }.Concat(
             ports.Select(port => (port.String("id"), port.String("name") + " · " + ParkingPortLabel(port.String("status"))))),
-            Select, _parkingRecallDock);
+            id => Select(id, true), selected);
         options.Disabled = !usable;
         _body.AddChild(status);
-        _body.AddChild(recall);
         if (usable)
             map.OnSelect += id =>
             {
                 options.SelectId(Array.FindIndex(ports, port => port.String("id") == id) + 1);
-                Select(id);
+                Select(id, true);
             };
-        Select(_parkingRecallDock);
+        Select(selected, false);
 
-        void Select(string id)
+        void Select(string id, bool notify)
         {
-            _parkingRecallDock = id;
             map.Selected = id;
-            var selected = ports.FirstOrDefault(port => port.String("id") == id)?.String("status") ?? "";
-            status.SetMessage(ParkingPortLabel(selected));
-            recall.Disabled = !usable || selected != "fits";
+            var portStatus = ports.FirstOrDefault(port => port.String("id") == id)?.String("status") ?? "";
+            status.SetMessage(ParkingPortLabel(portStatus));
+            if (notify) changed(id, portStatus == "fits");
         }
     }
 

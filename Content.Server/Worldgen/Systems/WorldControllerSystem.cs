@@ -125,9 +125,15 @@ public sealed partial class WorldControllerSystem : EntitySystem
     public override void Update(float frameTime)
     {
         _updateAccumulator += frameTime;
-        if (_updateAccumulator < _updateInterval)
+        var adaptive = EntityManager.System<Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem>();
+        var interval = _updateInterval / (float)adaptive.BackgroundFactor;
+        if (_adaptiveWorldgenInterval > 0 && _adaptiveWorldgenInterval != interval)
+            _updateAccumulator = Math.Min(_updateAccumulator, interval);
+        _adaptiveWorldgenInterval = interval;
+        if (_updateAccumulator < interval)
             return;
-        _updateAccumulator -= _updateInterval; // Mono - Delay between updates
+        _updateAccumulator -= interval;
+        if (adaptive.Enabled) _updateAccumulator = Math.Min(_updateAccumulator, interval);
 
         //there was a to-do here about every frame alloc but it turns out it's a nothing burger here.
         ResetChunkDemand();

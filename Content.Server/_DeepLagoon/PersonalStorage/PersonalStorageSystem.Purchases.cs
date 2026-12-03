@@ -68,7 +68,7 @@ public sealed partial class PersonalStorageSystem
         foreach (var (user, actor) in _spawnCandidates.Take(4).ToArray())
         {
             if (TerminatingOrDeleted(actor)) { _spawnCandidates.Remove(user); continue; }
-            if (!Available || !TryComp<RecoveryBodyComponent>(actor, out _) || _voucherRetryAfter.GetValueOrDefault(user) > _timing.RealTime) continue;
+            if (!Available || !_recovery.CanDeliverCompensation(actor) || !TryComp<RecoveryBodyComponent>(actor, out _) || _voucherRetryAfter.GetValueOrDefault(user) > _timing.RealTime) continue;
             if (_issuingVouchers.Add(user)) _ = IssueCrashVoucher(actor, user);
         }
     }
@@ -80,7 +80,7 @@ public sealed partial class PersonalStorageSystem
         {
             if (_issuedVouchers.Contains((user, run))) { _spawnCandidates.Remove(user); return; }
             var account = await _db.GetPersonalStorageAsync(_cfg.GetCVar(RecoveryCVars.Scope), run, user);
-            if (!Available || _recovery.RunIdentity != run || TerminatingOrDeleted(actor)) return;
+            if (!Available || _recovery.RunIdentity != run || !_recovery.CanDeliverCompensation(actor)) return;
             if (account.CrashVoucher && account.BoxDelivery != Guid.Empty)
             {
                 var voucher = Spawn("DLPersonalStorageCrashVoucher", Transform(actor).Coordinates);
@@ -138,6 +138,10 @@ public sealed partial class PersonalStorageSystem
         }
         _recovery.Persisted([voucher]);
         if (!TerminatingOrDeleted(voucher)) Del(voucher);
-        if (!work.CancelRequested) ReleaseWithdrawal(work);
+        if (!work.CancelRequested)
+        {
+            ReleaseWithdrawal(work);
+            if (work.Released) _recovery.BoxDeliveryPublished(claim, work.Context.User);
+        }
     }
 }

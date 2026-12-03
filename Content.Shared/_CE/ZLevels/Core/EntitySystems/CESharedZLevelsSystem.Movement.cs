@@ -16,6 +16,9 @@ namespace Content.Shared._CE.ZLevels.Core.EntitySystems;
 public abstract partial class CESharedZLevelsSystem
 {
     private readonly List<EntityUid> _dirtyMovementBodies = new();
+    private readonly HashSet<EntityUid> _dirtyMovementSet = new();
+    private readonly HashSet<EntityUid> _tileChangedBodies = new();
+    private bool _tileChangedBodiesInUse;
 
     private void InitializeMovement()
     {
@@ -111,27 +114,45 @@ public abstract partial class CESharedZLevelsSystem
         if (!TryComp<MapGridComponent>(args.Entity, out var grid))
             return;
 
-        foreach (var change in args.Changes)
+        // A SetTiles batch may touch the same body many times. Refresh once against
+        // the final tile batch, before returning, preserving synchronous callers.
+        var shared = !_tileChangedBodiesInUse;
+        var affected = shared ? _tileChangedBodies : new HashSet<EntityUid>();
+        if (shared) _tileChangedBodiesInUse = true;
+        try
         {
-            var mapCoords = _map.GridTileToWorld(args.Entity, grid, change.GridIndices);
-            var half = grid.TileSizeHalfVector;
-            var min = mapCoords.Position - half;
-            var max = mapCoords.Position + half;
-            var aabb = new Box2(min, max);
-
-            var entities = _lookup.GetEntitiesIntersecting(mapCoords.MapId, aabb);
-            foreach (var uid in entities)
+            foreach (var change in args.Changes)
             {
-                if (!ZPhysicsQuery.TryComp(uid, out var zComp))
-                    continue;
-
-                RequestCacheMovement((uid, zComp));
+                var mapCoords = _map.GridTileToWorld(args.Entity, grid, change.GridIndices);
+                var half = grid.TileSizeHalfVector;
+                var min = mapCoords.Position - half;
+                var max = mapCoords.Position + half;
+                var aabb = new Box2(min, max);
+                foreach (var uid in _lookup.GetEntitiesIntersecting(mapCoords.MapId, aabb))
+                    if (ZPhysicsQuery.HasComp(uid))
+                        affected.Add(uid);
             }
+            foreach (var uid in affected)
+                if (ZPhysicsQuery.TryComp(uid, out var body))
+                    RequestCacheMovement((uid, body));
+        }
+        finally
+        {
+            affected.Clear();
+            if (shared) _tileChangedBodiesInUse = false;
         }
     }
 
     private void RequestCacheMovement(Entity<CEZPhysicsComponent> entity, bool force = true)
     {
+        // Ordinary space maps have no vertical terrain. Avoid tile/world transforms for them,
+        // but clear any ground carried over from a previous z-level map.
+        if (!_zMapQuery.HasComp(Transform(entity).MapUid))
+        {
+            entity.Comp.CachedGroundHeight = 0;
+            entity.Comp.CachedStickyGround = false;
+            return;
+        }
         var tile = _transform.GetGridOrMapTilePosition(entity);
 
         if (tile == entity.Comp.CachedTile && !force)
@@ -144,7 +165,18 @@ public abstract partial class CESharedZLevelsSystem
 
     private void OnMoveEvent(Entity<CEZPhysicsComponent> entity, ref MoveEvent args)
     {
-        if (_dirtyMovementBodies.Contains(entity))
+        // Rotation cannot change the supporting tile. Ordinary maps have no Z terrain;
+        // do not populate a queue just to discard it during the next Z update.
+        if (!_zMapQuery.HasComp(args.Component.MapUid))
+        {
+            entity.Comp.CachedGroundHeight = 0;
+            entity.Comp.CachedStickyGround = false;
+            return;
+        }
+        if (args.OnlyRotation && !args.ParentChanged)
+            return;
+
+        if (!_dirtyMovementSet.Add(entity))
             return;
 
         _dirtyMovementBodies.Add(entity);
@@ -497,6 +529,7 @@ public abstract partial class CESharedZLevelsSystem
         }
 
         _dirtyMovementBodies.Clear();
+        _dirtyMovementSet.Clear();
     }
 }
 

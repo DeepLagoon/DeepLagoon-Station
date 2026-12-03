@@ -6,7 +6,7 @@ namespace Content.Shared._DeepLagoon.Economy;
 public static class TradeCurrency
 {
     public const string Spessos = "spessos";
-    public const long UnitsPerCoin = 1000;
+    public const long UnitsPerCoin = Content.Shared.Database.ExchangeDenomination.UnitsPerCoin;
     public static readonly string[] All = [Spessos, "contrib", "ideas", "goida"];
     public static bool Valid(string currency) => currency is Spessos or "contrib" or "ideas" or "goida";
     public static string Symbol(string currency) => currency switch { "contrib" => "CTB", "ideas" => "IDEA", "goida" => "GOI", _ => "спессо" };

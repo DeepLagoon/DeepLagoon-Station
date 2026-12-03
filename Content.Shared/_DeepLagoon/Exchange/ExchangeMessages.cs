@@ -55,7 +55,7 @@ public sealed class ExchangeSnapshot : EntityEventArgs
     public string TransferAsset = "";
     public string Status = "";
     public string SelectedAsset = "contrib";
-    public long Units = 1000;
+    public long Units = Content.Shared.Database.ExchangeDenomination.UnitsPerCoin;
     public Guid Quote;
     public long BuyCost;
     public long SellProceeds;

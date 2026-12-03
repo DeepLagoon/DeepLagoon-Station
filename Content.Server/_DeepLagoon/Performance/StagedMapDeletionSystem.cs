@@ -26,6 +26,31 @@ public sealed class StagedMapDeletionSystem : EntitySystem
     public bool IsPending(EntityUid root) => _roots.Contains(root);
 
     /// <summary>
+    /// Deletes one cancelled load branch, including a root linked by the loader
+    /// before its transform has been initialized.
+    /// </summary>
+    public void DeleteBranch(EntityUid entity)
+    {
+        if (!Exists(entity))
+            return;
+
+        // Incremental loading can yield after MergeMaps has linked an allocated
+        // grid to its staging map, before Startup initializes its transform.
+        // Ordinary deletion expects such a transform not to be in its parent's
+        // child set. Use the supported pre-initialization transform setter to
+        // remove that link first, without starting components or spawning stock.
+        if (TryComp<TransformComponent>(entity, out var transform) &&
+            !transform.Initialized &&
+            TryComp<TransformComponent>(transform.ParentUid, out var parent))
+        {
+            _transform.SetCoordinates(entity, transform,
+                new EntityCoordinates(EntityUid.Invalid, transform.LocalPosition), oldParent: parent);
+        }
+
+        Del(entity);
+    }
+
+    /// <summary>
     /// Whether spawning at valid coordinates would put an entity on a retiring map or grid.
     /// Map-relative coordinates also need a spatial check: spawning can attach to a grid at that point.
     /// </summary>
@@ -55,10 +80,23 @@ public sealed class StagedMapDeletionSystem : EntitySystem
 
     public override void Update(float frameTime)
     {
+        if (_pending.Count == 0) return;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var branches = 0;
+        var adaptive = EntityManager.System<AdaptiveLoadSystem>();
+        using var slice = adaptive.BackgroundWork.Acquire(AdaptiveWorkKind.MapDeletion, .004 * adaptive.BackgroundFactor);
+        if (!slice.Granted) return;
+        var budget = 4 * adaptive.BackgroundFactor;
+        if (adaptive.Enabled && double.IsFinite(adaptive.TickWorkMs) && adaptive.TickWorkMs > 0)
+        {
+            // Share the remaining tick headroom instead of spending the full cleanup
+            // allowance on top of a tick that is already at its limit. Keep a small
+            // floor so retired maps cannot remain forever during a busy round.
+            budget = Math.Min(budget, Math.Max(.25, 1000.0 / 30 - adaptive.TickWorkMs - 2));
+        }
         while (_pending.TryPeek(out var removal) && branches < 128 &&
-               System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds < 4)
+               System.Diagnostics.Stopwatch.GetTimestamp() < slice.Deadline &&
+               System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds < budget)
         {
             if (removal.Parents.Count == 0 || !Exists(removal.Root))
             {
@@ -76,19 +114,23 @@ public sealed class StagedMapDeletionSystem : EntitySystem
             }
             else { child = parent; removal.Parents.Pop(); }
 
+            var finalizingGrid = child == parent && (HasComp<MapGridComponent>(child) || HasComp<MapComponent>(child));
             var before = System.Diagnostics.Stopwatch.GetTimestamp();
-            Del(child);
+            DeleteBranch(child);
             var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(before).TotalMilliseconds;
             removal.MaximumMs = Math.Max(removal.MaximumMs, elapsed);
             removal.Branches++; branches++;
             if (elapsed >= 33.33) Log.Warning($"Slow map deletion branch: root={removal.Root} entity={child} elapsed_ms={elapsed:F2}");
+            // Grid shutdown may itself be atomic. Never combine several grid/map
+            // finalizations in a single frame, even when the first one was cheap.
+            if (finalizingGrid) break;
         }
     }
 
     public override void Shutdown()
     {
         // Shutdown has no tick budget; normal recursive deletion completes any outstanding requests.
-        foreach (var removal in _pending) if (Exists(removal.Root)) Del(removal.Root);
+        foreach (var removal in _pending) DeleteBranch(removal.Root);
         _pending.Clear(); _roots.Clear();
         base.Shutdown();
     }

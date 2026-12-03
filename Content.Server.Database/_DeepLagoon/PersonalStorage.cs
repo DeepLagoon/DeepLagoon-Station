@@ -13,7 +13,8 @@ namespace Content.Server.Database;
 public sealed record PersonalStoredItem(Guid Id, string Prototype, string Name, int Quantity, int Entities,
     string Checksum, string State = "stored", Guid Claim = default, Guid ClaimRun = default);
 public sealed record PersonalStorageAccount(Guid Run, Guid Generation, long Epoch, bool Purchased = false,
-    int Capacity = 50, PersonalStoredItem[]? Items = null, Guid BoxDelivery = default, bool CrashVoucher = false)
+    int Capacity = 50, PersonalStoredItem[]? Items = null, Guid BoxDelivery = default, bool CrashVoucher = false,
+    Guid RecoveryOrigin = default, Guid[]? RecoveryItems = null, bool RecoveryBoxPending = false, Guid PendingBoxClaim = default)
 {
     [System.Text.Json.Serialization.JsonIgnore] public PersonalStoredItem[] Catalog => Items ?? [];
 }
@@ -76,7 +77,9 @@ public static partial class PersonalStorageOperations
         var row = await db.LagoonEconomyRecords.SingleOrDefaultAsync(r => r.Id == key, cancel);
         if (row != null) await db.Entry(row).ReloadAsync(cancel);
         var account = row == null ? new PersonalStorageAccount(run, Guid.NewGuid(), epoch) : Read<PersonalStorageAccount>(row);
-        if (account.Epoch != epoch)
+        var recoveryOrigin = row == null || account.Run == run ? account.RecoveryOrigin
+            : await PendingRecoveryOrigin(db, scope, user, account, cancel);
+        if (account.Epoch != epoch && recoveryOrigin == Guid.Empty)
         {
             // Cleanup uses only the old owner's catalog PKs, never a payload/prefix scan.
             var stale = account.Catalog.Select(i => SnapshotKey(scope, account.Generation, i.Id)).ToArray();
@@ -86,11 +89,13 @@ public static partial class PersonalStorageOperations
         }
         else if (account.Run != run)
         {
-            var previousKey = RunKey(scope, account.Run);
-            var previous = await db.LagoonEconomyRecords.AsNoTracking().SingleOrDefaultAsync(r => r.Id == previousKey, cancel);
-            if (previous != null && Read<RecoveryRun>(previous).State == "crashed")
+            if (recoveryOrigin != Guid.Empty)
                 account = account with { Run = run, BoxDelivery = account.Purchased ? Guid.NewGuid() : Guid.Empty,
-                    CrashVoucher = account.Purchased,
+                    CrashVoucher = account.Purchased, RecoveryOrigin = recoveryOrigin,
+                    RecoveryItems = account.RecoveryOrigin == recoveryOrigin && account.RecoveryItems != null
+                        ? account.RecoveryItems : account.Catalog.Select(item => item.Id).ToArray(),
+                    RecoveryBoxPending = account.Purchased,
+                    PendingBoxClaim = Guid.Empty,
                     // An unacknowledged staged entity never entered the old world.
                     Items = account.Catalog.Select(i => i with { State = "stored", Claim = Guid.Empty, ClaimRun = Guid.Empty }).ToArray() };
             else
@@ -297,7 +302,8 @@ public static partial class PersonalStorageOperations
             var key = SnapshotKey(scope, account.Generation, item);
             var snapshot = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == key, cancel);
             db.LagoonEconomyRecords.Remove(snapshot);
-            Set(row, account with { Items = account.Catalog.Where(i => i.Id != item).ToArray() });
+            Set(row, account with { Items = account.Catalog.Where(i => i.Id != item).ToArray(),
+                RecoveryItems = account.RecoveryItems?.Where(id => id != item).ToArray() });
         }
         await db.SaveChangesAsync(cancel);
         await tx.CommitAsync(cancel);
@@ -327,11 +333,21 @@ public static partial class PersonalStorageOperations
                     throw new InvalidOperationException("storage_invalid_voucher");
                 await CrashRecoveryOperations.RemoveInTransaction(db, consumedVoucher, cancel);
             }
-            Set(row, account with { BoxDelivery = Guid.Empty, CrashVoucher = false });
+            Set(row, account with { BoxDelivery = Guid.Empty, CrashVoucher = false, PendingBoxClaim = claim });
+            await CrashRecoveryOperations.RegisterPendingDelivery(db, scope, run, claim, user, 0, [], cancel);
         }
         await db.SaveChangesAsync(cancel);
         await tx.CommitAsync(cancel);
         return !replay;
+    }
+
+    public static async Task AcknowledgeBoxPublication(ServerDbContext db, string scope, Guid run, Guid user, Guid claim, CancellationToken cancel)
+    {
+        var row = await Find(db, OwnerKey(scope, user), cancel);
+        if (row == null) return;
+        var account = Read<PersonalStorageAccount>(row);
+        if (account.Run == run && account.PendingBoxClaim == claim)
+            Set(row, account with { PendingBoxClaim = Guid.Empty, RecoveryBoxPending = false });
     }
 
     public static async Task CancelWithdrawal(ServerDbContext db, string scope, Guid run, Guid user, Guid item,

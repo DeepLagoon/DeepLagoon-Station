@@ -700,7 +700,8 @@ public sealed partial class MoverController : SharedMoverController
                             impulse = impulse.Normalized() * maxForce;
 
                         shuttle.LastThrust += impulse / body.FixturesMass;
-                        PhysicsSystem.ApplyForce(uid, impulse, body: body);
+                        if (impulse != Vector2.Zero)
+                            PhysicsSystem.ApplyForce(uid, impulse, body: body);
                     }
                     else
                     {

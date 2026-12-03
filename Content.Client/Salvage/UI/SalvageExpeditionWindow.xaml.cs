@@ -50,6 +50,9 @@ public sealed partial class SalvageExpeditionWindow : FancyWindow,
         _claimed = state.Claimed;
         _cooldown = state.Cooldown;
         _nextOffer = state.NextOffer;
+        GenerationQueueLabel.Visible = state.GenerationQueuePosition > 0;
+        GenerationQueueLabel.SetMessage(FormattedMessage.FromUnformatted(Loc.GetString("adaptive-load-generation-queue",
+            ("position", state.GenerationQueuePosition))));
         Container.DisposeAllChildren();
 
         for (var i = 0; i < state.Missions.Count; i++)

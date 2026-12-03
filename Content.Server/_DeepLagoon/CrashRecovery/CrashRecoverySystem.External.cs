@@ -31,7 +31,9 @@ public sealed partial class CrashRecoverySystem
             foreach (var uid in entities)
             {
                 var parent = Transform(uid).ParentUid;
-                if (entities.Contains(parent)) _assets[uid] = _assets[uid] with { Parent = _assets[parent].Identity };
+                if (entities.Contains(parent))
+                    _assets[uid] = _assets[uid] with { Parent = _assets[parent].Identity,
+                        BodyPath = _containers.TryGetContainingContainer(uid, out var container) ? [container.ID] : [] };
             }
             var serializer = NewSerializer();
             var captured = new List<RecoveryAsset>();
@@ -62,8 +64,10 @@ public sealed partial class CrashRecoverySystem
     public void AcceptExternalDelivery(RecoveryExternal? delivery, IEnumerable<EntityUid> entities)
     {
         if (delivery == null) return;
+        var delivered = entities.ToArray();
+        TrackPublication(delivery, delivered);
         var states = delivery.Assets.ToDictionary(a => a.Identity);
-        foreach (var uid in entities)
+        foreach (var uid in delivered)
             if (TryComp<RecoveryIdentityComponent>(uid, out var identity) && states.TryGetValue(identity.Identity, out var state))
             {
                 _assets[uid] = state;

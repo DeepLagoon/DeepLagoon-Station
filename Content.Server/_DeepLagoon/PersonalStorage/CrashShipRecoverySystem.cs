@@ -62,6 +62,9 @@ public sealed partial class CrashShipRecoverySystem : EntitySystem
     private readonly HashSet<(Guid, Guid)> _issued = new();
     private readonly Dictionary<Guid, TimeSpan> _readRetry = new();
     private readonly Dictionary<Guid, EntityUid> _liveShips = new();
+    private readonly Dictionary<Guid, RecoveryShipModel[]> _preparedVouchers = new();
+    private readonly HashSet<Guid> _voucherReadyNotified = new();
+    [Dependency] private Content.Server.Chat.Managers.IChatManager _recoveryChat = default!;
     private bool _ending;
     private string Scope => _cfg.GetCVar(RecoveryCVars.Scope);
 
@@ -76,7 +79,7 @@ public sealed partial class CrashShipRecoverySystem : EntitySystem
             if (TryComp<RecoveryShipIdentityComponent>(ev.Ship, out var identity) && !identity.InFlight && ev.Session.AttachedEntity is { } actor)
                 Register(ev.Ship, actor);
         });
-        SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => { _ending = true; _issued.Clear(); _candidates.Clear(); _readRetry.Clear(); _liveShips.Clear(); });
+        SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => { _ending = true; _issued.Clear(); _candidates.Clear(); _readRetry.Clear(); _liveShips.Clear(); _preparedVouchers.Clear(); _voucherReadyNotified.Clear(); });
     }
 
     public override void Shutdown() { _ending = true; base.Shutdown(); }
@@ -91,13 +94,14 @@ public sealed partial class CrashShipRecoverySystem : EntitySystem
         if (identity.InFlight) return;
         if (identity.Identity == Guid.Empty)
             identity.Identity = TryComp<RecoveryIdentityComponent>(grid, out var paid) && paid.Identity != Guid.Empty ? paid.Identity : Guid.NewGuid();
+        var previousOwner = identity.Account;
         identity.Account = body.User; identity.Profile = body.Profile;
         parked.OwnerAccount = body.User; parked.ParkingProfile = body.Profile; parked.ParkingCharacter = body.Slot;
         _liveShips[identity.Identity] = grid;
         var run = _recovery.RunIdentity; var scope = Scope;
         var model = new RecoveryShipModel(identity.Identity, body.User, body.Profile, vessel.VesselId,
             Name(grid), parked.OriginFaction, parked.PurchasedWithVoucher, parked.Identity, run,
-            Revision: ++identity.Revision, OriginalPrice: parked.OriginalPrice);
+            Revision: ++identity.Revision, OriginalPrice: parked.OriginalPrice, PreviousOwner: previousOwner);
         _writes.Enqueue((run, async () => { await _db.RegisterCrashShipAsync(scope, run, model); }));
     }
 
@@ -134,6 +138,7 @@ public sealed partial class CrashShipRecoverySystem : EntitySystem
         {
             if (TerminatingOrDeleted(actor)) { _candidates.Remove(user); continue; }
             if (!_recovery.ExternalDeliveriesReady || !HasComp<RecoveryBodyComponent>(actor) || _readRetry.GetValueOrDefault(user) > _timing.RealTime) continue;
+            if (_preparedVouchers.ContainsKey(user) && !_recovery.CanDeliverCompensation(actor)) continue;
             if (_reading.Add(user)) _ = Issue(actor, user);
         }
     }
@@ -144,10 +149,18 @@ public sealed partial class CrashShipRecoverySystem : EntitySystem
         try
         {
             if (_issued.Contains((user, run))) { RequestPendingCash(actor, user); _candidates.Remove(user); return; }
-            var models = await _db.GetCrashShipsAsync(scope, run, user, []);
-            var witness = await _parking.CrashWitnessAsync(user, models.Select(m => m.ParkingIdentity).Distinct().ToArray());
-            models = await _db.GetCrashShipsAsync(scope, run, user, witness.Stored, retired: witness.Retired);
+            if (!_preparedVouchers.TryGetValue(user, out var models))
+            {
+                models = await _db.GetCrashShipsAsync(scope, run, user, []);
+                var witness = await _parking.CrashWitnessAsync(user, models.Select(m => m.ParkingIdentity).Distinct().ToArray());
+                models = await _db.GetCrashShipsAsync(scope, run, user, witness.Stored, retired: witness.Retired);
+                if (_ending || run != _recovery.RunIdentity) return;
+                _preparedVouchers[user] = models;
+            }
             if (!_recovery.ExternalDeliveriesReady || run != _recovery.RunIdentity || TerminatingOrDeleted(actor)) return;
+            if (models.Any(m => m.State == "voucher") && _voucherReadyNotified.Add(user) && TryComp<ActorComponent>(actor, out var recipient))
+                _recoveryChat.DispatchServerMessage(recipient.PlayerSession, Loc.GetString("dl-recovery-ship-voucher-ready"));
+            if (!_recovery.CanDeliverCompensation(actor)) return;
             foreach (var model in models.Where(m => m.State == "voucher"))
             {
                 var uid = Spawn("DLRecoveryShipVoucher", Transform(actor).Coordinates);
@@ -157,6 +170,7 @@ public sealed partial class CrashShipRecoverySystem : EntitySystem
             }
             RequestPendingCash(actor, user);
             _issued.Add((user, run)); _candidates.Remove(user);
+            _preparedVouchers.Remove(user);
         }
         catch (Exception error) { Log.Warning($"Ship compensation lookup pending: {error.Message}"); _readRetry[user] = _timing.RealTime + TimeSpan.FromSeconds(5); }
         finally { _reading.Remove(user); }
