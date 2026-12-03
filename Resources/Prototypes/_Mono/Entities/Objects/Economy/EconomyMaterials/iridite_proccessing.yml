@@ -48,6 +48,12 @@
   parent: BaseItem
   description: Grinded raw iridite slag made in a processing centrifuge, ready to be mixed with napalm and thermite in an arc furnace to make iridite crystals.
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: IriditePowder
+    count: 1
+  - type: StackPrice
+    price: 0
   - type: Sprite
     sprite: _Mono/Objects/Materials/iridite_midsteps.rsi
     state: powder
@@ -66,6 +72,12 @@
   parent: BaseItem
   description: A natural state of iridite from the result of non-atmospheric iridite processing. Needs to be processed in an arc furnace again with various chemicals to make 1 iridite sheet.
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: IriditeCrystal
+    count: 1
+  - type: StackPrice
+    price: 0
   - type: Sprite
     sprite: _Mono/Objects/Materials/iridite_midsteps.rsi
     state: crystal

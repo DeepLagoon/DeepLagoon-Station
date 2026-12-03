@@ -100,3 +100,4 @@ ent-BitrunIslandCombatant = island combatant
 
 ent-BitrunExplorerUniform = bitrunner's jumpsuit
     .desc = A leather jumpsuit worn by a bitrunner.
+bitrun-preparing = Preparing the domain. Stay in your pods.

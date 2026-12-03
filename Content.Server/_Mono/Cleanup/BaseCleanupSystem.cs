@@ -92,10 +92,7 @@ public abstract partial class BaseCleanupSystem<TComp> : EntitySystem
                     metadata.EntityLifeStage >= EntityLifeStage.Terminating || EntityManager.IsQueuedForDeletion(uid))
                     continue;
 
-                if (!ShouldEntityCleanup(uid))
-                    continue;
-
-                CleanupEnt(uid);
+                ProcessCleanupCandidate(uid);
             }
             return;
         }
@@ -125,7 +122,7 @@ public abstract partial class BaseCleanupSystem<TComp> : EntitySystem
 
     protected bool CleanupEnt(EntityUid uid)
     {
-        if (!EntityManager.TryQueueDeleteEntity(uid))
+        if (!QueueCleanupEntity(uid))
             return false;
 
         if (_doLog)
@@ -140,4 +137,12 @@ public abstract partial class BaseCleanupSystem<TComp> : EntitySystem
     }
 
     protected abstract bool ShouldEntityCleanup(EntityUid uid);
+
+    protected virtual void ProcessCleanupCandidate(EntityUid uid)
+    {
+        if (ShouldEntityCleanup(uid))
+            CleanupEnt(uid);
+    }
+
+    protected virtual bool QueueCleanupEntity(EntityUid uid) => EntityManager.TryQueueDeleteEntity(uid);
 }

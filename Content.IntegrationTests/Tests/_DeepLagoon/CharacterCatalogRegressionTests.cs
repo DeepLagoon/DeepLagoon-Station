@@ -46,11 +46,13 @@ public sealed class CharacterCatalogRegressionTests
             var lobby = ui.GetUIController<LobbyUIController>();
             lobby.OpenCharacterEditor();
             var editor = (HumanoidProfileEditor) typeof(LobbyUIController).GetField("_profileEditor", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(lobby)!;
-            editor.SetProfile(HumanoidCharacterProfile.DefaultWithSpecies("Human"), editor.CharacterSlot);
+            editor.SetProfile(HumanoidCharacterProfile.DefaultWithSpecies("Human").WithTraitPreference(
+                "GeneticModification", pair.Client.ResolveDependency<IPrototypeManager>()), editor.CharacterSlot);
             bool Action(string action, object args) => editor.HandleTguiProfileAction(action, JsonSerializer.Serialize(args));
             Assert.That(Action("marking-add", new { value = id }), Is.True);
             var index = editor.Profile!.Appearance.Markings.FindIndex(marking => marking.MarkingId == id);
             var colors = editor.Profile.Appearance.Markings[index].MarkingColors.ToArray();
+            editor.SetProfile(editor.Profile, editor.CharacterSlot);
             Assert.That(Action("marking-glow", new { index }), Is.False, "A color index is required");
             Assert.That(Action("marking-glow", new { index, layer = -1 }), Is.False);
             Assert.That(Action("marking-glow", new { index, layer = 3 }), Is.False);

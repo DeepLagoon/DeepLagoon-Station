@@ -87,6 +87,9 @@ public sealed class ResearchTest
                 var unlockedTechs = new HashSet<ProtoId<LatheRecipePrototype>>();
                 foreach (var tech in protoManager.EnumeratePrototypes<TechnologyPrototype>())
                 {
+                    if (pair.IsTestPrototype(tech))
+                        continue;
+
                     unlockedTechs.UnionWith(tech.RecipeUnlocks);
                     foreach (var recipe in tech.RecipeUnlocks)
                     {

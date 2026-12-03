@@ -51,7 +51,11 @@ public sealed class TraitFlightSystem : EntitySystem
     {
         component.On = false;
         _actions.RemoveAction(uid, component.ToggleActionEntity);
-        _gravity.RefreshWeightless(uid);
+        if (TerminatingOrDeleted(uid))
+            return;
+
+        if (TryComp<GravityAffectedComponent>(uid, out var gravity))
+            _gravity.RefreshWeightless((uid, gravity));
         _movement.RefreshWeightlessModifiers(uid);
     }
 

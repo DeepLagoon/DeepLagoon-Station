@@ -13,13 +13,13 @@ orphans:
   - 1
 nullspace: []
 tilemap:
-  "0": Space
-  "1": Plating
-  "2": FloorElevatorShaft
-  "3": FloorSnow
-  "4": PlatingSnow
-  "5": FloorWood
-  "6": FloorLino
+  0: Space
+  1: Plating
+  2: FloorElevatorShaft
+  3: FloorSnow
+  4: PlatingSnow
+  5: FloorWood
+  6: FloorLino
 entities:
   - proto: ""
     entities:

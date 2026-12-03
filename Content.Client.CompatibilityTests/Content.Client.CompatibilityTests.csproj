@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>../bin/Content.Client.CompatibilityTests/</OutputPath>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <Import Project="../MSBuild/Content.props" />
+  <!-- The stock-client contract must not pull the fork-only server into its build graph.
+       The same fixtures also remain in the full Content.Tests suite. -->
+  <ItemGroup>
+    <Compile Include="../Content.Tests/Client/ClientSandboxTest.cs" Link="ClientSandboxTest.cs" />
+    <Compile Include="../Content.Tests/_DeepLagoon/TguiActionDataTests.cs" Link="TguiActionDataTests.cs" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Moq" />
+    <ProjectReference Include="../Content.Client/Content.Client.csproj" />
+    <ProjectReference Include="../Content.Shared/Content.Shared.csproj" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(WebViewSignedReference)' != ''">
+    <_SignedWebViewReferenceDirectory>$([System.IO.Path]::GetDirectoryName('$(WebViewSignedReference)'))</_SignedWebViewReferenceDirectory>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(WebViewSignedReference)' != ''">
+    <Reference Include="Robust.Client.WebView">
+      <HintPath>$(WebViewSignedReference)</HintPath>
+      <Private>True</Private>
+    </Reference>
+    <Reference Include="SpaceWizards.CefGlue">
+      <HintPath>$(_SignedWebViewReferenceDirectory)/SpaceWizards.CefGlue.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
+  </ItemGroup>
+  <Import Project="$(DeepLagoonEngineRoot)/Imports/Client.props" />
+  <Import Project="$(DeepLagoonEngineRoot)/Imports/Shared.props" />
+  <Import Project="$(DeepLagoonEngineRoot)/MSBuild/Robust.Properties.targets" />
+</Project>

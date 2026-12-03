@@ -122,7 +122,7 @@ def special_item(g, path):
     if path == '/obj/item/toy/balloon/long':
         for animal in BALLOON_ANIMALS:
             g.ensure_item('/obj/item/toy/balloon_animal/' + animal)
-        modes = {color: {'inhandVisuals': {
+        modes = {color: {'prototype': 'BitrunSourceObjItemToyBalloonLong', 'inhandVisuals': {
             side: [{'rsi': f'_DeepLagoon/Bitrunning/long_balloons_{side}.rsi', 'state': 'balloon_long_' + color}]
             for side in ('left', 'right')}} for color in BALLOON_COLORS}
         return entity('BalloonNT', [{'type': 'Sprite', 'sprite': '_DeepLagoon/Bitrunning/long_balloons.rsi',

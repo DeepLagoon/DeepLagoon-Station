@@ -50,6 +50,9 @@ namespace Content.IntegrationTests.Tests.Chemistry
                     beaker = entityManager.SpawnEntity("TestSolutionContainer", coordinates);
                     Assert.That(solutionContainerSystem
                         .TryGetSolution(beaker, "beaker", out solutionEnt, out solution));
+                    // Test the declared reaction at its required temperature, without
+                    // consuming ingredients through other reactions during setup.
+                    solution.CanReact = false;
                     foreach (var (id, reactant) in reactionPrototype.Reactants)
                     {
 #pragma warning disable NUnit2045
@@ -61,13 +64,15 @@ namespace Content.IntegrationTests.Tests.Chemistry
 
                     solutionContainerSystem.SetTemperature(solutionEnt.Value, reactionPrototype.MinimumTemperature);
 
+                    solution.CanReact = true;
+                    ReactionMixerComponent mixerComponent = null;
                     if (reactionPrototype.MixingCategories != null)
                     {
                         var dummyEntity = entityManager.SpawnEntity(null, MapCoordinates.Nullspace);
-                        var mixerComponent = entityManager.AddComponent<ReactionMixerComponent>(dummyEntity);
+                        mixerComponent = entityManager.AddComponent<ReactionMixerComponent>(dummyEntity);
                         mixerComponent.ReactionTypes = reactionPrototype.MixingCategories;
-                        solutionContainerSystem.UpdateChemicals(solutionEnt.Value, true, mixerComponent);
                     }
+                    solutionContainerSystem.UpdateChemicals(solutionEnt.Value, true, mixerComponent);
                 });
 
                 await server.WaitIdleAsync();
@@ -81,11 +86,12 @@ namespace Content.IntegrationTests.Tests.Chemistry
                         .ToDictionary(x => x, _ => false);
                     foreach (var (reagent, quantity) in solution.Contents)
                     {
-                        Assert.That(foundProductsMap.TryFirstOrNull(x => x.Key.Key == reagent.Prototype && x.Key.Value == quantity, out var foundProduct));
+                        Assert.That(foundProductsMap.TryFirstOrNull(x => x.Key.Key == reagent.Prototype && x.Key.Value == quantity, out var foundProduct),
+                            $"Reaction {reactionPrototype.ID}: unexpected product {reagent.Prototype} ({quantity})");
                         foundProductsMap[foundProduct.Value.Key] = true;
                     }
 
-                    Assert.That(foundProductsMap.All(x => x.Value));
+                    Assert.That(foundProductsMap.All(x => x.Value), $"Reaction {reactionPrototype.ID}: missing products");
                 });
 
             }

@@ -11,11 +11,13 @@ namespace Content.Server._DeepLagoon.ShuttleParking;
 
 public sealed record StoredShuttle(Guid Identity, string Name, string OwnerName, int Category, int OriginalPrice, string Grid, string Checksum,
     int Version = 1, Guid SavedShift = default, TimeSpan? FreeReturnAt = null,
-    bool PurchasedWithVoucher = false, string? OriginFaction = null, int OwnerProfile = 0, string? Vessel = null)
+    bool PurchasedWithVoucher = false, string? OriginFaction = null, int OwnerProfile = 0, string? Vessel = null,
+    bool UpgradesPreserved = false)
 {
     public TimeSpan? FreeReturnDeadline(Guid shift) => shift != Guid.Empty && SavedShift == shift ? FreeReturnAt : null;
 }
-public sealed record ParkingSlot(Guid Id, int Category, StoredShuttle? Ship, string Phase, Guid Redemption, int Character, bool Paid);
+public sealed record ParkingSlot(Guid Id, int Category, StoredShuttle? Ship, string Phase, Guid Redemption, int Character, bool Paid,
+    bool PreserveUpgrades = false, long RedemptionPrice = 0);
 public sealed record ParkingPurchase(Guid Id, int Category, int Cost, bool Completed);
 public sealed record ParkingPayout(Guid Id, Guid Owner, int Character, int Amount, int ProfileId = 0,
     Dictionary<string, long>? Costs = null, int Paid = 0);
@@ -62,9 +64,26 @@ public sealed partial class ParkingStore : IDisposable
             reader.Close();
             if (!hasMetadata) Execute("ALTER TABLE parking_payouts ADD COLUMN metadata TEXT NOT NULL DEFAULT ''");
         }
+        using (var columns = Command("PRAGMA table_info(parking_slots)"))
+        {
+            using var reader = columns.ExecuteReader();
+            var names = new HashSet<string>();
+            while (reader.Read()) names.Add(reader.GetString(1));
+            reader.Close();
+            if (!names.Contains("preserve_upgrades"))
+                Execute("ALTER TABLE parking_slots ADD COLUMN preserve_upgrades INTEGER NOT NULL DEFAULT 0");
+            if (!names.Contains("redemption_price"))
+                Execute("ALTER TABLE parking_slots ADD COLUMN redemption_price INTEGER NOT NULL DEFAULT 0");
+            // An interrupted old redemption keeps its original quote and bank operation ID.
+            Execute("""
+                UPDATE parking_slots SET redemption_price=(json_extract(ship,'$.OriginalPrice')*5+1)/2
+                WHERE phase='redeeming' AND redemption_price=0 AND ship IS NOT NULL
+                """);
+        }
         // World entities from an interrupted process no longer exist. Finish committed saves.
         Execute("UPDATE parking_slots SET phase='stored' WHERE phase='saving'");
         InitializeFreeParking(path);
+        InitializeCrashWitness();
         InitializeStoredOrigins();
     }
     public static string Hash(string grid) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(grid)));
@@ -77,12 +96,13 @@ public sealed partial class ParkingStore : IDisposable
     }
     public List<ParkingSlot> Slots(Guid owner)
     {
-        using var cmd = Command("SELECT id,category,ship,phase,operation,character,paid FROM parking_slots WHERE owner=$owner ORDER BY category,rowid", ("$owner", owner.ToString()));
+        using var cmd = Command("SELECT id,category,ship,phase,operation,character,paid,preserve_upgrades,redemption_price FROM parking_slots WHERE owner=$owner ORDER BY category,rowid", ("$owner", owner.ToString()));
         using var reader = cmd.ExecuteReader();
         var result = new List<ParkingSlot>();
         while (reader.Read()) result.Add(new(Guid.Parse(reader.GetString(0)), reader.GetInt32(1),
             reader.IsDBNull(2) ? null : JsonSerializer.Deserialize<StoredShuttle>(reader.GetString(2)), reader.GetString(3),
-            Guid.TryParse(reader.GetString(4), out var operation) ? operation : Guid.Empty, reader.GetInt32(5), reader.GetInt64(6) != 0));
+            Guid.TryParse(reader.GetString(4), out var operation) ? operation : Guid.Empty, reader.GetInt32(5), reader.GetInt64(6) != 0,
+            reader.GetInt64(7) != 0, reader.GetInt64(8)));
         return result;
     }
     public ParkingSlot Slot(Guid owner, Guid id) => Slots(owner).Find(s => s.Id == id) ?? throw new InvalidOperationException("Это место вам не принадлежит.");
@@ -175,7 +195,7 @@ public sealed partial class ParkingStore : IDisposable
             ship=CASE WHEN $deadline='' THEN ship ELSE json_set(ship,'$.FreeReturnAt',$deadline) END
         WHERE owner=$owner AND id=$id AND phase='saving'
         """, ("$owner", owner.ToString()), ("$id", slot.ToString()), ("$deadline", freeReturnAt?.ToString("c", CultureInfo.InvariantCulture) ?? ""));
-    public ParkingSlot BeginRedeem(Guid owner, Guid slot, int character, Guid shift = default, TimeSpan now = default)
+    public ParkingSlot BeginRedeem(Guid owner, Guid slot, int character, Guid shift = default, TimeSpan now = default, bool preserveUpgrades = false)
     {
         var target = Slot(owner, slot);
         if (target.Ship == null || target.Phase is not ("stored" or "redeeming")) throw new InvalidOperationException("Шаттл недоступен.");
@@ -183,6 +203,7 @@ public sealed partial class ParkingStore : IDisposable
         if (target.Phase == "redeeming")
         {
             if (target.Character != character) throw new InvalidOperationException("Завершите выкуп тем же персонажем.");
+            if (target.PreserveUpgrades != preserveUpgrades) throw new InvalidOperationException("Завершите выкуп с ранее выбранными условиями.");
             return target;
         }
         if (target.Ship.FreeReturnDeadline(shift) is { } deadline)
@@ -192,17 +213,22 @@ public sealed partial class ParkingStore : IDisposable
             // A failed free return leaves the slot stored without a pending payment or a character lock.
             return target;
         }
+        if (preserveUpgrades && !target.Ship.UpgradesPreserved)
+            throw new InvalidOperationException("В этом старом сохранении улучшения уже были сброшены. Доступен обычный выкуп.");
+        var price = ParkingRules.RedemptionPrice(target.Ship.OriginalPrice, preserveUpgrades);
         var operation = Guid.NewGuid();
-        using var cmd = Command("UPDATE parking_slots SET phase='redeeming',operation=$operation,character=$character,paid=0 WHERE id=$id AND owner=$owner AND phase='stored'",
-            ("$operation", operation.ToString()), ("$character", character), ("$id", slot.ToString()), ("$owner", owner.ToString()));
+        using var cmd = Command("UPDATE parking_slots SET phase='redeeming',operation=$operation,character=$character,paid=0,preserve_upgrades=$preserve,redemption_price=$price WHERE id=$id AND owner=$owner AND phase='stored'",
+            ("$operation", operation.ToString()), ("$character", character), ("$preserve", preserveUpgrades ? 1 : 0), ("$price", price),
+            ("$id", slot.ToString()), ("$owner", owner.ToString()));
         if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("Выкуп уже обрабатывается.");
-        return target with { Phase = "redeeming", Redemption = operation, Character = character, Paid = false };
+        return target with { Phase = "redeeming", Redemption = operation, Character = character, Paid = false,
+            PreserveUpgrades = preserveUpgrades, RedemptionPrice = price };
     }
     public void MarkPaid(Guid owner, Guid slot) => Execute("UPDATE parking_slots SET paid=1 WHERE owner=$owner AND id=$id AND phase='redeeming'", ("$owner", owner.ToString()), ("$id", slot.ToString()));
     public void CompleteRedeem(Guid owner, Guid slot)
     {
         var identity = Slot(owner, slot).Ship?.Identity;
-        using var cmd = Command("UPDATE parking_slots SET ship=NULL,phase='empty',operation='',character=-1,paid=0 WHERE id=$id AND owner=$owner AND phase='redeeming' AND paid=1",
+        using var cmd = Command("UPDATE parking_slots SET ship=NULL,phase='empty',operation='',character=-1,paid=0,preserve_upgrades=0,redemption_price=0 WHERE id=$id AND owner=$owner AND phase='redeeming' AND paid=1",
             ("$owner", owner.ToString()), ("$id", slot.ToString()));
         if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("Выкуп не оплачен.");
         if (identity is { } released) ReleaseStoredVessel(released);
@@ -213,7 +239,7 @@ public sealed partial class ParkingStore : IDisposable
         if (ship.FreeReturnDeadline(shift) is not { } deadline || now < deadline)
             throw new InvalidOperationException("Бесплатный возврат недоступен.");
         using var cmd = Command("""
-            UPDATE parking_slots SET ship=NULL,phase='empty',operation='',character=-1,paid=0
+            UPDATE parking_slots SET ship=NULL,phase='empty',operation='',character=-1,paid=0,preserve_upgrades=0,redemption_price=0
             WHERE id=$id AND owner=$owner AND phase='stored'
                 AND json_extract(ship,'$.Identity')=$ship AND json_extract(ship,'$.SavedShift')=$shift AND json_extract(ship,'$.Checksum')=$checksum
             """, ("$id", slot.ToString()), ("$owner", owner.ToString()), ("$ship", ship.Identity.ToString()),

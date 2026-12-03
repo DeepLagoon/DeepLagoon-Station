@@ -220,10 +220,9 @@ public sealed partial class MoverController : SharedMoverController
 
         // Don't use EntityQueryEnumerator because admin ghosts have to move on
         // paused maps. Pausing movers is handled via ActiveInputMoverComponent.
-        var inputQueryEnumerator = AllEntityQuery<ActiveInputMoverComponent, InputMoverComponent>();
-        while (inputQueryEnumerator.MoveNext(out var uid, out var activeComp, out var moverComp))
+        var inputQueryEnumerator = AllEntityQuery<ActiveInputMoverComponent, InputMoverComponent, MetaDataComponent>();
+        while (inputQueryEnumerator.MoveNext(out var uid, out var activeComp, out var moverComp, out var meta))
         {
-            var meta = MetaData(uid);
             if (meta.EntityLifeStage >= EntityLifeStage.Terminating || EntityManager.IsQueuedForDeletion(uid))
                 continue;
 
@@ -619,8 +618,6 @@ public sealed partial class MoverController : SharedMoverController
                     timing.ActiveShuttles++;
                     timing.ActiveSources += count;
                 }
-                PhysicsSystem.SetSleepingAllowed(uid, body, false);
-
                 // get the averaged input from all controllers
                 var linearInput = Vector2.Zero;
                 var angularInput = 0f;
@@ -634,6 +631,12 @@ public sealed partial class MoverController : SharedMoverController
                 linearInput /= count;
                 angularInput /= count;
                 brakeInput /= count;
+
+                // A registered pilot does not by itself require an awake ship.
+                // Keep polling its input even while asleep; force/torque wake it normally.
+                var requiresSimulation = linearInput != Vector2.Zero || angularInput != 0f ||
+                    brakeInput > 0f && (body.LinearVelocity != Vector2.Zero || body.AngularVelocity != 0f);
+                PhysicsSystem.SetSleepingAllowed(uid, body, !requiresSimulation);
 
                 angularMul /= count;
                 accelMul /= count;

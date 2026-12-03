@@ -8,6 +8,9 @@ public sealed partial class WallAttachmentComponent : Component
     public bool ProtectWall;
 
     [DataField]
+    public bool RequireWall = true;
+
+    [DataField]
     public float ToolDelay = 1f;
 
     [ViewVariables]
@@ -15,7 +18,7 @@ public sealed partial class WallAttachmentComponent : Component
 }
 
 /// <summary>Runtime index; rebuilt from attachments after loading a map or parking snapshot.</summary>
-[RegisterComponent]
+[RegisterComponent, UnsavedComponent]
 public sealed partial class WallAttachmentSupportComponent : Component
 {
     public readonly HashSet<EntityUid> Attachments = new();

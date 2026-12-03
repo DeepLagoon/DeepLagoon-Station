@@ -55,5 +55,6 @@ public sealed partial class ArtifactAnalyzerComponent : Component
     [ViewVariables(VVAccess.ReadWrite)]
     public int? LastAnalyzerPointValue;
     #endregion
+    [DataField]
     public float OriginalLoad { get; set; } = 0; // Frontier
 }

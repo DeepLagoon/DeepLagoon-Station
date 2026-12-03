@@ -40,6 +40,7 @@ public sealed partial class ApartmentElevatorSystem : EntitySystem
     private static readonly TimeSpan ArrivalClearanceTimeout = TimeSpan.FromSeconds(10);
     [Dependency] private ApartmentSystem _apartments = default!;
     [Dependency] private ApartmentTravelSystem _travel = default!;
+    [Dependency] private ApartmentHubSystem _hub = default!;
     [Dependency] private SharedInteractionSystem _interaction = default!;
     [Dependency] private SharedTransformSystem _transform = default!;
     [Dependency] private IPlayerManager _players = default!;
@@ -168,28 +169,38 @@ public sealed partial class ApartmentElevatorSystem : EntitySystem
         return doors;
     }
 
-    private EntityUid? FindStopPanel()
+    private EntityUid? FindStopPanel(EntityUid? body = null)
     {
+        EntityUid? found = null;
         var stops = EntityQueryEnumerator<ApartmentTransitStopComponent, TransformComponent>();
         while (stops.MoveNext(out var marker, out _, out var stop))
         {
-            if (_travel.ValidStop(marker) && stop.GridUid is { } grid && PanelOn(grid) is { } panel)
-                return panel;
+            if (!_travel.ValidStop(marker) || stop.GridUid is not { } grid) continue;
+            var panels = EntityQueryEnumerator<ApartmentElevatorComponent, TransformComponent>();
+            while (panels.MoveNext(out var panel, out _, out var transform))
+            {
+                if (transform.GridUid != grid || !transform.Anchored ||
+                    (HasComp<ApartmentHubElevatorComponent>(panel) && (body == null || !_hub.CanUseElevator(body.Value, panel)))) continue;
+                if (found == panel) continue; // Multiple stop markers must not make one panel ambiguous.
+                if (found != null) return null;
+                found = panel;
+            }
         }
-        return null;
+        return found;
     }
 
     public string RequestRide(ICommonSession driver, EntityUid source, int number, bool returning)
     {
         if (Busy(source)) return "Лифт уже выполняет поездку.";
         if (!CanUse(driver, source)) return "Встаньте рядом с пультом внутри кабины.";
+        if (!_hub.CanUseElevator(driver.AttachedEntity!.Value, source)) return "Лифт недоступен фракции вашего персонажа.";
         var sourceGrid = Transform(source).GridUid!.Value;
         if (returning != HasComp<ApartmentGridComponent>(sourceGrid)) return "Выберите доступное направление.";
         NetUserId owner = driver.UserId;
         EntityUid? destination = null;
         if (returning)
         {
-            destination = FindStopPanel();
+            destination = FindStopPanel(driver.AttachedEntity);
         }
         else
         {
@@ -200,6 +211,8 @@ public sealed partial class ApartmentElevatorSystem : EntitySystem
             catch (Exception e) { Log.Warning($"Elevator apartment load failed: {e}"); return "Не удалось загрузить квартиру."; }
         }
         if (destination == null || destination == source || Busy(destination.Value)) return "Лифт назначения недоступен. Проверьте шаблон квартиры.";
+        if (!_hub.CanUseElevator(driver.AttachedEntity!.Value, source) || !_hub.CanUseElevator(driver.AttachedEntity.Value, destination.Value))
+            return "Лифт недоступен фракции вашего персонажа.";
         var targetPanel = destination.Value;
         var sourceCabin = Comp<ApartmentElevatorComponent>(source);
         var targetCabin = Comp<ApartmentElevatorComponent>(targetPanel);
@@ -212,6 +225,8 @@ public sealed partial class ApartmentElevatorSystem : EntitySystem
         foreach (var session in _players.Sessions)
         {
             if (session.AttachedEntity is not { } body || HasComp<GhostComponent>(body) || !Inside(body, source)) continue;
+            if (!_hub.CanUseElevator(body, source) || !_hub.CanUseElevator(body, targetPanel))
+                return "В кабине есть пассажир другой фракционной группы. Воспользуйтесь своим лифтом.";
             if (session.Status != SessionStatus.InGame || !TryComp<MobStateComponent>(body, out var mob) || mob.CurrentState != MobState.Alive ||
                 (TryComp<BuckleComponent>(body, out var buckle) && buckle.Buckled) || HasComp<ApartmentTripPendingComponent>(body))
                 return "Все пассажиры должны быть живы, стоять в кабине и завершить предыдущую поездку.";
@@ -228,7 +243,8 @@ public sealed partial class ApartmentElevatorSystem : EntitySystem
 
     internal string? StartBitrunReturn(EntityUid grid, List<(NetUserId User, EntityUid Body)> residents)
     {
-        if (PanelOn(grid) is not { } source || FindStopPanel() is not { } destination ||
+        if (residents.Count == 0 || PanelOn(grid) is not { } source || FindStopPanel(residents[0].Body) is not { } destination ||
+            residents.Any(resident => !_hub.CanUseElevator(resident.Body, destination)) ||
             Busy(source) || Busy(destination) ||
             CabinDoors(source) is not { } sourceDoors || CabinDoors(destination) is not { } destinationDoors)
             return "dl-apartment-bitrun-elevator-unavailable";
@@ -362,6 +378,7 @@ public sealed partial class ApartmentElevatorSystem : EntitySystem
 
     private bool Valid(Trip trip) => _apartments.Enabled && !Deleted(trip.Source) && !Deleted(trip.Destination) &&
         trip.Passengers.All(p => Inside(p.Body, trip.Source) &&
+            _hub.CanUseElevator(p.Body, trip.Source) && _hub.CanUseElevator(p.Body, trip.Destination) &&
             (!TryComp<BuckleComponent>(p.Body, out var buckle) || !buckle.Buckled) &&
             (trip.BitrunReturn
                 ? _apartments.TryGetVisit(p.User, out var home, out var resident) && home.Grid == trip.SourceGrid && resident == p.Body
@@ -510,7 +527,8 @@ public sealed partial class ApartmentElevatorSystem : EntitySystem
                 _doors.TryOpen(door);
             }
         foreach (var grid in new[] { trip.SourceGrid, trip.DestinationGrid })
-            if (!Deleted(grid)) RemComp<ApartmentElevatorReservedComponent>(grid);
+            if (!Deleted(grid) && !_trips.Any(other => other.SourceGrid == grid || other.DestinationGrid == grid))
+                RemComp<ApartmentElevatorReservedComponent>(grid);
         foreach (var (_, session, body, _) in trip.Passengers)
         {
             if (!Deleted(body)) RemComp<ApartmentTripPendingComponent>(body);

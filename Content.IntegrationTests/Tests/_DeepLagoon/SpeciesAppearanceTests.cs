@@ -40,8 +40,9 @@ public sealed class SpeciesAppearanceTests
             foreach (var id in new[] { "BlueMoonEarsHumanBearHeadSide", "VulpEarFennec", "SynthVulpEarFennec",
                          "CatEars", "HarpyEarsDefault", "LizardHornsKoboldEars" })
                 Assert.That(options[id], Is.EqualTo("Ears"), id);
-            foreach (var id in new[] { "LizardFrillsAquatic", "RobotAntennaTv", "ScreenBlue", "OniHornBull", "RodentiaCheeksRound" })
+            foreach (var id in new[] { "LizardFrillsAquatic", "ScreenBlue", "OniHornBull", "RodentiaCheeksRound" })
                 Assert.That(options[id], Is.Empty, id);
+            Assert.That(options["RobotAntennaTv"], Is.EqualTo("Antennae"));
             Assert.That(options["BlueMoonTailsHumanFoxTail"], Is.EqualTo("Tail"));
             Assert.That(options["VoxTailStripes"], Is.EqualTo("Tail"));
             Assert.That(options["TajaranHeadMuzzle"], Is.EqualTo("Snout"));

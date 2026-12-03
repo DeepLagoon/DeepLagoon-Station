@@ -14,9 +14,9 @@
   mapchecker_group_override: Security
   shuttlePath: /SharedMaps/_Exodus/Shuttles/pacem.yml
   addComponents:
-  - type: NpcFactionMember # Exodus SecColossus faction
+  - type: NpcFactionMember # TSFMC faction
     factions:
-    - SecColossus
+    - TSFMC
   guidebookPage: Null
   class:
   - Patrol

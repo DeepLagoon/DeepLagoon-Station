@@ -1,0 +1,280 @@
+# Each prototype has its own stack type: tiers, unfinished parts and scrap never mix.
+- type: stack
+  id: MatterBinEconomy1
+  name: stack-industrial-MatterBinEconomy1
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: canister }
+  spawn: MatterBinEconomy1
+  maxCount: 100
+
+- type: stack
+  id: MatterBinEconomy2
+  name: stack-industrial-MatterBinEconomy2
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: canister2 }
+  spawn: MatterBinEconomy2
+  maxCount: 100
+
+- type: stack
+  id: MatterBinEconomy3
+  name: stack-industrial-MatterBinEconomy3
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: canister3 }
+  spawn: MatterBinEconomy3
+  maxCount: 100
+
+- type: stack
+  id: MicroprocessorEconomy1
+  name: stack-industrial-MicroprocessorEconomy1
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: microprocessor1 }
+  spawn: MicroprocessorEconomy1
+  maxCount: 100
+
+- type: stack
+  id: MicroprocessorEconomy2
+  name: stack-industrial-MicroprocessorEconomy2
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: microprocessor2 }
+  spawn: MicroprocessorEconomy2
+  maxCount: 100
+
+- type: stack
+  id: MicroprocessorEconomy3
+  name: stack-industrial-MicroprocessorEconomy3
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: microprocessor3 }
+  spawn: MicroprocessorEconomy3
+  maxCount: 100
+
+- type: stack
+  id: CapacitorEconomy1
+  name: stack-industrial-CapacitorEconomy1
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: capacitor1 }
+  spawn: CapacitorEconomy1
+  maxCount: 100
+
+- type: stack
+  id: CapacitorEconomy2
+  name: stack-industrial-CapacitorEconomy2
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: capacitor2 }
+  spawn: CapacitorEconomy2
+  maxCount: 100
+
+- type: stack
+  id: CapacitorEconomy3
+  name: stack-industrial-CapacitorEconomy3
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: capacitor3 }
+  spawn: CapacitorEconomy3
+  maxCount: 100
+
+- type: stack
+  id: ComponentBrickEconomy1
+  name: stack-industrial-ComponentBrickEconomy1
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: componentbrick1 }
+  spawn: ComponentBrickEconomy1
+  maxCount: 100
+
+- type: stack
+  id: ComponentBrickEconomy2
+  name: stack-industrial-ComponentBrickEconomy2
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: componentbrick2 }
+  spawn: ComponentBrickEconomy2
+  maxCount: 100
+
+- type: stack
+  id: ComponentBrickEconomy3
+  name: stack-industrial-ComponentBrickEconomy3
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: componentbrick3 }
+  spawn: ComponentBrickEconomy3
+  maxCount: 100
+
+- type: stack
+  id: ElectromagnetEconomy1
+  name: stack-industrial-ElectromagnetEconomy1
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: electromagnet1 }
+  spawn: ElectromagnetEconomy1
+  maxCount: 100
+
+- type: stack
+  id: ElectromagnetEconomy2Start
+  name: stack-industrial-ElectromagnetEconomy2Start
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: electromagnet2_unfinished }
+  spawn: ElectromagnetEconomy2Start
+  maxCount: 100
+
+- type: stack
+  id: ElectromagnetEconomy2
+  name: stack-industrial-ElectromagnetEconomy2
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: electromagnet2 }
+  spawn: ElectromagnetEconomy2
+  maxCount: 100
+
+- type: stack
+  id: ElectromagnetEconomy3Start
+  name: stack-industrial-ElectromagnetEconomy3Start
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: electromagnet3_unfinished }
+  spawn: ElectromagnetEconomy3Start
+  maxCount: 100
+
+- type: stack
+  id: ElectromagnetEconomy3
+  name: stack-industrial-ElectromagnetEconomy3
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: electromagnet3 }
+  spawn: ElectromagnetEconomy3
+  maxCount: 100
+
+- type: stack
+  id: RadioEconomy1
+  name: stack-industrial-RadioEconomy1
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: radio1 }
+  spawn: RadioEconomy1
+  maxCount: 100
+
+- type: stack
+  id: RadioEconomy2
+  name: stack-industrial-RadioEconomy2
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: radio2 }
+  spawn: RadioEconomy2
+  maxCount: 100
+
+- type: stack
+  id: OpticsEconomy1
+  name: stack-industrial-OpticsEconomy1
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: optics1 }
+  spawn: OpticsEconomy1
+  maxCount: 100
+
+- type: stack
+  id: OpticsEconomy2
+  name: stack-industrial-OpticsEconomy2
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: optics2 }
+  spawn: OpticsEconomy2
+  maxCount: 100
+
+- type: stack
+  id: CameraEconomy1
+  name: stack-industrial-CameraEconomy1
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: camera }
+  spawn: CameraEconomy1
+  maxCount: 100
+
+- type: stack
+  id: MotorEconomy1
+  name: stack-industrial-MotorEconomy1
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: motor }
+  spawn: MotorEconomy1
+  maxCount: 100
+
+- type: stack
+  id: ArmorPlateEconomy1
+  name: stack-industrial-ArmorPlateEconomy1
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: armor1 }
+  spawn: ArmorPlateEconomy1
+  maxCount: 100
+
+- type: stack
+  id: ArmorPlateEconomy1Broken
+  name: stack-industrial-ArmorPlateEconomy1Broken
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: armor1_broken }
+  spawn: ArmorPlateEconomy1Broken
+  maxCount: 100
+
+- type: stack
+  id: SiliconWaferEconomy
+  name: stack-industrial-SiliconWaferEconomy
+  icon: { sprite: /Textures/_Mono/Objects/Materials/silicon.rsi, state: wafer }
+  spawn: SiliconWaferEconomy
+  maxCount: 100
+
+- type: stack
+  id: SiliconWaferScrapEconomy
+  name: stack-industrial-SiliconWaferScrapEconomy
+  icon: { sprite: /Textures/_Mono/Objects/Materials/silicon.rsi, state: waferscrap }
+  spawn: SiliconWaferScrapEconomy
+  maxCount: 100
+
+- type: stack
+  id: ArmorPlateEconomy2
+  name: stack-industrial-ArmorPlateEconomy2
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: armor2 }
+  spawn: ArmorPlateEconomy2
+  maxCount: 100
+
+- type: stack
+  id: ArmorPlateEconomy2Start
+  name: stack-industrial-ArmorPlateEconomy2Start
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: armor2_unfinished }
+  spawn: ArmorPlateEconomy2Start
+  maxCount: 100
+
+- type: stack
+  id: ArmorPlateEconomy2Broken
+  name: stack-industrial-ArmorPlateEconomy2Broken
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: armor2_broken }
+  spawn: ArmorPlateEconomy2Broken
+  maxCount: 100
+
+- type: stack
+  id: ArmorPlateEconomy3Fragment
+  name: stack-industrial-ArmorPlateEconomy3Fragment
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: armor3_fragment }
+  spawn: ArmorPlateEconomy3Fragment
+  maxCount: 100
+
+- type: stack
+  id: SiliconBouleEconomy
+  name: stack-industrial-SiliconBouleEconomy
+  icon: { sprite: /Textures/_Mono/Objects/Materials/silicon.rsi, state: boule }
+  spawn: SiliconBouleEconomy
+  maxCount: 100
+
+- type: stack
+  id: SiliconBouleScrapEconomy
+  name: stack-industrial-SiliconBouleScrapEconomy
+  icon: { sprite: /Textures/_Mono/Objects/Materials/silicon.rsi, state: boulescrap }
+  spawn: SiliconBouleScrapEconomy
+  maxCount: 100
+
+- type: stack
+  id: ArmorPlateEconomy3
+  name: stack-industrial-ArmorPlateEconomy3
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: armor3 }
+  spawn: ArmorPlateEconomy3
+  maxCount: 100
+
+- type: stack
+  id: ArmorPlateEconomy3Broken
+  name: stack-industrial-ArmorPlateEconomy3Broken
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: armor3_broken }
+  spawn: ArmorPlateEconomy3Broken
+  maxCount: 100
+
+- type: stack
+  id: ArmorPlateEconomy4Start
+  name: stack-industrial-ArmorPlateEconomy4Start
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: armor4_unfinished }
+  spawn: ArmorPlateEconomy4Start
+  maxCount: 100
+
+- type: stack
+  id: ArmorPlateEconomy4
+  name: stack-industrial-ArmorPlateEconomy4
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: armor4 }
+  spawn: ArmorPlateEconomy4
+  maxCount: 100
+
+- type: stack
+  id: ArmorPlateEconomy4Broken
+  name: stack-industrial-ArmorPlateEconomy4Broken
+  icon: { sprite: /Textures/_Mono/Objects/Materials/bayponents.rsi, state: armor4_broken }
+  spawn: ArmorPlateEconomy4Broken
+  maxCount: 100
+
+- type: stack
+  id: IriditePowder
+  name: stack-industrial-IriditePowder
+  icon: { sprite: /Textures/_Mono/Objects/Materials/iridite_midsteps.rsi, state: powder }
+  spawn: IriditePowder
+  maxCount: 100
+
+- type: stack
+  id: IriditeCrystal
+  name: stack-industrial-IriditeCrystal
+  icon: { sprite: /Textures/_Mono/Objects/Materials/iridite_midsteps.rsi, state: crystal }
+  spawn: IriditeCrystal
+  maxCount: 100

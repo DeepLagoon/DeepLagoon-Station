@@ -7,27 +7,27 @@ grids: [1]
 orphans: [1]
 nullspace: []
 tilemap:
-  "0": Space
-  "1": BitrunMapTileOpenIndestructibleBitrunningTransport
-  "2": BitrunMapTileOpenMiscBeachCoastDirection4
-  "3": BitrunMapTileOpenMiscGrass
-  "4": BitrunMapTileOpenFloorWoodParquet
-  "5": BitrunMapTileOpenMiscBeachCoastCornerDirection2
-  "6": BitrunMapTileOpenFloorWoodStateWood
-  "7": BitrunMapTileOpenMiscBeachCoastCornerDirection1
-  "8": BitrunMapTileOpenFloorPlating
-  "9": BitrunMapTileOpenMiscBeachCoastDirection8
-  "10": BitrunMapTileOpenMiscBeachCoastDirection2
-  "11": BitrunMapTileOpenMiscDirtJungle
-  "12": BitrunMapTileOpenMiscBeachCoastDirection10
-  "13": BitrunMapTileOpenMiscBeachSand
-  "14": BitrunMapTileOpenFloorWoodStateWoodLarge
-  "15": BitrunMapTileOpenMiscBeachCoastDirection6
-  "16": FloorGrassJungle
-  "17": FloorGreenCircuit
-  "18": FloorRiverbed
-  "19": FloorWood
-  "20": Plating
+  0: Space
+  1: BitrunMapTileOpenIndestructibleBitrunningTransport
+  2: BitrunMapTileOpenMiscBeachCoastDirection4
+  3: BitrunMapTileOpenMiscGrass
+  4: BitrunMapTileOpenFloorWoodParquet
+  5: BitrunMapTileOpenMiscBeachCoastCornerDirection2
+  6: BitrunMapTileOpenFloorWoodStateWood
+  7: BitrunMapTileOpenMiscBeachCoastCornerDirection1
+  8: BitrunMapTileOpenFloorPlating
+  9: BitrunMapTileOpenMiscBeachCoastDirection8
+  10: BitrunMapTileOpenMiscBeachCoastDirection2
+  11: BitrunMapTileOpenMiscDirtJungle
+  12: BitrunMapTileOpenMiscBeachCoastDirection10
+  13: BitrunMapTileOpenMiscBeachSand
+  14: BitrunMapTileOpenFloorWoodStateWoodLarge
+  15: BitrunMapTileOpenMiscBeachCoastDirection6
+  16: FloorGrassJungle
+  17: FloorGreenCircuit
+  18: FloorRiverbed
+  19: FloorWood
+  20: Plating
 entities:
   - proto: ""
     entities:

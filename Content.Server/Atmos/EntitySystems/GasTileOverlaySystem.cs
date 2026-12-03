@@ -140,7 +140,9 @@ namespace Content.Server.Atmos.EntitySystems
                 grid.Comp.InvalidTiles.Add(index);
         }
 
-        private void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs e)
+        private void OnPlayerStatusChanged(
+            object? sender,
+            SessionStatusEventArgs e)
         {
             if (e.NewStatus != SessionStatus.InGame)
             {
@@ -152,6 +154,8 @@ namespace Content.Server.Atmos.EntitySystems
                         _chunkIndexPool.Return(set);
                     }
                 }
+
+                return;
             }
 
             if (!_lastSentChunks.ContainsKey(e.Session))
@@ -299,7 +303,13 @@ namespace Content.Server.Atmos.EntitySystems
                     var chunkIndex = GetGasChunkIndices(index);
 
                     if (!overlay.Chunks.TryGetValue(chunkIndex, out var chunk))
-                        overlay.Chunks[chunkIndex] = chunk = new GasOverlayChunk(chunkIndex);
+                    {
+                        if (!gam.Tiles.ContainsKey(index))
+                            continue;
+
+                        overlay.Chunks[chunkIndex] =
+                            chunk = new GasOverlayChunk(chunkIndex);
+                    }
 
                     changed |= UpdateChunkTile(gam, chunk, index);
                 }
@@ -445,8 +455,7 @@ namespace Content.Server.Atmos.EntitySystems
                     if (!EntManager.TryGetEntity(netGrid, out var grid) || !EntManager.TryGetComponent(grid, out GasTileOverlayComponent? overlay))
                         continue;
 
-                    List<GasOverlayChunk> dataToSend = new();
-                    ev.UpdatedChunks[netGrid] = dataToSend;
+                    List<GasOverlayChunk>? dataToSend = null;
 
                     previouslySent.TryGetValue(netGrid, out var previousChunks);
 
@@ -455,17 +464,16 @@ namespace Content.Server.Atmos.EntitySystems
                         if (!overlay.Chunks.TryGetValue(gIndex, out var value))
                             continue;
 
-                        // If the chunk was updated since we last sent it, send it again
-                        if (value.LastUpdate > LastSessionUpdate)
+                        if (value.LastUpdate > LastSessionUpdate ||
+                            previousChunks == null ||
+                            !previousChunks.Contains(gIndex))
                         {
-                            dataToSend.Add(value);
-                            continue;
+                            (dataToSend ??= new()).Add(value);
                         }
-
-                        // Always send it if we didn't previously send it
-                        if (previousChunks == null || !previousChunks.Contains(gIndex))
-                            dataToSend.Add(value);
                     }
+
+                    if (dataToSend != null)
+                        ev.UpdatedChunks[netGrid] = dataToSend;
 
                     previouslySent[netGrid] = gridChunks;
                     if (previousChunks != null)

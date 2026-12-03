@@ -14,6 +14,13 @@ namespace Content.Server._DeepLagoon.ShuttleParking;
 
 public sealed partial class ParkingSystem
 {
+    internal void PrepareRedemptionEquipment(EntityUid grid, bool preserveUpgrades)
+    {
+        if (preserveUpgrades) return;
+        NormalizeStoredEquipment(grid, new());
+        RestoreSnapshotEquipment(grid, connectDevices: true);
+    }
+
     private double StoredMaterialValue(IEnumerable<EntityUid> retained)
     {
         var value = 0.0;
@@ -36,13 +43,22 @@ public sealed partial class ParkingSystem
         return value;
     }
 
-    /// <summary>Only mutates the disposable clone, before the durable snapshot/payout transaction.</summary>
+    // Materials and research are paid out at storage time, regardless of the later redemption choice.
+    private void ClearSoldStorageResources(EntityUid grid)
+    {
+        foreach (var entity in Descendants(grid).ToArray())
+        {
+            if (TryComp<TechnologyDatabaseComponent>(entity, out var database))
+                _research.ResetStoredKnowledge(entity, database);
+            if (TryComp<MaterialStorageComponent>(entity, out var storage))
+                EntityManager.System<MaterialStorageSystem>().ClearLocalMaterials(entity, storage);
+        }
+    }
+
+    /// <summary>Only mutates a disposable clone, never the live ship or the durable snapshot.</summary>
     private void NormalizeStoredEquipment(EntityUid grid, Dictionary<EntityUid, EntityUid> origins)
     {
         var ship = Comp<ParkingShuttleComponent>(grid);
-        foreach (var entity in Descendants(grid).ToArray())
-            if (TryComp<TechnologyDatabaseComponent>(entity, out var database))
-                _research.ResetStoredKnowledge(entity, database);
         foreach (var entity in Descendants(grid).ToArray())
         {
             if (TerminatingOrDeleted(entity))
@@ -67,8 +83,6 @@ public sealed partial class ParkingSystem
 
         foreach (var entity in Descendants(grid).ToArray())
         {
-            if (TryComp<MaterialStorageComponent>(entity, out var storage))
-                EntityManager.System<MaterialStorageSystem>().ClearLocalMaterials(entity, storage);
             if (TryComp<LatheComponent>(entity, out var lathe) && Prototype(entity) is { } lathePrototype &&
                 lathePrototype.TryComp<LatheComponent>(out var baseLathe, _components))
                 EntityManager.System<Content.Server.Lathe.LatheSystem>().SetLatheMultipliers((entity, lathe),

@@ -1148,7 +1148,7 @@ def map_yaml(name, tiles, entities, decals, art, capsule_blocked=(), hierophant_
         "meta:", "  format: 7", "  category: Grid", f"  entityCount: {len(entities) + 1}",
         "maps: []", "grids: [1]", "orphans: [1]", "nullspace: []", "tilemap:",
     ]
-    rows.extend(f'  "{i}": {tile}' for i, tile in enumerate(tile_names))
+    rows.extend(f'  {i}: {tile}' for i, tile in enumerate(tile_names))
     rows.extend([
         "entities:", '  - proto: ""', "    entities:", "      - uid: 1", "        components:",
         "          - type: MetaData", f"            name: {json.dumps(name)}",

@@ -19,7 +19,7 @@ public sealed record RecoveryAsset(
 public sealed record RecoveryPurchase(Guid Identity, Guid User, int Profile, long Amount,
     Guid[] Products, string State = "paid", Guid BankTransaction = default);
 
-public sealed record RecoveryRun(Guid Identity, string State, DateTime Heartbeat, int Round = 0);
+public sealed record RecoveryRun(Guid Identity, string State, DateTime Heartbeat, int Round = 0, bool HasPersonalStorage = false);
 public sealed record RecoveryIncident(RecoveryRun Run, RecoveryAsset[] Assets, RecoveryPurchase[] Purchases);
 public sealed record RecoveryBoot(RecoveryIncident[] Incidents);
 public sealed record RecoveryClaim(long Balance, RecoveryAsset[] Assets);
@@ -35,7 +35,7 @@ public static class CrashRecoveryOperations
 {
     public static async Task ImportExternal(ServerDbContext db, RecoveryExternal delivery, Guid user, int profile, CancellationToken cancel)
     {
-        if (delivery.Assets.Length is < 1 or > 512 || delivery.Assets.Any(a => a.User != user || a.Profile != profile ||
+        if (delivery.Assets.Length is < 1 or > PersonalStorageOperations.MaximumEntities || delivery.Assets.Any(a => a.User != user || a.Profile != profile ||
             a.Identity == Guid.Empty || a.Location != RecoveryLocation.Carried || a.Data.Length == 0))
             throw new InvalidOperationException("invalid_external_delivery");
         var run = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == RunKey(delivery.Scope, delivery.Run), cancel);
@@ -111,7 +111,25 @@ public static class CrashRecoveryOperations
     {
         var prefix = Prefix(scope) + "run:";
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
-        var rows = await db.LagoonEconomyRecords.Where(r => r.Id.StartsWith(prefix)).ToListAsync(cancel);
+        // Serialize boot lease discovery across processes, before discovering the current run keys.
+        var leaseKey = Prefix(scope) + "lease";
+        if (!await db.LagoonEconomyRecords.AnyAsync(r => r.Id == leaseKey, cancel))
+        {
+            db.LagoonEconomyRecords.Add(Row(leaseKey, Guid.Empty, 1));
+            await db.SaveChangesAsync(cancel);
+        }
+        await db.LagoonEconomyRecords.Where(r => r.Id == leaseKey)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.UserId, r => r.UserId), cancel);
+        var runKeys = await db.LagoonEconomyRecords.Where(r => r.Id.StartsWith(prefix)).Select(r => r.Id).ToListAsync(cancel);
+        var rows = new List<LagoonEconomyRecord>();
+        foreach (var key in runKeys.OrderBy(k => k, StringComparer.Ordinal))
+        {
+            await db.LagoonEconomyRecords.Where(r => r.Id == key)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.UserId, r => r.UserId), cancel);
+            var locked = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == key, cancel);
+            await db.Entry(locked).ReloadAsync(cancel);
+            rows.Add(locked);
+        }
         var incidents = new List<RecoveryIncident>();
         foreach (var row in rows)
         {
@@ -149,7 +167,7 @@ public static class CrashRecoveryOperations
             // Consumers select Carried assets for materialization independently.
             var assets = Normalize(rawAssets);
             var purchases = rawPurchases;
-            if (!assets.Any(a => a.Location == RecoveryLocation.Carried) && !purchases.Any(p => Refundable(p, assets)))
+            if (!previous.HasPersonalStorage && !assets.Any(a => a.Location == RecoveryLocation.Carried) && !purchases.Any(p => Refundable(p, assets)))
             {
                 row.Data = JsonSerializer.Serialize(previous with { State = "settled" });
                 continue;
@@ -174,7 +192,11 @@ public static class CrashRecoveryOperations
         if (assets.Length > 64 || purchases.Length > 64)
             throw new ArgumentException("Recovery writes must be bounded.");
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
+        var runKey = RunKey(scope, run);
+        await db.LagoonEconomyRecords.Where(r => r.Id == runKey)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.UserId, r => r.UserId), cancel);
         var head = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == RunKey(scope, run), cancel);
+        await db.Entry(head).ReloadAsync(cancel);
         var state = Read<RecoveryRun>(head);
         if (state.State != "open")
             throw new InvalidOperationException("A closed recovery round cannot accept writes.");
@@ -208,12 +230,20 @@ public static class CrashRecoveryOperations
 
     public static async Task Close(ServerDbContext db, string scope, Guid run, DateTime now, CancellationToken cancel = default)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(cancel);
         var key = RunKey(scope, run);
+        await db.LagoonEconomyRecords.Where(r => r.Id == key)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.UserId, r => r.UserId), cancel);
         var row = await db.LagoonEconomyRecords.SingleOrDefaultAsync(r => r.Id == key, cancel);
         if (row == null) return;
+        await db.Entry(row).ReloadAsync(cancel);
         var state = Read<RecoveryRun>(row);
+        // A stale process whose lease was taken over cannot close the replacement process's epoch.
+        if (state.State != "open") return;
+        await PersonalStorageOperations.EndNormalRound(db, scope, cancel);
         row.Data = JsonSerializer.Serialize(state with { State = "closed", Heartbeat = now });
         await db.SaveChangesAsync(cancel);
+        await tx.CommitAsync(cancel);
     }
 
     public static async Task<int?> ProfileId(ServerDbContext db, Guid user, int slot, CancellationToken cancel = default)
@@ -234,11 +264,16 @@ public static class CrashRecoveryOperations
         Guid user, int profile, Guid[] assets, Guid[] refunds, CancellationToken cancel = default, int round = 0)
     {
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
+        foreach (var key in new[] { RunKey(scope, incident), RunKey(scope, destination) }.Distinct().OrderBy(k => k, StringComparer.Ordinal))
+            await db.LagoonEconomyRecords.Where(r => r.Id == key)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.UserId, r => r.UserId), cancel);
         await AccountCurrencyOperations.LockAccount(db, user, cancel);
         var character = await db.Profile.SingleAsync(p => p.Id == profile && p.Preference.UserId == user, cancel);
         var runRow = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == RunKey(scope, incident), cancel);
+        await db.Entry(runRow).ReloadAsync(cancel);
         if (Read<RecoveryRun>(runRow).State != "crashed") throw new InvalidOperationException("Only crashed rounds can be recovered.");
         var targetRun = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == RunKey(scope, destination), cancel);
+        await db.Entry(targetRun).ReloadAsync(cancel);
         if (Read<RecoveryRun>(targetRun).State != "open") throw new InvalidOperationException("Recovery destination is not open.");
         var claimed = new List<RecoveryAsset>();
         var assetPrefix = Prefix(scope) + incident.ToString("N") + ":a:";

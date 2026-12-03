@@ -22,6 +22,8 @@ public abstract class PathRequest
 
     public bool Started = false;
 
+    public PathPoly? InitialStartPoly;
+
     #region Pathfinding state
 
     public readonly Stopwatch Stopwatch = new();

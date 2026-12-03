@@ -14,6 +14,7 @@
   .SectorMarket__primary { background:var(--market-accent); color:#19222a; border-color:var(--market-accent); }
   .SectorMarket__primary:hover:not(:disabled) { background:#f3b686; }
   &__header { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--market-border); flex-shrink:0; }
+  &__currency { display:flex; align-items:center; gap:8px; margin-left:auto; .EmbeddedSelect { width:110px; padding:4px 8px; } }
   &__wallet { text-align:right; font-variant-numeric:tabular-nums; }
   &__nav { display:flex; flex-wrap:wrap; gap:4px; padding:6px 12px; border-bottom:1px solid var(--market-border); flex-shrink:0;
     button { border-color:transparent; background:transparent; } button[aria-selected=true] { background:#354854; border-bottom-color:var(--market-accent); }

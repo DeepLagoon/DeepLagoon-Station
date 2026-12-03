@@ -77,6 +77,8 @@ public sealed partial class CrashRecoverySystem
         Track(product);
         Stage(state);
         _discover.Enqueue(product, 65536);
+        EntityManager.System<Content.Server._DeepLagoon.PersonalStorage.PersonalStorageSystem>()
+            .RecordPurchasedBox(product, _scope, _run, payment.User, identity);
         if (delivery.Next >= payment.Products.Length) _purchaseDeliveries.Remove(deliveryKey);
     }
 

@@ -91,8 +91,12 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
     }
     public override void Shutdown()
     {
+        CancelShuttlePreparations();
+        foreach (var garbage in _preparationGarbage) garbage.Entities.Dispose();
+        _preparationGarbage.Clear();
         _configManager.UnsubValueChanged(NFCCVars.Shipyard, SetShipyardEnabled);
         _configManager.UnsubValueChanged(NFCCVars.ShipyardSellRate, SetShipyardSellRate);
+        base.Shutdown();
     }
     private void OnShipyardStartup(EntityUid uid, ShipyardConsoleComponent component, ComponentStartup args)
     {
@@ -189,15 +193,14 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
     /// <param name="stationUid">The ID of the station that the shuttle is docked to</param>
     /// <param name="shuttleUid">The grid ID of the shuttle to be appraised and sold</param>
     /// <param name="consoleUid">The ID of the console being used to sell the ship</param>
-    public ShipyardSaleResult TrySellShuttle(EntityUid stationUid, EntityUid shuttleUid, EntityUid consoleUid, out int bill)
+    public ShipyardSaleResult TrySellShuttle(EntityUid stationUid, EntityUid shuttleUid, EntityUid consoleUid, out int bill, bool validateOnly = false)
     {
         ShipyardSaleResult result = new ShipyardSaleResult();
         bill = 0;
 
         if (!TryComp<StationDataComponent>(stationUid, out var stationGrid)
             || !HasComp<ShuttleComponent>(shuttleUid)
-            || !TryComp(shuttleUid, out TransformComponent? xform)
-            || ShipyardMap == null)
+            || !TryComp(shuttleUid, out TransformComponent? xform))
         {
             result.Error = ShipyardSaleError.InvalidShip;
             return result;
@@ -247,6 +250,8 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
             result.OrganicName = charName;
             return result;
         }
+
+        if (validateOnly) return result;
 
         //just yeet and delete for now. Might want to split it into another function later to send back to the shipyard map first to pause for something
         //also superman 3 moment
@@ -324,6 +329,7 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
     }
     private void CleanupShipyard()
     {
+        CancelShuttlePreparations();
         if (ShipyardMap == null || !_map.MapExists(ShipyardMap.Value))
         {
             ShipyardMap = null;

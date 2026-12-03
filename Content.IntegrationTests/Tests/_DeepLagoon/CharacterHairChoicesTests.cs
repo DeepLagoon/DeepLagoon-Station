@@ -78,20 +78,19 @@ public sealed class CharacterHairChoicesTests
             var draft = editor.Profile;
             using var originalState = JsonDocument.Parse(editor.CreateTguiProfileState("appearance").ToString());
             var originalTabs = originalState.RootElement.GetProperty("tabs").GetArrayLength();
-            panel.SwitchToNative();
-            Assert.That(editor.Profile, Is.SameAs(draft), "Native recovery must preserve the current draft");
-            Assert.That(((Control)typeof(HumanoidProfileEditor).GetField("_tguiHost", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(editor)!).Parent, Is.Null);
-            var tabs = editor.Children.SelectMany(child => child.Children).OfType<Robust.Client.UserInterface.Controls.TabContainer>().FirstOrDefault();
-            Assert.That(tabs, Is.Not.Null, "Native tabs must return to the editor column");
-            Assert.That(tabs!.Visible, Is.True);
+            var host = (Control)typeof(HumanoidProfileEditor)
+                .GetField("_tguiHost", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(editor)!;
+            var parent = host.Parent;
+            Assert.That(parent, Is.Not.Null);
             for (var attempt = 0; attempt < 3; attempt++)
             {
-                Assert.That(panel.SwitchToTgui(), Is.True);
-                Assert.That(editor.Profile, Is.SameAs(draft));
-                using var restored = JsonDocument.Parse(editor.CreateTguiProfileState("appearance").ToString());
-                Assert.That(restored.RootElement.GetProperty("tabs").GetArrayLength(), Is.EqualTo(originalTabs), "Native-only tabs must not duplicate TGUI navigation");
                 panel.SwitchToNative();
-                Assert.That(tabs.Visible, Is.True);
+                Assert.That(panel.UsingNative, Is.False, "The character editor requires TGUI");
+                Assert.That(host.Parent, Is.SameAs(parent));
+                Assert.That(editor.Profile, Is.SameAs(draft));
+                Assert.That(panel.SwitchToTgui(), Is.True);
+                using var restored = JsonDocument.Parse(editor.CreateTguiProfileState("appearance").ToString());
+                Assert.That(restored.RootElement.GetProperty("tabs").GetArrayLength(), Is.EqualTo(originalTabs));
             }
         });
         await pair.CleanReturnAsync();

@@ -392,8 +392,10 @@ public sealed partial class ApartmentSystem
             var layout = snapshot.Layout;
             if (selected != null)
             {
+                // A legacy snapshot can contain newer air settings at the same layout revision.
+                if (selected.Revision > layout.Revision)
+                    layout.OxygenPercent = selected.OxygenPercent;
                 layout.Revision = selected.Revision;
-                layout.OxygenPercent = selected.OxygenPercent;
             }
             EnsureComp<ApartmentAtmosphereSettingsComponent>(grid.Value.Owner).OxygenPercent = Math.Clamp(layout.OxygenPercent, 0, 100);
             var position = FindFreePosition(template);

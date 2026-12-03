@@ -122,7 +122,7 @@ for (const [base, definition] of [...entities].sort(wallOrder)) {
   const label = entityLabel(base);
   const name = finishName(id, label.key || 'ent-' + base, label.text || base.replace(/([a-z])([A-Z])/g, '$1 $2'));
   finishes.push({ type: 'entity', id: entity, parent: 'BaseStructure', name: label.text || base, categories: ['HideSpawnMenu'], components: [
-    { type: 'Transform', anchored: true, noLocalRotation: noRotation }, { type: 'Physics', bodyType: 'Static' },
+    { type: 'Transform', anchored: true }, { type: 'Physics', bodyType: 'Static' },
     { type: 'Tag', tags }, ...parts, { type: 'NoDeconstruct' },
   ] });
   const material = materialBase(base);

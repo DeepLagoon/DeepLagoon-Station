@@ -215,11 +215,101 @@ public sealed class ParkingStoreTests
     }
 
     [Test]
-    public void RedemptionRoundsUpAndRejectsOverflow()
+    public void RedemptionPricesUseTheSelectedPolicyWithoutIntegerOverflow()
     {
-        Assert.That(ParkingRules.RedemptionPrice(81733), Is.EqualTo(204333));
-        Assert.That(ParkingRules.RedemptionPrice(282000), Is.EqualTo(705000));
-        Assert.Throws<OverflowException>(() => ParkingRules.RedemptionPrice(int.MaxValue));
+        Assert.That(ParkingRules.RedemptionPrice(81733), Is.EqualTo(81733));
+        Assert.That(ParkingRules.RedemptionPrice(282000), Is.EqualTo(282000));
+        Assert.That(ParkingRules.RedemptionPrice(81733, true), Is.EqualTo(367799));
+        Assert.That(ParkingRules.RedemptionPrice(282000, true), Is.EqualTo(1269000));
+        Assert.That(ParkingRules.RedemptionPrice(int.MaxValue, true), Is.EqualTo(9663676412L));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ParkingRules.RedemptionPrice(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ParkingRules.RedemptionPrice(-1, true));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RedemptionPolicyAndQuoteSurviveRestartAndCannotBeChanged(bool preserveUpgrades)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "parking-policy-" + Guid.NewGuid() + ".db");
+        var owner = Guid.NewGuid(); var slot = Guid.NewGuid();
+        var ship = Ship(1) with { UpgradesPreserved = true };
+        Guid operation;
+        try
+        {
+            using (var store = new ParkingStore(path))
+            {
+                store.GrantPurchase(owner, store.BeginPurchase(owner, slot, 1));
+                store.Save(owner, slot, ship); store.FinishSave(owner, slot);
+                var pending = store.BeginRedeem(owner, slot, 0, preserveUpgrades: preserveUpgrades);
+                operation = pending.Redemption;
+                Assert.That(pending.RedemptionPrice, Is.EqualTo(ParkingRules.RedemptionPrice(ship.OriginalPrice, preserveUpgrades)));
+                Assert.That(pending.PreserveUpgrades, Is.EqualTo(preserveUpgrades));
+                Assert.Throws<InvalidOperationException>(() => store.BeginRedeem(owner, slot, 0, preserveUpgrades: !preserveUpgrades));
+            }
+            using (var store = new ParkingStore(path))
+            {
+                var retry = store.BeginRedeem(owner, slot, 0, preserveUpgrades: preserveUpgrades);
+                Assert.That(retry.Redemption, Is.EqualTo(operation));
+                Assert.That(retry.PreserveUpgrades, Is.EqualTo(preserveUpgrades));
+                Assert.That(retry.RedemptionPrice, Is.EqualTo(ParkingRules.RedemptionPrice(ship.OriginalPrice, preserveUpgrades)));
+                store.MarkPaid(owner, slot);
+            }
+            using (var store = new ParkingStore(path))
+            {
+                var paid = store.BeginRedeem(owner, slot, 0, preserveUpgrades: preserveUpgrades);
+                Assert.That(paid.Paid, Is.True);
+                Assert.That(paid.Redemption, Is.EqualTo(operation));
+                Assert.Throws<InvalidOperationException>(() => store.BeginRedeem(owner, slot, 0, preserveUpgrades: !preserveUpgrades));
+                store.CompleteRedeem(owner, slot);
+                Assert.That(store.Slot(owner, slot).PreserveUpgrades, Is.False);
+                Assert.That(store.Slot(owner, slot).RedemptionPrice, Is.Zero);
+            }
+        }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); File.Delete(path + "-wal"); File.Delete(path + "-shm"); }
+    }
+
+    [Test]
+    public void OldSnapshotCannotOfferMissingUpgrades()
+    {
+        using var store = new ParkingStore(":memory:"); var owner = Guid.NewGuid();
+        var slot = store.BeginPurchase(owner, Guid.NewGuid(), 1); store.GrantPurchase(owner, slot);
+        store.Save(owner, slot.Id, Ship(1)); store.FinishSave(owner, slot.Id);
+        Assert.Throws<InvalidOperationException>(() => store.BeginRedeem(owner, slot.Id, 0, preserveUpgrades: true));
+        Assert.That(store.Slot(owner, slot.Id).Phase, Is.EqualTo("stored"));
+        Assert.That(store.BeginRedeem(owner, slot.Id, 0).RedemptionPrice, Is.EqualTo(81733));
+    }
+
+    [Test]
+    public void LegacyPaidOperationKeepsItsOldQuoteAndReceipt()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "parking-legacy-quote-" + Guid.NewGuid() + ".db");
+        var owner = Guid.NewGuid(); var slot = Guid.NewGuid(); Guid operation;
+        try
+        {
+            using (var store = new ParkingStore(path))
+            {
+                store.GrantPurchase(owner, store.BeginPurchase(owner, slot, 1));
+                store.Save(owner, slot, Ship(1)); store.FinishSave(owner, slot);
+                operation = store.BeginRedeem(owner, slot, 0).Redemption;
+                store.MarkPaid(owner, slot);
+            }
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + path))
+            {
+                db.Open(); using var command = db.CreateCommand();
+                command.CommandText = "ALTER TABLE parking_slots DROP COLUMN redemption_price; ALTER TABLE parking_slots DROP COLUMN preserve_upgrades";
+                command.ExecuteNonQuery();
+            }
+            using (var store = new ParkingStore(path))
+            {
+                var pending = store.BeginRedeem(owner, slot, 0);
+                Assert.That(pending.RedemptionPrice, Is.EqualTo(204333));
+                Assert.That(pending.Redemption, Is.EqualTo(operation));
+                Assert.That(pending.Paid, Is.True);
+                Assert.That(pending.PreserveUpgrades, Is.False);
+                store.CompleteRedeem(owner, slot);
+            }
+        }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); File.Delete(path + "-wal"); File.Delete(path + "-shm"); }
     }
     private static StoredShuttle Ship(int category) => new(Guid.NewGuid(), "Изменённый шаттл", "Капитан", category, 81733, "grid data", ParkingStore.Hash("grid data"));
 }

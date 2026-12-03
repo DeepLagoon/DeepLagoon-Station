@@ -7,6 +7,7 @@ using Content.IntegrationTests;
 using Content.IntegrationTests.Pair;
 using Content.Server.GameTicking;
 using Content.Server.Maps;
+using Content.Shared.Maps;
 using Robust.Client.GameObjects;
 using Robust.Server.GameObjects;
 using Robust.Server.Player;
@@ -76,6 +77,8 @@ namespace Content.MapRenderer.Painters
                 // Seriously whoever made MapPainter use GameMapPrototype I wish you step on a lego one time.
                 Map = map,
             }, testContext);
+            if (!pair.Server.ResolveDependency<IPrototypeManager>().HasIndex<GameMapPrototype>(map))
+                throw new ArgumentException($"Unknown map prototype: {map}", nameof(map));
             pair.ServerLogHandler.FailureLevel = LogLevel.Fatal;
             pair.ClientLogHandler.FailureLevel = LogLevel.Fatal;
 

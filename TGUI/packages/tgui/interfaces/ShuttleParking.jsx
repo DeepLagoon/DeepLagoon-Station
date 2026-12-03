@@ -220,9 +220,23 @@ export const ShuttleParking = () => {
             : freeReturn ? 'Возврат бесплатный' : <>Выкуп: <b>{place.price} кр.</b></>}</p>
           {data.hasShip && <p className="ShuttleParking__warning">На карте уже есть действующий шаттл. Сначала сохраните его.</p>}
           {place.paid && <p>Оплата уже учтена. Повторного списания не будет.</p>}
-          <Confirm label={place.paid ? 'Получить оплаченный шаттл…' : freeReturn ? 'Вернуть бесплатно…' : place.recovering ? 'Завершить выкуп…' : 'Выкупить…'}
-            question={place.paid ? 'Завершить оплаченный выкуп?' : freeReturn ? 'Вернуть шаттл бесплатно?' : `Выкупить за ${place.price} кр.? Управление будет привязано к вставленной ID-карте.`}
-            disabled={!usable || data.hasShip || !arrival || waiting} onConfirm={() => act('redeem', { slot:place.id, dock:arrival })} />
+          {freeReturn || place.recovering ? <>
+            <p>{place.preserveUpgrades ? 'С сохранением улучшений и щита' : 'Со сбросом улучшений машин и щита'}</p>
+            <Confirm label={place.paid ? 'Получить оплаченный шаттл…' : freeReturn ? 'Вернуть бесплатно…' : 'Завершить выкуп…'}
+              question={place.paid ? 'Завершить оплаченный выкуп?' : freeReturn ? 'Вернуть шаттл бесплатно со сбросом улучшений и щита?' : `Выкупить за ${place.price} кр.?`}
+              disabled={!usable || data.hasShip || !arrival || waiting}
+              onConfirm={() => act('redeem', { slot:place.id, dock:arrival, preserveUpgrades:!!place.preserveUpgrades })} />
+          </> : <>
+            <Confirm label={`Обычный выкуп · ${place.price} кр.`}
+              question={`Выкупить за ${place.price} кр.? Улучшения машин и щит вернутся к исходному уровню.`}
+              disabled={!usable || data.hasShip || !arrival}
+              onConfirm={() => act('redeem', { slot:place.id, dock:arrival, preserveUpgrades:false })} />
+            {place.upgradesAvailable ? <Confirm label={`Полный выкуп · ${place.fullPrice} кр.`}
+              question={`Выкупить за ${place.fullPrice} кр. с сохранением улучшений и щита?`}
+              disabled={!usable || data.hasShip || !arrival}
+              onConfirm={() => act('redeem', { slot:place.id, dock:arrival, preserveUpgrades:true })} />
+              : <p>Старое сохранение: улучшения были сброшены при сохранении.</p>}
+          </>}
         </> : <><p>Можно сохранить шаттл своей или меньшей категории.</p><button disabled={!usable || !data.hasShip || data.shipCategory > place.category}
           onClick={() => act('preview', { slot:place.id })}>{data.shipCategory > place.category ? 'Шаттл слишком большой' : 'Сохранить текущий шаттл…'}</button></>}
         </section>;

@@ -112,7 +112,7 @@ public sealed class BitrunLobbyTests
                 session: nextSlot.Id));
         });
 
-        await pair.RunTicksSync(pair.Server.Timing.TickRate);
+        await BitrunTestWait.Avatar(pair, player, body);
         await pair.Server.WaitAssertion(() =>
         {
             var avatar = player.AttachedEntity!.Value;

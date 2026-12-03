@@ -1,7 +1,8 @@
 namespace Content.Server.Salvage;
 
 /// <summary>
-/// Permanent, serialized provenance of an expedition defender or its anatomy.
+/// Permanent, serialized provenance of a salvage defender or its anatomy,
+/// including combat NPCs on ordinary space wrecks and asteroid outposts.
 /// Unlike an entity reference, this survives dismemberment, transplantation and parking.
 /// Equipment carried by the defender is deliberately not tagged.
 /// </summary>

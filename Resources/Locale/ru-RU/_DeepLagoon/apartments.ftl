@@ -1,4 +1,5 @@
 dl-apartment-studio = Студия Lagoon
+dl-apartment-hub-beacon = Жилой хаб
 dl-apartment-protected-rcd = Использование RCD в безопасной зоне запрещено.
 dl-apartment-sofa = Базовый модульный диван
 dl-apartment-chair = Деревянный стул

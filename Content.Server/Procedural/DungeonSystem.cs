@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Content.Server.Construction;
 using Robust.Shared.CPUJob.JobQueues.Queues;
+using Robust.Shared.CPUJob.JobQueues;
 using Content.Server.Decals;
 using Content.Server.GameTicking.Events;
 using Content.Shared.CCVar;
@@ -45,8 +46,6 @@ public sealed partial class DungeonSystem : SharedDungeonSystem
     private SharedMapSystem _maps => Robust.Shared.IoC.IoCManager.Resolve<Robust.Shared.GameObjects.IEntityManager>().System<SharedMapSystem>();
     [Dependency] private SharedTransformSystem _transform = default!;
 
-    private readonly List<(Vector2i, Tile)> _tiles = new();
-
     private EntityQuery<MetaDataComponent> _metaQuery;
     private EntityQuery<TransformComponent> _xformQuery;
 
@@ -57,6 +56,8 @@ public sealed partial class DungeonSystem : SharedDungeonSystem
 
     private readonly JobQueue _dungeonJobQueue = new(DungeonJobTime);
     private readonly Dictionary<DungeonJob.DungeonJob, CancellationTokenSource> _dungeonJobs = new();
+    private readonly List<DungeonJob.DungeonJob> _finishedDungeonJobs = new();
+    internal int PendingDungeonJobs => _dungeonJobs.Count;
 
     public static readonly ProtoId<ContentTileDefinition> FallbackTileId = "FloorSteel";
 
@@ -78,6 +79,17 @@ public sealed partial class DungeonSystem : SharedDungeonSystem
     {
         base.Update(frameTime);
         _dungeonJobQueue.Process();
+        foreach (var job in _dungeonJobs.Keys)
+        {
+            if (job.Status == JobStatus.Finished)
+                _finishedDungeonJobs.Add(job);
+        }
+        foreach (var job in _finishedDungeonJobs)
+        {
+            _dungeonJobs.Remove(job, out var token);
+            token!.Dispose();
+        }
+        _finishedDungeonJobs.Clear();
     }
 
     private void OnRoundCleanup(RoundRestartCleanupEvent ev)
@@ -85,6 +97,7 @@ public sealed partial class DungeonSystem : SharedDungeonSystem
         foreach (var token in _dungeonJobs.Values)
         {
             token.Cancel();
+            token.Dispose();
         }
 
         _dungeonJobs.Clear();
@@ -115,6 +128,7 @@ public sealed partial class DungeonSystem : SharedDungeonSystem
         foreach (var token in _dungeonJobs.Values)
         {
             token.Cancel();
+            token.Dispose();
         }
 
         _dungeonJobs.Clear();

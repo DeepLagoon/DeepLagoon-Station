@@ -425,7 +425,13 @@ class GameplayImport:
         components = []
         sizes = {'WEIGHT_CLASS_TINY': 'Tiny', 'WEIGHT_CLASS_SMALL': 'Small', 'WEIGHT_CLASS_NORMAL': 'Normal',
                  'WEIGHT_CLASS_BULKY': 'Large', 'WEIGHT_CLASS_HUGE': 'Huge', 'WEIGHT_CLASS_GIGANTIC': 'Ginormous'}
+        native = self.native_art.components(parent)
         if size := sizes.get(fields.get('w_class')):
+            storage = native.get('Storage', {})
+            maximum = storage.get('maxItemSize')
+            order = tuple(sizes.values())
+            if storage.get('whitelist') is None and maximum in order and order.index(maximum) > order.index(size):
+                size = maximum
             components.append({'type': 'Item', 'size': size})
         force = number(fields.get('force'), 0)
         if force > 0:
@@ -434,7 +440,6 @@ class GameplayImport:
                                'armorPenetration': number(fields.get('armour_penetration'), 0) / 100})
         if path == '/obj/item/melee/sickly_blade':
             components.append({'type': 'BitrunHereticBlade'})
-        native = self.native_art.components(parent)
         if 'ItemToggleMeleeWeapon' in native:
             active = number(fields.get('active_force', fields.get('two_hand_force', fields.get('force_wielded'))), force)
             components.append({'type': 'ItemToggleMeleeWeapon', 'activatedDamage': {'types': {'Slash': active}}})
@@ -479,6 +484,9 @@ class GameplayImport:
         for item, count in re.findall(r'(/[\w/]+)(?:\s*=\s*(\d+))?', fields.get('backpack_contents', '')):
             if target := self.ensure_item(item):
                 back.extend([target] * int(count or 1))
+        if back and any(item.startswith('/obj/item/mod/control') for item in paths(fields.get('back'))):
+            hands.extend(back)
+            back = []
         self.gear[gear_id] = {'type': 'startingGear', 'id': gear_id, 'equipment': equipment,
                               **({'inhand': hands} if hands else {}), **({'storage': {'back': back}} if back else {})}
         if weapons := paths(fields.get('ranged_weaps')):

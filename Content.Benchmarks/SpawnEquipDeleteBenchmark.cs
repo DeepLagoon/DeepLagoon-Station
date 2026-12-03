@@ -1,4 +1,4 @@
-﻿using System.Threading.Tasks;
+using System.Threading.Tasks;
 using BenchmarkDotNet.Attributes;
 using Content.IntegrationTests;
 using Content.IntegrationTests.Pair;
@@ -33,7 +33,7 @@ public class SpawnEquipDeleteBenchmark
     {
         ProgramShared.PathOffset = "../../../../";
         PoolManager.Startup();
-        _pair = await PoolManager.GetServerClient();
+        _pair = await PoolManager.GetServerClient(testContext: new Robust.UnitTesting.Pool.ExternalTestContext(nameof(SpawnEquipDeleteBenchmark), System.Console.Out));
         var server = _pair.Server;
 
         var mapData = await _pair.CreateTestMap();

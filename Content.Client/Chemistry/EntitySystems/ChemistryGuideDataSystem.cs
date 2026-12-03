@@ -84,10 +84,10 @@ public sealed partial class ChemistryGuideDataSystem : SharedChemistryGuideDataS
         }
 
         // store the names of the entities used so we don't get repeats in the guide.
-        var usedNames = new List<string>();
+        var usedNames = new HashSet<string>();
         foreach (var entProto in PrototypeManager.EnumeratePrototypes<EntityPrototype>())
         {
-            if (entProto.Abstract || usedNames.Contains(entProto.Name))
+            if (entProto.Abstract)
                 continue;
 
             if (!entProto.TryComp<ExtractableComponent>(out var extractableComponent, EntityManager.ComponentFactory))
@@ -101,6 +101,10 @@ public sealed partial class ChemistryGuideDataSystem : SharedChemistryGuideDataS
             if (entProto.HasComponent<PillComponent>())
                 continue;
 
+            var name = entProto.Name;
+            if (usedNames.Contains(name))
+                continue;
+
             if (extractableComponent.JuiceSolution is { } juiceSolution)
             {
                 var data = new ReagentEntitySourceData(
@@ -112,7 +116,7 @@ public sealed partial class ChemistryGuideDataSystem : SharedChemistryGuideDataS
                     _reagentSources[id.Prototype].Add(data);
                 }
 
-                usedNames.Add(entProto.Name);
+                usedNames.Add(name);
             }
 
 
@@ -128,7 +132,7 @@ public sealed partial class ChemistryGuideDataSystem : SharedChemistryGuideDataS
                 {
                     _reagentSources[id.Prototype].Add(data);
                 }
-                usedNames.Add(entProto.Name);
+                usedNames.Add(name);
             }
         }
     }

@@ -20,7 +20,7 @@ namespace Content.Client.Lobby.UI;
 public sealed class StartingEquipmentReviewWindow : DefaultWindow
 {
     private readonly PersonalLoadoutEditor _equipment = new() { TguiMode = true };
-    private readonly TguiPanel _panel = new(inheritChatAppearance: false, showWindowControls: false, forceTgui: true);
+    private readonly TguiPanel _panel = new(inheritChatAppearance: false, showWindowControls: false);
     private readonly HumanoidCharacterProfile _profile;
     private HumanoidCharacterProfile _draft;
     private readonly JobPrototype _job;
@@ -50,6 +50,23 @@ public sealed class StartingEquipmentReviewWindow : DefaultWindow
         message.SetMessage(FormattedMessage.FromUnformatted(Loc.GetString("starting-equipment-review-message")));
         body.AddChild(message);
         body.AddChild(_panel);
+        var native = new ScrollContainer { HorizontalExpand = true, VerticalExpand = true, Visible = false };
+        native.AddChild(_equipment);
+        body.AddChild(native);
+        _panel.SetNativeFallback(() =>
+        {
+            _panel.Visible = false;
+            _equipment.TguiMode = false;
+            _equipment.Refresh(_draft, _job.ID, _session);
+            native.Visible = true;
+        });
+        _panel.SetTguiRestore(() =>
+        {
+            native.Visible = false;
+            _equipment.TguiMode = true;
+            _panel.Visible = true;
+            Publish();
+        });
         var join = new Button { Text = Loc.GetString("starting-equipment-review-join"), HorizontalAlignment = HAlignment.Right };
         join.OnPressed += _ => Finish();
         body.AddChild(join);

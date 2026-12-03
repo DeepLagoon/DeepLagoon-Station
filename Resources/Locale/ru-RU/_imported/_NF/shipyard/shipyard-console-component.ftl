@@ -156,3 +156,4 @@ shipyard-console-engine-Plasma = Плазма
 shipyard-console-engine-Uranium = Уран
 
 shipyard-console-engine-Bananium = Бананиум
+shipyard-console-preparing = Подготавливаем шаттл. Оплата будет списана, когда он будет готов. Не закрывайте консоль и не вынимайте документ.

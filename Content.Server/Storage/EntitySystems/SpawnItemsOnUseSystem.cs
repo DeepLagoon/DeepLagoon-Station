@@ -5,7 +5,6 @@ using Content.Shared.Database;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction.Events;
 using Robust.Shared.Audio.Systems;
-using Robust.Shared.Map;
 using Robust.Shared.Random;
 using static Content.Shared.Storage.EntitySpawnCollection;
 
@@ -31,33 +30,7 @@ namespace Content.Server.Storage.EntitySystems
 
         private void CalculatePrice(EntityUid uid, SpawnItemsOnUseComponent component, ref PriceCalculationEvent args)
         {
-            var ungrouped = CollectOrGroups(component.Items, out var orGroups);
-
-            foreach (var entry in ungrouped)
-            {
-                var protUid = Spawn(entry.PrototypeId is { } id ? (Robust.Shared.Prototypes.EntProtoId?) _expeditionLoot.ResolvePrototype(uid, id) : null, MapCoordinates.Nullspace);
-
-                // Calculate the average price of the possible spawned items
-                args.Price += _pricing.GetPrice(protUid) * entry.SpawnProbability * entry.GetAmount(getAverage: true);
-
-                Del(protUid);
-            }
-
-            foreach (var group in orGroups)
-            {
-                foreach (var entry in group.Entries)
-                {
-                    var protUid = Spawn(entry.PrototypeId is { } id ? (Robust.Shared.Prototypes.EntProtoId?) _expeditionLoot.ResolvePrototype(uid, id) : null, MapCoordinates.Nullspace);
-
-                    // Calculate the average price of the possible spawned items
-                    args.Price += _pricing.GetPrice(protUid) *
-                                  (entry.SpawnProbability / group.CumulativeProbability) *
-                                  entry.GetAmount(getAverage: true);
-
-                    Del(protUid);
-                }
-            }
-
+            args.Price += _pricing.GetSpawnItemsPrice(uid, component.Items);
             args.Handled = true;
         }
 

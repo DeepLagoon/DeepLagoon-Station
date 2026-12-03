@@ -16881,6 +16881,8 @@
   parent: BitrunSourceObjItemCircuitboardMachineDishDrive
   localizationId: ent-BitrunSourceObjItemCircuitboardMachineDishDrive
   components:
+  - type: MachineBoard
+    prototype: BitrunMappedDishDrive
   - type: Sprite
     layers:
     - sprite: _DeepLagoon/Bitrunning/WhiteMoon/circuitry_n_data_308ab9d7c4b2.rsi
@@ -24168,6 +24170,7 @@
   - type: BitrunAbductorBaton
     modeVisuals:
       0:
+        prototype: BitrunSourceObjItemMeleeBatonAbductor
         inhandVisuals:
           left:
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_lefthand_b81b4b8d9815.rsi
@@ -24176,6 +24179,7 @@
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_righthand_17eca67073fb.rsi
             state: wonderprodStun
       1:
+        prototype: BitrunSourceObjItemMeleeBatonAbductor
         inhandVisuals:
           left:
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_lefthand_b81b4b8d9815.rsi
@@ -24184,6 +24188,7 @@
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_righthand_17eca67073fb.rsi
             state: wonderprodSleep
       2:
+        prototype: BitrunSourceObjItemMeleeBatonAbductor
         inhandVisuals:
           left:
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_lefthand_b81b4b8d9815.rsi
@@ -24192,6 +24197,7 @@
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_righthand_17eca67073fb.rsi
             state: wonderprodCuff
       3:
+        prototype: BitrunSourceObjItemMeleeBatonAbductor
         inhandVisuals:
           left:
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_lefthand_b81b4b8d9815.rsi

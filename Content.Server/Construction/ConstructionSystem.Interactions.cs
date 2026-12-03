@@ -100,37 +100,46 @@ namespace Content.Server.Construction
 
             // When we handle a node, we're essentially testing the current event interaction against all of this node's
             // edges' first steps. If any of them accepts the interaction, we stop iterating and enter that edge.
-            // A recipe selected from the construction menu has an intended next edge.
-            // Trying every edge lets common materials silently choose a square wall instead.
-            var firstEdge = construction.TargetEdgeIndex ?? 0;
-            var lastEdge = construction.TargetEdgeIndex.HasValue ? firstEdge + 1 : node.Edges.Count;
-            for (var i = firstEdge; i < lastEdge && i >= 0 && i < node.Edges.Count; i++)
+            // Prefer the selected recipe so shared materials cannot choose another result.
+            // Tools may still undo an intermediate step outside that recipe's path.
+            var selected = construction.TargetEdgeIndex;
+            for (var pass = 0; pass < (selected.HasValue ? 2 : 1); pass++)
             {
-                var edge = node.Edges[i];
-                if (HandleEdge(uid, ev, edge, validation, construction) is var result and not HandleResult.False)
+                var preferred = selected.HasValue && pass == 0;
+                var firstEdge = preferred ? selected!.Value : 0;
+                var lastEdge = preferred ? firstEdge + 1 : node.Edges.Count;
+                for (var i = firstEdge; i < lastEdge && i >= 0 && i < node.Edges.Count; i++)
                 {
-                    // Only a True result may modify the state.
-                    // In the case of DoAfter, it's only allowed to modify the waiting flag and the current edge index.
-                    // In the case of validated, it should NEVER modify the state at all.
-                    if (result is not HandleResult.True)
+                    var edge = node.Edges[i];
+                    if (selected.HasValue && !preferred &&
+                        (i == selected.Value || edge.Steps.FirstOrDefault() is not ToolConstructionGraphStep))
+                        continue;
+
+                    if (HandleEdge(uid, ev, edge, validation, construction) is var result and not HandleResult.False)
                     {
-                        if (result is HandleResult.DoAfter)
+                        // Only a True result may modify the state.
+                        // In the case of DoAfter, it's only allowed to modify the waiting flag and the current edge index.
+                        // In the case of validated, it should NEVER modify the state at all.
+                        if (result is not HandleResult.True)
                         {
-                            construction.EdgeIndex = i;
+                            if (result is HandleResult.DoAfter)
+                            {
+                                construction.EdgeIndex = i;
+                            }
+
+                            return result;
                         }
+
+                        // If we're not on the same edge as we were before, that means handling that edge changed the node.
+                        if (construction.Node != node.Name)
+                            return result;
+
+                        // If we're still in the same node, that means we entered the edge and it's still not done.
+                        construction.EdgeIndex = i;
+                        UpdatePathfinding(uid, construction);
 
                         return result;
                     }
-
-                    // If we're not on the same edge as we were before, that means handling that edge changed the node.
-                    if (construction.Node != node.Name)
-                        return result;
-
-                    // If we're still in the same node, that means we entered the edge and it's still not done.
-                    construction.EdgeIndex = i;
-                    UpdatePathfinding(uid, construction);
-
-                    return result;
                 }
             }
 
@@ -322,6 +331,13 @@ namespace Content.Server.Construction
                             return HandleResult.False;
 
                         insert = stack;
+                    }
+                    else if (HasComp<Content.Server._DeepLagoon.Economy.IndustrialPartStackComponent>(insert) &&
+                             TryComp<Content.Shared.Stacks.StackComponent>(insert, out var parts) && parts.Count > 1)
+                    {
+                        if (_stackSystem.Split(insert, 1, Transform(interactUsing.User).Coordinates, parts) is not { } single)
+                            return HandleResult.False;
+                        insert = single;
                     }
 
                     // Container-storage handling.

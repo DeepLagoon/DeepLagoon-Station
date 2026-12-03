@@ -75,7 +75,10 @@ public sealed partial class CrashRecoverySystem
             }
         }
         if (!_open && !_closing && _boot == null && _timing.RealTime >= _retryAt && (_close == null || _close.IsCompletedSuccessfully))
+        {
             _boot = _db.BootCrashRecovery(_scope, _run);
+            _signalTarget = new(_scope, _run, _boot);
+        }
         if (_writer is not { IsCompleted: true } writer) return;
         _writer = null;
         if (writer.IsCompletedSuccessfully)

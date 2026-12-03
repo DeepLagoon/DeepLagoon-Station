@@ -42,11 +42,22 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
     /// </summary>
     public void GenerateRepairData(EntityUid gridUid)
     {
+        foreach (var _ in GenerateRepairDataSteps(gridUid)) { }
+    }
+
+    /// <summary>
+    /// Builds an unpublished blueprint in small batches. The caller must keep the
+    /// grid private and paused when advancing across ticks. Disposal leaves the
+    /// previous blueprint intact.
+    /// </summary>
+    public IEnumerable<bool> GenerateRepairDataSteps(EntityUid gridUid)
+    {
         if (!TryComp<MapGridComponent>(gridUid, out var grid))
-            return;
+            yield break;
 
         var stored = EnsureComp<ShipRepairDataComponent>(gridUid);
-        if (stored.ShipyardLocked) return;
+        if (stored.ShipyardLocked) yield break;
+        var previousVersion = stored.SnapshotVersion;
         // Publish only a complete snapshot. An exception must leave the previous blueprint intact.
         var repairData = new ShipRepairDataComponent { ChunkSize = stored.ChunkSize };
 
@@ -54,6 +65,7 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
 
         // tile snapshot
         var tiles = _map.GetAllTilesEnumerator(gridUid, grid);
+        var batch = 0;
         while (tiles.MoveNext(out var mTileRef))
         {
             if (mTileRef == null)
@@ -65,15 +77,21 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
 
             var rel = GetRelativeIndices(gridIndices, chunkSize);
             chunk.Tiles[rel.X + rel.Y * chunkSize] = tileRef.Tile.TypeId;
+            if (++batch == 64) { batch = 0; yield return true; }
         }
 
         // entities snapshot
-        var repairables = new HashSet<Entity<ShipRepairableComponent>>();
-        _lookup.GetLocalEntitiesIntersecting(gridUid, grid.LocalAABB, repairables);
-        foreach (var childEnt in repairables)
+        // Only direct anchored children are eligible. Walking that hierarchy also
+        // avoids a broadphase/shape query over the entire ship.
+        var candidates = new List<EntityUid>();
+        var children = Transform(gridUid).ChildEnumerator;
+        while (children.MoveNext(out var child)) candidates.Add(child);
+        foreach (var child in candidates)
         {
-            if (TerminatingOrDeleted(childEnt))
+            yield return true;
+            if (TerminatingOrDeleted(child) || !TryComp<ShipRepairableComponent>(child, out var repairable))
                 continue;
+            Entity<ShipRepairableComponent> childEnt = (child, repairable);
 
             var childXform = Transform(childEnt);
             // only ents directly parented to grid and anchored
@@ -116,6 +134,9 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
             };
         }
 
+        if (TerminatingOrDeleted(gridUid) || !TryComp<ShipRepairDataComponent>(gridUid, out var current)
+            || current != stored || stored.SnapshotVersion != previousVersion || stored.ShipyardLocked)
+            throw new InvalidOperationException("The repair blueprint changed during preparation.");
         stored.Chunks = repairData.Chunks;
         stored.EntityPalette = repairData.EntityPalette;
         stored.SnapshotVersion = Guid.NewGuid();

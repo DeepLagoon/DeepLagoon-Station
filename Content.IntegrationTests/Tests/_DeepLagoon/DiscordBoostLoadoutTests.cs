@@ -184,6 +184,7 @@ public sealed class DiscordBoostLoadoutTests
                         else marking.Unshaded = true;
                         marking.DrawOrder = 4;
                         var source = HumanoidCharacterProfile.DefaultWithSpecies(mixed ? "Human" : "Synth");
+                        if (mixed) source = source.WithTraitPreference("GeneticModification", prototypes);
                         source = source.WithCharacterAppearance(source.Appearance.WithMarkings(new() { marking }));
                         var validated = (HumanoidCharacterProfile)source.Validated(session, Robust.Shared.IoC.IoCManager.Instance!);
                         var saved = validated.Appearance.Markings.Single(m => m.MarkingId == marking.MarkingId);

@@ -245,6 +245,7 @@ namespace Content.MapRenderer
                 {
                     Console.WriteLine($"Painting map {map} failed due to an internal exception:");
                     Console.WriteLine(ex);
+                    Environment.ExitCode = 1;
                     return false;
                 }
 

@@ -6,6 +6,10 @@
   parent: ArmorPlateEconomy1Broken
   id: ArmorPlateEconomy1
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ArmorPlateEconomy1
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -29,7 +33,7 @@
             max: 1
       - !type:DoActsBehavior
         acts: [ "Destruction" ]
-  - type: StaticPrice
+  - type: StackPrice
     price: 1000
 
 - type: entity
@@ -53,10 +57,14 @@
   parent: BaseEconomyGoodTier1
   id: ArmorPlateEconomy1Broken
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ArmorPlateEconomy1Broken
+    count: 1
   - type: Sprite
     sprite: _Mono/Objects/Materials/bayponents.rsi
     state: "armor1_broken"
-  - type: StaticPrice
+  - type: StackPrice
     price: 500
   - type: Destructible
     thresholds:
@@ -88,13 +96,17 @@
   parent: BaseEconomyGoodTier1
   id: SiliconWaferEconomy
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: SiliconWaferEconomy
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
   - type: Sprite
     sprite: _Mono/Objects/Materials/silicon.rsi
     state: "wafer"
-  - type: StaticPrice
+  - type: StackPrice
     price: 500
   - type: Destructible
     thresholds:
@@ -142,6 +154,10 @@
   parent: SiliconWaferEconomy
   id: SiliconWaferScrapEconomy
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: SiliconWaferScrapEconomy
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -159,7 +175,7 @@
           collection: GlassBreak
       - !type:DoActsBehavior
         acts: [ "Destruction" ]
-  - type: StaticPrice
+  - type: StackPrice
     price: 25
 
 # T2
@@ -170,6 +186,10 @@
   parent: ArmorPlateEconomy2Broken
   id: ArmorPlateEconomy2
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ArmorPlateEconomy2
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -193,7 +213,7 @@
             max: 1
       - !type:DoActsBehavior
         acts: [ "Destruction" ]
-  - type: StaticPrice
+  - type: StackPrice
     price: 3000
 
 - type: entity
@@ -202,6 +222,12 @@
   parent: ArmorPlateEconomy2Broken
   id: ArmorPlateEconomy2Start
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ArmorPlateEconomy2Start
+    count: 1
+  - type: StackPrice
+    price: 1000
   - type: Tag
     tags:
     - EconomyGood
@@ -231,10 +257,14 @@
   parent: BaseEconomyGoodTier2
   id: ArmorPlateEconomy2Broken
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ArmorPlateEconomy2Broken
+    count: 1
   - type: Sprite
     sprite: _Mono/Objects/Materials/bayponents.rsi
     state: "armor2_broken"
-  - type: StaticPrice
+  - type: StackPrice
     price: 1000
   - type: Destructible
     thresholds:
@@ -265,6 +295,10 @@
   parent: BaseEconomyGoodTier2
   id: ArmorPlateEconomy3Fragment
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ArmorPlateEconomy3Fragment
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -295,7 +329,7 @@
     chemicalComposition:
       Carbon: 15
       Silicon: 15
-  - type: StaticPrice
+  - type: StackPrice
     price: 1500
 
 # silicon
@@ -306,6 +340,10 @@
   parent: BaseEconomyGoodTier2
   id: SiliconBouleEconomy
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: SiliconBouleEconomy
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -341,7 +379,7 @@
   - type: PhysicalComposition
     chemicalComposition:
       Silicon: 100
-  - type: StaticPrice
+  - type: StackPrice
     price: 500
 
 - type: entity
@@ -350,6 +388,10 @@
   parent: SiliconBouleEconomy
   id: SiliconBouleScrapEconomy
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: SiliconBouleScrapEconomy
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -367,7 +409,7 @@
           collection: GlassBreak
       - !type:DoActsBehavior
         acts: [ "Destruction" ]
-  - type: StaticPrice
+  - type: StackPrice
     price: 50
 
 # T3
@@ -378,6 +420,10 @@
   parent: ArmorPlateEconomy3Broken
   id: ArmorPlateEconomy3
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ArmorPlateEconomy3
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -401,7 +447,7 @@
             max: 1
       - !type:DoActsBehavior
         acts: [ "Destruction" ]
-  - type: StaticPrice
+  - type: StackPrice
     price: 6000
   - type: Butcherable
     butcheringType: Knife
@@ -420,10 +466,14 @@
   parent: BaseEconomyGoodTier3
   id: ArmorPlateEconomy3Broken
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ArmorPlateEconomy3Broken
+    count: 1
   - type: Sprite
     sprite: _Mono/Objects/Materials/bayponents.rsi
     state: "armor3_broken"
-  - type: StaticPrice
+  - type: StackPrice
     price: 3000
   - type: Destructible
     thresholds:
@@ -459,10 +509,14 @@
   parent: ArmorPlateEconomy4Broken
   id: ArmorPlateEconomy4Start
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ArmorPlateEconomy4Start
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
-  - type: StaticPrice
+  - type: StackPrice
     price: 3000
   - type: Sprite
     sprite: _Mono/Objects/Materials/bayponents.rsi
@@ -498,11 +552,15 @@
   parent: ArmorPlateEconomy4Broken
   id: ArmorPlateEconomy4
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ArmorPlateEconomy4
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
     - ArmorPlateEconomy4
-  - type: StaticPrice
+  - type: StackPrice
     price: 9000
   - type: Sprite
     sprite: _Mono/Objects/Materials/bayponents.rsi
@@ -530,10 +588,14 @@
   parent: BaseEconomyGoodTier4
   id: ArmorPlateEconomy4Broken
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ArmorPlateEconomy4Broken
+    count: 1
   - type: Sprite
     sprite: _Mono/Objects/Materials/bayponents.rsi
     state: "armor4_broken"
-  - type: StaticPrice
+  - type: StackPrice
     price: 6000
   - type: Destructible
     thresholds:

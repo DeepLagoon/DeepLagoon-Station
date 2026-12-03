@@ -30,6 +30,9 @@ public sealed partial class WorldControllerSystem : EntitySystem
     private float _updateAccumulator = 0f;
     private Dictionary<EntityUid, Dictionary<Vector2i, List<EntityUid>>> _chunksToLoad = new();
     // </Mono>
+    private const int MaxPooledLoaderLists = 4096;
+
+    private readonly Stack<List<EntityUid>> _chunkLoaderPool = new();
 
     private ISawmill _sawmill = default!;
 
@@ -40,6 +43,7 @@ public sealed partial class WorldControllerSystem : EntitySystem
         SubscribeLocalEvent<LoadedChunkComponent, ComponentStartup>(OnChunkLoadedCore);
         SubscribeLocalEvent<LoadedChunkComponent, ComponentShutdown>(OnChunkUnloadedCore);
         SubscribeLocalEvent<WorldChunkComponent, ComponentShutdown>(OnChunkShutdown);
+        InitializeMonolithWorldgen();
     }
 
     /// <summary>
@@ -47,6 +51,7 @@ public sealed partial class WorldControllerSystem : EntitySystem
     /// </summary>
     private void OnChunkShutdown(EntityUid uid, WorldChunkComponent component, ComponentShutdown args)
     {
+        _unneededSince.Remove(uid);
         if (!TryComp<WorldControllerComponent>(component.Map, out var controller))
             return;
 
@@ -58,6 +63,31 @@ public sealed partial class WorldControllerSystem : EntitySystem
         }
 
         controller.Chunks.Remove(component.Coordinates);
+    }
+
+    private List<EntityUid> RentChunkLoaderList()
+    {
+        if (_chunkLoaderPool.TryPop(out var list))
+            return list;
+
+        return new List<EntityUid>(4);
+    }
+
+    private void ResetChunkDemand()
+    {
+        foreach (var chunks in _chunksToLoad.Values)
+        {
+            foreach (var loaders in chunks.Values)
+            {
+                if (_chunkLoaderPool.Count >= MaxPooledLoaderLists)
+                    break;
+
+                loaders.Clear();
+                _chunkLoaderPool.Push(loaders);
+            }
+        }
+
+        _chunksToLoad.Clear();
     }
 
     /// <summary>
@@ -100,7 +130,7 @@ public sealed partial class WorldControllerSystem : EntitySystem
         _updateAccumulator -= _updateInterval; // Mono - Delay between updates
 
         //there was a to-do here about every frame alloc but it turns out it's a nothing burger here.
-        _chunksToLoad.Clear();
+        ResetChunkDemand();
 
         var controllerEnum = EntityQueryEnumerator<WorldControllerComponent>();
         while (controllerEnum.MoveNext(out var uid, out _))
@@ -108,8 +138,10 @@ public sealed partial class WorldControllerSystem : EntitySystem
             _chunksToLoad[uid] = new Dictionary<Vector2i, List<EntityUid>>();
         }
 
-        if (_chunksToLoad.Count == 0)
-            return; // Just bail early.
+        if (_chunksToLoad.Count == 0 && EntityManager.Count<LoadedChunkComponent>() == 0)
+            return;
+
+        CollectActiveHelmGrids();
 
         var loaderEnum = EntityQueryEnumerator<WorldLoaderComponent, TransformComponent>();
 
@@ -117,6 +149,9 @@ public sealed partial class WorldControllerSystem : EntitySystem
         {
             if (worldLoader.Disabled) // Frontier: disable world loading
                 continue; // Frontier
+
+            if (IsIdleHelm(uid, xform))
+                continue;
 
             // Mono edit
             TryAddChunkLoader(uid, xform, (int) Math.Ceiling(worldLoader.Radius / (float) WorldGen.ChunkSize) + 1);
@@ -156,12 +191,16 @@ public sealed partial class WorldControllerSystem : EntitySystem
         var chunksUnloaded = 0;
 
         // Make sure these chunks get unloaded at the end of the tick.
-        while (loadedEnum.MoveNext(out var uid, out var _, out var chunk))
+        while (loadedEnum.MoveNext(out var uid, out var loaded, out var chunk))
         {
-            var coords = chunk.Coordinates;
+            var hasController = _chunksToLoad.TryGetValue(chunk.Map, out var demand);
+            var needed = demand?.ContainsKey(chunk.Coordinates) == true;
+            if (!needed)
+                loaded.Loaders = null;
 
-            if (!_chunksToLoad[chunk.Map].ContainsKey(coords))
+            if (!hasController || ShouldUnload(uid, needed))
             {
+                _unneededSince.Remove(uid);
                 RemCompDeferred<LoadedChunkComponent>(uid);
                 chunksUnloaded++;
             }
@@ -169,6 +208,8 @@ public sealed partial class WorldControllerSystem : EntitySystem
 
         if (chunksUnloaded > 0)
             _sawmill.Debug($"Queued {chunksUnloaded} chunks for unload.");
+
+        LogChunkCount();
 
         if (_chunksToLoad.All(x => x.Value.Count == 0))
             return;
@@ -191,7 +232,11 @@ public sealed partial class WorldControllerSystem : EntitySystem
                 }
 
                 if (c is not null)
-                    c.Loaders = loaders;
+                {
+                    c.Loaders ??= new List<EntityUid>(loaders.Count);
+                    c.Loaders.Clear();
+                    c.Loaders.AddRange(loaders);
+                }
             }
         }
 
@@ -200,6 +245,14 @@ public sealed partial class WorldControllerSystem : EntitySystem
             var timeSpan = _gameTiming.RealTime - startTime;
             _sawmill.Debug($"Loaded {count} chunks in {timeSpan.TotalMilliseconds:N2}ms.");
         }
+    }
+
+    public bool TryGetExistingChunk(
+    Vector2i chunk,
+    WorldControllerComponent controller,
+    out EntityUid entity)
+    {
+        return controller.Chunks.TryGetValue(chunk, out entity);
     }
 
     /// <summary>
@@ -271,7 +324,7 @@ public sealed partial class WorldControllerSystem : EntitySystem
             return false;
 
         var map = mapOrNull.Value;
-        if (!_chunksToLoad.ContainsKey(map))
+        if (!_chunksToLoad.TryGetValue(map, out var set))
             return false;
 
         var wc = _xformSys.GetWorldPosition(xform);
@@ -281,13 +334,15 @@ public sealed partial class WorldControllerSystem : EntitySystem
         var coords = WorldGen.WorldToChunkCoords(wc);
         var chunks = new GridPointsNearEnumerator(coords.Floored(), radius);
 
-        var set = _chunksToLoad[map];
-
         while (chunks.MoveNext(out var chunk))
         {
-            if (!set.TryGetValue(chunk.Value, out _))
-                set[chunk.Value] = new List<EntityUid>(4);
-            set[chunk.Value].Add(uid);
+            if (!set.TryGetValue(chunk.Value, out var loaders))
+            {
+                loaders = RentChunkLoaderList();
+                set[chunk.Value] = loaders;
+            }
+
+            loaders.Add(uid);
         }
 
         return true;

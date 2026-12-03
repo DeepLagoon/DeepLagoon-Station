@@ -138,19 +138,33 @@ public sealed partial class DungeonSystem
         bool clearExisting = false,
         BluespaceEventTiming? timing = null)
     {
+        foreach (var _ in SpawnRoomSteps(gridUid, grid, roomTransform, room, reservedTiles, clearExisting, timing))
+        {
+        }
+    }
+
+    public IEnumerable<bool> SpawnRoomSteps(
+        EntityUid gridUid,
+        MapGridComponent grid,
+        Matrix3x2 roomTransform,
+        DungeonRoomPrototype room,
+        HashSet<Vector2i>? reservedTiles = null,
+        bool clearExisting = false,
+        BluespaceEventTiming? timing = null,
+        int tileBatchSize = 64)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tileBatchSize);
         // Ensure the underlying template exists.
         var roomMap = GetOrCreateTemplate(room, timing);
         var templateMapUid = _mapManager.GetMap(roomMap);
         var templateGrid = Comp<MapGridComponent>(templateMapUid);
         var roomDimensions = room.Size;
 
-        var entitySet = new HashSet<EntityUid>();
-
         var finalRoomRotation = roomTransform.Rotation();
 
         var roomCenter = (room.Offset + room.Size / 2f) * grid.TileSize;
         var tileOffset = -roomCenter + grid.TileSizeHalfVector;
-        _tiles.Clear();
+        var tiles = new List<(Vector2i, Tile)>(tileBatchSize);
 
         // Load tiles
         for (var x = 0; x < roomDimensions.X; x++)
@@ -172,7 +186,7 @@ public sealed partial class DungeonSystem
                         continue;
                 }
 
-                _tiles.Add((rounded, tileRef.Tile));
+                tiles.Add((rounded, tileRef.Tile));
 
                 if (clearExisting)
                 {
@@ -182,12 +196,19 @@ public sealed partial class DungeonSystem
                         QueueDel(ent);
                     }
                 }
+                if (tiles.Count >= tileBatchSize)
+                {
+                    _maps.SetTiles(gridUid, grid, tiles);
+                    tiles.Clear();
+                    yield return true;
+                }
             }
         }
 
         var bounds = new Box2(room.Offset, room.Offset + room.Size);
 
-        _maps.SetTiles(gridUid, grid, _tiles);
+        _maps.SetTiles(gridUid, grid, tiles);
+        yield return true;
 
         // Load entities
         // TODO: I don't think engine supports full entity copying so we do this piece of shit.
@@ -195,6 +216,7 @@ public sealed partial class DungeonSystem
 #if !DEEPLAGOON_STOCK_ENGINE
         var spawnTimings = timing != null ? new EntitySpawnTimings() : null;
         var spawnStart = spawnTimings != null ? Stopwatch.GetTimestamp() : 0;
+        var spawnTicks = 0L;
 #endif
         foreach (var templateEnt in _lookup.GetEntitiesIntersecting(templateMapUid, bounds, LookupFlags.Uncontained))
         {
@@ -226,11 +248,20 @@ public sealed partial class DungeonSystem
                 _transform.AnchorEntity((ent, childXform), (gridUid, grid));
             else if (!anchored && childXform.Anchored)
                 _transform.Unanchor(ent, childXform);
+#if !DEEPLAGOON_STOCK_ENGINE
+            if (spawnTimings != null)
+                spawnTicks += Stopwatch.GetTimestamp() - spawnStart;
+#endif
+            yield return true;
+#if !DEEPLAGOON_STOCK_ENGINE
+            if (spawnTimings != null)
+                spawnStart = Stopwatch.GetTimestamp();
+#endif
         }
 
 #if !DEEPLAGOON_STOCK_ENGINE
         if (spawnTimings != null)
-            timing!.RoomEntities(room.ID, gridUid, spawnStart, spawnTimings);
+            timing!.RoomEntities(room.ID, gridUid, Stopwatch.GetTimestamp() - spawnTicks, spawnTimings);
 #endif
 
         // Load decals
@@ -298,6 +329,7 @@ public sealed partial class DungeonSystem
                     decal.Cleanable);
 
                 DebugTools.Assert(result);
+                yield return true;
             }
         }
     }

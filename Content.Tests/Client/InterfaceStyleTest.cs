@@ -46,14 +46,23 @@ public sealed class InterfaceStyleTest
         while (directory != null && !Directory.Exists(Path.Combine(directory.FullName, "TGUI", "packages"))) directory = directory.Parent;
         Assert.That(directory, Is.Not.Null);
         // Interfaces that restore the original strongly typed SS14 window.
-        var typed = new HashSet<string> { "CharacterEditor", "CharacterCatalog", "CharacterColorPicker", "ChatComposer", "ShuttleConsole", "ShipRadarConsole", "GhostRoles", "Jukebox", "Music", "VendingMachine", "LatheConsole", "ResearchConsole", "BatteryStorage", "PortableGenerator", "DiskConsole", "Pda" };
+        var typed = new HashSet<string> { "CharacterEditor", "CharacterCatalog", "CharacterColorPicker", "ChatComposer", "ShuttleConsole", "ShipRadarConsole", "GhostRoles", "Jukebox", "Music", "VendingMachine", "LatheConsole", "ResearchConsole", "BatteryStorage", "PortableGenerator", "DiskConsole", "Pda", "BackpackReview", "AhelpTicket", "PsiSpectrometer", "ModsuitPanel", "PsiRegistry" };
         var names = new HashSet<string>();
         foreach (var file in Directory.EnumerateFiles(Path.Combine(directory!.FullName, "Content.Client"), "*.cs", SearchOption.AllDirectories))
         {
             var source = File.ReadAllText(file);
             foreach (Match match in Regex.Matches(source, "(?:Set(?:Incremental)?State\\(|const string InterfaceName = )\"([^\"]+)\""))
             {
+                if (!match.Value.StartsWith("const") && ArgumentCount(source, source.IndexOf('(', match.Index)) > 3)
+                    continue;
                 names.Add(match.Groups[1].Value);
+                if (match.Groups[1].Value == "PsiRegistry")
+                {
+                    var host = File.ReadAllText(Path.Combine(directory.FullName, "Content.Client", "_DeepLagoon", "Mantis", "PsiRegistryUi.cs"));
+                    Assert.That(host, Does.Contain("new PsiRegistryUiFragment()"));
+                    Assert.That(host, Does.Contain("WindowInterfaceStyle.Attach("));
+                    continue;
+                }
                 if (typed.Contains(match.Groups[1].Value))
                     Assert.That(source.Contains("SetNativeFallback") || source.Contains("new CivilianConsoleHost"), Is.True, $"{file} must wire the native counterpart");
             }
@@ -61,6 +70,38 @@ public sealed class InterfaceStyleTest
         Assert.That(names.Count, Is.GreaterThan(15));
         Assert.That(names.Where(name => !typed.Contains(name) && !NativeInterfacePanel.Supports(name)), Is.Empty,
             "New TGUI interfaces require a native view or a registered typed fallback.");
+    }
+
+    [TestCase("SetState(\"stopped\", null, 0f, 0f, music.Gain, false, 0)", 7)]
+    [TestCase("SetState(\"BackpackReview\", new TguiData().String(\"x\", \"a,b\").ToString(), title)", 3)]
+    [TestCase("SetIncrementalState(\"PsiRegistry\", Build(state))", 2)]
+    public void StateMethodsAreDistinguishedByTheirActualArgumentCount(string source, int expected)
+    {
+        Assert.That(ArgumentCount(source, source.IndexOf('(')), Is.EqualTo(expected));
+    }
+
+    private static int ArgumentCount(string source, int start)
+    {
+        var depth = 1;
+        var count = 1;
+        var quoted = false;
+        var escaped = false;
+        for (var i = start + 1; i < source.Length; i++)
+        {
+            var c = source[i];
+            if (quoted)
+            {
+                if (escaped) escaped = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '"') quoted = false;
+                continue;
+            }
+            if (c == '"') quoted = true;
+            else if (c is '(' or '[' or '{') depth++;
+            else if (c is ')' or ']' or '}') { if (--depth == 0) return count; }
+            else if (c == ',' && depth == 1) count++;
+        }
+        throw new InvalidDataException("Unclosed state invocation");
     }
 
     [Test]

@@ -7,31 +7,31 @@ grids: [1]
 orphans: [1]
 nullspace: []
 tilemap:
-  "0": Space
-  "1": BitrunMapTileOpenIndestructibleBitrunningTransport
-  "2": BitrunMapTileOpenMiscGrass
-  "3": BitrunMapTileOpenFloorIronSmoothCornerDirection8
-  "4": BitrunMapTileOpenFloorIronSmoothCornerDirection4
-  "5": BitrunMapTileOpenFloorIronSmoothHalfDirection1
-  "6": BitrunMapTileOpenFloorIronSmoothHalfDirection2
-  "7": BitrunMapTileOpenFloorIronSmoothCornerDirection1
-  "8": BitrunMapTileOpenFloorPlating
-  "9": BitrunMapTileOpenFloorIronWhite
-  "10": BitrunMapTileOpenFloorIronSmoothLarge
-  "11": BitrunMapTileOpenFloorIronDarkSmoothLarge
-  "12": BitrunMapTileOpenFloorIronSmoothCornerDirection2
-  "13": BitrunMapTileOpenFloorIronDarkSideDirection2
-  "14": BitrunMapTileOpenMiscDirtJungle
-  "15": BitrunMapTileOpenFloorIronDark
-  "16": BitrunMapTileOpenFloor
-  "17": BitrunMapTileOpenFloorIronSmooth
-  "18": FloorBasalt
-  "19": FloorGreenCircuit
-  "20": FloorHull
-  "21": FloorReinforced
-  "22": FloorRiverbed
-  "23": FloorShuttleBlack
-  "24": Plating
+  0: Space
+  1: BitrunMapTileOpenIndestructibleBitrunningTransport
+  2: BitrunMapTileOpenMiscGrass
+  3: BitrunMapTileOpenFloorIronSmoothCornerDirection8
+  4: BitrunMapTileOpenFloorIronSmoothCornerDirection4
+  5: BitrunMapTileOpenFloorIronSmoothHalfDirection1
+  6: BitrunMapTileOpenFloorIronSmoothHalfDirection2
+  7: BitrunMapTileOpenFloorIronSmoothCornerDirection1
+  8: BitrunMapTileOpenFloorPlating
+  9: BitrunMapTileOpenFloorIronWhite
+  10: BitrunMapTileOpenFloorIronSmoothLarge
+  11: BitrunMapTileOpenFloorIronDarkSmoothLarge
+  12: BitrunMapTileOpenFloorIronSmoothCornerDirection2
+  13: BitrunMapTileOpenFloorIronDarkSideDirection2
+  14: BitrunMapTileOpenMiscDirtJungle
+  15: BitrunMapTileOpenFloorIronDark
+  16: BitrunMapTileOpenFloor
+  17: BitrunMapTileOpenFloorIronSmooth
+  18: FloorBasalt
+  19: FloorGreenCircuit
+  20: FloorHull
+  21: FloorReinforced
+  22: FloorRiverbed
+  23: FloorShuttleBlack
+  24: Plating
 entities:
   - proto: ""
     entities:

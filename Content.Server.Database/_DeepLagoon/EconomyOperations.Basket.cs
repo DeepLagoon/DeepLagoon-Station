@@ -9,11 +9,21 @@ using Microsoft.EntityFrameworkCore;
 namespace Content.Server.Database;
 
 public sealed record BasketSelection(Guid Offer, int Units);
-public sealed record BasketQuery(Guid User, int Profile, Guid Cycle, BasketSelection[] Lines, string Prototype, int Units, string Search = "");
+public sealed record BasketQuery(Guid User, int Profile, Guid Cycle, BasketSelection[] Lines, string Prototype, int Units, string Search = "")
+{
+    public string Currency { get; init; } = "spessos";
+}
 public sealed record BasketRow(Guid Offer, Guid User, int Profile, string Character, string Prototype, string Name,
     int Units, long Price, int RemainingUnits, long RemainingPrice);
-public sealed record BasketPlan(Guid Id, Guid User, int Profile, Guid Cycle, long Until, BasketRow[] Rows);
-public sealed record BasketPurchase(Guid Operation, BasketPlan Plan);
+public sealed record BasketPlan(Guid Id, Guid User, int Profile, Guid Cycle, long Until, BasketRow[] Rows)
+{
+    public string Currency { get; init; } = "spessos";
+}
+public sealed record BasketPurchase(Guid Operation, BasketPlan Plan)
+{
+    public string? WalletAddress { get; init; }
+    public Guid? WalletVersion { get; init; }
+}
 public sealed record BasketSeller(Guid User, int Slot);
 public sealed record BasketResult(bool Applied, long Bank, BasketSeller[] Sellers, BasketRow[] Rows)
 {
@@ -35,7 +45,7 @@ public static partial class EconomyOperations
         {
             if (query.Units < 1 || selections.Length != 0) throw new ArgumentException("invalid_basket");
             var json = await db.LagoonEconomyRecords.AsNoTracking().Where(r => r.Id.StartsWith(OfferPrefix)).Select(r => r.Data).ToListAsync(cancel);
-            var candidates = json.Select(s => JsonSerializer.Deserialize<TradeOffer>(s)!).Where(o => o.Prototype == query.Prototype &&
+            var candidates = json.Select(s => JsonSerializer.Deserialize<TradeOffer>(s)!).Where(o => o.Currency == query.Currency && o.Prototype == query.Prototype &&
                 o.User != query.User && !o.BuyOrder && !o.Closed && o.Splittable && o.Expires > now &&
                 (query.Search.Length == 0 || o.ItemName.Contains(query.Search, StringComparison.OrdinalIgnoreCase) ||
                     o.Description.Contains(query.Search, StringComparison.OrdinalIgnoreCase) || o.Character.Contains(query.Search, StringComparison.OrdinalIgnoreCase)))
@@ -58,6 +68,7 @@ public static partial class EconomyOperations
         foreach (var selection in selections)
         {
             var (_, offer) = await Offer(db, selection.Offer, cancel);
+            if (offer.Currency != query.Currency) throw new InvalidOperationException("mixed_currency");
             if (offer.BuyOrder || offer.Closed || offer.Expires <= now) throw new InvalidOperationException("basket_changed");
             if (offer.User == query.User) throw new InvalidOperationException("self_trade");
             await Profile(db, offer.User, offer.Profile, cancel);
@@ -69,7 +80,7 @@ public static partial class EconomyOperations
                 units, price, offer.Criteria.StackUnits, offer.Price));
         }
         await tx.CommitAsync(cancel);
-        return new(Guid.NewGuid(), query.User, query.Profile, query.Cycle, now + 45000, rows.ToArray());
+        return new(Guid.NewGuid(), query.User, query.Profile, query.Cycle, now + 45000, rows.ToArray()) { Currency = query.Currency };
     }
 
     private sealed record BasketReceipt(string Fingerprint, BasketResult Result);
@@ -91,16 +102,17 @@ public static partial class EconomyOperations
         }
         await RequireTradeCycle(db, plan.Cycle, cancel);
         if (plan.Until <= now) throw new InvalidOperationException("quote_expired");
+        await ExchangeOperations.LockMarketplaceCurrency(db, cancel);
         await LockUsers(db, plan.Rows.Select(r => r.User).Append(plan.User), cancel);
         var buyer = await Profile(db, plan.User, plan.Profile, cancel);
         var total = plan.Rows.Sum(r => r.Price);
-        if (buyer.BankBalance < total) throw new InvalidOperationException("insufficient_spessos");
+        if (plan.Currency == "spessos" && buyer.BankBalance < total) throw new InvalidOperationException("insufficient_spessos");
         var sellers = new System.Collections.Generic.List<BasketSeller>();
         var deliveries = new System.Collections.Generic.List<Guid>();
         foreach (var line in plan.Rows)
         {
             var (row, offer) = await Offer(db, line.Offer, cancel);
-            if (offer.BuyOrder || offer.Closed || offer.Expires <= now || offer.User != line.User || offer.Profile != line.Profile ||
+            if (offer.Currency != plan.Currency || offer.BuyOrder || offer.Closed || offer.Expires <= now || offer.User != line.User || offer.Profile != line.Profile ||
                 offer.User == plan.User || offer.Price != line.RemainingPrice || offer.Criteria.StackUnits != line.RemainingUnits ||
                 line.Units < 1 || line.Units > offer.Criteria.StackUnits || !offer.Splittable && line.Units != offer.Criteria.StackUnits)
                 throw new InvalidOperationException("basket_changed");
@@ -110,13 +122,10 @@ public static partial class EconomyOperations
             var item = await StoredItem(db, offer.Id, cancel);
             var delivered = item with { StackUnits = line.Units, Materials = item.Materials.ToDictionary(p => p.Key, p => p.Value * line.Units / item.StackUnits) };
             deliveries.Add(Deliver(db, plan.User, plan.Profile, delivered));
-            buyer.BankBalance -= price;
-            seller.BankBalance = checked(seller.BankBalance + price);
-            BankFinancialOperation.Record(db, plan.User, buyer, price, "market_purchase");
-            BankFinancialOperation.Record(db, offer.User, seller, price, "market_sale");
+            await PayMarketSale(db, plan.User, buyer, seller, offer, request.WalletAddress, request.WalletVersion, request.Operation, price, cancel);
             sellers.Add(new(offer.User, seller.Slot));
             await NotifyCharacter(db, offer.User, offer.Profile, request.Operation, "market-" + offer.Id.ToString("N"),
-                "Ваш товар купили", $"{item.Name} ×{line.Units}. Зачислено: {price:N0} спессо.", price, cancel);
+                "Ваш товар купили", $"{item.Name} ×{line.Units}. Зачислено: {MarketMoney(price, offer.Currency)}.", offer.Currency == "spessos" ? price : 0, cancel);
             if (line.Units == offer.Criteria.StackUnits) { offer.Remaining = 0; offer.Closed = true; }
             else
             {

@@ -106,6 +106,17 @@ public sealed partial class SharpSystem : EntitySystem
             return;
         }
 
+        // Cutting industrial plates/boules processes one unit, leaving the rest intact.
+        var industrialStack = HasComp<Content.Server._DeepLagoon.Economy.IndustrialPartStackComponent>(target)
+            && TryComp<Content.Shared.Stacks.StackComponent>(target, out var partStack) && partStack.Count > 1;
+        if (industrialStack)
+        {
+            var split = EntityManager.System<Content.Server.Stack.StackSystem>().Split(target, 1, Transform(target).Coordinates);
+            if (split is not { } unit)
+                return;
+            target = unit;
+        }
+
         var spawnEntities = EntitySpawnCollection.GetSpawns(butcher.SpawnedEntities, _robustRandom);
         var coords = _transform.GetMapCoordinates(target);
         EntityUid popupEnt = default!;
@@ -114,6 +125,8 @@ public sealed partial class SharpSystem : EntitySystem
             // distribute the spawned items randomly in a small radius around the origin
             popupEnt = Spawn(proto, coords.Offset(_robustRandom.NextVector2(0.25f)));
             EntityManager.System<Content.Server.Salvage.ExpeditionSalvageSystem>().ProtectButcherProduct(target, popupEnt);
+            if (HasComp<Content.Server._DeepLagoon.Economy.IndustrialPartStackComponent>(popupEnt))
+                EntityManager.System<Content.Server.Stack.StackSystem>().TryMergeToContacts(popupEnt);
         }
 
         var hasBody = TryComp<BodyComponent>(target, out var body);

@@ -8,7 +8,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -52,7 +51,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -96,7 +94,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -140,7 +137,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -185,7 +181,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -229,7 +224,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -273,7 +267,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -317,7 +310,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -361,7 +353,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -406,7 +397,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -450,7 +440,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -494,7 +483,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -538,7 +526,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -583,7 +570,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -627,7 +613,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -671,7 +656,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -716,7 +700,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -760,7 +743,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -810,7 +792,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -855,7 +836,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -899,7 +879,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -943,7 +922,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -987,7 +965,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1032,7 +1009,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1076,7 +1052,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1123,7 +1098,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1168,7 +1142,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1213,7 +1186,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1257,7 +1229,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1306,7 +1277,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1351,7 +1321,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1395,7 +1364,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1453,7 +1421,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1511,7 +1478,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1572,7 +1538,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1633,7 +1598,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1695,7 +1659,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1756,7 +1719,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1817,7 +1779,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1878,7 +1839,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -1939,7 +1899,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2000,7 +1959,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2061,7 +2019,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2122,7 +2079,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2183,7 +2139,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2244,7 +2199,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2305,7 +2259,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2366,7 +2319,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2427,7 +2379,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2488,7 +2439,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2546,7 +2496,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2607,7 +2556,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2668,7 +2616,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2730,7 +2677,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2791,7 +2737,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2852,7 +2797,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2913,7 +2857,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -2974,7 +2917,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3035,7 +2977,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3096,7 +3037,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3157,7 +3097,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3218,7 +3157,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3279,7 +3217,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3340,7 +3277,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3401,7 +3337,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3463,7 +3398,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3521,7 +3455,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3582,7 +3515,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3643,7 +3575,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3705,7 +3636,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3766,7 +3696,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3827,7 +3756,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3888,7 +3816,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -3949,7 +3876,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4010,7 +3936,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4071,7 +3996,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4132,7 +4056,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4193,7 +4116,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4254,7 +4176,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4315,7 +4236,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4376,7 +4296,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4437,7 +4356,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4498,7 +4416,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4559,7 +4476,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4620,7 +4536,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4681,7 +4596,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4742,7 +4656,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4803,7 +4716,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4864,7 +4776,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4925,7 +4836,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -4983,7 +4893,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5044,7 +4953,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5105,7 +5013,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5167,7 +5074,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5228,7 +5134,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5289,7 +5194,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5350,7 +5254,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5411,7 +5314,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5472,7 +5374,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5533,7 +5434,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5594,7 +5494,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5655,7 +5554,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5716,7 +5614,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5777,7 +5674,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5838,7 +5734,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5901,7 +5796,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -5965,7 +5859,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6029,7 +5922,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6092,7 +5984,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6156,7 +6047,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6220,7 +6110,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6284,7 +6173,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6348,7 +6236,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6412,7 +6299,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6476,7 +6362,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6540,7 +6425,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6604,7 +6488,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6668,7 +6551,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6732,7 +6614,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6796,7 +6677,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6857,7 +6737,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6915,7 +6794,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -6976,7 +6854,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7037,7 +6914,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7099,7 +6975,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7160,7 +7035,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7221,7 +7095,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7282,7 +7155,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7343,7 +7215,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7404,7 +7275,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7465,7 +7335,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7526,7 +7395,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7587,7 +7455,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7648,7 +7515,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7709,7 +7575,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7770,7 +7635,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7831,7 +7695,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7875,7 +7738,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7919,7 +7781,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -7964,7 +7825,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8014,7 +7874,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8058,7 +7917,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8102,7 +7960,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8146,7 +8003,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8190,7 +8046,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8240,7 +8095,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8284,7 +8138,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8329,7 +8182,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8380,7 +8232,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8423,7 +8274,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8466,7 +8316,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8509,7 +8358,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8553,7 +8401,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8598,7 +8445,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8649,7 +8495,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8694,7 +8539,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8741,7 +8585,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8799,7 +8642,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8860,7 +8702,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8921,7 +8762,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -8983,7 +8823,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9044,7 +8883,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9105,7 +8943,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9166,7 +9003,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9227,7 +9063,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9288,7 +9123,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9349,7 +9183,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9410,7 +9243,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9471,7 +9303,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9532,7 +9363,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9593,7 +9423,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9654,7 +9483,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9696,7 +9524,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9744,7 +9571,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9792,7 +9618,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9837,7 +9662,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9882,7 +9706,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9927,7 +9750,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -9972,7 +9794,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10021,7 +9842,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10080,7 +9900,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10129,7 +9948,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10178,7 +9996,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10237,7 +10054,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10296,7 +10112,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10355,7 +10170,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10415,7 +10229,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10463,7 +10276,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10522,7 +10334,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10581,7 +10392,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10643,7 +10453,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10702,7 +10511,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10761,7 +10569,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10809,7 +10616,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10857,7 +10663,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10905,7 +10710,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -10953,7 +10757,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11002,7 +10805,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11051,7 +10853,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11100,7 +10901,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11159,7 +10959,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11207,7 +11006,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11256,7 +11054,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11304,7 +11101,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11352,7 +11148,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11394,7 +11189,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11436,7 +11230,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11480,7 +11273,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11538,7 +11330,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11599,7 +11390,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11660,7 +11450,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11722,7 +11511,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11783,7 +11571,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11844,7 +11631,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11905,7 +11691,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -11966,7 +11751,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12027,7 +11811,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12088,7 +11871,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12149,7 +11931,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12210,7 +11991,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12271,7 +12051,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12332,7 +12111,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12393,7 +12171,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12452,7 +12229,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12511,7 +12287,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12570,7 +12345,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12629,7 +12403,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12688,7 +12461,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12747,7 +12519,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12806,7 +12577,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12865,7 +12635,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12924,7 +12693,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -12968,7 +12736,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13012,7 +12779,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13056,7 +12822,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13100,7 +12865,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13144,7 +12908,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13188,7 +12951,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13232,7 +12994,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13276,7 +13037,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13320,7 +13080,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13381,7 +13140,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13442,7 +13200,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13503,7 +13260,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13564,7 +13320,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13625,7 +13380,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13686,7 +13440,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13747,7 +13500,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13808,7 +13560,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13869,7 +13620,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13930,7 +13680,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -13991,7 +13740,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14052,7 +13800,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14113,7 +13860,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14174,7 +13920,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14235,7 +13980,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14296,7 +14040,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14357,7 +14100,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14418,7 +14160,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14479,7 +14220,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14540,7 +14280,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14601,7 +14340,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14662,7 +14400,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14723,7 +14460,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14784,7 +14520,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14845,7 +14580,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14906,7 +14640,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -14967,7 +14700,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15028,7 +14760,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15089,7 +14820,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15150,7 +14880,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15211,7 +14940,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15272,7 +15000,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15333,7 +15060,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15394,7 +15120,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15455,7 +15180,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15516,7 +15240,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15577,7 +15300,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15638,7 +15360,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15699,7 +15420,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15760,7 +15480,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15821,7 +15540,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15882,7 +15600,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -15943,7 +15660,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16004,7 +15720,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16065,7 +15780,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16126,7 +15840,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16187,7 +15900,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16248,7 +15960,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16309,7 +16020,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16370,7 +16080,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16431,7 +16140,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16492,7 +16200,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16553,7 +16260,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16614,7 +16320,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16675,7 +16380,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16736,7 +16440,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16797,7 +16500,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16858,7 +16560,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16919,7 +16620,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -16980,7 +16680,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17041,7 +16740,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17102,7 +16800,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17163,7 +16860,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17224,7 +16920,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17285,7 +16980,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17346,7 +17040,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17407,7 +17100,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17468,7 +17160,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17529,7 +17220,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17590,7 +17280,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17651,7 +17340,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17712,7 +17400,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17773,7 +17460,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17834,7 +17520,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17895,7 +17580,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -17956,7 +17640,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -18017,7 +17700,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -18078,7 +17760,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -18139,7 +17820,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -18200,7 +17880,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -18261,7 +17940,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -18322,7 +18000,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag
@@ -18383,7 +18060,6 @@
   components:
     - type: Transform
       anchored: true
-      noLocalRotation: false
     - type: Physics
       bodyType: Static
     - type: Tag

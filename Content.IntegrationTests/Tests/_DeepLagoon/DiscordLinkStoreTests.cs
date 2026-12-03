@@ -112,16 +112,48 @@ public sealed class DiscordLinkStoreTests
         using var store = new DiscordLinkStore(_path, () => _now);
         const string discord = "1554565156657299597";
         var uid = store.EnrollLauncher(discord).Uid; var unknown = Guid.NewGuid();
-        store.SetSupporter(discord, true, 3, [1, 2, 3, 4]);
+        store.SetSupporter(discord, true, 3, [1, 2, 3, 4], spark: true);
         Assert.That(store.BoostyStatus(uid), Is.EqualTo((3, 900)));
         Assert.That(store.BoostyStatus(unknown), Is.EqualTo((0, 0)));
         // Fail any accidental synchronous SQL query during hot-path lookups, including negative cache hits.
         var db = (SqliteConnection) typeof(DiscordLinkStore).GetField("_db", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(store)!;
         db.Close();
-        for (var i = 0; i < 1000; i++) Assert.That(store.BoostRemaining(uid), Is.EqualTo(900));
+        for (var i = 0; i < 1000; i++)
+        {
+            Assert.That(store.BoostRemaining(uid), Is.EqualTo(900));
+            Assert.That(store.HasSpark(uid), Is.True);
+            Assert.That(store.HasSpark(unknown), Is.False);
+        }
         _now += 899; Assert.That(store.BoostyStatus(uid), Is.EqualTo((3, 1)));
+        Assert.That(store.HasSpark(uid), Is.True);
         _now++; Assert.That(store.BoostyStatus(uid), Is.EqualTo((0, 0)));
+        Assert.That(store.HasSpark(uid), Is.False);
         Assert.That(store.BoostRemaining(uid), Is.Zero); Assert.That(store.BoostyStatus(unknown), Is.EqualTo((0, 0)));
+    }
+
+    [Test]
+    public void SparkCacheFollowsGrantRenewalRevocationAndLinkChanges()
+    {
+        using var store = new DiscordLinkStore(_path, () => _now);
+        const string discord = "1554565156657299597";
+        var uid = store.EnrollLauncher(discord).Uid;
+        Assert.That(store.HasSpark(uid), Is.False);
+        store.SetSupporter(discord, false, 0, [1, 2, 3, 4], spark: true);
+        Assert.That(store.HasSpark(uid), Is.True);
+        _now += 899;
+        store.SetSupporter(discord, false, 0, [1, 2, 3, 4], spark: true);
+        _now += 2;
+        Assert.That(store.HasSpark(uid), Is.True, "Renewal replaces the old absolute deadline");
+        store.SetSupporter(discord, false, 0, [1, 2, 3, 4], spark: false);
+        Assert.That(store.HasSpark(uid), Is.False);
+        store.SetSupporter(discord, false, 0, [1, 2, 3, 4], spark: true);
+        Assert.That(store.HasSpark(uid), Is.True);
+        store.Unlink(discord, uid);
+        Assert.That(store.HasSpark(uid), Is.False);
+        store.RestoreDiscord(discord, uid, "Player");
+        Assert.That(store.HasSpark(uid), Is.True);
+        store.ReassignDiscord(discord, "1554565156657299598", uid, _now);
+        Assert.That(store.HasSpark(uid), Is.False);
     }
 
     [Test]

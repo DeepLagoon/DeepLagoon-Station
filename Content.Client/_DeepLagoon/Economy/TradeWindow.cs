@@ -58,7 +58,17 @@ public sealed partial class TradeWindow : FancyWindow
     private TradeItemView? Item => _itemIndex >= 0 && _itemIndex < _state.Items.Length ? _state.Items[_itemIndex] : null;
     private TradeOfferView? Selected => _section == "catalog" && GroupLoading ? null : _state.Offers.FirstOrDefault(o => o.Id == _selected);
     private static string L(string key) => Loc.GetString("dl-trade-" + key);
-    private static string Money(long value) => Loc.GetString("dl-trade-money", ("amount", value));
+    private static string Money(long value, string currency = TradeCurrency.Spessos) => currency == TradeCurrency.Spessos
+        ? Loc.GetString("dl-trade-money", ("amount", value)) : TradeCurrency.Format(value, currency);
+    private string Currency => TradeCurrency.All[_currency.SelectedId];
+    private long Balance(string currency) => currency == TradeCurrency.Spessos ? _state.Bank : _state.Crypto.GetValueOrDefault(currency);
+    private bool WalletReady(string currency) => currency == TradeCurrency.Spessos || _state.WalletAddress.Length > 0;
+    private void ChangeCurrency(int id)
+    {
+        if (id < 0 || id >= TradeCurrency.All.Length) return;
+        _currency.SelectId(id); _confirmation = null; _basketQuote = null; _localError = "";
+        Browse(); UpdateDraft(); Publish();
+    }
     private static string DescriptionPreview(string description)
     {
         var words = description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -78,7 +88,7 @@ public sealed partial class TradeWindow : FancyWindow
         Filter = _section == "mine" ? TradeFilter.Mine : (TradeFilter)_filter.SelectedId,
         Sort = (TradeSort)_sort.SelectedId,
         Category = _section == "catalog" ? TradeCatalogue.Categories[_category.SelectedId] : "",
-        Group = _groupKey, SellerPage = _sellerPage, Offer = _selected ?? Guid.Empty,
+        Currency = Currency, Group = _groupKey, SellerPage = _sellerPage, Offer = _selected ?? Guid.Empty,
     };
 
     protected override void FrameUpdate(FrameEventArgs args)
@@ -149,8 +159,9 @@ public sealed partial class TradeWindow : FancyWindow
     {
         if (_pending || _confirmation is not { } offer || !_state.Offers.Contains(offer)) return;
         if (!offer.Mine && offer.BuyOrder && !Matches(Item, offer)) { Error("status-item_mismatch"); return; }
-        if (!offer.Mine && !offer.BuyOrder && offer.Price > _state.Bank) { Error("status-insufficient_spessos"); return; }
-        var request = Query(offer.Mine ? TradeAction.Cancel : TradeAction.Deal); request.Offer = offer.Id;
+        if (!offer.Mine && !WalletReady(offer.Currency)) { Error("status-wallet_locked"); return; }
+        if (!offer.Mine && !offer.BuyOrder && offer.Price > Balance(offer.Currency)) { Error(offer.Currency == TradeCurrency.Spessos ? "status-insufficient_spessos" : "status-insufficient_crypto"); return; }
+        var request = Query(offer.Mine ? TradeAction.Cancel : TradeAction.Deal); request.Offer = offer.Id; request.Currency = offer.Currency; request.Price = offer.Price; request.StackUnits = offer.StackUnits;
         if (!offer.Mine && offer.BuyOrder) request.Item = Item!.Entity;
         _confirmation = null; SendMutation(request);
     }
@@ -222,13 +233,14 @@ public sealed partial class TradeWindow : FancyWindow
     private string ValidateDraft(out long price, out int quantity, out int units)
     {
         quantity = units = 1;
-        if (!long.TryParse(_price.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out price) || price is < 1 or > 1000000000 || _description.Text.Length > 500)
+        if (!TradeCurrency.TryParse(_price.Text, Currency, out price) || _description.Text.Length > 500)
             return L("status-invalid_offer");
+        if (!WalletReady(Currency)) return L("status-wallet_locked");
         if (_mode.SelectedId == 0) return Item == null ? L("status-supply_item") : "";
         if (_prototypeChoices.ElementAtOrDefault(_wanted.SelectedId) == null) return L("select-prototype");
         if (!int.TryParse(_quantity.Text, out quantity) || quantity is < 1 or > 100 || !int.TryParse(_units.Text, out units) || units < 1)
             return L("status-invalid_offer");
-        return price * quantity > _state.Bank ? L("status-insufficient_spessos") : "";
+        return price * quantity > Balance(Currency) ? L(Currency == TradeCurrency.Spessos ? "status-insufficient_spessos" : "status-insufficient_crypto") : "";
     }
     private void Submit()
     {

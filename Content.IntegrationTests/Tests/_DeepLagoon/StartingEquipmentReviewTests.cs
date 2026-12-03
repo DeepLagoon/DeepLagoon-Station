@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text.Json;
 using Content.Client._DeepLagoon.WebUI;
 using Content.Client.Lobby.UI;
+using Content.Client.Lobby.UI.Loadouts;
 using Content.Server.GameTicking;
 using Content.Server.Players.PlayTimeTracking;
 using Content.Server.Preferences.Managers;
@@ -113,6 +114,10 @@ public sealed class StartingEquipmentReviewTests
             var window = ui.WindowRoot.Children.OfType<StartingEquipmentReviewWindow>().Single();
             const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
             var panel = (TguiPanel)typeof(StartingEquipmentReviewWindow).GetField("_panel", fields)!.GetValue(window)!;
+            panel.SwitchToNative();
+            var native = (PersonalLoadoutEditor)typeof(StartingEquipmentReviewWindow).GetField("_equipment", fields)!.GetValue(window)!;
+            Assert.That(native.TguiMode, Is.False);
+            Assert.That(native.Parent!.Visible, Is.True);
             var state = (string)typeof(TguiPanel).GetField("_data", fields)!.GetValue(panel)!;
             using var document = JsonDocument.Parse(state);
             var backpack = document.RootElement.GetProperty("backpack");

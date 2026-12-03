@@ -1,5 +1,7 @@
 using Content.Server._NF.Bank;
+using Content.Shared._NF.Shipyard;
 using Content.Shared._NF.Shipyard.Components;
+using Content.Shared._NF.Shipyard.Prototypes;
 using Content.Shared.Mind.Components;
 using Content.Shared.Roles.Jobs;
 using System.Diagnostics;
@@ -172,9 +174,9 @@ public sealed partial class ParkingSystem
     public void ValidateParkingOrigin(EntityUid actor, ParkingShuttleComponent ship)
     {
         if (!TryComp<BankCharacterComponent>(actor, out var character) ||
-            !ParkingOriginMatches(ship.OwnerAccount, ship.ParkingProfile, ship.OriginFaction,
-                character.User, character.Profile, GetParkingOriginFaction(actor)))
-            throw new InvalidOperationException("Шаттл доступен только исходному персонажу в исходной фракции. Для старого сохранения требуется подтверждённое происхождение.");
+            !CanAccessParkingOrigin(ship.OwnerAccount, ship.ParkingProfile, ship.OriginFaction,
+                character.User, character.Profile, GetParkingOriginFaction(actor), ship.Vessel))
+            throw new InvalidOperationException("Шаттл доступен только исходному персонажу; фракционный шаттл требует исходную фракцию. Для старого сохранения требуется подтверждённое происхождение.");
     }
 
     private void ValidateStoredParkingOrigin(EntityUid actor, StoredShuttle ship)
@@ -182,9 +184,23 @@ public sealed partial class ParkingSystem
         if (ship.PurchasedWithVoucher)
             throw new InvalidOperationException("Ваучерный шаттл подлежит продаже с выплатой владельцу и недоступен для выдачи.");
         if (!TryComp<BankCharacterComponent>(actor, out var character) ||
-            !ParkingOriginMatches(character.User, ship.OwnerProfile, ship.OriginFaction,
-                character.User, character.Profile, GetParkingOriginFaction(actor)))
-            throw new InvalidOperationException("Сохранение доступно только исходному персонажу в исходной фракции. Происхождение старого сохранения должно быть подтверждено.");
+            !CanAccessParkingOrigin(character.User, ship.OwnerProfile, ship.OriginFaction,
+                character.User, character.Profile, GetParkingOriginFaction(actor), ship.Vessel))
+            throw new InvalidOperationException("Сохранение доступно только исходному персонажу; фракционный шаттл требует исходную фракцию. Происхождение старого сохранения должно быть подтверждено.");
+    }
+
+    // Only public shipyard hulls follow the original character across faction changes.
+    // Missing prototypes or provenance never grant an exception for a restricted hull.
+    private bool CanAccessParkingOrigin(Guid owner, int profile, string? faction,
+        Guid currentOwner, int currentProfile, string? currentFaction, string? vessel)
+    {
+        if (ParkingOriginMatches(owner, profile, faction, currentOwner, currentProfile, currentFaction))
+            return true;
+
+        return owner != Guid.Empty && owner == currentOwner && profile > 0 && profile == currentProfile &&
+            !string.IsNullOrEmpty(faction) && !string.IsNullOrEmpty(currentFaction) &&
+            !string.IsNullOrEmpty(vessel) && _prototypes.TryIndex<VesselPrototype>(vessel, out var prototype) &&
+            prototype.Group is ShipyardConsoleUiKey.Shipyard or ShipyardConsoleUiKey.Expedition;
     }
 
     public static bool ParkingOriginMatches(Guid owner, int profile, string? faction,

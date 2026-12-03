@@ -20,6 +20,7 @@ using Robust.Shared.Map.Components;
 using Robust.Shared.Prototypes;
 using YamlDotNet.RepresentationModel;
 using Content.Shared._DeepLagoon.SpaceEnvironment;
+using Content.Shared.Shuttles.Components;
 using Content.Shared._FarHorizons.StarSystem;
 using Robust.Shared.ContentPack;
 namespace Content.Server._DeepLagoon.Voyages;
@@ -46,6 +47,22 @@ public sealed partial class SectorExpeditionSystem
         var angle = (hash % 10000) / 10000f * MathF.Tau;
         return new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * (400 + index * 230);
     }
+    private EntityUid PlanetMarker(Orbit orbit, int index)
+    {
+        if (!orbit.Markers.TryGetValue(index, out var marker) || TerminatingOrDeleted(marker) || !HasComp<TransformComponent>(marker))
+        {
+            // Losing a navigation marker must not strand a crew by breaking the entire console snapshot.
+            marker = Spawn(null, new EntityCoordinates(orbit.Map, PlanetPosition(orbit.Sector, index)));
+            EntityManager.System<MetaDataSystem>().SetEntityName(marker, PlanetName(orbit.Sector, index));
+            EnsureComp<SectorLandmarkComponent>(marker);
+            orbit.Markers[index] = marker;
+        }
+        Transform(marker).GridTraversal = false;
+        // FTL arrival clears every unprotected map entity under the hull, including non-physical markers.
+        // Apply this to existing markers too, so a loaded legacy orbit is protected immediately.
+        EnsureComp<FTLSmashImmuneComponent>(marker);
+        return marker;
+    }
     private Orbit GetOrbit(string sector)
     {
         if (_orbits.TryGetValue(sector, out var existing) && Exists(existing.Map)) return existing;
@@ -58,11 +75,8 @@ public sealed partial class SectorExpeditionSystem
         var definition = new SectorDefinition { Id = sector, Seed = (uint)_voyages.WorldSnapshot.Seed, NavigationOnly = true };
         for (var i = 0; i < count; i++)
         {
-            var marker = Spawn(null, new EntityCoordinates(map, PlanetPosition(sector, i)));
-            // A navigation coordinate must never become cargo when a shuttle flies over it.
-            Transform(marker).GridTraversal = false;
-            var name = PlanetName(sector, i); EntityManager.System<MetaDataSystem>().SetEntityName(marker, name);
-            EnsureComp<SectorLandmarkComponent>(marker); orbit.Markers[i] = marker;
+            var marker = PlanetMarker(orbit, i);
+            var name = Name(marker);
             var position = PlanetPosition(sector, i);
             definition.Planets.Add(new SectorPlanet { Id = "planet-" + i, Name = name, Template = PlanetType(sector, i), X = position.X, Y = position.Y,
                 AppearanceSeed = (uint)SectorResearchDefinition.PlanetSeed(sector, i, _voyages.WorldSnapshot.Seed) });

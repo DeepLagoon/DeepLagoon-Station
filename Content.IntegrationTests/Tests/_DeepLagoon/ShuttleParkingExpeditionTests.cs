@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using Content.Server._DeepLagoon.ShuttleParking;
 using Content.Server.Salvage;
 using Content.Server.Shuttles.Components;
@@ -20,6 +21,41 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class ShuttleParkingExpeditionTests
 {
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task FreeParkingCapturesStationPolicyBeforeRemovingStationMembership(bool enabled)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false, Destructive = true });
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var entities = pair.Server.EntMan;
+            entities.RunMapInit(map.Grid, entities.GetComponent<MetaDataComponent>(map.Grid));
+            var station = entities.SpawnEntity(null, MapCoordinates.Nullspace);
+            entities.AddComponent<StationDataComponent>(station);
+            entities.System<StationSystem>().AddGridToStation(station, map.Grid);
+            var policy = entities.AddComponent<SalvageExpeditionDataComponent>(station);
+            policy.Enabled = enabled;
+            policy.Cooldown = true;
+            policy.NextOffer = pair.Server.ResolveDependency<IGameTiming>().CurTime + TimeSpan.FromMinutes(5);
+            var parking = entities.System<ParkingSystem>();
+            parking.RegisterPurchasedShip(map.Grid, Guid.NewGuid(), 1000, "", "Captain");
+            typeof(ParkingSystem).GetMethod("ParkShuttle", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(parking, new object[] { map.Grid.Owner, station, 1 });
+            Assert.That(entities.HasComponent<StationMemberComponent>(map.Grid), Is.False);
+            Assert.That(entities.System<SalvageSystem>().GridExpeditionsEnabled(map.Grid), Is.EqualTo(enabled),
+                "Removing station membership must not erase the ship's expedition policy before idle capture or same-round recall.");
+            var restored = parking.LoadSnapshot(parking.SerializeSnapshot(map.Grid));
+            var data = entities.GetComponent<SalvageExpeditionDataComponent>(restored);
+            Assert.That(data.Enabled, Is.EqualTo(enabled));
+            Assert.That(data.Cooldown, Is.True);
+            Assert.That(data.NextOffer, Is.EqualTo(policy.NextOffer));
+            entities.DeleteEntity(restored);
+            entities.DeleteEntity(station);
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task ExplicitGridExpeditionPolicySurvivesParkingAndRepeatedRestore(bool enabled)

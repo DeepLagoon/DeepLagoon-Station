@@ -133,7 +133,7 @@ public sealed class PlayerTradeTests
             try
             {
                 Request(market, buyer, new() { Console = e.GetNetEntity(console), Action = TradeAction.Deal,
-                    Token = Token(market, buyer.UserId), Offer = offer });
+                    Token = Token(market, buyer.UserId), Offer = offer, Price = 500 });
                 Assert.That(bank.IsPaymentPending(buyer.UserId), Is.False, "A busy counterparty must not strand the buyer's bank lock.");
                 Assert.That(Complete(tasks, db.ReadTradeBoardAsync(seller.UserId.UserId, sellerAccount.Profile)).Offers.Length, Is.EqualTo(1));
             }
@@ -141,7 +141,7 @@ public sealed class PlayerTradeTests
         });
         await Task.Delay(600);
         await server.WaitAssertion(() => Request(market, buyer, new() { Console = e.GetNetEntity(console), Action = TradeAction.Deal,
-            Token = Token(market, buyer.UserId), Offer = offer }));
+            Token = Token(market, buyer.UserId), Offer = offer, Price = 500 }));
         await PoolManager.WaitUntil(server, async () => { board = await db.ReadTradeBoardAsync(buyer.UserId.UserId, buyerAccount.Profile); return board.Deliveries.Length == 1; });
         var delivery = board.Deliveries.Single().Id;
         await Task.Delay(600);

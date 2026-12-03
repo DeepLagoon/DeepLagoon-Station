@@ -149,11 +149,25 @@ public sealed class GreenZoneTests
             transforms.SetCoordinates(zone.Owner, transforms.ToCoordinates(new MapCoordinates(center, ticker.DefaultMap)));
             entities.AddComponent<GreenZoneComponent>(zone);
 
-            foreach (var (id, count) in new[] { ("BluespaceCacheError", 1), ("BluespaceSalvage", 3), ("GreenZoneTestDungeonEvent", 1) })
+        });
+
+        foreach (var (id, count) in new[] { ("BluespaceCacheError", 1), ("BluespaceSalvage", 3), ("GreenZoneTestDungeonEvent", 1) })
+        {
+            EntityUid rule = default;
+            await server.WaitAssertion(() =>
             {
-                var rule = ticker.AddGameRule(id);
+                rule = ticker.AddGameRule(id);
                 entities.GetComponent<GameRuleComponent>(rule).Delay = null;
                 Assert.That(ticker.StartGameRule(rule), Is.True, id);
+            });
+            // Bluespace grids are published by the incremental loading queue.
+            await PoolManager.WaitUntil(server, async () =>
+            {
+                await Task.Delay(1);
+                return entities.GetComponent<BluespaceErrorRuleComponent>(rule).GridsUid.Count == count;
+            }, maxTicks: 6000, tickStep: 10);
+            await server.WaitAssertion(() =>
+            {
                 var grids = entities.GetComponent<BluespaceErrorRuleComponent>(rule).GridsUid;
                 Assert.That(grids, Has.Count.EqualTo(count), id);
                 if (id == "GreenZoneTestDungeonEvent")
@@ -163,8 +177,8 @@ public sealed class GreenZoneTests
                 }
                 foreach (var grid in grids)
                     eventGrids.Add((grid, entities.GetComponent<TransformComponent>(grid)));
-            }
-        });
+            });
+        }
 
         await PoolManager.WaitUntil(server, () => eventGrids.All(grid => grid.Comp.MapID == ticker.DefaultMap), tickStep: 10);
 
@@ -178,8 +192,9 @@ public sealed class GreenZoneTests
                 Assert.That(Vector2.Distance(position.Position, center), Is.GreaterThanOrEqualTo(4000f));
             }
             Assert.That(ticker.EndGameRule(dungeonRule), Is.True);
-            Assert.That(entities.Deleted(dungeonGrid), Is.True);
+            Assert.That(transforms.GetMapId(dungeonGrid), Is.Not.EqualTo(ticker.DefaultMap));
         });
+        await PoolManager.WaitUntil(server, () => entities.Deleted(dungeonGrid), maxTicks: 6000, tickStep: 10);
         await pair.CleanReturnAsync();
     }
 

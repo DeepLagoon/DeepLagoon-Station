@@ -21,7 +21,7 @@ public sealed partial class ApartmentSystem
     [Dependency] private Content.Server.Database.IServerDbManager _economyDatabase = default!;
     [Dependency] private LagoonEconomySystem _economy = default!;
     private bool InLobby(ICommonSession session) => _ticker.PlayerGameStatuses.TryGetValue(session.UserId, out var state) && state != PlayerGameStatus.JoinedGame;
-    private bool CanManage(ICommonSession session) => !_closingPersistence && Enabled && session.Channel.IsConnected && (InLobby(session) ||
+    private bool CanManage(ICommonSession session) => !_catalogEditing && !_closingPersistence && Enabled && session.Channel.IsConnected && (InLobby(session) ||
         _visits.TryGetValue(session.UserId, out var visit) && visit.Apartment.Owner == session.UserId && session.AttachedEntity == visit.Body &&
         Transform(visit.Body).GridUid == visit.Apartment.Grid && !HasComp<ApartmentTripPendingComponent>(visit.Body));
     private bool Available(ApartmentTemplatePrototype template) => template.Available && template.Map != null && template.Price >= 0;
@@ -29,7 +29,7 @@ public sealed partial class ApartmentSystem
         _economy.Cached(owner)?.State.Apartments.Contains(template.ID) == true ||
         template.ExistingOnly && Store.HasLayout(owner.UserId, template.ID);
     private bool CanSelectTemplate(NetUserId owner, ApartmentTemplatePrototype template) =>
-        Available(template) && (!(template.ExistingOnly || template.GrantOnly) || OwnsTemplate(owner, template));
+        CatalogOwnerAllowed(template.ID, owner) && Available(template) && (CatalogEnabled("template", template.ID) || OwnsTemplate(owner, template)) && (!(template.ExistingOnly || template.GrantOnly) || OwnsTemplate(owner, template));
     private ApartmentDelta? SelectedLayout(NetUserId owner)
     {
         var saved = Store.Load(owner.UserId);
@@ -38,9 +38,9 @@ public sealed partial class ApartmentSystem
             saved = ApartmentLayout.Diff(old.Template, CurrentLayout(old), 1, MapBaseline(old));
             if (!Store.Save(owner.UserId, saved, 0)) saved = Store.Load(owner.UserId);
         }
-        if (saved != null && (!_prototypes.TryIndex<ApartmentTemplatePrototype>(saved.Template, out var previous) || !CanSelectTemplate(owner, previous)))
+        if (saved != null && (!TryTemplate(saved.Template, out var previous) || !CanSelectTemplate(owner, previous)))
         {
-            var fallback = _prototypes.Index<ApartmentTemplatePrototype>(_config.GetCVar(ApartmentCVars.DefaultTemplate));
+            var fallback = Template(_config.GetCVar(ApartmentCVars.DefaultTemplate));
             if (!Available(fallback) || fallback.ExistingOnly || fallback.GrantOnly || fallback.Price != 0) throw new InvalidOperationException("Default apartment must be available and free.");
             saved = Store.Select(owner.UserId, fallback);
             _numbers.Rotate(owner.UserId);
@@ -77,9 +77,9 @@ public sealed partial class ApartmentSystem
         var selected = SelectedLayout(session.UserId)?.Template ?? _config.GetCVar(ApartmentCVars.DefaultTemplate);
         var token = Guid.NewGuid(); _shopTokens[session.UserId] = token;
         var popularity = Store.Popularity();
-        var entries = _prototypes.EnumeratePrototypes<ApartmentTemplatePrototype>().Where(p => CanSelectTemplate(session.UserId, p)).OrderBy(p => p.Price).ThenBy(p => p.ID)
-            .Select(p => new ApartmentShopEntry { Id = p.ID, Name = Loc.GetString(p.Name), Price = p.Price,
-                Description = p.Description.Length == 0 ? "" : Loc.GetString(p.Description), Category = p.Category,
+        var entries = EffectiveTemplates().Where(p => CanSelectTemplate(session.UserId, p)).OrderBy(p => p.Price).ThenBy(p => p.ID)
+            .Select(p => new ApartmentShopEntry { Id = p.ID, Name = CatalogText(p.Name), Price = p.Price,
+                Description = p.Description.Length == 0 ? "" : CatalogText(p.Description), Category = p.Category,
                 Width = p.Width, Height = p.Height, Popularity = popularity.GetValueOrDefault(p.ID),
                 Owned = p.Price == 0 || OwnsTemplate(session.UserId, p), Selected = selected == p.ID }).ToList();
         var legacy = _visits.TryGetValue(session.UserId, out var visit) && visit.Apartment.Template.Map == null;
@@ -114,7 +114,7 @@ public sealed partial class ApartmentSystem
                 if (InLobby(session)) OpenLobbyEditor(session); else OpenEditor(session);
                 return;
             }
-            if (ev.Action != "select" || ev.Template is not { Length: > 0 and <= 128 } || !_prototypes.TryIndex<ApartmentTemplatePrototype>(ev.Template, out var template) || !CanSelectTemplate(session.UserId, template)) return;
+            if (ev.Action != "select" || ev.Template is not { Length: > 0 and <= 128 } || !TryTemplate(ev.Template, out var template) || !CanSelectTemplate(session.UserId, template)) return;
             EnsureMaps();
             var validation = CreateFresh(session.UserId, template.ID, true);
             Del(validation.Grid);
@@ -125,7 +125,7 @@ public sealed partial class ApartmentSystem
                 {
                     var bought = await _economyDatabase.PurchaseEconomyAsync(session.UserId, new Content.Server.Database.LagoonEconomyPurchase(
                         "apartment:" + purchase.Operation, "apartment", template.ID, purchase.Price, _economy.ExternalTier(session)));
-                    _economy.Remember(session, bought); _coins.NotifyEconomyOperation(session.UserId, bought, "Квартира: " + Loc.GetString(template.Name));
+                        _economy.Remember(session, bought); _coins.NotifyEconomyOperation(session.UserId, bought, "Квартира: " + CatalogText(template.Name));
                 }
                 await Store.GrantAsync(session.UserId.UserId, template.ID);
             }
@@ -158,6 +158,6 @@ public sealed partial class ApartmentSystem
         RegisterMapFurniture(instance);
         var token = Guid.NewGuid(); _editors[session.UserId] = token; _lobbyEditors[session.UserId] = instance;
         RaiseNetworkEvent(new ApartmentEditorEvent(GetNetEntity(instance.Grid), instance.Template.ID, instance.Delta.Revision, token,
-            CurrentLayout(instance), new(), CaptureRoom(instance), Number(session.UserId), EditableMapFurniture(instance).ToList(), true, _economy.Cached(session.UserId)?.State.Furniture.ToArray(), StoredFurniture(instance)), session);
+            CurrentLayout(instance), new(), CaptureRoom(instance), Number(session.UserId), EditableMapFurniture(instance).ToList(), true, _economy.Cached(session.UserId)?.State.Furniture.ToArray(), StoredFurniture(instance), LiveCatalog(instance.Template)), session);
     }
 }

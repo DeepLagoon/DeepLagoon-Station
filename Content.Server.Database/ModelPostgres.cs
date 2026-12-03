@@ -36,6 +36,14 @@ namespace Content.Server.Database
         {
             base.OnModelCreating(modelBuilder);
 
+            // LIKE 'namespace:%' cannot use the locale-aware primary-key index
+            // with non-C collations. Economy and recovery namespaces share this table.
+            modelBuilder.Entity<LagoonEconomyRecord>()
+                .HasIndex(record => record.Id)
+                .HasDatabaseName("ix_lagoon_economy_records_id_prefix")
+                .HasOperators("varchar_pattern_ops")
+                .IsCreatedConcurrently();
+
             // ReSharper disable StringLiteralTypo
             // Enforce that an address cannot be IPv6-mapped IPv4.
             // So that IPv4 addresses are consistent between separate-socket and dual-stack socket modes.

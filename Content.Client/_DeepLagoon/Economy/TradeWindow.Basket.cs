@@ -21,7 +21,9 @@ public sealed partial class TradeWindow
     private bool _basketSubmitting;
     private static long EntryCost(TradeOfferView offer, int units) => offer.Splittable
         ? TradePricing.Cost(offer.OriginalPrice, offer.OriginalUnits, offer.StackUnits, units) : offer.Price;
-    private static string UnitPrice(long price, int units) => Money(0).Replace("0", ((decimal)price / Math.Max(1, units)).ToString("0.##", CultureInfo.CurrentCulture));
+    private static string UnitPrice(long price, int units, string currency = TradeCurrency.Spessos) =>
+        currency == TradeCurrency.Spessos ? Money(0).Replace("0", ((decimal)price / Math.Max(1, units)).ToString("0.##", CultureInfo.CurrentCulture)) :
+        ((decimal)price / Math.Max(1, units) / TradeCurrency.UnitsPerCoin).ToString("0.######", CultureInfo.CurrentCulture) + " " + TradeCurrency.Symbol(currency);
     private void SelectGroup(string key)
     {
         if (!_state.Groups.Any(g => g.Key == key)) return;
@@ -37,6 +39,7 @@ public sealed partial class TradeWindow
         if (!int.TryParse(_lotAmount, out var amount) || amount < 1 || amount > offer.StackUnits || !offer.Splittable && amount != offer.StackUnits)
         { Error("status-invalid_basket"); return; }
         if (!_cart.ContainsKey(offer.Id) && _cart.Count >= 64) { Error("status-basket_limit"); return; }
+        if (_cart.Values.Any(e => e.Offer.Currency != offer.Currency)) { Error("status-mixed_currency"); return; }
         _cart[offer.Id] = new(offer, amount); _basketQuote = null;
         ChangeSection("basket", false);
     }
@@ -50,11 +53,12 @@ public sealed partial class TradeWindow
             var group = _state.Groups.FirstOrDefault(g => g.Key == _groupKey);
             if (group == null || group.BuyOrder || TradeCatalogue.Commodity(group.Prototype) == null ||
                 !int.TryParse(_autoAmount, out var units) || units is < 1 or > 1000000) { Error("status-invalid_basket"); return; }
-            request.Prototype = group.Prototype; request.Quantity = units;
+            request.Prototype = group.Prototype; request.Quantity = units; request.Currency = group.Currency;
         }
         else
         {
             if (_cart.Count == 0) return;
+            request.Currency = _cart.Values.First().Offer.Currency;
             request.Lines = _cart.Values.Select(e => new TradeBasketSelection(e.Offer.Id, e.Units)).ToArray(); request.Quantity = 0;
         }
         _basketQuote = null; SendMutation(request);
@@ -62,7 +66,7 @@ public sealed partial class TradeWindow
     private void ConfirmBasket()
     {
         if (_basketQuote == null || _pending) return;
-        var request = Query(TradeAction.PurchaseBasket); request.Quote = _basketQuote.Id;
+        var request = Query(TradeAction.PurchaseBasket); request.Quote = _basketQuote.Id; request.Currency = _basketQuote.Currency;
         _basketSubmitting = true; _basketQuote = null; SendMutation(request);
     }
     private void BackBasket() { _basketQuote = null; RenderNative(); Publish(); }
@@ -73,8 +77,8 @@ public sealed partial class TradeWindow
         {
             var row = Column(); var header = Row(); row.AddChild(header); header.AddChild(Icon(entry.Offer.Prototype, 40));
             Text(header, entry.Offer.Name); Text(row, entry.Offer.Character);
-            Text(row, entry.Units + " × " + UnitPrice(entry.Offer.Price, entry.Offer.StackUnits));
-            Text(row, Money(EntryCost(entry.Offer, entry.Units)));
+            Text(row, entry.Units + " × " + UnitPrice(entry.Offer.Price, entry.Offer.StackUnits, entry.Offer.Currency));
+            Text(row, Money(EntryCost(entry.Offer, entry.Units), entry.Offer.Currency));
             AddButton(row, L("local-remove"), () => RemoveBasket(entry.Offer.Id)).Disabled = _pending; _basketBody.AddChild(row);
         }
         if (_cart.Count == 0 && _basketQuote == null) Text(_basketBody, L("basket-empty"));
@@ -82,9 +86,9 @@ public sealed partial class TradeWindow
         if (_basketQuote is { } quote)
         {
             Text(_basketBody, L("basket-confirm"));
-            foreach (var line in quote.Lines) { Text(_basketBody, line.Name + " · " + line.Character + " · ×" + line.Units); Text(_basketBody, Money(line.Price)); }
-            Text(_basketBody, L("total-label") + ": " + Money(quote.Total));
-            AddButton(_basketBody, L("confirm"), ConfirmBasket).Disabled = _pending || quote.Total > _state.Bank;
+            foreach (var line in quote.Lines) { Text(_basketBody, line.Name + " · " + line.Character + " · ×" + line.Units); Text(_basketBody, Money(line.Price, quote.Currency)); }
+            Text(_basketBody, L("total-label") + ": " + Money(quote.Total, quote.Currency));
+            AddButton(_basketBody, L("confirm"), ConfirmBasket).Disabled = _pending || !WalletReady(quote.Currency) || quote.Total > Balance(quote.Currency);
             AddButton(_basketBody, L("back"), BackBasket);
         }
     }

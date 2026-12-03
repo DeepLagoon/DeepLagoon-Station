@@ -5,7 +5,7 @@ meta:
   forkId: ""
   forkVersion: ""
   time: 08/25/2026 22:27:38
-  entityCount: 10131
+  entityCount: 10132
 maps: []
 grids:
 - 1
@@ -66507,4 +66507,18 @@ entities:
     - type: Transform
       pos: 14.420189,30.568787
       parent: 1
-...
+- proto: DLApartmentHubGate
+  entities:
+    - uid: 10132
+      components:
+        - type: Transform
+          parent: 1
+          pos: 14.5,8.5
+          anchored: true
+        - type: ApartmentHubGate
+          group: central
+          station: true
+          companies:
+            - TSF
+          jobs: []
+          route: tsf

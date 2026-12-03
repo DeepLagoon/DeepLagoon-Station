@@ -6,6 +6,10 @@
   description: Used for storing chemicals and other substances needed for industrial processes. Can be opened and closed. Don't use as a component while it has reagents inside!
   parent: BaseEconomyGood
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: MatterBinEconomy1
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -66,7 +70,7 @@
     solution: capsule
   - type: Spillable
     solution: capsule
-  - type: StaticPrice
+  - type: StackPrice
     price: 200
 
 - type: entity
@@ -75,6 +79,10 @@
   description: Used for storing chemicals and other substances needed for industrial processes. Much larger than its predecessor. Can be opened and closed. Don't use as a component while it has reagents inside!
   parent: [ MatterBinEconomy1, BaseEconomyGoodTier2 ]
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: MatterBinEconomy2
+    count: 1
   - type: GenericVisualizer
     visuals:
       enum.OpenableVisuals.Opened:
@@ -107,7 +115,7 @@
       Steel: 1000
       Plastic: 1000
       Glass: 500
-  - type: StaticPrice
+  - type: StackPrice
     price: 600
 
 - type: entity
@@ -132,6 +140,10 @@
   description: Used for storing chemicals and other substances needed for industrial processes. Much larger than its predecessor. Can be opened and closed. Don't use as a component while it has reagents inside!
   parent: [ MatterBinEconomy1, BaseEconomyGoodTier3 ]
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: MatterBinEconomy3
+    count: 1
   - type: GenericVisualizer
     visuals:
       enum.OpenableVisuals.Opened:
@@ -164,7 +176,7 @@
       Steel: 1000
       Plastic: 1000
       Glass: 500
-  - type: StaticPrice
+  - type: StackPrice
     price: 2000
 
 # end matter bins
@@ -177,6 +189,10 @@
   parent: BaseEconomyGoodTier1
   id: MicroprocessorEconomy1
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: MicroprocessorEconomy1
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -197,7 +213,7 @@
           collection: MetalBreak
       - !type:DoActsBehavior
         acts: [ "Destruction" ]
-  - type: StaticPrice
+  - type: StackPrice
     price: 300
 
 - type: entity
@@ -206,6 +222,10 @@
   parent: BaseEconomyGoodTier2
   id: MicroprocessorEconomy2
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: MicroprocessorEconomy2
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -226,7 +246,7 @@
           collection: MetalBreak
       - !type:DoActsBehavior
         acts: [ "Destruction" ]
-  - type: StaticPrice
+  - type: StackPrice
     price: 600
 
 - type: entity
@@ -235,6 +255,10 @@
   parent: BaseEconomyGoodTier3
   id: MicroprocessorEconomy3
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: MicroprocessorEconomy3
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -255,7 +279,7 @@
           collection: MetalBreak
       - !type:DoActsBehavior
         acts: [ "Destruction" ]
-  - type: StaticPrice
+  - type: StackPrice
     price: 2500
 
 # end microprocessors
@@ -268,6 +292,10 @@
   parent: BaseEconomyGoodTier1
   id: CapacitorEconomy1
   components:
+    - type: IndustrialPartStack
+    - type: Stack
+      stackType: CapacitorEconomy1
+      count: 1
     - type: Tag
       tags:
         - EconomyGood
@@ -279,7 +307,7 @@
     - type: MachinePart
       part: Capacitor
       rating: 1
-    - type: StaticPrice
+    - type: StackPrice
       price: 200
 
 - type: entity
@@ -288,6 +316,10 @@
   parent: BaseEconomyGoodTier2
   id: CapacitorEconomy2
   components:
+    - type: IndustrialPartStack
+    - type: Stack
+      stackType: CapacitorEconomy2
+      count: 1
     - type: Tag
       tags:
         - EconomyGood
@@ -298,7 +330,7 @@
     - type: MachinePart
       part: Capacitor
       rating: 3
-    - type: StaticPrice
+    - type: StackPrice
       price: 600
 
 - type: entity
@@ -307,6 +339,10 @@
   parent: BaseEconomyGoodTier3
   id: CapacitorEconomy3
   components:
+    - type: IndustrialPartStack
+    - type: Stack
+      stackType: CapacitorEconomy3
+      count: 1
     - type: Tag
       tags:
         - EconomyGood
@@ -316,7 +352,7 @@
     - type: MachinePart
       part: Capacitor
       rating: 4
-    - type: StaticPrice
+    - type: StackPrice
       price: 1400
 
 # end capacitors
@@ -329,6 +365,10 @@
   parent: BaseEconomyGoodTier2
   id: ComponentBrickEconomy1
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ComponentBrickEconomy1
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -336,7 +376,7 @@
   - type: Sprite
     sprite: _Mono/Objects/Materials/bayponents.rsi
     state: "componentbrick1"
-  - type: StaticPrice
+  - type: StackPrice
     price: 800
 
 - type: entity
@@ -361,6 +401,10 @@
   parent: BaseEconomyGoodTier3
   id: ComponentBrickEconomy2
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ComponentBrickEconomy2
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -368,7 +412,7 @@
   - type: Sprite
     sprite: _Mono/Objects/Materials/bayponents.rsi
     state: "componentbrick2"
-  - type: StaticPrice
+  - type: StackPrice
     price: 3000
 
 - type: entity
@@ -377,6 +421,10 @@
   parent: BaseEconomyGoodTier4
   id: ComponentBrickEconomy3
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ComponentBrickEconomy3
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -384,7 +432,7 @@
   - type: Sprite
     sprite: _Mono/Objects/Materials/bayponents.rsi
     state: "componentbrick3"
-  - type: StaticPrice
+  - type: StackPrice
     price: 5000
 
 # end component bricks
@@ -397,6 +445,10 @@
   parent: BaseEconomyGoodTier1
   id: ElectromagnetEconomy1
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ElectromagnetEconomy1
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -404,7 +456,7 @@
   - type: Sprite
     sprite: _Mono/Objects/Materials/bayponents.rsi
     state: "electromagnet1"
-  - type: StaticPrice
+  - type: StackPrice
     price: 800
 
 - type: entity
@@ -413,6 +465,12 @@
   parent: BaseEconomyGoodTier1
   id: ElectromagnetEconomy2Start
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ElectromagnetEconomy2Start
+    count: 1
+  - type: StackPrice
+    price: 300
   - type: Tag
     tags:
     - EconomyGood
@@ -426,6 +484,10 @@
   parent: BaseEconomyGoodTier2
   id: ElectromagnetEconomy2
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ElectromagnetEconomy2
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -433,7 +495,7 @@
   - type: Sprite
     sprite: _Mono/Objects/Materials/bayponents.rsi
     state: "electromagnet2"
-  - type: StaticPrice
+  - type: StackPrice
     price: 1600
 
 - type: entity
@@ -442,6 +504,12 @@
   parent: BaseEconomyGoodTier2
   id: ElectromagnetEconomy3Start
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ElectromagnetEconomy3Start
+    count: 1
+  - type: StackPrice
+    price: 300
   - type: Tag
     tags:
     - EconomyGood
@@ -455,6 +523,10 @@
   parent: BaseEconomyGoodTier3
   id: ElectromagnetEconomy3
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: ElectromagnetEconomy3
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -462,7 +534,7 @@
   - type: Sprite
     sprite: _Mono/Objects/Materials/bayponents.rsi
     state: "electromagnet3"
-  - type: StaticPrice
+  - type: StackPrice
     price: 3000
 
 # end magnets
@@ -475,6 +547,10 @@
   parent: BaseEconomyGoodTier2
   id: RadioEconomy1
   components:
+    - type: IndustrialPartStack
+    - type: Stack
+      stackType: RadioEconomy1
+      count: 1
     - type: Tag
       tags:
         - EconomyGood
@@ -482,7 +558,7 @@
     - type: Sprite
       sprite: _Mono/Objects/Materials/bayponents.rsi
       state: "radio1"
-    - type: StaticPrice
+    - type: StackPrice
       price: 800
 
 - type: entity
@@ -491,6 +567,10 @@
   parent: BaseEconomyGoodTier4
   id: RadioEconomy2
   components:
+    - type: IndustrialPartStack
+    - type: Stack
+      stackType: RadioEconomy2
+      count: 1
     - type: Tag
       tags:
         - EconomyGood
@@ -498,7 +578,7 @@
     - type: Sprite
       sprite: _Mono/Objects/Materials/bayponents.rsi
       state: "radio2"
-    - type: StaticPrice
+    - type: StackPrice
       price: 1200
 
 # end radios
@@ -511,6 +591,10 @@
   parent: BaseEconomyGoodTier1
   id: OpticsEconomy1
   components:
+    - type: IndustrialPartStack
+    - type: Stack
+      stackType: OpticsEconomy1
+      count: 1
     - type: Tag
       tags:
         - EconomyGood
@@ -518,7 +602,7 @@
     - type: Sprite
       sprite: _Mono/Objects/Materials/bayponents.rsi
       state: "optics1"
-    - type: StaticPrice
+    - type: StackPrice
       price: 800
 
 - type: entity
@@ -527,6 +611,10 @@
   parent: BaseEconomyGoodTier3
   id: OpticsEconomy2
   components:
+    - type: IndustrialPartStack
+    - type: Stack
+      stackType: OpticsEconomy2
+      count: 1
     - type: Tag
       tags:
         - EconomyGood
@@ -534,7 +622,7 @@
     - type: Sprite
       sprite: _Mono/Objects/Materials/bayponents.rsi
       state: "optics2"
-    - type: StaticPrice
+    - type: StackPrice
       price: 1200
 
 # end optics
@@ -547,6 +635,12 @@
   parent: BaseEconomyGoodTier2
   id: CameraEconomy1
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: CameraEconomy1
+    count: 1
+  - type: StackPrice
+    price: 300
   - type: Tag
     tags:
     - EconomyGood
@@ -580,6 +674,10 @@
   parent: BaseEconomyGoodTier2
   id: MotorEconomy1
   components:
+  - type: IndustrialPartStack
+  - type: Stack
+    stackType: MotorEconomy1
+    count: 1
   - type: Tag
     tags:
     - EconomyGood
@@ -587,5 +685,5 @@
   - type: Sprite
     sprite: _Mono/Objects/Materials/bayponents.rsi
     state: "motor"
-  - type: StaticPrice
+  - type: StackPrice
     price: 800

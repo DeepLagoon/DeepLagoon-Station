@@ -72,15 +72,35 @@ public sealed partial class OrbitalDebrisSystem
         return true;
     }
 
-    private bool PathClear(EntityUid map, Vector2 start, Vector2 end)
+    private bool PathClear(
+        EntityUid map,
+        Vector2 start,
+        Vector2 end)
     {
         var delta = end - start;
+        var lengthSquared = delta.LengthSquared();
+
         foreach (var zone in _protected)
         {
-            if (zone.Map != map) continue;
-            var fraction = delta.LengthSquared() > 0.001f ? Math.Clamp(Vector2.Dot(zone.Center - start, delta) / delta.LengthSquared(), 0f, 1f) : 0f;
-            if (Vector2.DistanceSquared(zone.Center, start + delta * fraction) <= MathF.Pow(zone.Radius + OrbitMargin, 2)) return false;
+            if (zone.Map != map)
+                continue;
+
+            var fraction = lengthSquared > 0.001f
+                ? Math.Clamp(
+                    Vector2.Dot(zone.Center - start, delta)
+                    / lengthSquared, 0f, 1f)
+                : 0f;
+
+            var radius = zone.Radius + OrbitMargin;
+
+            if (Vector2.DistanceSquared(
+                    zone.Center,
+                    start + delta * fraction) <= MathF.Pow(radius, 2))
+            {
+                return false;
+            }
         }
+
         return true;
     }
 

@@ -35,7 +35,7 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class ExpeditionLootIntegrationTests
 {
-    private static readonly EntProtoId MergedFlatpackProbe = "DLExpeditionMergedFlatpackProbe";
+    private const string MergedFlatpackProbe = "DLExpeditionMergedFlatpackProbe";
 
     [TestPrototypes]
     private const string Prototypes = @"
@@ -70,7 +70,7 @@ public sealed class ExpeditionLootIntegrationTests
                   parent: PrometheusFlatpack
                 """);
             prototypes.ResolveResults();
-            Assert.That(prototypes.TryIndex(MergedFlatpackProbe, out _), Is.True);
+            Assert.That(prototypes.TryIndex<EntityPrototype>(MergedFlatpackProbe, out _), Is.True);
         });
         await pair.CleanReturnAsync();
     }

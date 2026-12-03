@@ -21,6 +21,7 @@ public sealed class ApartmentProduct
     public string Id = "", Name = "", Category = "";
     public long Price;
     public int PackSize, Stock;
+    public bool Available = true;
     public string[] Variants = [];
 }
 

@@ -290,6 +290,14 @@ public sealed class ApartmentCatalogueTests
             restored = home.Grid;
             AssertBitrunEnvironment(entities, restored, 35);
             Assert.That(home.MapFurniture.Values.Any(furniture => furniture.Prototype == "DLApartmentBitrunBarrier"), Is.False);
+
+            var selected = store.Load(owner.UserId)!;
+            var revision = selected.Revision++;
+            selected.OxygenPercent = 40;
+            Assert.That(store.Save(owner.UserId, selected, revision), Is.True);
+            typeof(ApartmentSystem).GetMethod("Cleanup", Private)!.Invoke(apartments, null);
+            restored = apartments.PrepareElevatorApartment(owner).Grid;
+            AssertBitrunEnvironment(entities, restored, 40);
         });
 
         await server.WaitRunTicks(13 * server.Timing.TickRate);
@@ -297,7 +305,7 @@ public sealed class ApartmentCatalogueTests
         {
             var entities = server.EntMan;
             AssertBitrunEnvironment(entities, manual, 21);
-            AssertBitrunEnvironment(entities, restored, 35);
+            AssertBitrunEnvironment(entities, restored, 40);
         });
         await pair.CleanReturnAsync();
     }

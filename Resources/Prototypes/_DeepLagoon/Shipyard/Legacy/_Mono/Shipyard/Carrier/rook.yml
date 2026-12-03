@@ -18,9 +18,9 @@
   mapchecker_group_override: Security
   shuttlePath: /SharedMaps/_Mono/Shuttles/Carrier/rook.yml
   addComponents:
-  - type: NpcFactionMember # Exodus SecColossus faction
+  - type: NpcFactionMember # TSFMC faction
     factions:
-    - SecColossus
+    - TSFMC
   guidebookPage: Null
   class:
   - Pursuit

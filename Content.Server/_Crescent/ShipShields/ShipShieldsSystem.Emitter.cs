@@ -32,12 +32,14 @@ public partial class ShipShieldsSystem
     // Exodus-begin fire-control event-driven UI updates
     private void OnEmitterStartup(Entity<ShipShieldEmitterComponent> owner, ref ComponentStartup args)
     {
+        _pendingShieldRecovery.Add(owner.Owner);
         RaiseShieldStateChanged(Transform(owner).GridUid);
     }
     // Exodus-end
 
     private void OnRemoved(Entity<ShipShieldEmitterComponent> owner, ref ComponentRemove remove)
     {
+        _pendingShieldRecovery.Remove(owner.Owner);
         var parent = Transform(owner.Owner).GridUid;
         if (parent is null)
             return;

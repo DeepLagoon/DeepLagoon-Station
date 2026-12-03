@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Performance;
 using Content.Server.Worldgen.Components;
 using Robust.Server.GameObjects;
 using Content.Server._NF.Worldgen.Components.Debris; // Frontier
@@ -7,7 +8,7 @@ using System.Numerics;
 using Content.Server._Mono.Worldgen.Components; // Frontier
 using Robust.Shared.Map; // Frontier
 using Content.Server._NF.Salvage; // Frontier
-
+using Content.Server._DeepLagoon.Performance;
 using EntityPosition = (Robust.Shared.GameObjects.EntityUid Entity, Robust.Shared.Map.EntityCoordinates Coordinates);
 using Content.Server.StationEvents.Events; // Frontier
 
@@ -23,6 +24,8 @@ public sealed partial class LocalityLoaderSystem : BaseWorldSystem
     private EntityQuery<LoadedChunkComponent> _loadedQuery;
     private EntityQuery<WorldControllerComponent> _controllerQuery;
     private EntityQuery<ChunkLoaderComponent> _chunkLoaderQuery;
+    private readonly TickEntityBuckets _localityBuckets = new();
+    private readonly List<EntityUid> _localityBatch = new();
 
     public override void Initialize()
     {
@@ -32,50 +35,97 @@ public sealed partial class LocalityLoaderSystem : BaseWorldSystem
         _controllerQuery = GetEntityQuery<WorldControllerComponent>(); // Mono
         _chunkLoaderQuery = GetEntityQuery<ChunkLoaderComponent>(); // Mono
         TransformQuery = GetEntityQuery<TransformComponent>(); // Mono
+        SubscribeLocalEvent<LocalityLoaderComponent, ComponentStartup>(OnLocalityStartup);
+        SubscribeLocalEvent<LocalityLoaderComponent, ComponentShutdown>(OnLocalityShutdown);
     }
     // Frontier
 
     /// <inheritdoc />
     public override void Update(float frameTime)
     {
-        var e = EntityQueryEnumerator<LocalityLoaderComponent, TransformComponent>();
+        var period = TickSpread.Period(_timing, 0.5f);
 
-        while (e.MoveNext(out var uid, out var loadable, out var xform))
+        _localityBuckets.Collect(
+            _timing.CurTick.Value,
+            period,
+            _localityBatch);
+
+        foreach (var uid in _localityBatch)
         {
-            if (!_controllerQuery.TryComp(xform.MapUid, out var controller)) // Mono
+            if (TerminatingOrDeleted(uid) ||
+                !TryComp<LocalityLoaderComponent>(uid, out var loadable) ||
+                !TransformQuery.TryComp(uid, out var xform) ||
+                MetaData(uid).EntityPaused)
             {
+                continue;
+            }
+
+            if (!_controllerQuery.TryComp(
+                    xform.MapUid, out var controller))
+            {
+                _localityBuckets.Remove(uid);
+
                 RaiseLocalEvent(uid, new LocalStructureLoadedEvent());
                 RemCompDeferred<LocalityLoaderComponent>(uid);
                 continue;
             }
 
-            var coords = GetChunkCoords(uid, xform);
+            var worldPos = _xformSys.GetWorldPosition(xform);
+            var coords = WorldGen.WorldToChunkCoords(worldPos).Floored();
             var done = false;
-            var worldPos = _xformSys.GetWorldPosition(xform); // Mono
+
             for (var i = -1; i < 2 && !done; i++)
             {
                 for (var j = -1; j < 2 && !done; j++)
                 {
-                    var chunk = GetOrCreateChunk(coords + (i, j), xform.MapUid!.Value, controller);
-                    if (!_loadedQuery.TryGetComponent(chunk, out var loaded) || loaded.Loaders is null)
+                    if (!TryGetExistingChunk(
+                            coords + (i, j),
+                            controller,
+                            out var chunk))
+                    {
                         continue;
+                    }
+
+                    if (!_loadedQuery.TryGetComponent(
+                            chunk, out var loaded) ||
+                        loaded.Loaders is null)
+                    {
+                        continue;
+                    }
 
                     foreach (var loader in loaded.Loaders)
                     {
-                        // Mono edit start
                         var distance = loadable.LoadingDistance;
 
-                        if (_chunkLoaderQuery.TryComp(loader, out var cLoad)) // Mono
+                        if (_chunkLoaderQuery.TryComp(
+                                loader, out var cLoad))
+                        {
                             distance = cLoad.LoadingDistance;
+                        }
 
-                        if (!TransformQuery.TryComp(loader, out var loaderXform)) // Mono
+                        if (!TransformQuery.TryComp(
+                                loader, out var loaderXform))
+                        {
                             continue;
+                        }
 
-                        if ((_xformSys.GetWorldPosition(loaderXform) - worldPos).LengthSquared() > distance * distance) // Mono - use LengthSquared
+                        var delta =
+                            _xformSys.GetWorldPosition(loaderXform)
+                            - worldPos;
+
+                        if (delta.LengthSquared() >
+                            distance * distance)
+                        {
                             continue;
-                        // Mono edit end
-                        RaiseLocalEvent(uid, new LocalStructureLoadedEvent());
+                        }
+
+                        _localityBuckets.Remove(uid);
+
+                        RaiseLocalEvent(
+                            uid, new LocalStructureLoadedEvent());
+
                         RemCompDeferred<LocalityLoaderComponent>(uid);
+
                         done = true;
                         break;
                     }
@@ -84,21 +134,28 @@ public sealed partial class LocalityLoaderSystem : BaseWorldSystem
         }
     }
 
+    private void OnLocalityStartup(
+    EntityUid uid,
+    LocalityLoaderComponent component,
+    ComponentStartup args)
+    {
+        _localityBuckets.Add(uid);
+    }
+
+    private void OnLocalityShutdown(
+        EntityUid uid,
+        LocalityLoaderComponent component,
+        ComponentShutdown args)
+    {
+        _localityBuckets.Remove(uid);
+    }
+
     // Frontier
     private void OnDebrisDespawn(EntityUid entity, SpaceDebrisComponent component, EntityTerminatingEvent e)
     {
-        if (entity != null)
+        if (entity.IsValid())
         {
-            // Handle mobrestrictions getting deleted
-            var query = AllEntityQuery<NFSalvageMobRestrictionsComponent>();
-
-            while (query.MoveNext(out var salvUid, out var salvMob))
-            {
-                if (entity == salvMob.LinkedGridEntity && salvMob.DespawnIfOffLinkedGrid) // Mono - fix
-                {
-                    QueueDel(salvUid);
-                }
-            }
+            DespawnRestrictions(entity);
 
             // Do not delete the grid, it is being deleted.
             _linkedLifecycleGrid.UnparentPlayersFromGrid(grid: entity, deleteGrid: false, ignoreLifeStage: true);

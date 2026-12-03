@@ -109,7 +109,8 @@ public sealed class DiscordModerationTests
         var actor = new NetUserId(Guid.NewGuid());
         var other = new NetUserId(Guid.NewGuid());
         var path = Path.Combine(Path.GetTempPath(), "discord-moderation-" + Guid.NewGuid(), "links.db");
-        using var store = new DiscordLinkStore(path);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        using var store = new DiscordLinkStore(path, () => now);
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var enabled = typeof(DiscordLinkSystem).GetField("_enabled", flags)!;
         var storeField = typeof(DiscordLinkSystem).GetField("_store", flags)!;
@@ -122,6 +123,9 @@ public sealed class DiscordModerationTests
             {
                 foreach (var id in new[] { uid, actor, other })
                     await database.UpdatePlayerRecordAsync(id, "DiscordTest" + id, IPAddress.Loopback, null);
+                await database.AddAdminAsync(new DbAdmin { UserId = actor.UserId, Flags = new() {
+                    new AdminFlag { Flag = "BAN" }, new AdminFlag { Flag = "VIEWNOTES" },
+                    new AdminFlag { Flag = "EDITNOTES" }, new AdminFlag { Flag = "MAPPING" } } });
                 await database.AddAdminRankAsync(new AdminRank { Name = "Game Admin", ShortName = "GA",
                     Flags = new[] { "ADMIN", "BAN", "DEBUG", "PERMISSIONS", "VIEWNOTES", "EDITNOTES" }
                         .Select(f => new AdminRankFlag { Flag = f }).ToList() });
@@ -135,9 +139,15 @@ public sealed class DiscordModerationTests
                 data["Operation"] = operation;
                 data["Uid"] = (target ?? uid).ToString();
                 data["ActorUid"] = actor.ToString();
+                if (operation is "staff_add" or "staff_remove" or "staff_status")
+                    data["ActorStaffRole"] = "1554164947804487770";
                 var request = JsonSerializer.Deserialize(JsonSerializer.Serialize(data), requestType)!;
                 Task task = null!;
-                await server.WaitPost(() => task = (Task) moderate.Invoke(system, new[] { request, (object) (target ?? uid), actor })!);
+                await server.WaitPost(() =>
+                {
+                    now += 601;
+                    task = (Task) moderate.Invoke(system, new[] { request, (object) (target ?? uid), actor })!;
+                });
                 await PoolManager.WaitUntil(server, () => task.IsCompleted);
                 await task;
                 var result = task.GetType().GetProperty("Result")!.GetValue(task)!;
@@ -175,7 +185,7 @@ public sealed class DiscordModerationTests
             Assert.That(actual, Is.EqualTo(AdminFlags.Admin | AdminFlags.Ban | AdminFlags.ViewNotes | AdminFlags.EditNotes));
             Assert.That(store.StaffGrant(uid.UserId)!.Value.Kind, Is.EqualTo("trial"));
             await Call("staff_add", new { Kind = "admin" });
-            Assert.That((await Call("staff_status")).GetProperty("kind").GetString(), Is.EqualTo("admin"));
+            Assert.That((await Call("staff_status", new { Kind = "admin" })).GetProperty("kind").GetString(), Is.EqualTo("admin"));
             await Call("staff_remove", new { Kind = "admin" });
             Assert.That(await database.GetAdminDataForAsync(uid), Is.Null);
             Assert.That(store.StaffGrant(uid.UserId), Is.Null);
@@ -198,7 +208,7 @@ public sealed class DiscordModerationTests
             mapperRank = await database.GetAdminRankAsync(mapperRank.Id);
             Assert.That(mapperRank!.Flags.Select(f => f.Flag), Is.EquivalentTo(mapperFlags));
             Assert.That((await Call("staff_add", new { Kind = "mapper" })).GetProperty("ok").GetBoolean(), Is.True);
-            Assert.That((await Call("staff_status")).GetProperty("kind").GetString(), Is.EqualTo("mapper"));
+            Assert.That((await Call("staff_status", new { Kind = "mapper" })).GetProperty("kind").GetString(), Is.EqualTo("mapper"));
 
             mapperRank.Flags.Add(new AdminRankFlag { Flag = "BAN" });
             await database.UpdateAdminRankAsync(mapperRank);
@@ -211,8 +221,9 @@ public sealed class DiscordModerationTests
             Assert.That(await database.GetAdminDataForAsync(uid), Is.Not.Null);
 
             Assert.That((await Call("staff_flags", new { Flag = "BAN", Mode = "grant" })).GetProperty("error").GetString(), Is.EqualTo("permissions_denied"));
-            await database.AddAdminAsync(new DbAdmin { UserId = actor.UserId,
-                Flags = new() { new AdminFlag { Flag = "HOST" } } });
+            var hostAuthor = (await database.GetAdminDataForAsync(actor))!;
+            hostAuthor.Flags = new() { new AdminFlag { Flag = "HOST" } };
+            await database.UpdateAdminAsync(hostAuthor);
             Assert.That((await Call("staff_flags", new { Flag = "BAN", Mode = "grant" }, other)).GetProperty("error").GetString(), Is.EqualTo("admin_not_found"));
             foreach (var invalid in new[] { "NONE", "3", "BAN,HOST", "UNKNOWN" })
                 Assert.That((await Call("staff_flags", new { Flag = invalid, Mode = "grant" })).GetProperty("error").GetString(), Is.EqualTo("invalid_request"));

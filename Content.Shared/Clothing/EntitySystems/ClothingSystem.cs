@@ -101,6 +101,9 @@ public abstract partial class ClothingSystem : EntitySystem
 
     protected virtual void OnGotUnequipped(EntityUid uid, ClothingComponent component, GotUnequippedEvent args)
     {
+        component.InSlot = args.Slot;
+        component.InSlotFlag = args.SlotFlags;
+
         if ((component.Slots & args.SlotFlags) != SlotFlags.NONE)
         {
             var gotUnequippedEvent = new ClothingGotUnequippedEvent(args.Equipee, component);

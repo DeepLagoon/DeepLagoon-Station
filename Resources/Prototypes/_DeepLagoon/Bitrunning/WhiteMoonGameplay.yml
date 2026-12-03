@@ -16368,6 +16368,7 @@
   - type: BitrunAbductorBaton
     modeVisuals:
       0:
+        prototype: BitrunSourceObjItemMeleeBatonAbductor
         inhandVisuals:
           left:
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_lefthand_b81b4b8d9815.rsi
@@ -16376,6 +16377,7 @@
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_righthand_17eca67073fb.rsi
             state: wonderprodStun
       1:
+        prototype: BitrunSourceObjItemMeleeBatonAbductor
         inhandVisuals:
           left:
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_lefthand_b81b4b8d9815.rsi
@@ -16384,6 +16386,7 @@
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_righthand_17eca67073fb.rsi
             state: wonderprodSleep
       2:
+        prototype: BitrunSourceObjItemMeleeBatonAbductor
         inhandVisuals:
           left:
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_lefthand_b81b4b8d9815.rsi
@@ -16392,6 +16395,7 @@
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_righthand_17eca67073fb.rsi
             state: wonderprodCuff
       3:
+        prototype: BitrunSourceObjItemMeleeBatonAbductor
         inhandVisuals:
           left:
           - sprite: _DeepLagoon/Bitrunning/WhiteMoon/abductor_lefthand_b81b4b8d9815.rsi
@@ -18447,7 +18451,7 @@
   - HideSpawnMenu
   components:
   - type: Item
-    size: Large
+    size: Huge
     inhandVisuals:
       left:
       - sprite: _DeepLagoon/Bitrunning/WhiteMoon/backpack_lefthand_3a3221c55e37.rsi
@@ -18473,7 +18477,7 @@
   - HideSpawnMenu
   components:
   - type: Item
-    size: Large
+    size: Huge
     inhandVisuals:
       left:
       - sprite: _DeepLagoon/Bitrunning/WhiteMoon/backpack_lefthand_3a3221c55e37.rsi
@@ -18500,7 +18504,7 @@
   - HideSpawnMenu
   components:
   - type: Item
-    size: Large
+    size: Huge
     shape:
     - 0,0,1,1
   - type: Storage
@@ -18586,7 +18590,7 @@
   - HideSpawnMenu
   components:
   - type: Item
-    size: Large
+    size: Huge
     shape:
     - 0,0,1,1
     inhandVisuals:
@@ -18669,7 +18673,7 @@
   - HideSpawnMenu
   components:
   - type: Item
-    size: Large
+    size: Huge
     inhandVisuals:
       left:
       - sprite: _DeepLagoon/Bitrunning/WhiteMoon/backpack_lefthand_3a3221c55e37.rsi
@@ -18695,7 +18699,7 @@
   - HideSpawnMenu
   components:
   - type: Item
-    size: Large
+    size: Huge
     inhandVisuals:
       left:
       - sprite: _DeepLagoon/Bitrunning/WhiteMoon/backpack_lefthand_3a3221c55e37.rsi
@@ -19887,6 +19891,7 @@
   - type: BitrunLongBalloon
     colorVisuals:
       red:
+        prototype: BitrunSourceObjItemToyBalloonLong
         inhandVisuals:
           left:
           - rsi: _DeepLagoon/Bitrunning/long_balloons_left.rsi
@@ -19895,6 +19900,7 @@
           - rsi: _DeepLagoon/Bitrunning/long_balloons_right.rsi
             state: balloon_long_red
       blue:
+        prototype: BitrunSourceObjItemToyBalloonLong
         inhandVisuals:
           left:
           - rsi: _DeepLagoon/Bitrunning/long_balloons_left.rsi
@@ -19903,6 +19909,7 @@
           - rsi: _DeepLagoon/Bitrunning/long_balloons_right.rsi
             state: balloon_long_blue
       green:
+        prototype: BitrunSourceObjItemToyBalloonLong
         inhandVisuals:
           left:
           - rsi: _DeepLagoon/Bitrunning/long_balloons_left.rsi
@@ -19911,6 +19918,7 @@
           - rsi: _DeepLagoon/Bitrunning/long_balloons_right.rsi
             state: balloon_long_green
       yellow:
+        prototype: BitrunSourceObjItemToyBalloonLong
         inhandVisuals:
           left:
           - rsi: _DeepLagoon/Bitrunning/long_balloons_left.rsi
@@ -19919,6 +19927,7 @@
           - rsi: _DeepLagoon/Bitrunning/long_balloons_right.rsi
             state: balloon_long_yellow
       orange:
+        prototype: BitrunSourceObjItemToyBalloonLong
         inhandVisuals:
           left:
           - rsi: _DeepLagoon/Bitrunning/long_balloons_left.rsi
@@ -19927,6 +19936,7 @@
           - rsi: _DeepLagoon/Bitrunning/long_balloons_right.rsi
             state: balloon_long_orange
       purple:
+        prototype: BitrunSourceObjItemToyBalloonLong
         inhandVisuals:
           left:
           - rsi: _DeepLagoon/Bitrunning/long_balloons_left.rsi
@@ -22539,10 +22549,9 @@
     pocket1: BitrunMapItemRestraintsHandcuffsSpriteOffsetDefault
     pocket2: BitrunMapItemAssemblyFlashHandheld
     suitStorage: BitrunMapItemTankInternalsOxygen
-  storage:
-    back:
-    - BitrunMapItemEvidencebag
-    - BitrunMapItemFlashlightSecliteSpriteOffsetDefault
+  inhand:
+  - BitrunMapItemEvidencebag
+  - BitrunMapItemFlashlightSecliteSpriteOffsetDefault
 - type: startingGear
   id: BitrunOutfitDatumOutfitJobVirtualDomainIceclimber
   equipment:

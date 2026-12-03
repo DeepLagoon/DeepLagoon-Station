@@ -46,7 +46,7 @@ public sealed partial class SectorExpeditionSystem
     {
         if (_researchClaims.ContainsKey((session.UserId.UserId, account.Profile)) || _trips.Values.Any(t => t.User == session.UserId.UserId && t.Profile == account.Profile))
             throw new InvalidOperationException("Сначала завершите текущий рейс или откажитесь от заказа");
-        ValidateShip(ship);
+        ValidateShip(ship, planetLanding: true);
         var transform = Transform(ship); var map = transform.MapUid!.Value;
         if (HasComp<SectorExpeditionMapComponent>(map) || HasComp<Content.Server.Salvage.Expeditions.SalvageExpeditionComponent>(map))
             throw new InvalidOperationException("Бесплатная экспедиция доступна из родного сектора");

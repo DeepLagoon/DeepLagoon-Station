@@ -200,8 +200,8 @@ public sealed partial class ParkingSystem
     {
         if (!TryComp<BankCharacterComponent>(context.Actor, out var character)) return null;
         var owned = _freeParkingRecovered.Values.Where(snapshot => snapshot.Owner == context.Session.UserId.UserId &&
-            snapshot.Character == context.Character && ParkingOriginMatches(snapshot.Owner, snapshot.Profile, snapshot.OriginFaction,
-                character.User, character.Profile, GetParkingOriginFaction(context.Actor)) && !_activeShips.ContainsKey(snapshot.Identity));
+            snapshot.Character == context.Character && CanAccessParkingOrigin(snapshot.Owner, snapshot.Profile, snapshot.OriginFaction,
+                character.User, character.Profile, GetParkingOriginFaction(context.Actor), snapshot.Vessel) && !_activeShips.ContainsKey(snapshot.Identity));
         if (TryComp<ParkingDeedIdentityComponent>(context.Card, out var deed) && deed.Owner == character.User && deed.Profile == character.Profile)
             return owned.FirstOrDefault(snapshot => snapshot.Identity == deed.Identity);
         return owned.FirstOrDefault();

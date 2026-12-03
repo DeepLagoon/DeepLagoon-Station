@@ -14,6 +14,7 @@ using Content.Shared.VendingMachines;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Prototypes;
+using Robust.Shared.Timing;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
 
@@ -38,17 +39,24 @@ public sealed class LustWishTests
             var arousal = entities.GetComponent<InteractionPanelArousalComponent>(body);
             var system = entities.System<InteractionPanelArousalSystem>();
             var crocin = prototypes.Index<ReagentPrototype>("DLCrocin");
-            var effect = (AdjustArousal) crocin.Metabolisms!.Single().Value.Effects.Single();
+            var effect = crocin.Metabolisms!.Single().Value.Effects.Single();
+            Assert.That(effect, Is.TypeOf<BlueMoonChemical>());
+            Assert.That(((BlueMoonChemical) effect).Chemical, Is.EqualTo("Crocin"));
             effect.Effect(new EntityEffectReagentArgs(body, entities, null, null, FixedPoint2.New(0.5f), crocin, null, 1));
-            Assert.That(arousal.Current, Is.EqualTo(3).Within(0.001));
+            Assert.That(arousal.Current, Is.EqualTo(12).Within(0.001));
+            effect.Effect(new EntityEffectReagentArgs(body, entities, null, null, FixedPoint2.New(0.5f), crocin, null, 1));
+            Assert.That(arousal.Current, Is.EqualTo(12).Within(0.001), "A second metabolism call within the chemical cooldown cannot apply twice");
             var camphor = prototypes.Index<ReagentPrototype>("DLCamphor");
-            var calming = (AdjustArousal) camphor.Metabolisms!.Single().Value.Effects.Single();
+            var calming = camphor.Metabolisms!.Single().Value.Effects.Single();
+            Assert.That(calming, Is.TypeOf<BlueMoonChemical>());
+            Assert.That(((BlueMoonChemical) calming).Chemical, Is.EqualTo("Camphor"));
             calming.Effect(new EntityEffectReagentArgs(body, entities, null, null, FixedPoint2.New(0.25f), camphor, null, 1));
-            Assert.That(arousal.Current, Is.Zero);
+            Assert.That(arousal.Current, Is.EqualTo(9.6f).Within(0.001));
             system.AdjustArousal(body, body, arousal.Maximum);
             Assert.That(arousal.Current, Is.Zero);
+            Assert.That(arousal.RecoveryUntil, Is.GreaterThan(pair.Server.ResolveDependency<IGameTiming>().CurTime));
             system.AdjustArousal(body, body, 20);
-            Assert.That(arousal.Current, Is.Zero, "Recovery must reject positive stimulation");
+            Assert.That(arousal.Current, Is.EqualTo(20), "BlueMoon recovery does not globally block stimulation");
             Assert.That(effect.GuidebookEffectDescription(prototypes, entities.EntitySysManager), Is.Not.Empty);
             entities.DeleteEntity(body);
         });

@@ -27,7 +27,9 @@ public sealed partial class PurchaseShuttleCommand : IConsoleCommand
         var shuttlePath = args[1];
         var system = _entityManager.GetEntitySystem<ShipyardSystem>();
         var station = new EntityUid(stationId);
-        system.TryPurchaseShuttle(station, new ResPath(shuttlePath), out _);
+        if (!system.TryQueuePurchaseShuttle(station, new ResPath(shuttlePath), () => true,
+                ready => { ready.RetainGrid = true; shell.WriteLine($"Shuttle {ready.Grid} prepared."); }))
+            shell.WriteError("Could not queue shuttle preparation.");
     }
 
     public CompletionResult GetCompletion(IConsoleShell shell, string[] args)

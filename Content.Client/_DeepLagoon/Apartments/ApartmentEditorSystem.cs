@@ -32,6 +32,7 @@ public sealed partial class ApartmentEditorSystem : EntitySystem
     [Dependency] private IGameTiming _timing = default!;
     private ApartmentEditorWindow? _window;
     private ApartmentEditorEvent? _state;
+    private ApartmentLiveCatalog? _liveCatalog;
     private int _applySequence;
     private static TguiSpriteImages _images => TguiSpriteImages.Shared;
     private ApartmentPreviewOverlay? _overlay;
@@ -43,6 +44,7 @@ public sealed partial class ApartmentEditorSystem : EntitySystem
     public ApartmentRoomScene? RoomScene => _state?.Scene;
     public IEnumerable<ApartmentPlacement> MapBaseline => _state?.MapFurniture.Select(item => item.Baseline) ?? Enumerable.Empty<ApartmentPlacement>();
     public ApartmentFurniturePrototype? Catalog(string id) => _state?.MapFurniture.FirstOrDefault(item => item.Baseline.Furniture == id)?.Definition()
+        ?? _liveCatalog?.Furniture.FirstOrDefault(item => item.Id == id)?.Definition()
         ?? (_prototypes.TryIndex<ApartmentFurniturePrototype>(id, out var item) ? item : null);
     public EntityUid? Grid => _state == null ? null : GetEntity(_state.Grid);
     public bool Lobby => _state?.Lobby ?? false;
@@ -53,6 +55,14 @@ public sealed partial class ApartmentEditorSystem : EntitySystem
     {
         base.Initialize();
         SubscribeNetworkEvent<ApartmentEditorEvent>(OnEditor);
+        SubscribeNetworkEvent<ApartmentCatalogUpdatedEvent>(ev =>
+        {
+            if (_state == null || _state.Token != ev.Token) return;
+            _liveCatalog = ev.Catalog;
+            Template = ev.Catalog.Template.Definition();
+            Publish();
+            RequestCommerce();
+        });
         SubscribeNetworkEvent<ApartmentCommerceStateEvent>(OnCommerce);
         SubscribeNetworkEvent<ApartmentResultEvent>(OnResult);
         _overlay = new ApartmentPreviewOverlay(this, EntityManager);
@@ -68,9 +78,11 @@ public sealed partial class ApartmentEditorSystem : EntitySystem
 
     private void OnEditor(ApartmentEditorEvent ev)
     {
-        if (!_prototypes.TryIndex<ApartmentTemplatePrototype>(ev.Template, out var template)) return;
+        var template = ev.Catalog?.Template.Definition();
+        if (template == null && !_prototypes.TryIndex<ApartmentTemplatePrototype>(ev.Template, out template)) return;
         RestoreSprites();
         _state = ev;
+        _liveCatalog = ev.Catalog;
         _commerce = _commerceResult = null;
         _uploadLayout.Clear(); _uploadId = Guid.Empty;
         _openedAt = _timing.RealTime;
@@ -103,7 +115,7 @@ public sealed partial class ApartmentEditorSystem : EntitySystem
         // Movable walls are absent from the fixed scene, but still connect to its walls.
         var walls = new TguiWallImages(_images, (_state.Scene?.Objects ?? new List<GridEditorItem>())
             .Concat(_state.MapFurniture.Where(mapped => _state.Layout.Any(p => p.Id == mapped.Baseline.Id)).Select(MapObject)), _prototypes);
-        var data = new TguiData().String("template", Template.ID).String("name", Loc.GetString(Template.Name))
+        var data = new TguiData().String("template", Template.ID).String("name", _liveCatalog != null ? Template.Name : Loc.GetString(Template.Name))
             .Number("number", _state.Number).Bool("lobby", _state.Lobby)
             .Number("revision", _state.Revision).String("token", _state.Token.ToString())
             .Number("width", _state.Scene?.Width ?? Template.Width).Number("height", _state.Scene?.Height ?? Template.Height)
@@ -111,11 +123,11 @@ public sealed partial class ApartmentEditorSystem : EntitySystem
             .Array("reservedCells", Template.ReservedCells.Select(cell => new TguiData().Number("x", cell.X).Number("y", cell.Y)))
             .Array("layout", _state.Layout.Select(PlacementData))
             .Array("stored", _state.Stored.Select(PlacementData))
-            .Array("catalog", _prototypes.EnumeratePrototypes<ApartmentFurniturePrototype>().Where(item => item.IsForSale)
+            .Array("catalog", (_liveCatalog?.Furniture.Select(item => item.Definition()) ?? _prototypes.EnumeratePrototypes<ApartmentFurniturePrototype>()).Where(item => item.IsForSale)
                 .Concat(_state.MapFurniture.Select(item => item.Definition())).Select(item =>
             {
                 var mapped = _state.MapFurniture.FirstOrDefault(entry => entry.Baseline.Furniture == item.ID);
-                var entry = new TguiData().String("id", item.ID).String("name", item.ExistingOnly ? item.Name : Loc.GetString(item.Name))
+                var entry = new TguiData().String("id", item.ID).String("name", item.ExistingOnly || _liveCatalog != null ? item.Name : Loc.GetString(item.Name))
                     .Number("width", item.Size.X).Number("height", item.Size.Y).Number("maxCount", ProductStock(item)).String("product", item.StockKey).String("category", item.Category)
                     .String("layer", item.Layer).Bool("blocksMovement", item.BlocksMovement).Bool("existingOnly", item.ExistingOnly).Bool("allowsOverlap", item.AllowsOverlap).Bool("canRotate", item.CanRotate);
                 if (mapped != null) entry.String("placementId", mapped.Baseline.Id).Number("originalX", mapped.Baseline.X).Number("originalY", mapped.Baseline.Y).Number("originalRotation", mapped.Baseline.Rotation);
@@ -243,7 +255,7 @@ public sealed partial class ApartmentEditorSystem : EntitySystem
         var window = _window;
         _window = null;
         _uploadLayout.Clear(); _uploadId = Guid.Empty;
-        _state = null; _commerce = _commerceResult = null; _commerceAwaiting = false; Template = null; Draft.Clear();
+        _state = null; _liveCatalog = null; _commerce = _commerceResult = null; _commerceAwaiting = false; Template = null; Draft.Clear();
         if (notify && window != null) RaiseNetworkEvent(new ApartmentActionEvent("close"));
         if (window == null) return;
         window.Panel.Web.ReleaseTextInput();

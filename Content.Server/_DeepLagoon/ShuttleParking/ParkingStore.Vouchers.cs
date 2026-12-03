@@ -113,6 +113,7 @@ public sealed partial class ParkingStore
             receipt.Parameters.AddWithValue("$amount", payout.Amount);
             receipt.Parameters.AddWithValue("$metadata", JsonSerializer.Serialize(payout));
             receipt.ExecuteNonQuery();
+            RetireCrashIdentity(db, transaction, sale.Ship.Identity, sale.Owner);
             transaction.Commit();
             ReleaseStoredVessel(sale.Ship.Identity);
             return true;

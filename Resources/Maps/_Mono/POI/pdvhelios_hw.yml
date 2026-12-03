@@ -5,7 +5,7 @@ meta:
   forkId: ""
   forkVersion: ""
   time: 09/27/2026 09:37:07
-  entityCount: 8505
+  entityCount: 8506
 maps: []
 grids:
 - 1
@@ -55896,4 +55896,19 @@ entities:
       parent: 1
     - type: DeltaPressure
       gridUid: 1
-...
+- proto: DLApartmentHubGate
+  entities:
+    - uid: 8506
+      components:
+        - type: Transform
+          parent: 1
+          pos: '-10.5,14.5'
+          anchored: true
+        - type: ApartmentHubGate
+          group: frontier
+          station: true
+          companies:
+            - PDV
+            - PDVCivilian
+          jobs: []
+          route: pdv

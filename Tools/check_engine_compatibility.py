@@ -214,10 +214,93 @@ REVIEWED_ENGINE_PATHS = frozenset({
     "Robust.Server.IntegrationTests/Physics/GridFixtureBoundsCacheTests.cs",
     "RobustToolbox.slnx",
 
+    # Reviewed pooling, bus-local indices and incremental map loading; no wire or trust changes.
+    'Robust.Benchmarks/Networking/PvsComponentPoolBenchmark.cs',
+    'Robust.Server.IntegrationTests/Robust.Server.IntegrationTests.csproj',
+    'Robust.Server/GameStates/PvsChunk.cs',
+    'Robust.Server/GameStates/PvsComponentChangePool.cs',
+    'Robust.Server/GameStates/PvsStateSizeCounter.cs',
+    'Robust.Server/GameStates/PvsSystem.Dirty.cs',
+    'Robust.Server/GameStates/PvsSystem.Pooling.cs',
+    'Robust.Shared.IntegrationTests/GameObjects/EntityEventBusTests.CompactEventIndices.cs',
+    'Robust.Shared.IntegrationTests/GameState/DeferredInitializationNetworkingTests.cs',
+    'Robust.Shared.IntegrationTests/GameState/MemoryStreamPoolRetentionTests.cs',
+    'Robust.Shared.IntegrationTests/GameState/PvsChunkFailureRetentionTests.cs',
+    'Robust.Shared.IntegrationTests/GameState/PvsStatePreparationProfileTests.cs',
+    'Robust.Shared.IntegrationTests/GameState/PvsStateSizeCounterTests.cs',
+    'Robust.Shared.IntegrationTests/Physics/BroadphaseQueryTransformCacheTests.cs',
+    'Robust.Shared.IntegrationTests/Physics/CrossBroadphaseContactCacheTests.cs',
+    'Robust.Shared.IntegrationTests/Physics/MovingGridSleepTests.cs',
+    'Robust.Shared.IntegrationTests/Serialization/IncrementalEntityLoadTests.cs',
+    'Robust.Shared.IntegrationTests/Threading/ParallelManagerConfigurationTests.cs',
+    'Robust.Shared/EntitySerialization/EntitySerializer.Runtime.cs',
+    'Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalEntity.cs',
+    'Robust.Shared/GameObjects/EntityEventBus.Common.cs',
+    'Robust.Shared/GameObjects/RobustMemoryManager.cs',
+    'Robust.Shared/Threading/ParallelManager.cs',
+    # Reviewed ACK/worker scheduling and bounded recipient filters; authorization is per recipient.
+    # Delta codecs retain identical bytes, hashes and readers; category traversal retains set semantics.
+    "Robust.Server.IntegrationTests/GameStates/ChunkEntitySystemTest.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsCachedLifecycleTest.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsComponentCandidateTests.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsDisconnectCleanupTest.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsStableVisibilityTest.cs",
+    "Robust.Server/GameStates/PvsSystem.Ack.cs",
+    "Robust.Server/GameStates/PvsSystem.ComponentCandidates.cs",
+    "Robust.Server/GameStates/PvsSystem.Leave.cs",
+    "Robust.Shared.IntegrationTests/Physics/ContactRegistrationTests.cs",
+    "Robust.Shared.IntegrationTests/Physics/LocalHierarchyLookupTests.cs",
+    "Robust.Shared.IntegrationTests/Prototypes/PrototypeManagerCategoriesTest.cs",
+    "Robust.Shared.Tests/Serialization/NetComponentDeltaWriterTests.cs",
+    "Robust.Shared/GameObjects/EntityManager.ComponentDeltas.cs",
+    "Robust.Shared/Prototypes/PrototypeManager.Categories.cs",
+    "Robust.Shared/Serialization/IRobustSerializer.cs",
+    "Robust.Shared/Serialization/NetComponentDeltaStateSerializer.cs",
+    "Robust.Shared/Serialization/RobustSerializer.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsComponentCandidateTests.cs",
 })
 
 # Explicit local development only; never accepted as release metadata.
 REVIEWED_DEVELOPMENT_ENGINE_PATHS = frozenset({
+    # Bound PVS worker queues without dropping work; release session references after disconnection.
+    "Robust.Server/GameStates/PvsSystem.Chunks.cs",
+    # Read-only broadphase query transform reuse, discarded before contact callbacks.
+    "Robust.Shared/Physics/Systems/SharedBroadphaseSystem.cs",
+    "Robust.Shared.IntegrationTests/Physics/BroadphaseQueryTransformCacheTests.cs",
+    # Byte counting only; emitted data and PVS budgets stay unchanged.
+    "Robust.Server/GameStates/PvsStateSizeCounter.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsStateSizeCounterTests.cs",
+    # The transport regression fixture directly uses Lidgren types.
+    "Robust.Server.IntegrationTests/Robust.Server.IntegrationTests.csproj",
+    # Private bus-local event IDs preserve dispatch and remove per-entity Type references.
+    "Robust.Shared/GameObjects/EntityEventBus.Common.cs",
+    "Robust.Shared/GameObjects/EntityEventBus.Directed.cs",
+    "Robust.Shared/GameObjects/EntityEventBus.Ordering.cs",
+    "Robust.Shared.IntegrationTests/GameObjects/EntityEventBusTests.CompactEventIndices.cs",
+    # Select CPU parallelism without changing the process-wide ThreadPool limits.
+    "Robust.Shared/Threading/ParallelManager.cs",
+    "Robust.Shared.IntegrationTests/Threading/ParallelManagerConfigurationTests.cs",
+    # Bound idle serialization buffers and expose scalar pool counters.
+    "Robust.Shared/GameObjects/RobustMemoryManager.cs",
+    "Robust.Shared.IntegrationTests/GameState/MemoryStreamPoolRetentionTests.cs",
+    "Robust.Server/GameStates/PvsChunk.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsChunkFailureRetentionTests.cs",
+    # Local contact-transform memoization and empty worker-local PVS list storage.
+    # No states are cached, and no wire/visibility/ACK, loader or trust rules change.
+    "Robust.Server/GameStates/PvsComponentChangePool.cs",
+    "Robust.Server/GameStates/PvsSystem.Pooling.cs",
+    "Robust.Shared.IntegrationTests/Physics/CrossBroadphaseContactCacheTests.cs",
+    "Robust.Shared.IntegrationTests/Physics/MovingGridSleepTests.cs",
+    "Robust.Benchmarks/Networking/PvsComponentPoolBenchmark.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsStatePreparationProfileTests.cs",
+    # Native single-entity incremental staging; no client API dependency or trust changes.
+    "Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalEntity.cs",
+    "Robust.Shared/EntitySerialization/EntitySerializer.Runtime.cs",
+    "Robust.Shared.IntegrationTests/Serialization/IncrementalEntityLoadTests.cs",
+    # Deferred ECS allocations become network-visible only after initialization.
+    # Server scheduling and regression tests only; no wire, client or loader changes.
+    "Robust.Server/GameStates/PvsSystem.Dirty.cs",
+    "Robust.Shared.IntegrationTests/GameState/DeferredInitializationNetworkingTests.cs",
     "Robust.Client/Audio/AudioSystem.cs",
     "Robust.Client/Audio/AudioSystem.Limits.cs",
     "Robust.Server/BaseServer.Memory.cs",

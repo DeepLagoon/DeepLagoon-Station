@@ -69,7 +69,7 @@ public class DeltaPressureBenchmark
     {
         ProgramShared.PathOffset = "../../../../";
         PoolManager.Startup();
-        _pair = await PoolManager.GetServerClient();
+        _pair = await PoolManager.GetServerClient(testContext: new Robust.UnitTesting.Pool.ExternalTestContext(nameof(DeltaPressureBenchmark), System.Console.Out));
         var server = _pair.Server;
 
         var mapdata = await _pair.CreateTestMap();

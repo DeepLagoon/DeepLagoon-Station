@@ -39,6 +39,8 @@ public sealed partial class NavScreen : BoxContainer
             VerticalExpand = true
         };
         AddChild(FireControlPanel);
+        FireControlPanel.SetPositionInParent(0);
+        InitializePinnedControls();
         WeaponControlsToggle.OnToggled += args => FireControlPanel.Visible = args.Pressed;
         IoCManager.InjectDependencies(this);
         _xformSystem = _entManager.System<SharedTransformSystem>();

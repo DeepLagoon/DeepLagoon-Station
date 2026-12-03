@@ -108,3 +108,4 @@ shipyard-console-engine-Bananium = Bananium
 # Mono start
 shipyard-console-engine-NFR = NFR
 # Mono end
+shipyard-console-preparing = Preparing the shuttle. Payment will be taken when it is ready. Keep the console open and leave the ID card inserted.

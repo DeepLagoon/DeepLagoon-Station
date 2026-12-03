@@ -119,6 +119,14 @@
     canCollide: false
 
 - type: entity
+  id: BitrunMappedDishDrive
+  parent: BitrunSourceObjMachineryDishDrive
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Machine
+    board: BitrunMapItemCircuitboardMachineDishDrive
+
+- type: entity
   id: BitrunCarvingBase
   abstract: true
   categories: [ HideSpawnMenu ]
@@ -280,6 +288,8 @@
   - type: PointLight
     radius: 2
     energy: 3
+  - type: Physics
+    bodyType: Static
   - type: Transform
     anchored: true
 

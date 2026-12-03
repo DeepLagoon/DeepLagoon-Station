@@ -112,6 +112,122 @@ class EngineCompatibilityTests(unittest.TestCase):
         self.assertEqual(self.contract["official_engine_version"],
                          gate.check(self.root, development_engine=self.engine)["engine_version"])
 
+    def test_reviewed_contact_and_pvs_pool_experiments_are_accepted(self):
+        self.changed = [
+            "Robust.Server/GameStates/PvsComponentChangePool.cs",
+            "Robust.Server/GameStates/PvsSystem.Pooling.cs",
+            "Robust.Shared.IntegrationTests/Physics/CrossBroadphaseContactCacheTests.cs",
+            "Robust.Shared.IntegrationTests/Physics/MovingGridSleepTests.cs",
+            "Robust.Benchmarks/Networking/PvsComponentPoolBenchmark.cs",
+            "Robust.Shared.IntegrationTests/GameState/PvsStatePreparationProfileTests.cs",
+        ]
+        self.assertEqual(self.contract["official_engine_version"],
+                         gate.check(self.root, development_engine=self.engine)["engine_version"])
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+        self.changed.append("Robust.Server/GameStates/UnreviewedPool.cs")
+        with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed"):
+            gate.check(self.root, development_engine=self.engine)
+
+    def test_reviewed_pvs_byte_counting_is_accepted(self):
+        for path in (
+            "Robust.Server/GameStates/PvsStateSizeCounter.cs",
+            "Robust.Shared.IntegrationTests/GameState/PvsStateSizeCounterTests.cs",
+            "Robust.Server.IntegrationTests/Robust.Server.IntegrationTests.csproj",
+        ):
+            with self.subTest(path=path):
+                self.changed = [path]
+                self.assertEqual(self.contract["official_engine_version"],
+                                 gate.check(self.root, development_engine=self.engine)["engine_version"])
+                self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
+    def test_reviewed_memory_stream_pool_changes_are_accepted(self):
+        self.changed = [
+            "Robust.Shared/GameObjects/EntityEventBus.Common.cs",
+            "Robust.Shared/GameObjects/EntityEventBus.Directed.cs",
+            "Robust.Shared/GameObjects/EntityEventBus.Ordering.cs",
+            "Robust.Shared.IntegrationTests/GameObjects/EntityEventBusTests.CompactEventIndices.cs",
+            "Robust.Shared/Threading/ParallelManager.cs",
+            "Robust.Shared.IntegrationTests/Threading/ParallelManagerConfigurationTests.cs",
+            "Robust.Shared/GameObjects/RobustMemoryManager.cs",
+            "Robust.Shared.IntegrationTests/GameState/MemoryStreamPoolRetentionTests.cs",
+            "Robust.Server/GameStates/PvsChunk.cs",
+            "Robust.Shared.IntegrationTests/GameState/PvsChunkFailureRetentionTests.cs",
+        ]
+        self.assertEqual(self.contract["official_engine_version"],
+                         gate.check(self.root, development_engine=self.engine)["engine_version"])
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
+    def test_reviewed_incremental_entity_staging_is_accepted(self):
+        for path in (
+            "Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalEntity.cs",
+            "Robust.Shared/EntitySerialization/EntitySerializer.Runtime.cs",
+            "Robust.Shared.IntegrationTests/Serialization/IncrementalEntityLoadTests.cs",
+        ):
+            with self.subTest(path=path):
+                self.changed = [path]
+                self.assertEqual(self.contract["official_engine_version"],
+                                 gate.check(self.root, development_engine=self.engine)["engine_version"])
+                self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
+    def test_reviewed_pvs_ack_and_leave_fast_paths_are_accepted(self):
+        self.changed = [
+            "Robust.Server/GameStates/PvsSystem.Ack.cs",
+            "Robust.Server/GameStates/PvsSystem.Leave.cs",
+            "Robust.Server.IntegrationTests/GameStates/PvsCachedLifecycleTest.cs",
+        ]
+        self.assertEqual(self.contract["official_engine_version"],
+                         gate.check(self.root, development_engine=self.engine)["engine_version"])
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
+    def test_reviewed_pvs_worker_queue_and_disconnect_cleanup_are_accepted(self):
+        self.changed = [
+            "Robust.Server/GameStates/PvsSystem.Chunks.cs",
+            "Robust.Server.IntegrationTests/GameStates/PvsDisconnectCleanupTest.cs",
+            "Robust.Server.IntegrationTests/GameStates/PvsStableVisibilityTest.cs",
+        ]
+        self.assertEqual(self.contract["official_engine_version"],
+                         gate.check(self.root, development_engine=self.engine)["engine_version"])
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
+    def test_reviewed_delta_mask_and_category_optimizations_are_accepted(self):
+        self.changed = [
+            "Robust.Shared/Prototypes/PrototypeManager.Categories.cs",
+            "Robust.Shared.IntegrationTests/Prototypes/PrototypeManagerCategoriesTest.cs",
+            "Robust.Server.IntegrationTests/GameStates/ChunkEntitySystemTest.cs",
+            "Robust.Shared/GameObjects/EntityManager.ComponentDeltas.cs",
+        ]
+        self.assertEqual(self.contract["official_engine_version"],
+                         gate.check(self.root, development_engine=self.engine)["engine_version"])
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
+    def test_reviewed_delta_writer_optimization_are_accepted(self):
+        self.changed = [
+            "Robust.Shared/Serialization/NetComponentDeltaStateSerializer.cs",
+            "Robust.Shared.Tests/Serialization/NetComponentDeltaWriterTests.cs",
+        ]
+        self.assertEqual(self.contract["official_engine_version"],
+                         gate.check(self.root, development_engine=self.engine)["engine_version"])
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
+    def test_dry_run_codec_and_local_hierarchy_are_reviewed(self):
+        self.changed = [
+            "Robust.Shared/Serialization/IRobustSerializer.cs",
+            "Robust.Shared/Serialization/RobustSerializer.cs",
+            "Robust.Shared.IntegrationTests/Physics/LocalHierarchyLookupTests.cs",
+            "Robust.Server/GameStates/PvsSystem.ComponentCandidates.cs",
+            "Robust.Server.IntegrationTests/GameStates/PvsComponentCandidateTests.cs",
+            "Robust.Shared.IntegrationTests/GameState/PvsComponentCandidateTests.cs",
+        ]
+        self.assertEqual(self.contract["official_engine_version"],
+                         gate.check(self.root, development_engine=self.engine)["engine_version"])
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
+    def test_contact_regression_fixture_is_reviewed(self):
+        self.changed = ["Robust.Shared.IntegrationTests/Physics/ContactRegistrationTests.cs"]
+        self.assertEqual(self.contract["official_engine_version"],
+                         gate.check(self.root, development_engine=self.engine)["engine_version"])
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
     def test_development_source_rejects_protected_tracked_or_untracked_files(self):
         for tracked in (True, False):
             with self.subTest(tracked=tracked):

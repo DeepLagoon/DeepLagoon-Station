@@ -18,7 +18,7 @@ public sealed partial class SectorExpeditionSystem
             if (_orbits.TryGetValue(trip.Sector, out var orbit) && orbit.Pirates.Any(p => !p.Counted))
                 return "Посадка недоступна, пока сектор контролируют пиратские корабли";
         }
-        try { ValidateShip(ship); }
+        try { ValidateShip(ship, planetLanding: true); }
         catch (InvalidOperationException error) { return error.Message; }
         if (_salvage.GridExpeditionSettings(ship) is { Enabled: false }) return "Экспедиции на этом шаттле отключены";
         if (trip != null && _planetLaunching.Contains((PlanetSessionKey(trip), planet.Index)))

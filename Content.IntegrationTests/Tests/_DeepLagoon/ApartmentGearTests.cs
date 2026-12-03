@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Content.Server._DeepLagoon.Apartments;
+using Content.Server._DeepLagoon.Cleanup;
 using Content.Server._Mono.Cleanup;
 using Content.Shared._DeepLagoon.Apartments;
 using Content.Shared.Hands.Components;
@@ -121,6 +122,10 @@ public sealed class ApartmentGearTests
 
             var openMap = e.System<SharedMapSystem>().CreateMap(out _);
             looseControl = e.SpawnEntity("ClothingUniformJumpsuitColorBlue", new EntityCoordinates(openMap, 0, 0));
+            var age = e.EnsureComponent<AgeCleanupComponent>(looseControl);
+            age.Kind = AgeCleanupKind.SpaceDebris;
+            age.Since = pair.Server.Timing.CurTime - TimeSpan.FromDays(1);
+            age.Due = pair.Server.Timing.CurTime - TimeSpan.FromSeconds(1);
             Assert.That(shouldClean.Invoke(cleanup, [looseControl]), Is.True, "Loose gear on an active map is eligible for deletion.");
             SetCleanupRange(cleanup, looseControl, looseControl, TimeSpan.Zero);
             cleanup.Update(.1f);

@@ -16,12 +16,13 @@ public sealed class ShieldShootingTests
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false });
         var map = await pair.CreateTestMap();
         var entities = pair.Server.EntMan;
+        EntityUid shooter = default, gun = default;
 
         await pair.Server.WaitAssertion(() =>
         {
             var coords = map.GridCoords.Offset(new Vector2(0.5f, 0.5f));
-            var shooter = entities.SpawnEntity("MobHuman", coords);
-            var gun = entities.SpawnEntity(weapon, coords);
+            shooter = entities.SpawnEntity("MobHuman", coords);
+            gun = entities.SpawnEntity(weapon, coords);
             var shield = entities.SpawnEntity("RiotShield", coords);
             var hands = entities.System<SharedHandsSystem>();
             var guns = entities.System<GunSystem>();
@@ -30,6 +31,15 @@ public sealed class ShieldShootingTests
             Assert.That(hands.TryPickupAnyHand(shooter, shield), Is.True);
             Assert.That(guns.TryGetGun(shooter, out var activeGun), Is.True);
             Assert.That(activeGun.Owner, Is.EqualTo(gun));
+
+        });
+        // Picking up the gun starts its interaction cooldown.
+        await pair.RunTicksSync(30);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var coords = map.GridCoords.Offset(new Vector2(0.5f, 0.5f));
+            var guns = entities.System<GunSystem>();
+            Assert.That(guns.TryGetGun(shooter, out var activeGun), Is.True);
 
             var before = new GetAmmoCountEvent();
             entities.EventBus.RaiseLocalEvent(gun, ref before);

@@ -452,13 +452,23 @@ namespace Content.Server.Lathe
                         }
 
                         var result = Spawn(resultProto, coordinates);
+                        var unitsPerResult = Math.Max(1, _stack.GetCount(result));
+                        if (HasComp<Content.Server._DeepLagoon.Economy.IndustrialPartStackComponent>(result) &&
+                            TryComp<Content.Shared.Stacks.StackComponent>(result, out var outputStack))
+                        {
+                            // Produce an industrial batch directly as stacks instead of spawning
+                            // one temporary entity for every part before contact merging.
+                            var batchCount = Math.Min(recipe.ResultCount - i, Math.Max(1, _stack.GetMaxCount(outputStack) / unitsPerResult));
+                            _stack.SetCount(result, unitsPerResult * batchCount, outputStack);
+                            i += batchCount - 1;
+                        }
 
                         // Frontier: adjust price before merge (stack prices changed once)
                         if (result.Valid)
                         {
                             ModifyPrintedEntityPrice(uid, comp, result);
                             var unitLimit = Math.Min(PricingSystem.MaxCraftedItemPrice,
-                                materialOnly ? budget / Math.Max(1, _stack.GetCount(result)) : budget);
+                                materialOnly ? budget / unitsPerResult : budget);
                             _pricing.MarkCraftedProduct(result, unitLimit);
                             // End Frontier
 

@@ -132,6 +132,10 @@ public sealed class FreeParkingSaleStoreTests
         {
             Assert.That(store.PendingPayouts(), Is.Empty);
             Assert.That(await store.PendingFreeParkingSalesAsync(), Is.Empty, "Finishing payment must not resurrect a disposed snapshot.");
+            var witness = await store.CrashWitnessAsync(snapshot.Owner, [snapshot.Identity]);
+            Assert.That(witness.Stored, Is.Empty);
+            Assert.That(witness.Retired, Is.EqualTo(new[] { snapshot.Identity }), "A completed parking sale must never also issue a model voucher.");
+            Assert.That((await store.CrashWitnessAsync(Guid.NewGuid(), [snapshot.Identity])).Retired, Is.Empty);
         }
     }
 

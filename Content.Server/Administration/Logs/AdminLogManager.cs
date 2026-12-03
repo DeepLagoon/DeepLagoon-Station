@@ -12,6 +12,7 @@ using Robust.Shared;
 using Robust.Shared.Configuration;
 using Robust.Shared.Reflection;
 using Robust.Shared.Timing;
+using Robust.Shared.Asynchronous;
 
 namespace Content.Server.Administration.Logs;
 
@@ -25,6 +26,7 @@ public sealed partial class AdminLogManager : SharedAdminLogManager, IAdminLogMa
     [Dependency] private IDynamicTypeFactory _typeFactory = default!;
     [Dependency] private IReflectionManager _reflection = default!;
     [Dependency] private IDependencyCollection _dependencies = default!;
+    [Dependency] private ITaskManager _tasks = default!;
 
     public const string SawmillId = "admin.logs";
 
@@ -78,8 +80,8 @@ public sealed partial class AdminLogManager : SharedAdminLogManager, IAdminLogMa
     private int NextLogId => Interlocked.Increment(ref _currentLogId);
     private GameRunLevel _runLevel = GameRunLevel.PreRoundLobby;
 
-    // 1 when saving, 0 otherwise
-    private int _savingLogs;
+    private readonly object _saveGate = new();
+    private Task _saveTask = Task.CompletedTask;
     private int _logsDropped;
 
     public void Initialize()
@@ -111,10 +113,7 @@ public sealed partial class AdminLogManager : SharedAdminLogManager, IAdminLogMa
 
     public async Task Shutdown()
     {
-        if (!_logQueue.IsEmpty)
-        {
-            await SaveLogs();
-        }
+        await FlushPendingLogsOnMainThread();
     }
 
     public async void Update()
@@ -171,18 +170,40 @@ public sealed partial class AdminLogManager : SharedAdminLogManager, IAdminLogMa
         await TrySaveLogs();
     }
 
-    private async Task TrySaveLogs()
+    private Task TrySaveLogs()
     {
-        if (Interlocked.Exchange(ref _savingLogs, 1) == 1)
-            return;
-
-        try
+        lock (_saveGate)
         {
-            await SaveLogs();
+            if (!_saveTask.IsCompleted)
+                return _saveTask;
+            if (_logQueue.IsEmpty && _preRoundLogQueue.IsEmpty)
+                return Task.CompletedTask;
+            return _saveTask = SaveLogs();
         }
-        finally
+    }
+
+    private async Task FlushPendingLogsOnMainThread()
+    {
+        // First await any current batch. The second batch includes records queued while
+        // that write was in flight, including everything present when this read began.
+        // Do not wait for a constantly growing queue to become empty.
+        await TrySaveLogs();
+        await TrySaveLogs();
+    }
+
+    private async Task FlushForDatabaseRead()
+    {
+        // AdminLogsEui queries from Task.Run. Queue manipulation and pre-round attribution
+        // belong to the simulation thread, including both sides of the write barrier.
+        for (var pass = 0; pass < 2; pass++)
         {
-            Interlocked.Exchange(ref _savingLogs, 0);
+            var completion = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _tasks.RunOnMainThread(() =>
+            {
+                try { completion.TrySetResult(TrySaveLogs()); }
+                catch (Exception error) { completion.TrySetException(error); }
+            });
+            await (await completion.Task.ConfigureAwait(false)).ConfigureAwait(false);
         }
     }
 
@@ -347,6 +368,9 @@ public sealed partial class AdminLogManager : SharedAdminLogManager, IAdminLogMa
         {
             return results;
         }
+
+        if (filter?.Round == null || filter.Round == _currentRoundId)
+            await FlushForDatabaseRead();
 
         var initialSize = Math.Min(filter?.Limit ?? 0, 1000);
         List<SharedAdminLog> list;

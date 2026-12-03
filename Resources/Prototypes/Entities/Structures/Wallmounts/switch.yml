@@ -7,6 +7,9 @@
     snap:
     - Wallmount
   components:
+  - type: WallAttachment
+    requireWall: false
+  - type: RCDDeconstructable
   - type: StationAiWhitelist
   - type: WallMount
     arc: 360
@@ -70,6 +73,9 @@
     snap:
     - Wallmount
   components:
+  - type: WallAttachment
+    requireWall: false
+  - type: RCDDeconstructable
   - type: StationAiWhitelist
   - type: WallMount
     arc: 360

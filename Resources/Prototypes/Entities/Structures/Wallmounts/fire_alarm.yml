@@ -3,6 +3,9 @@
   name: fire alarm
   description: A fire alarm. Spicy!
   components:
+  - type: WallAttachment
+    requireWall: false
+  - type: RCDDeconstructable
   - type: WallMount
   - type: ApcPowerReceiver
   - type: Electrified

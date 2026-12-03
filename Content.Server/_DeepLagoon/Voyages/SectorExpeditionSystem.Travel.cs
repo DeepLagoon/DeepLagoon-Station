@@ -14,6 +14,7 @@ using Content.Shared.Mobs;
 using Content.Shared.Mobs.Components;
 using Content.Shared.Salvage.Expeditions;
 using Content.Shared.Shuttles.Components;
+using Content.Shared.Shuttles.Systems;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Player;
@@ -33,13 +34,14 @@ public sealed partial class SectorExpeditionSystem
         if (!_power.IsPowered(driveEntity.Value)) return 0;
         return SectorResearchDefinition.FlightTime(_voyages.RouteGraph.Minutes(path), drive.StartupTime, drive.HyperSpaceTime);
     }
-    private void ValidateShip(EntityUid ship)
+    private void ValidateShip(EntityUid ship, bool planetLanding = false)
     {
-        if (HasComp<FTLComponent>(ship)) throw new InvalidOperationException("Дождитесь окончания БСС и перезарядки двигателя");
+        if (TryComp<FTLComponent>(ship, out var ftl) && (!planetLanding || ftl.State != FTLState.Cooldown))
+            throw new InvalidOperationException("Дождитесь окончания БСС и перезарядки двигателя");
         if (HasComp<ForceAnchorComponent>(ship) || _salvage.IsExpeditionShuttleDocked(ship)) throw new InvalidOperationException("Открепите шаттл от станции и других кораблей");
         if (_shuttles.TryGetFTLDrive(ship, out var driveEntity, out _) && !_power.IsPowered(driveEntity.Value))
             throw new InvalidOperationException("БСС-двигатель не получает питание");
-        if (!HasComp<SalvageExpeditionComponent>(Transform(ship).MapUid) && !_shuttles.CanFTL(ship, out var reason)) throw new InvalidOperationException(reason);
+        if (!HasComp<SalvageExpeditionComponent>(Transform(ship).MapUid) && !_shuttles.CanFTL(ship, out var reason, ignoreCooldown: planetLanding)) throw new InvalidOperationException(reason);
     }
     private string DepartureBlockReason(ICommonSession session, EntityUid console, EntityUid ship, EconomyAccount account, string target, string[] path)
     {
@@ -153,7 +155,7 @@ public sealed partial class SectorExpeditionSystem
         }
         if (trip.Phase != Phase.Orbit || trip.User != session.UserId.UserId || trip.Profile != account.Profile)
             throw new InvalidOperationException("Посадка доступна в исследуемом секторе капитану рейса");
-        ValidateShip(ship);
+        ValidateShip(ship, planetLanding: true);
         var world = _voyages.WorldSnapshot; var count = SectorResearchDefinition.Count(trip.Sector, world.Seed);
         if (!ResearchLandingAllowed(trip, planet)) throw new InvalidOperationException("Нет принятого заказа для этой планеты");
         if (trip.LocalPlanet)
@@ -163,8 +165,8 @@ public sealed partial class SectorExpeditionSystem
                 Vector2.Distance(_transform.GetWorldPosition(ship), new Vector2(planets[planet].X, planets[planet].Y)) > _config.GetCVar(SectorExpeditionCVars.LandRange))
                 throw new InvalidOperationException("Подлетите ближе к доступной для посадки планете");
         }
-        if (!trip.LocalPlanet && (!_orbits.TryGetValue(trip.Sector, out var orbit) || !orbit.Markers.TryGetValue(planet, out var marker) ||
-            Vector2.Distance(_transform.GetWorldPosition(ship), _transform.GetWorldPosition(marker)) > _config.GetCVar(SectorExpeditionCVars.LandRange)))
+        if (!trip.LocalPlanet && (!_orbits.TryGetValue(trip.Sector, out var orbit) || !orbit.Markers.ContainsKey(planet) ||
+            Vector2.Distance(_transform.GetWorldPosition(ship), _transform.GetWorldPosition(PlanetMarker(orbit, planet))) > _config.GetCVar(SectorExpeditionCVars.LandRange)))
             throw new InvalidOperationException("Подлетите ближе к выбранной планете");
         if (!trip.LocalPlanet && (_encounterBusy.Contains(trip.Sector) || _orbits[trip.Sector].Pirates.Any(p => !p.Counted)))
             throw new InvalidOperationException("Посадка недоступна, пока сектор контролируют пиратские корабли");
@@ -184,6 +186,7 @@ public sealed partial class SectorExpeditionSystem
                 trip.Planet = planet; trip.PlanetMap = map; trip.Console = console; trip.Phase = Phase.GeneratingPlanet;
                 try
                 {
+                    _salvage.ClearPlanetLandingCooldown(ship);
                     Jump(ship, landing, Angle.Zero, 9 * FlightMultiplier(ship));
                     var visit = new Visit(trip.Id, trip.Cycle, trip.Sector, planet, trip.User, trip.Profile, trip.Slot, trip.Service, ship, SessionKey: key.Item1, Local: trip.LocalPlanet);
                     var previous = _visits[map].FindIndex(v => v.Trip == trip.Id);
@@ -196,7 +199,7 @@ public sealed partial class SectorExpeditionSystem
             }
             if (!trip.LocalPlanet) { await _db.LeaseSectorPlanetAsync(trip.Cycle, trip.Sector, planet, count, trip.Id, _run, false); leased = true; }
             if (!CanUse(session, console) || !_voyages.Ready) throw new InvalidOperationException("Доступ к консоли потерян");
-            ValidateShip(ship); CaptureCrew(trip); trip.Planet = planet; trip.Phase = Phase.GeneratingPlanet; trip.Console = console;
+            ValidateShip(ship, planetLanding: true); CaptureCrew(trip); trip.Planet = planet; trip.Phase = Phase.GeneratingPlanet; trip.Console = console;
             _salvage.BeginSectorPlanet(ship, console, SectorResearchDefinition.MissionParameters(trip.Sector, planet, world.Seed));
         }
         catch

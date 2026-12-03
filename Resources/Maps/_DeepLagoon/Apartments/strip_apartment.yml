@@ -13,18 +13,18 @@ orphans:
   - 1
 nullspace: []
 tilemap:
-  "0": Space
-  "1": Plating
-  "2": FloorTechMaintAlt
-  "3": FloorSteelHerringbone
-  "4": FloorRGlass
-  "5": FloorDarkSquiggly
-  "6": FloorElevatorShaft
-  "7": FloorLino
-  "8": FloorWood
-  "9": FloorWhitePlastic
-  "10": FloorRedCircuit
-  "11": FloorSilver
+  0: Space
+  1: Plating
+  2: FloorTechMaintAlt
+  3: FloorSteelHerringbone
+  4: FloorRGlass
+  5: FloorDarkSquiggly
+  6: FloorElevatorShaft
+  7: FloorLino
+  8: FloorWood
+  9: FloorWhitePlastic
+  10: FloorRedCircuit
+  11: FloorSilver
 entities:
   - proto: ""
     entities:

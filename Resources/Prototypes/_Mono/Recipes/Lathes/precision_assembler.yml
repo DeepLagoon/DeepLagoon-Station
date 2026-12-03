@@ -58,7 +58,8 @@
 
 - type: latheRecipe
   id: SiliconWaferEconomy
-  result: SiliconWaferEconomySliceSpawner8
+  result: SiliconWaferEconomy
+  resultCount: 8
   categories:
   - Components
   completetime: 15

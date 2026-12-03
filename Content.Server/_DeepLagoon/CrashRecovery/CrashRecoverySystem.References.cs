@@ -24,10 +24,10 @@ public sealed partial class CrashRecoverySystem
     {
         public SerializationManager.SerializerProvider SerializerProvider { get; }
         public bool WritingReadingPrototypes => false;
-        public ReferenceContext(CrashRecoverySystem system)
+        public ReferenceContext(CrashRecoverySystem system, IReadOnlyDictionary<EntityUid, RecoveryAsset>? assets = null)
         {
             SerializerProvider = new(system._serialization);
-            SerializerProvider.RegisterSerializer(new ReferenceWriter(system));
+            SerializerProvider.RegisterSerializer(new ReferenceWriter(system, assets));
         }
     }
 
@@ -35,13 +35,13 @@ public sealed partial class CrashRecoverySystem
     /// Persist references by immutable identity, not the process-local YAML number. Claimed items
     /// from several incidents can coexist in a new run before their next component snapshot.
     /// </summary>
-    private sealed class ReferenceWriter(CrashRecoverySystem system) : ITypeWriter<EntityUid>, ITypeWriter<NetEntity>
+    private sealed class ReferenceWriter(CrashRecoverySystem system, IReadOnlyDictionary<EntityUid, RecoveryAsset>? assets = null) : ITypeWriter<EntityUid>, ITypeWriter<NetEntity>
     {
         public DataNode Write(ISerializationManager serializationManager, EntityUid value,
             IDependencyCollection dependencies, bool alwaysWrite = false, ISerializationContext? context = null)
         {
             if (!value.IsValid()) return new ValueDataNode("invalid");
-            var tracked = system._assets.TryGetValue(value, out var asset) && asset.YamlId > 0;
+            var tracked = (assets ?? system._assets).TryGetValue(value, out var asset) && asset.YamlId > 0;
             var external = ExternalReferencePrefix + value;
             if (tracked) return new ValueDataNode(ReferencePrefix + asset!.Identity.ToString("N"));
             // Different external keys must stay distinct until reference annotation prunes them.
@@ -54,40 +54,44 @@ public sealed partial class CrashRecoverySystem
             => Write(serializationManager, system.EntityManager.GetEntity(value), dependencies, alwaysWrite, context);
     }
 
-    private bool TryReference(string value, out Guid identity, out string original)
+    private bool TryReference(string value, out Guid identity, out string original,
+        IReadOnlyDictionary<EntityUid, RecoveryAsset>? assets = null, IReadOnlyDictionary<Guid, EntityUid>? byIdentity = null)
     {
         original = "";
         identity = default;
         if (!value.StartsWith(ReferencePrefix, StringComparison.Ordinal)
             || !Guid.TryParse(value.AsSpan(ReferencePrefix.Length), out identity)
-            || !_entitiesByIdentity.TryGetValue(identity, out var uid) || !_assets.TryGetValue(uid, out var asset)) return false;
+            || !(byIdentity ?? _entitiesByIdentity).TryGetValue(identity, out var uid) || !(assets ?? _assets).TryGetValue(uid, out var asset)) return false;
         original = asset.YamlId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return true;
     }
 
-    private DataNode AnnotateReferences(DataNode original, DataNode annotated)
+    private DataNode AnnotateReferences(DataNode original, DataNode annotated,
+        IReadOnlyDictionary<EntityUid, RecoveryAsset>? assets = null, IReadOnlyDictionary<Guid, EntityUid>? byIdentity = null)
     {
         if (annotated is ValueDataNode { Tag: ExternalReferenceTag }) return new ValueDataNode("invalid");
         if (original is ValueDataNode value && annotated is ValueDataNode reference
-            && TryReference(reference.Value, out var identity, out var yaml) && value.Value == yaml)
+            && TryReference(reference.Value, out var identity, out var yaml, assets, byIdentity) && value.Value == yaml)
             return new ValueDataNode(identity.ToString("N")) { Tag = ReferenceTag };
         if (original is MappingDataNode mapping && annotated is MappingDataNode annotations)
             foreach (var (key, annotation) in annotations.Children)
             {
-                var isReference = TryReference(key, out _, out var originalKey);
+                var isReference = TryReference(key, out _, out var originalKey, assets, byIdentity);
                 if (!isReference) originalKey = key;
                 if (!mapping.TryGet(originalKey, out var child)) continue;
-                var marked = AnnotateReferences(child, annotation);
+                var marked = AnnotateReferences(child, annotation, assets, byIdentity);
                 if (isReference) mapping.Remove(originalKey);
                 mapping[key] = marked;
             }
         else if (original is SequenceDataNode sequence && annotated is SequenceDataNode annotationSequence
                  && sequence.Count == annotationSequence.Count)
-            for (var i = 0; i < sequence.Count; i++) sequence[i] = AnnotateReferences(sequence[i], annotationSequence[i]);
+            for (var i = 0; i < sequence.Count; i++) sequence[i] = AnnotateReferences(sequence[i], annotationSequence[i], assets, byIdentity);
         return original;
     }
 
-    private void MarkReferences(EntityUid uid, MappingDataNode entity)
+    private void MarkReferences(EntityUid uid, MappingDataNode entity,
+        IReadOnlyDictionary<EntityUid, RecoveryAsset>? assets = null, IReadOnlyDictionary<Guid, EntityUid>? byIdentity = null,
+        ReferenceContext? referenceContext = null)
     {
         _referenceContext ??= new(this);
         if (!entity.TryGet<SequenceDataNode>("components", out var components)) return;
@@ -98,8 +102,8 @@ public sealed partial class CrashRecoverySystem
             if (!EntityManager.TryGetComponent(uid, registration.Type, out var state)) continue;
             // Keep the engine's original component data, prototype differences, fixture handling
             // and time offsets. This separate context supplies only typed reference annotations.
-            var annotations = _serialization.WriteValueAs<MappingDataNode>(registration.Type, state, alwaysWrite: true, context: _referenceContext);
-            AnnotateReferences(component, annotations);
+            var annotations = _serialization.WriteValueAs<MappingDataNode>(registration.Type, state, alwaysWrite: true, context: referenceContext ?? _referenceContext);
+            AnnotateReferences(component, annotations, assets, byIdentity);
         }
     }
 

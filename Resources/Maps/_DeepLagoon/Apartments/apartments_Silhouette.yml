@@ -13,28 +13,28 @@ orphans:
   - 1
 nullspace: []
 tilemap:
-  "0": Space
-  "1": FloorWoodLarge
-  "2": Plating
-  "3": FloorWood
-  "4": FloorDarkMini
-  "5": FloorDarkOffset
-  "6": FloorMetalDiamond
-  "7": FloorDarkHerringbone
-  "8": FloorDarkMonoAlt
-  "9": FloorSteelCheckerLight
-  "10": DLPlatingDiagonal
-  "11": Lattice
-  "12": FloorWoodTile
-  "13": PlatingHalfTiltSWELower
-  "14": FloorSteelCheckerDark
-  "15": PlatingHalfTiltSEWLower
-  "16": FloorDarkMono
-  "17": PlatingHalfTiltSEWUpper
-  "18": PlatingHalfTiltSWNLower
-  "19": PlatingHalfTiltNWSLower
-  "20": PlatingHalfTiltNWSUpper
-  "21": PlatingCornerSW
+  0: Space
+  1: FloorWoodLarge
+  2: Plating
+  3: FloorWood
+  4: FloorDarkMini
+  5: FloorDarkOffset
+  6: FloorMetalDiamond
+  7: FloorDarkHerringbone
+  8: FloorDarkMonoAlt
+  9: FloorSteelCheckerLight
+  10: DLPlatingDiagonal
+  11: Lattice
+  12: FloorWoodTile
+  13: PlatingHalfTiltSWELower
+  14: FloorSteelCheckerDark
+  15: PlatingHalfTiltSEWLower
+  16: FloorDarkMono
+  17: PlatingHalfTiltSEWUpper
+  18: PlatingHalfTiltSWNLower
+  19: PlatingHalfTiltNWSLower
+  20: PlatingHalfTiltNWSUpper
+  21: PlatingCornerSW
 entities:
   - proto: ""
     entities:

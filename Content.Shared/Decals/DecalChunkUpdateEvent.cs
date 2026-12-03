@@ -9,4 +9,10 @@ namespace Content.Shared.Decals
         public Dictionary<NetEntity, Dictionary<Vector2i, DecalChunk>> Data = new();
         public Dictionary<NetEntity, HashSet<Vector2i>> RemovedChunks = new();
     }
+
+    /// <summary>Requests a fresh snapshot of the session's visible chunks after a delayed grid update.</summary>
+    [Serializable, NetSerializable]
+    public sealed class RequestDecalChunkResyncEvent : EntityEventArgs
+    {
+    }
 }

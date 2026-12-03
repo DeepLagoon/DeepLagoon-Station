@@ -170,6 +170,7 @@ public sealed class ApartmentChameleonGearTests
                     home.IdleSince = System.TimeSpan.FromSeconds(-10000);
                     typeof(ApartmentSystem).GetField("_nextUpdate", flags)!.SetValue(apartments, System.TimeSpan.Zero);
                     apartments.Update(1);
+                    typeof(ApartmentSystem).GetMethod("AwaitApartmentOperations", flags)!.Invoke(apartments, null);
                     Assert.That(apartments.Instances.ContainsKey(session.UserId), Is.False);
                 }
                 else if (reload == 2)

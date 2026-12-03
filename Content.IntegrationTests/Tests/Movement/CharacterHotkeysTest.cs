@@ -65,7 +65,7 @@ public sealed class CharacterHotkeysTest : MovementTest
             Assert.That(value, Is.EqualTo(tilt));
         });
         await Client.WaitAssertion(() => Assert.That(CEntMan.GetComponent<SpriteComponent>(CPlayer).Rotation.Degrees,
-            Is.EqualTo(15 * tilt).Within(0.01)));
+            Is.EqualTo(25 * tilt).Within(0.01)));
 
         await Release(Keyboard.Key.Alt, shift: true);
         await Release(direction, shift: true);

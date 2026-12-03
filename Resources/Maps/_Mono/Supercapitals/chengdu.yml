@@ -5,7 +5,7 @@ meta:
   forkId: ""
   forkVersion: ""
   time: 08/25/2026 21:07:57
-  entityCount: 4535
+  entityCount: 4536
 maps: []
 grids:
 - 1
@@ -28640,4 +28640,18 @@ entities:
       parent: 1
     - type: DeltaPressure
       gridUid: 1
-...
+- proto: DLApartmentHubGate
+  entities:
+    - uid: 4536
+      components:
+        - type: Transform
+          parent: 1
+          pos: '-5.5,-69.5'
+          anchored: true
+        - type: ApartmentHubGate
+          group: central
+          station: true
+          companies:
+            - TSF
+          jobs: []
+          route: tsf

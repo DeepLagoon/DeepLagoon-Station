@@ -38,6 +38,10 @@ public abstract partial class SharedMoverController
 
         // Appearance state is networked and restored during prediction rollback, including the latched tilt.
         _movementAppearance.TryGetData<int>(entity, RotationVisuals.Tilt, out var previous, appearance);
+        // Without a new tilt command the remaining branches can only reset the tilt to zero.
+        if (previous == 0 && pressed == MoveButtons.None)
+            return;
+
         var tilt = previous;
         if (!entity.Comp.CanMove || _mobState.IsIncapacitated(entity) || _standing.IsDown(entity) ||
             RelayQuery.HasComp(entity) || PilotQuery.HasComp(entity) ||

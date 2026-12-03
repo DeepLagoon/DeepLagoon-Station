@@ -33,31 +33,31 @@ namespace Content.Server.Atmos.Components
         public HashSet<TileAtmosphere> MapTiles = new(1000);
 
         [ViewVariables]
-        public readonly HashSet<TileAtmosphere> ActiveTiles = new(1000);
+        public readonly HashSet<TileAtmosphere> ActiveTiles = new(16);
 
         [ViewVariables]
         public int ActiveTilesCount => ActiveTiles.Count;
 
         [ViewVariables]
-        public readonly HashSet<ExcitedGroup> ExcitedGroups = new(1000);
+        public readonly HashSet<ExcitedGroup> ExcitedGroups = new(16);
 
         [ViewVariables]
         public int ExcitedGroupCount => ExcitedGroups.Count;
 
         [ViewVariables]
-        public readonly HashSet<TileAtmosphere> HotspotTiles = new(1000);
+        public readonly HashSet<TileAtmosphere> HotspotTiles = new(16);
 
         [ViewVariables]
         public int HotspotTilesCount => HotspotTiles.Count;
 
         [ViewVariables]
-        public readonly HashSet<TileAtmosphere> SuperconductivityTiles = new(1000);
+        public readonly HashSet<TileAtmosphere> SuperconductivityTiles = new(16);
 
         [ViewVariables]
         public int SuperconductivityTilesCount => SuperconductivityTiles.Count;
 
         [ViewVariables]
-        public HashSet<TileAtmosphere> HighPressureDelta = new(1000);
+        public HashSet<TileAtmosphere> HighPressureDelta = new(16);
 
         [ViewVariables]
         public int HighPressureDeltaCount => HighPressureDelta.Count;
@@ -114,7 +114,7 @@ namespace Content.Server.Atmos.Components
         public readonly Queue<Entity<AtmosDeviceComponent>> CurrentRunAtmosDevices = new();
 
         [ViewVariables]
-        public readonly HashSet<Vector2i> InvalidatedCoords = new(1000);
+        public readonly HashSet<Vector2i> InvalidatedCoords = new(16);
 
         [ViewVariables]
         public readonly Queue<TileAtmosphere> CurrentRunInvalidatedTiles = new();

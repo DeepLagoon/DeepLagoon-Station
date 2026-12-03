@@ -83,6 +83,15 @@ jobs:
         run: |
           dotnet build Content.Client/Content.Client.csproj -c Release /p:FullRelease=true
           dotnet build Content.Server/Content.Server.csproj -c Release /p:FullRelease=true
+      - name: Verify candidate PVS, physics and codec regressions
+        if: steps.engine.outputs.changed == 'true'
+        env:
+          DOTNET_PROCESSOR_COUNT: '2'
+          DOTNET_gcServer: '0'
+        run: |
+          dotnet test RobustToolbox/Robust.Server.IntegrationTests/Robust.Server.IntegrationTests.csproj -c Debug --filter 'FullyQualifiedName~GameStates' -- NUnit.ExplicitMode=None NUnit.NumberOfTestWorkers=1
+          dotnet test RobustToolbox/Robust.Shared.IntegrationTests/Robust.Shared.IntegrationTests.csproj -c Debug --filter 'FullyQualifiedName~PvsComponentCandidateTests|FullyQualifiedName~ContactRegistrationTests|FullyQualifiedName~LocalHierarchyLookupTests|FullyQualifiedName~PrototypeManagerCategoriesTest' -- NUnit.ExplicitMode=None NUnit.NumberOfTestWorkers=1
+          dotnet test RobustToolbox/Robust.Shared.Tests/Robust.Shared.Tests.csproj -c Debug --filter 'FullyQualifiedName~NetComponentDeltaWriterTests' -- NUnit.ExplicitMode=None NUnit.NumberOfTestWorkers=1
       - name: Validate content against official client source
         if: steps.engine.outputs.changed == 'true'
         env:
@@ -90,9 +99,9 @@ jobs:
         run: |
           git -C RobustToolbox checkout --detach "refs/tags/v$ENGINE_VERSION"
           git -C RobustToolbox submodule update --init --recursive
-          dotnet build Content.Tests/Content.Tests.csproj -c Release /p:FullRelease=true /p:DeepLagoonStockValidation=true
-          cp "$RUNNER_TEMP/signed-webview/Robust.Client.WebView.dll" "$RUNNER_TEMP/signed-webview/SpaceWizards.CefGlue.dll" bin/Content.Tests/
-          dotnet test Content.Tests/Content.Tests.csproj -c Release --no-build --no-restore --filter 'FullyQualifiedName~TguiActionDataTests|FullyQualifiedName~ClientSandboxTest.ClientModulesPassEngineTypeChecks'
+          dotnet build Content.Client.CompatibilityTests/Content.Client.CompatibilityTests.csproj -c Release /p:FullRelease=true /p:DeepLagoonStockValidation=true
+          cp "$RUNNER_TEMP/signed-webview/Robust.Client.WebView.dll" "$RUNNER_TEMP/signed-webview/SpaceWizards.CefGlue.dll" bin/Content.Client.CompatibilityTests/
+          dotnet test Content.Client.CompatibilityTests/Content.Client.CompatibilityTests.csproj -c Release --no-build --no-restore --filter 'FullyQualifiedName~TguiActionDataTests|FullyQualifiedName~ClientSandboxTest.ClientModulesPassEngineTypeChecks'
       - name: Publish verified engine pointer
         if: steps.engine.outputs.changed == 'true'
         env:

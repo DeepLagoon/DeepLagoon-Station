@@ -251,7 +251,7 @@ public sealed class BodyCustomizationRuntimeTests
                 typeof(Robust.Client.UserInterface.Controls.BaseButton).GetField("OnToggled", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .GetValue(checkBox)!;
             toggled(new Robust.Client.UserInterface.Controls.BaseButton.ButtonToggledEventArgs(true, checkBox, null!));
-            Assert.That(tab.FindControl<Robust.Client.UserInterface.Controls.Button>("ApplyButton").Disabled, Is.False);
+            Assert.That(tab.Control.FindControl<Robust.Client.UserInterface.Controls.Button>("ApplyButton").Disabled, Is.False);
         });
         await pair.Server.WaitAssertion(() =>
         {

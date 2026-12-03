@@ -519,6 +519,12 @@ public partial class RCDSystem : EntitySystem
         // Attempt to deconstruct an object
         else
         {
+            if (TryComp<Content.Shared._Crescent.Hardpoints.HardpointComponent>(target, out var mount) &&
+                mount.anchoring is { } weapon && Exists(weapon))
+            {
+                if (popMsgs) _popup.PopupClient(Loc.GetString("rcd-hardpoint-occupied"), uid, user);
+                return false;
+            }
             // The object is not in the RPD whitelist
             if (!TryComp<RCDDeconstructableComponent>(target, out var deconstructible) || !deconstructible.RpdDeconstructable && component.IsRpd) // Goob
             {

@@ -60,7 +60,7 @@ export const SectorMarket = () => {
   </> : <p className="SectorMarket__muted">{t['select-offer']}</p>;
 
   return <div className="SectorMarket">
-    <header className="SectorMarket__header"><h1>{data.readOnly ? t.marketplace : t.title}</h1><div className="SectorMarket__wallet"><small>{t['balance-label']}</small><strong>{data.bank || '—'}</strong></div></header>
+    <header className="SectorMarket__header"><h1>{data.readOnly ? t.marketplace : t.title}</h1><label className="SectorMarket__currency">{t.currency}<EmbeddedSelect value={data.currency || 'spessos'} onChange={field('currency')}>{(data.currencies || []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</EmbeddedSelect></label><div className="SectorMarket__wallet"><small>{data.currency === 'spessos' ? t['balance-label'] : `${t.wallet} ${data.wallet || '—'}`}</small><strong>{data.currency === 'spessos' ? data.bank : data.cryptoBalance}</strong></div></header>
     <nav className="SectorMarket__nav" role="tablist" aria-label={t.title}>
       {[['catalog', t.board], ['create', t.create], ['mine', t.mine], ['delivery', `${t.deliveries || ''} (${deliveries.length})`], ...(local.available ? [['local', t.local]] : []), ['basket', t.basket]].filter(([key]) => !data.readOnly || key === 'catalog').map(([key, name]) =>
         <button key={key} role="tab" aria-selected={section === key} onClick={() => act('section', { value: key })}>{name}</button>)}
@@ -135,7 +135,7 @@ export const SectorMarket = () => {
             <label className="SectorMarket__field">{t.condition}<EmbeddedSelect value={draft.condition ?? 100} onChange={field('condition')}>{[0, 50, 80, 100].map(n => <option key={n} value={n}>{n}%</option>)}</EmbeddedSelect></label>
             {draft.hasBattery && <label className="SectorMarket__field">{t.charge}<EmbeddedSelect value={draft.charge || 0} onChange={field('charge')}>{[0, 25, 50, 100].map(n => <option key={n} value={n}>{n}%</option>)}</EmbeddedSelect></label>}</div>
         </> : itemSelect}
-        <label className="SectorMarket__field">{t.price}<input value={draft.price || ''} onChange={field('price')} inputMode="numeric" maxLength={20} /></label>
+        <label className="SectorMarket__field">{t.price}<input value={draft.price || ''} onChange={field('price')} inputMode="decimal" maxLength={20} /></label>
         <label className="SectorMarket__field">{t.description}<textarea value={draft.description || ''} onChange={field('description')} maxLength={500} rows={3} /></label>
         <p className="SectorMarket__error" role="alert">{draft.error}</p><button className="SectorMarket__primary" disabled={!available || !draft.valid} onClick={() => act('publish')}>{t[draft.buy ? 'publish-order' : 'sell']}</button>
       </div><aside className="SectorMarket__details">{image(draft.buy ? desired : item, true)}<h2>{(draft.buy ? desired : item)?.name || t['select-prototype']}</h2><small>{t[draft.buy ? 'reserved' : 'total-label']}</small><strong className="SectorMarket__price">{draft.total || '—'}</strong></aside>

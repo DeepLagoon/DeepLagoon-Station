@@ -30,6 +30,40 @@ public sealed partial class OreSiloSystem : SharedOreSiloSystem
     private float _updateInterval = 1f;
     private bool _reportedInvalidSilo;
 
+    public override void Initialize()
+    {
+        base.Initialize();
+        SubscribeLocalEvent<OreSiloClientComponent, ComponentStartup>(OnClientStartup);
+        SubscribeLocalEvent<OreSiloComponent, ComponentStartup>(OnSiloStartup);
+    }
+
+    private void OnClientStartup(Entity<OreSiloClientComponent> ent, ref ComponentStartup args)
+    {
+        if (ent.Comp.Silo is not { } silo)
+            return;
+
+        // A grid snapshot cannot contain the station/external silo it used to use.
+        // The loader resolves that reference to Invalid rather than null. Keeping
+        // it hides the machine from every silo UI and prevents it being relinked.
+        if (!silo.IsValid() || !TryComp<OreSiloComponent>(silo, out var siloComp))
+        {
+            ent.Comp.Silo = null;
+            Dirty(ent);
+            Log.Debug($"Cleared missing silo reference {silo} on {ToPrettyString(ent)} during startup.");
+            return;
+        }
+
+        if (siloComp.Clients.Add(ent))
+            Dirty(silo, siloComp);
+    }
+
+    private void OnSiloStartup(Entity<OreSiloComponent> ent, ref ComponentStartup args)
+    {
+        // The inverse list can likewise refer to clients outside the saved grid.
+        if (ent.Comp.Clients.RemoveWhere(client => !TryComp<OreSiloClientComponent>(client, out var comp) || comp.Silo != ent.Owner) != 0)
+            Dirty(ent);
+    }
+
     protected override void UpdateOreSiloUi(Entity<OreSiloComponent> ent)
     {
         if (!_userInterface.IsUiOpen(ent.Owner, OreSiloUiKey.Key))

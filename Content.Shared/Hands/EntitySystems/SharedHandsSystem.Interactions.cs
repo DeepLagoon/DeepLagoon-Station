@@ -134,8 +134,13 @@ public abstract partial class SharedHandsSystem : EntitySystem
         if (handName == null || !handsComp.Hands.TryGetValue(handName, out hand))
             hand = handsComp.ActiveHand;
 
-        if (hand?.HeldEntity is not { } held)
-            return false;
+        if (hand == null) return false;
+        if (hand.HeldEntity is not { } held)
+        {
+            var empty = new Content.Shared._DeepLagoon.Interaction.ActivateEmptyHandEvent(hand.Name);
+            RaiseLocalEvent(uid, ref empty);
+            return empty.Handled;
+        }
 
         return _interactionSystem.InteractionActivate(uid, held);
     }
@@ -167,8 +172,14 @@ public abstract partial class SharedHandsSystem : EntitySystem
         if (handName == null || !handsComp.Hands.TryGetValue(handName, out hand))
             hand = handsComp.ActiveHand;
 
-        if (hand?.HeldEntity is not { } held)
-            return false;
+        if (hand == null) return false;
+        if (hand.HeldEntity is not { } held)
+        {
+            if (altInteract) return false;
+            var empty = new Content.Shared._DeepLagoon.Interaction.ActivateEmptyHandEvent(hand.Name);
+            RaiseLocalEvent(uid, ref empty);
+            return empty.Handled;
+        }
 
         if (altInteract)
             return _interactionSystem.AltInteract(uid, held);

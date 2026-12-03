@@ -91,7 +91,7 @@ namespace Content.Server.Atmos.EntitySystems
 
                     if (adj.Space && MonstermosDepressurization)
                     {
-                        // Looks like someone opened an airlock to space!
+                        Array.Clear(_equalizeTiles, 0, tileCount);
 
                         ExplosivelyDepressurize(ent, tile, cycleNum);
                         return;
@@ -611,9 +611,12 @@ namespace Content.Server.Atmos.EntitySystems
             for (var i = 0; i < Atmospherics.Directions; i++)
             {
                 var amount = tile.MonstermosInfo[i];
-                if (amount == 0) continue;
                 transferDirections[i] = amount;
-                tile.MonstermosInfo[i] = 0; // Set them to 0 to prevent infinite recursion.
+
+                if (amount == 0)
+                    continue;
+
+                tile.MonstermosInfo[i] = 0;
                 hasTransferDirs = true;
             }
 

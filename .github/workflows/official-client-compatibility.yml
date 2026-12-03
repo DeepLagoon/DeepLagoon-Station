@@ -46,6 +46,5 @@ jobs:
         run: dotnet build Content.Client/Content.Client.csproj -c Release /p:FullRelease=true /p:DeepLagoonStockValidation=true
       - name: Check JSON parser and stock sandbox contracts
         run: |
-          dotnet build Content.Tests/Content.Tests.csproj -c Release /p:FullRelease=true /p:DeepLagoonStockValidation=true
-          cp "$RUNNER_TEMP/signed-webview/Robust.Client.WebView.dll" "$RUNNER_TEMP/signed-webview/SpaceWizards.CefGlue.dll" bin/Content.Tests/
-          dotnet test Content.Tests/Content.Tests.csproj -c Release --no-build --no-restore --filter 'FullyQualifiedName~TguiActionDataTests|FullyQualifiedName~ClientSandboxTest.ClientModulesPassEngineTypeChecks'
+          dotnet build Content.Client.CompatibilityTests/Content.Client.CompatibilityTests.csproj -c Release /p:FullRelease=true /p:DeepLagoonStockValidation=true
+          dotnet test Content.Client.CompatibilityTests/Content.Client.CompatibilityTests.csproj -c Release --no-build --no-restore --filter 'FullyQualifiedName~TguiActionDataTests|FullyQualifiedName~ClientSandboxTest.ClientModulesPassEngineTypeChecks'

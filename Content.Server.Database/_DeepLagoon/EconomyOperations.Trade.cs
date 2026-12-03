@@ -65,6 +65,7 @@ public static partial class EconomyOperations
         if (request.Item != null) ValidateItem(request.Item);
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
         await Lock(db, cancel);
+        await ExchangeOperations.LockMarketplaceCurrency(db, cancel);
         await LockUsers(db, [request.User], cancel);
         var fingerprint = Fingerprint(request);
         if (await PriorTrade(db, request.Operation, fingerprint, cancel) is { } prior) return prior;
@@ -75,8 +76,15 @@ public static partial class EconomyOperations
             await db.LagoonEconomyRecords.CountAsync(r => r.Id.StartsWith(OfferPrefix), cancel) >= 2000)
             throw new InvalidOperationException("offer_limit");
         var reserved = request.BuyOrder ? checked(request.Price * request.Quantity) : 0;
-        if (profile.BankBalance < reserved) throw new InvalidOperationException("insufficient_spessos");
-        if (reserved > 0)
+        var currency = request.Currency ?? "spessos";
+        if (currency != "spessos")
+        {
+            // Validate authenticated settlement destination even for a sale with no advance payment.
+            await ExchangeOperations.MarketplaceCurrency(db, request.User, profile, currency, request.WalletAddress ?? "",
+                -reserved, request.WalletVersion ?? throw new InvalidOperationException("wallet_locked"), request.Operation, "crypto_market_escrow", cancel);
+        }
+        if (currency == "spessos" && profile.BankBalance < reserved) throw new InvalidOperationException("insufficient_spessos");
+        if (currency == "spessos" && reserved > 0)
         {
             profile.BankBalance -= reserved;
             BankFinancialOperation.Record(db, request.User, profile, reserved, "market_escrow");
@@ -84,7 +92,7 @@ public static partial class EconomyOperations
         var id = request.Operation;
         var offer = new TradeOffer { Id = id, User = request.User, Profile = request.Profile, Character = profile.CharacterName,
             BuyOrder = request.BuyOrder, Prototype = request.Prototype, ItemName = request.Name, Description = request.Description,
-            Remaining = request.Quantity, Price = request.Price,
+            Remaining = request.Quantity, Price = request.Price, Currency = currency, WalletAddress = currency == "spessos" ? "" : request.WalletAddress!,
             Criteria = request.BuyOrder ? request.Criteria : new(request.Item!.Condition, request.Item.Charge, request.Item.StackUnits), Escrow = reserved,
             HasBattery = request.Item?.HasBattery,
             Splittable = !request.BuyOrder && request.Item!.Splittable,
@@ -111,8 +119,12 @@ public static partial class EconomyOperations
         if (await PriorTrade(db, request.Operation, fingerprint, cancel) is { } prior) return prior;
         await RequireTradeCycle(db, Guid.Empty, cancel);
         var (row, offer) = await Offer(db, request.Offer, cancel);
+        await ExchangeOperations.LockMarketplaceCurrency(db, cancel);
         await LockUsers(db, [request.User, offer.User], cancel);
         var actor = await Profile(db, request.User, request.Profile, cancel);
+        if (request.ExpectedPrice is { } price && price != offer.Price || request.ExpectedUnits is { } units && units != offer.Criteria.StackUnits)
+            throw new InvalidOperationException("basket_changed");
+        if (offer.Currency != (request.Currency ?? "spessos")) throw new InvalidOperationException("invalid_currency");
         if (offer.Closed || offer.Remaining <= 0 || now >= offer.Expires) throw new InvalidOperationException("offer_closed");
         if (offer.User == request.User) throw new InvalidOperationException("self_trade");
         var owner = await Profile(db, offer.User, offer.Profile, cancel);
@@ -124,30 +136,33 @@ public static partial class EconomyOperations
             if (!Matches(offer, item)) throw new InvalidOperationException("item_mismatch");
             if (offer.Escrow < offer.Price) throw new InvalidOperationException("invalid_escrow");
             offer.Escrow -= offer.Price;
-            actor.BankBalance = checked(actor.BankBalance + offer.Price);
-            BankFinancialOperation.Record(db, request.User, actor, offer.Price, "market_sale");
+            if (offer.Currency == "spessos")
+            {
+                actor.BankBalance = checked(actor.BankBalance + offer.Price);
+                BankFinancialOperation.Record(db, request.User, actor, offer.Price, "market_sale");
+            }
+            else
+                await ExchangeOperations.MarketplaceCurrency(db, request.User, actor, offer.Currency, request.WalletAddress ?? "",
+                    offer.Price, request.WalletVersion ?? throw new InvalidOperationException("wallet_locked"), request.Operation, "crypto_market_sale", cancel);
             delivery = Deliver(db, offer.User, offer.Profile, item);
             if (request.Recovery != null) await CrashRecoveryOperations.RemoveInTransaction(db, request.Recovery, cancel);
         }
         else
         {
             if (request.Item != null) throw new InvalidOperationException("item_mismatch");
-            if (actor.BankBalance < offer.Price) throw new InvalidOperationException("insufficient_spessos");
+            if (offer.Currency == "spessos" && actor.BankBalance < offer.Price) throw new InvalidOperationException("insufficient_spessos");
             item = await StoredItem(db, offer.Id, cancel);
-            actor.BankBalance -= offer.Price;
-            owner.BankBalance = checked(owner.BankBalance + offer.Price);
-            BankFinancialOperation.Record(db, request.User, actor, offer.Price, "market_purchase");
-            BankFinancialOperation.Record(db, offer.User, owner, offer.Price, "market_sale");
+            await PayMarketSale(db, request.User, actor, owner, offer, request.WalletAddress, request.WalletVersion, request.Operation, offer.Price, cancel);
             delivery = Deliver(db, request.User, request.Profile, item);
         }
         offer.Remaining--;
         offer.Closed = offer.Remaining == 0;
         await NotifyCharacter(db, offer.User, offer.Profile, request.Operation, "market-order",
             offer.BuyOrder ? "Заявка на покупку выполнена" : "Ваш товар купили",
-            $"{item.Name} ×{item.StackUnits}. Сумма сделки: {offer.Price:N0} спессо.", offer.BuyOrder ? -offer.Price : offer.Price, cancel);
+            $"{item.Name} ×{item.StackUnits}. Сумма сделки: {MarketMoney(offer.Price, offer.Currency)}.", offer.Currency != "spessos" ? 0 : offer.BuyOrder ? -offer.Price : offer.Price, cancel);
         await SaveOffer(db, row, offer, cancel);
         var result = new TradeResult(request.Operation, true, actor.BankBalance, offer.Id, delivery,
-            offer.User, owner.Slot, item.Prototype, offer.Price, item.Materials);
+            offer.User, owner.Slot, item.Prototype, offer.Price, item.Materials) { Currency = offer.Currency };
         Receipt(db, request.User, fingerprint, result);
         await db.SaveChangesAsync(cancel);
         await tx.CommitAsync(cancel);
@@ -160,6 +175,7 @@ public static partial class EconomyOperations
         if (operation == Guid.Empty) throw new ArgumentException("invalid_operation");
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
         await Lock(db, cancel);
+        await ExchangeOperations.LockMarketplaceCurrency(db, cancel);
         await LockUsers(db, [user], cancel);
         var fingerprint = Fingerprint(new { user, profileId, id, operation });
         if (await PriorTrade(db, operation, fingerprint, cancel) is { } prior) return prior;
@@ -171,9 +187,15 @@ public static partial class EconomyOperations
         {
             if (offer.BuyOrder)
             {
-                profile.BankBalance = checked(profile.BankBalance + offer.Escrow);
-                if (offer.Escrow > 0) BankFinancialOperation.Record(db, user, profile, offer.Escrow,
-                    offer.ClosureReason == "round_end" ? "market_round_refund" : "market_refund");
+                if (offer.Currency == "spessos")
+                {
+                    profile.BankBalance = checked(profile.BankBalance + offer.Escrow);
+                    if (offer.Escrow > 0) BankFinancialOperation.Record(db, user, profile, offer.Escrow,
+                        offer.ClosureReason == "round_end" ? "market_round_refund" : "market_refund");
+                }
+                else if (offer.Escrow > 0)
+                    await ExchangeOperations.MarketplaceCurrency(db, user, profile, offer.Currency, offer.WalletAddress,
+                        offer.Escrow, null, operation, "crypto_market_refund", cancel);
                 offer.Escrow = 0;
             }
             else delivery = Deliver(db, user, profileId, await StoredItem(db, id, cancel));
