@@ -12,6 +12,9 @@ public sealed partial class BorgSubtypePrototype : IPrototype
     [IdDataField]
     public required string ID { get; set; }
 
+    [DataField]
+    public string? RestBodyState;
+
     /// <summary>
     /// Prototype to display in the selection menu for the subtype.
     /// </summary>
@@ -29,4 +32,11 @@ public sealed partial class BorgSubtypePrototype : IPrototype
     /// </summary>
     [DataField]
     public required ProtoId<BorgTypePrototype> ParentBorgType = "generic";
+
+    // DeepLagoon: optional cosmetic overrides for imported borg sprites.
+    [DataField] public string? BodyState;
+    [DataField] public string? HasMindState;
+    [DataField] public string? NoMindState;
+    [DataField] public string? ToggleLightState;
+    [DataField] public bool DisableMovementVisuals;
 }

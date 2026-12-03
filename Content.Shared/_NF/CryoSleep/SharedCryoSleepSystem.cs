@@ -5,6 +5,18 @@ namespace Content.Shared._NF.CryoSleep;
 
 public abstract partial class SharedCryoSleepSystem : EntitySystem
 {
+
+
+    [Serializable, NetSerializable]
+    public sealed class CryoCharacterEntry
+    {
+        public Guid Id;
+        public string Name = string.Empty;
+        public bool Revived;
+        public bool IsSsd;
+    }
+
+
     /// <summary>
     ///   Raised on a cryopod that an entity was shoved into,
     ///   only if the mind of that entity has not decided to proceed with cryosleep or cancel it.
@@ -38,13 +50,6 @@ public abstract partial class SharedCryoSleepSystem : EntitySystem
     }
 
     [Serializable, NetSerializable]
-    public sealed class CryoCharacterEntry
-    {
-        public Guid Id;
-        public string Name = string.Empty;
-    }
-
-    [Serializable, NetSerializable]
     public sealed class CryoCharacterListRequest : EntityEventArgs
     {
     }
@@ -57,6 +62,12 @@ public abstract partial class SharedCryoSleepSystem : EntitySystem
 
     [Serializable, NetSerializable]
     public sealed class CryoCharacterWakeupRequest : EntityEventArgs
+    {
+        public Guid Id;
+    }
+
+    [Serializable, NetSerializable]
+    public sealed class CryoCharacterDeepSleepRequest : EntityEventArgs
     {
         public Guid Id;
     }
@@ -90,6 +101,7 @@ public abstract partial class SharedCryoSleepSystem : EntitySystem
         BodyMissing,
         NoCryopodAvailable,
         NotAGhost,
-        Disabled
+        Disabled,
+        DeepSleepDenied
     }
 }

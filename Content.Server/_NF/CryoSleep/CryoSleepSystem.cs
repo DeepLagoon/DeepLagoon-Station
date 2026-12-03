@@ -71,7 +71,6 @@ public sealed partial class CryoSleepSystem : SharedCryoSleepSystem
     [Dependency] private StationSystem _station = default!;
 
     private readonly Dictionary<NetUserId, List<StoredBody>> _storedBodies = new();
-    private readonly Dictionary<EntityUid, int> _characterSlots = new();
     private readonly Dictionary<EntityUid, CryoSleepEui> _openEuis = new(); // Exodus: body -> its open accept EUI, so it can be closed server-side.
     private EntityUid? _storageMap;
 
@@ -94,6 +93,7 @@ public sealed partial class CryoSleepSystem : SharedCryoSleepSystem
         SubscribeLocalEvent<RoleAddedEvent>(OnRoleAdded);
 
         InitReturning();
+        InitCharacterLifecycle();
     }
 
     private Vector2 _cryoCoords = Vector2.Zero; // Mono - Initial cryo body location in the cryo map.
@@ -141,36 +141,6 @@ public sealed partial class CryoSleepSystem : SharedCryoSleepSystem
         }
     }
 
-    public void RegisterCharacterSlot(EntityUid body, int slot)
-    {
-        _characterSlots[body] = slot;
-    }
-
-    public bool IsCharacterInCryo(
-        NetUserId userId,
-        int slot,
-        string characterName)
-    {
-        if (!_storedBodies.TryGetValue(userId, out var bodies))
-            return false;
-
-        foreach (var body in bodies)
-        {
-            if (TerminatingOrDeleted(body.Body))
-                continue;
-
-            if (slot >= 0 && body.CharacterSlot == slot)
-                return true;
-
-            if (string.Equals(
-                body.Name.Trim(),
-                characterName.Trim(),
-                StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-
-        return false;
-    }
     private void AddAlternativeVerbs(EntityUid uid, CryoSleepComponent component, GetVerbsEvent<AlternativeVerb> args)
     {
         if (!args.CanAccess || !args.CanInteract)
@@ -347,7 +317,7 @@ public sealed partial class CryoSleepSystem : SharedCryoSleepSystem
                     Cryopod = cryopod,
                     Mind = mindEntity,
                     Name = MetaData(bodyId).EntityName,
-                    CharacterSlot = _characterSlots.GetValueOrDefault(bodyId, -1)
+                    CharacterId = GetBodyCharacterId(bodyId, id.Value)
                 });
 
                 // Get the player's current job prototype, first from mind, then from component
@@ -595,7 +565,7 @@ public sealed partial class CryoSleepSystem : SharedCryoSleepSystem
     {
         _storedBodies.Clear();
         _openEuis.Clear(); // Exodus
-        _characterSlots.Clear();
+        ClearCharacterLifecycle();
     }
 
     private void OnPlayerSpawnComplete(PlayerSpawnCompleteEvent ev)
@@ -646,7 +616,7 @@ public sealed partial class CryoSleepSystem : SharedCryoSleepSystem
 
     private struct StoredBody
     {
-        public int CharacterSlot;
+        public Guid? CharacterId;
         public Guid Id;
         public EntityUid Body;
         public EntityUid Cryopod;

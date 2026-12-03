@@ -60,7 +60,7 @@ public sealed class CryoParkingIdentityTests
             Assert.DoesNotThrow(() => parking.ValidateParkingOrigin(body, ship));
             var pod = e.SpawnEntity("MachineCryoSleepPod", map.GridCoords);
             var cryo = e.System<CryoSleepSystem>();
-            cryo.RegisterCharacterSlot(body, originalCharacterSlot);
+            cryo.RegisterCharacterSlot(body, session.UserId, originalCharacterSlot);
             for (var cycle = 0; cycle < 2; cycle++)
             {
                 if (cycle == 1)
@@ -68,8 +68,12 @@ public sealed class CryoParkingIdentityTests
                 // Cryo must refresh a stale body cache from the actual job, not restore an old faction.
                 Assert.That(cryo.InsertBody(body, e.GetComponent<CryoSleepComponent>(pod), false), Is.True);
                 cryo.AcceptCryoSleep(body, pod);
-                Assert.That(cryo.IsCharacterInCryo(session.UserId, originalCharacterSlot, "Renamed profile"), Is.True);
-                Assert.That(cryo.IsCharacterInCryo(session.UserId, otherSlot, "Another lobby character"), Is.False);
+                Assert.That(
+                    cryo.GetCharacterSpawnBlock(session.UserId, originalCharacterSlot),
+                    Is.EqualTo("cryo-character-already-stored"));
+                Assert.That(
+                    cryo.GetCharacterSpawnBlock(session.UserId, otherSlot),
+                    Is.Null);
                 Assert.That(e.GetComponent<PlayerJobComponent>(body).JobPrototype!.Value.Id, Is.EqualTo(job));
                 var ticker = e.System<GameTicker>();
                 ticker.Respawn(session); // Discard the original job mind, as when returning to the lobby.
@@ -88,7 +92,9 @@ public sealed class CryoParkingIdentityTests
                 Assert.That(cryo.TryReturnToBody(observer.Comp), Is.EqualTo(ReturnToBodyStatus.Success));
                 Assert.That(session.AttachedEntity, Is.EqualTo(body));
                 Assert.That(observer.Comp.CharacterName, Is.EqualTo(e.GetComponent<MetaDataComponent>(body).EntityName));
-                Assert.That(cryo.IsCharacterInCryo(session.UserId, originalCharacterSlot, "Renamed profile"), Is.False);
+                Assert.That(
+                    cryo.GetCharacterSpawnBlock(session.UserId, originalCharacterSlot),
+                    Is.EqualTo("cryo-character-already-played"));
                 Assert.That(jobs.MindHasJobWithId(observer.Owner, job), Is.True);
                 Assert.That(roles.MindHasRole<ObserverRoleComponent>(observer.Owner), Is.False);
                 Assert.That(prefs.GetPreferences(session.UserId).SelectedCharacterIndex, Is.EqualTo(otherSlot));

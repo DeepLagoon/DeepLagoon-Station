@@ -194,7 +194,11 @@ namespace Content.Server.Preferences.Managers
             var arr = new Dictionary<int, ICharacterProfile>(curPrefs.Characters);
             if (curPrefs.Characters.TryGetValue(slot, out var removed) && removed is HumanoidCharacterProfile removedHumanoid)
                 IoCManager.Resolve<Robust.Shared.GameObjects.IEntityManager>().System<Content.Server._DeepLagoon.CharacterInfo.HeadshotSystem>().Delete(removedHumanoid.HeadshotId);
-            arr.Remove(slot);
+            if (!arr.Remove(slot))
+                return;
+
+            _entityManager.System<Content.Server._NF.CryoSleep.CryoSleepSystem>()
+                .ForgetCharacterSlot(userId, slot);
 
             prefsData.Prefs = new PlayerPreferences(arr, nextSlot ?? curPrefs.SelectedCharacterIndex, curPrefs.AdminOOCColor, curPrefs.ChatPanelSettings);
 

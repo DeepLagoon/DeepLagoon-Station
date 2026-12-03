@@ -1,0 +1,9 @@
+cryo-character-dead = This character has died. You cannot spawn a new body for this character this round.
+cryo-character-already-played = This character has already played this round. Select another character or return to your existing body.
+cryo-deep-sleep-button = Deep sleep
+cryo-deep-sleep-confirm = Confirm body deletion
+cryo-deep-sleep-warning = The old body and its items will be lost. Press again to confirm.
+cryo-deep-sleep-denied = Deep sleep is unavailable: the body is missing, the character has died, or the action is not permitted.
+cryo-returnable-characters = Available characters:
+cryo-return-revived = { $name } — return to body (revived, SSD)
+cryo-return-body-unavailable = This body is no longer available: it died, was deleted, or is occupied. Reopen the list.
