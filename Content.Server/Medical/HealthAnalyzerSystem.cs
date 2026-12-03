@@ -339,6 +339,10 @@ public sealed partial class HealthAnalyzerSystem : EntitySystem
 
             message.HasWoundableDiagnostics = true;
             var details = new List<string>();
+            if (HasComp<global::Content.Shared._DeepLagoon.Medical.DeepLagoonJawFractureComponent>(partId))
+                details.Add(Loc.GetString("dl-analyzer-jaw-fracture"));
+            if (HasComp<global::Content.Shared._DeepLagoon.Medical.DeepLagoonHearingTraumaComponent>(partId))
+                details.Add(Loc.GetString("dl-analyzer-hearing-trauma"));
             if (woundable.Bleeds > 0)
                 details.Add(Loc.GetString("dl-analyzer-local-bleeding", ("amount", woundable.Bleeds.ToString())));
 

@@ -59,6 +59,12 @@ public sealed class DeepLagoonNerveEffectsSystem : EntitySystem
             && !HasComp<DeepLagoonNonOrganicOrganComponent>(organ);
     }
 
+    // Artificial organs can suffer structural trauma, but not biological exposure or decay.
+    public bool CanTakeOrganTrauma(EntityUid organ)
+    {
+        return !TerminatingOrDeleted(organ) && !EntityManager.IsQueuedForDeletion(organ);
+    }
+
     // Re-evaluate only the patient whose anatomy was changed, after the body system finishes attaching/detaching.
     public void RefreshAnatomy(EntityUid body)
     {
@@ -76,6 +82,32 @@ public sealed class DeepLagoonNerveEffectsSystem : EntitySystem
             Recalculate(body, effects, false);
 
         EntityManager.System<DeepLagoonOrganExposureSystem>().RefreshFunctions(body);
+        RefreshHeadTrauma(body);
+    }
+
+    public void RefreshHeadTrauma(EntityUid body)
+    {
+        if (!_net.IsServer || TerminatingOrDeleted(body) || EntityManager.IsQueuedForDeletion(body)
+            || !HasComp<DeepLagoonOrganicPhysiologyComponent>(body))
+            return;
+
+        var jaw = false;
+        var hearing = false;
+        foreach (var (id, part) in EntityManager.System<global::Content.Shared.Body.Systems.SharedBodySystem>().GetBodyChildren(body))
+        {
+            if (part.PartType != BodyPartType.Head || !IsOrganicPart(id))
+                continue;
+            jaw |= HasComp<DeepLagoonJawFractureComponent>(id);
+            hearing |= HasComp<DeepLagoonHearingTraumaComponent>(id);
+        }
+        if (jaw)
+            EnsureComp<DeepLagoonJawFractureComponent>(body);
+        else
+            RemComp<DeepLagoonJawFractureComponent>(body);
+        if (hearing)
+            EnsureComp<DeepLagoonHearingTraumaComponent>(body);
+        else
+            RemComp<DeepLagoonHearingTraumaComponent>(body);
     }
 
     public float GetInjury(EntityUid part)

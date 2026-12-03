@@ -68,6 +68,21 @@ public sealed class DeepLagoonExplosionTraumaSystem : EntitySystem
         }
 
         var total = args.Damage.GetTotal();
+        // A weak blast can still injure hearing; only actual positive blast damage qualifies.
+        if (total > 0 && !HasComp<DeepLagoonHearingTraumaComponent>(ent.Owner)
+            && _random.Prob(Math.Clamp(0.10f + total.Float() * 0.009f, 0f, 0.75f)))
+        {
+            foreach (var (id, part) in _body.GetBodyChildren(ent.Owner))
+            {
+                if (part.PartType != global::Content.Shared.Body.Part.BodyPartType.Head
+                    || !_dlNerveEffects.IsOrganicPart(id) || HasComp<GodmodeComponent>(id))
+                    continue;
+                EnsureComp<DeepLagoonHearingTraumaComponent>(id);
+                EnsureComp<DeepLagoonHearingTraumaComponent>(ent.Owner);
+                break;
+            }
+        }
+
         foreach (var (proto, cause) in _causes)
         {
             if (total < cause.MinDamage)
@@ -76,6 +91,10 @@ public sealed class DeepLagoonExplosionTraumaSystem : EntitySystem
             var chance = cause.Chance;
             if (cause.ScaleWithDamage && cause.MinDamage > 0)
                 chance *= (total / cause.MinDamage).Float();
+            if (proto.ID == "BoneDamage" && HasComp<DeepLagoonReinforcedBonesComponent>(ent.Owner))
+                chance *= 0.75f;
+            if (proto.ID == "Dismemberment" && HasComp<DeepLagoonReinforcedLigamentsComponent>(ent.Owner))
+                chance *= 0.70f;
             if (!_random.Prob(Math.Clamp(chance, 0f, 1f)))
                 continue;
 

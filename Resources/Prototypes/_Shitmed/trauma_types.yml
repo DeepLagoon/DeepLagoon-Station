@@ -6,7 +6,7 @@
   traumaEntity: NerveDamage
   causes:
   - !type:WoundSeverityCause
-    damageTypes: [ Blunt, Piercing, Slash, Heat, Ion, Cold, Holy, Shock, Cellular, Caustic, Radiation, Poison ]
+    damageTypes: [ Blunt, Piercing, Slash, Heat, Cold, Holy, Shock, Cellular, Caustic, Radiation, Poison ]
     chance: !type:NerveTraumaChance
 
 - type: traumaType
@@ -17,7 +17,7 @@
   traumaEntity: BoneDamage
   causes:
   - !type:WoundSeverityCause
-    damageTypes: [ Blunt, Piercing, Heat, Cellular ]
+    damageTypes: [ Blunt, Piercing, Slash, Heat, Cellular ]
     chance: !type:BoneFractureChance
   - !type:ExplosionCause
     minDamage: 30
@@ -45,7 +45,7 @@
   traumaEntity: OrganDamage
   causes:
   - !type:WoundSeverityCause
-    damageTypes: [ Blunt, Piercing, Heat, Shock, Cellular, Radiation, Poison ]
+    damageTypes: [ Blunt, Piercing, Slash, Heat, Shock, Cellular, Radiation, Poison ]
     chance: !type:OrganTraumaChance
 
 - type: traumaType
@@ -60,7 +60,7 @@
     chance: !type:FlatTraumaChance
       chance: 0.12
   - !type:WoundSeverityCause
-    damageTypes: [ Slash, Heat, Ion, Cold, Shock, Cellular, Caustic, Radiation, Poison ]
+    damageTypes: [ Slash, Heat, Cold, Shock, Cellular, Caustic, Radiation, Poison ]
 
 - type: traumaType
   id: Shrapnel

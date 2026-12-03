@@ -85,13 +85,19 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
             {
                 if (TerminatingOrDeleted(body) || EntityManager.IsQueuedForDeletion(body))
                     return;
-                if (organ.Body != body || !_organic.IsOrganicOrgan(id) || organ.IntegrityCap <= 0 || organ.OrganIntegrity <= 0
+                if (organ.Body != body || !_organic.CanTakeOrganTrauma(id) || organ.IntegrityCap <= 0 || organ.OrganIntegrity <= 0
                     || TerminatingOrDeleted(id) || EntityManager.IsQueuedForDeletion(id)
                     || HasComp<GodmodeComponent>(id) || !_random.Prob(chance))
                     continue;
 
                 // Cap the extra blast injury at 25% of full organ integrity per event.
                 var amount = MathF.Min(damage * 0.30f, organ.IntegrityCap.Float() * 0.25f);
+                if (organ.SlotId is ("eye" or "eyes"))
+                    amount *= 0.8f;
+                if (!_organic.IsOrganicOrgan(id))
+                    amount *= 0.65f;
+                else if (HasComp<DeepLagoonReinforcedOrgansComponent>(body))
+                    amount *= 0.85f;
                 ApplyOrganDamage(id, organ, amount);
             }
         }
@@ -99,7 +105,7 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
 
     private bool ApplyOrganDamage(EntityUid id, OrganComponent organ, float amount)
     {
-        if (!_organic.IsOrganicOrgan(id))
+        if (!_organic.CanTakeOrganTrauma(id))
             return false;
         var change = FixedPoint2.Min(FixedPoint2.New(MathF.Max(0.01f, amount)), organ.OrganIntegrity);
         if (change <= 0)
@@ -140,6 +146,13 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
         if (!_net.IsServer)
             return;
         _trauma.DeepLagoonRejuvenateBody(uid);
+        foreach (var (part, _) in _body.GetBodyChildren(uid))
+        {
+            RemComp<DeepLagoonJawFractureComponent>(part);
+            RemComp<DeepLagoonHearingTraumaComponent>(part);
+        }
+        RemComp<DeepLagoonJawFractureComponent>(uid);
+        RemComp<DeepLagoonHearingTraumaComponent>(uid);
         RefreshFunctions(uid);
     }
 
@@ -169,11 +182,19 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
                 continue;
             foreach (var (id, organ) in _body.GetPartOrgans(part))
             {
-                if (organ.Body != body || !_organic.IsOrganicOrgan(id) || organ.IntegrityCap <= 0 || TerminatingOrDeleted(id)
+                if (organ.Body != body || !_organic.CanTakeOrganTrauma(id) || organ.IntegrityCap <= 0 || TerminatingOrDeleted(id)
                     || EntityManager.IsQueuedForDeletion(id))
                     continue;
                 var fraction = Math.Clamp(organ.OrganIntegrity.Float() / organ.IntegrityCap.Float(), 0f, 1f);
-                minorDamage |= fraction >= 0.9f && fraction < 1f;
+                if (_organic.IsOrganicOrgan(id))
+                    minorDamage |= fraction >= 0.9f && fraction < 1f;
+                else
+                {
+                    // Full function until a lower integrity threshold; zero still gives the same failure effect.
+                    // Eye effects start below 50%, brain below 42%, lungs below 30% (severe below 18%).
+                    var threshold = organ.SlotId is ("eye" or "eyes") ? 0.5f : 0.6f;
+                    fraction = MathF.Min(1f, fraction / threshold);
+                }
                 switch (organ.SlotId)
                 {
                     case "eye":
@@ -260,7 +281,7 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
                 if (dead)
                 {
                     if (organ.OrganIntegrity > 0 && organ.SlotId is ("heart" or "brain" or "core"))
-                        ApplyOrganDamage(id, organ, organ.IntegrityCap.Float() * 0.003f);
+                        ApplyOrganDamage(id, organ, organ.IntegrityCap.Float() * 0.006f);
                 }
                 else
                     _trauma.HealMinorOrganDamage(id, organ);
@@ -326,7 +347,7 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
             if (!_organic.IsOrganicPart(part))
                 continue;
             foreach (var (id, organ) in _body.GetPartOrgans(part))
-                if (organ.Body == body && _organic.IsOrganicOrgan(id) && organ.SlotId is ("heart" or "brain" or "core")
+                if (organ.Body == body && _organic.CanTakeOrganTrauma(id) && organ.SlotId is ("heart" or "brain" or "core")
                     && organ.IntegrityCap > 0 && organ.OrganIntegrity <= 0
                     && !TerminatingOrDeleted(id) && !EntityManager.IsQueuedForDeletion(id))
                     return true;

@@ -448,11 +448,36 @@ public partial class TraumaSystem
         var piercing = damageType == "Piercing";
         var blunt = damageType == "Blunt";
         var vessel = entry.Id.Id == "VeinsDamage";
-        var lowOrgan = entry.Id == OrganDamage && (piercing || blunt);
+        var slash = damageType == "Slash";
+        var lowOrgan = entry.Id == OrganDamage && (piercing || blunt || slash);
         var lowVessel = vessel && (piercing || blunt);
 
         // DeepLagoon: small penetrating wounds and meaningful impacts can injure bone.
         // Retain the original high-energy chance, and roll only once per wound event.
+        // Slash rarely causes a full fracture. Do not route cuts through the much
+        // higher blunt/piercing bone-injury chance.
+        if (entry.Id == BoneDamage && slash)
+        {
+            if (severity < 1 || woundable.Bone == null
+                || woundable.Bone.ContainedEntities.FirstOrNull() is not { } cutBone
+                || !TryComp<BoneComponent>(cutBone, out var cutBoneComp)
+                || cutBoneComp.BoneSeverity == BoneSeverity.Broken
+                || !TryComp<BodyPartComponent>(target, out var cutPart)
+                || cutPart.Body is not { } cutBody)
+                return;
+
+            var deduction = GetTraumaChanceDeduction(woundInflicter, cutBody,
+                (target, woundable), Comp<WoundComponent>(woundInflicter).WoundSeverityPoint,
+                entry.Id, partType);
+            var cutChance = Math.Clamp(0.0005f + (float) severity * 0.0001f, 0f, 0.005f)
+                * (1f - Math.Clamp((float) deduction, 0f, 0.95f));
+            if (HasComp<DeepLagoonReinforcedBonesComponent>(cutBody))
+                cutChance *= 0.75f;
+            if (_random.Prob(cutChance))
+                traumaList.Add(entry.Id);
+            return;
+        }
+
         if (entry.Id == BoneDamage && (piercing || blunt))
         {
             if (severity < (piercing ? 5 : 8) || woundable.Bone == null
@@ -477,6 +502,8 @@ public partial class TraumaSystem
                     boneChance = MathF.Max(boneChance, original + 0.10f * protection);
             }
 
+            if (HasComp<DeepLagoonReinforcedBonesComponent>(boneBody))
+                boneChance *= 0.75f;
             if (_random.Prob(Math.Clamp(boneChance, 0f, 0.98f)))
                 traumaList.Add(entry.Id);
             return;
@@ -488,12 +515,14 @@ public partial class TraumaSystem
                 || part.Body is not { } body || part.Organs.Count == 0)
                 return;
 
-            // Penetrating hits frequently injure internal organs; impacts are less likely.
+            // Cuts can reach organs, but are much less likely to do so than penetrating hits or impacts.
             // Use the actual wound delta rather than accumulated wound severity.
             var amount = (float) severity;
             var baseChance = piercing
                 ? Math.Clamp(0.72f + amount * 0.035f, 0.72f, 0.98f)
-                : Math.Clamp(0.27f + amount * 0.022f, 0.27f, 0.75f);
+                : slash
+                    ? Math.Clamp(0.08f + amount * 0.009f, 0.08f, 0.30f)
+                    : Math.Clamp(0.27f + amount * 0.022f, 0.27f, 0.75f);
             var deduction = GetTraumaChanceDeduction(woundInflicter, body, (target, woundable),
                 Comp<WoundComponent>(woundInflicter).WoundSeverityPoint, entry.Id, partType);
             // Armor lowers risk for actual penetrating damage but does not make organs
@@ -517,6 +546,40 @@ public partial class TraumaSystem
             return;
 
         var chance = GetWoundTraumaChance(entry, (target, woundable), woundInflicter, severity);
+        if (entry.Id == Dismemberment)
+        {
+            // Keep the existing mangled-part requirement and make the final traumatic
+            // detachment progressively less likely for larger parts.
+            var minimumImpact = partType switch
+            {
+                BodyPartType.Hand or BodyPartType.Foot => 15,
+                BodyPartType.Arm or BodyPartType.Leg => 25,
+                BodyPartType.Head => 60,
+                _ => 25,
+            };
+            if (severity < minimumImpact)
+                return;
+
+            chance *= partType switch
+            {
+                BodyPartType.Hand or BodyPartType.Foot => 0.60f,
+                BodyPartType.Arm or BodyPartType.Leg => 0.30f,
+                BodyPartType.Head => 0.05f,
+                _ => 0.30f,
+            };
+        }
+        if (TryComp<BodyPartComponent>(target, out var reinforcedPart) && reinforcedPart.Body is { } reinforcedBody)
+        {
+            if (entry.Id == BoneDamage && HasComp<DeepLagoonReinforcedBonesComponent>(reinforcedBody))
+                chance *= 0.75f;
+            if (entry.Id == Dismemberment && HasComp<DeepLagoonReinforcedLigamentsComponent>(reinforcedBody))
+                chance *= 0.70f;
+        }
+        // Reduce the final vessel-injury probability without changing the bleeding rate.
+        // Clamp before scaling so even a saturated chance is reduced.
+        if (vessel)
+            chance = FixedPoint2.Clamp(chance, 0, 1) * 0.70f;
+
         if (chance > 0 && _random.Prob((float) FixedPoint2.Clamp(chance, 0, 1)))
             traumaList.Add(entry.Id);
     }
@@ -870,7 +933,7 @@ public partial class TraumaSystem
     {
         var organs = _body.GetPartOrgans(woundable)
             .Where(organ => organ.Component.IntegrityCap > 0 && organ.Component.OrganIntegrity > 0
-                && _dlNerveEffects.IsOrganicOrgan(organ.Id)
+                && _dlNerveEffects.CanTakeOrganTrauma(organ.Id)
                 && !TerminatingOrDeleted(organ.Id) && !EntityManager.IsQueuedForDeletion(organ.Id))
             .ToList();
         if (organs.Count == 0)
@@ -895,9 +958,32 @@ public partial class TraumaSystem
         if (args.TraumaType == BoneDamage)
         {
             var boneDamage = severity;
-            if (TryComp<WoundComponent>(inflicter.Owner, out var boneWound)
-                && (boneWound.DamageType == "Blunt" || boneWound.DamageType == "Piercing"))
-                boneDamage += FixedPoint2.Min(severity * 0.35f, 8);
+            if (TryComp<WoundComponent>(inflicter.Owner, out var boneWound))
+            {
+                var bluntImpact = boneWound.DamageType == "Blunt";
+                var piercingImpact = boneWound.DamageType == "Piercing";
+                var cutImpact = boneWound.DamageType == "Slash";
+                if (bluntImpact || piercingImpact)
+                    boneDamage += FixedPoint2.Min(severity * 0.35f, 8);
+
+                // A successful rare fracture roll affects the bone, not the flesh.
+                // Blunt/piercing rolls are conditional on the existing bone-trauma roll,
+                // preserving its armor and reinforced-bone protection. Slash was rolled above.
+                if (_net.IsServer && TryComp<BoneComponent>(targetChosen, out var impactedBone)
+                    && impactedBone.BoneSeverity != BoneSeverity.Broken
+                    && _dlNerveEffects.IsOrganicPart(target.Owner, target.Comp))
+                {
+                    var impact = (float) severity;
+                    var fractureChance = bluntImpact
+                        ? Math.Clamp(0.015f + impact * 0.0035f, 0f, 0.15f)
+                        : piercingImpact
+                            ? Math.Clamp(0.01f + impact * 0.0025f, 0f, 0.12f)
+                            : 0f;
+                    if (cutImpact || (fractureChance > 0f && _random.Prob(fractureChance)))
+                        boneDamage = FixedPoint2.Max(boneDamage,
+                            impactedBone.BoneIntegrity - FixedPoint2.New(9));
+                }
+            }
 
             if (ApplyBoneTrauma(targetChosen, target, inflicter, boneDamage)
                 && bodyPart.Body is { } bodyBone
@@ -922,7 +1008,7 @@ public partial class TraumaSystem
             args.Handled = true;
             if (!TryComp<OrganComponent>(targetChosen, out var organ) || organ.OrganIntegrity <= 0
                 || organ.IntegrityCap <= 0 || organ.Body != bodyPart.Body
-                || !_dlNerveEffects.IsOrganicOrgan(targetChosen)
+                || !_dlNerveEffects.CanTakeOrganTrauma(targetChosen)
                 || TerminatingOrDeleted(targetChosen) || EntityManager.IsQueuedForDeletion(targetChosen))
                 return;
 
@@ -933,7 +1019,16 @@ public partial class TraumaSystem
                 ? FixedPoint2.Min(FixedPoint2.Min(severity * 0.5f, 4), organ.IntegrityCap * 0.03f)
                 : damageType == "Piercing"
                     ? FixedPoint2.Min(severity * 1.15f, organ.IntegrityCap * 0.12f)
-                    : FixedPoint2.Min(severity * 1.2f, organ.IntegrityCap * 0.18f);
+                    : damageType == "Slash"
+                        ? FixedPoint2.Min(FixedPoint2.Min(severity * 0.18f, 2), organ.IntegrityCap * 0.02f)
+                        : FixedPoint2.Min(severity * 1.2f, organ.IntegrityCap * 0.18f);
+            // Eyes are small and should not lose functional integrity too quickly.
+            if (organ.SlotId is ("eye" or "eyes"))
+                organDamage *= 0.8f;
+            if (!_dlNerveEffects.IsOrganicOrgan(targetChosen))
+                organDamage *= 0.65f;
+            else if (bodyPart.Body is { } reinforcedBody && HasComp<DeepLagoonReinforcedOrgansComponent>(reinforcedBody))
+                organDamage *= 0.85f;
             organDamage = FixedPoint2.Min(organDamage, organ.OrganIntegrity);
             if (organDamage <= 0)
                 return;

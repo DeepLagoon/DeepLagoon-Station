@@ -133,7 +133,10 @@ public sealed partial class WoundSystem : EntitySystem
 
         _woundJobQueue.Process();
 
-        // If this still causes lag, we go with the nuclear option of also checking for ConsciousnessComponent :niceportrait:
+        // A disabled healing rate must not create an infinite TimeSpan.
+        if (!float.IsFinite(_medicalHealingTickrate) || _medicalHealingTickrate <= 0f)
+            return;
+
         using var query = EntityQueryEnumerator<BodyComponent, DamageableComponent>();
         while (query.MoveNext(out var ent, out var body, out var damageable))
         {
@@ -148,13 +151,18 @@ public sealed partial class WoundSystem : EntitySystem
 
             body.HealAt = _timing.CurTime + TimeSpan.FromSeconds(1f / _medicalHealingTickrate);
             foreach (var woundable in GetAllWoundableChildren(rootPart.Value))
-                if (woundable.Comp.CanHealDamage || woundable.Comp.CanHealBleeds)
+                if (woundable.Comp.Wounds is { Count: > 0 } && (woundable.Comp.CanHealDamage || woundable.Comp.CanHealBleeds))
                     _woundJobQueue.EnqueueJob(new WoundJob(this, woundable, ent, WoundJobTime));
         }
     }
 
     private void ProcessHealing(Entity<WoundableComponent> woundable, EntityUid bodyEnt)
     {
+        // The part can be detached or transplanted while its healing job is queued.
+        if (TerminatingOrDeleted(bodyEnt) || TerminatingOrDeleted(woundable.Owner)
+            || !TryComp<BodyPartComponent>(woundable.Owner, out var bodyPart) || bodyPart.Body != bodyEnt)
+            return;
+
         if (woundable.Comp.CanHealBleeds)
             TryHealBleedingWounds(woundable, (float) -woundable.Comp.BleedingTreatmentAbility, out _, woundable);
 
@@ -195,9 +203,6 @@ public sealed partial class WoundSystem : EntitySystem
         }
 
         if (!anythingToHeal)
-            return;
-
-        if (!TryComp<BodyPartComponent>(woundable.Owner, out var bodyPart))
             return;
 
         _damageable.TryChangeDamage(

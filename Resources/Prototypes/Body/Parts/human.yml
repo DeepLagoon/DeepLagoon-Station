@@ -64,13 +64,13 @@
   - type: Woundable
     damageContainer: OrganicPart
     boneEntity: BoneNeck
-    integrity: 125
-    integrityCap: 125
+    integrity: 225
+    integrityCap: 225
     thresholds:
-      Minor: 110
-      Moderate: 70
-      Severe: 50
-      Critical: 20
+      Minor: 195
+      Moderate: 125
+      Severe: 90
+      Critical: 35
       Mangled: 0
 
 - type: entity

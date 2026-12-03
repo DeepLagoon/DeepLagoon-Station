@@ -153,7 +153,10 @@ public sealed partial class BloodstreamSystem : EntitySystem
                 TryModifyBloodLevel(uid, (-bloodstream.BleedAmount), bloodstream);
                 // Bleed rate is reduced by the bleed reduction amount in the bloodstream component.
                 if (!_anticoagulantStatus.HasStatusEffect(uid, "Anticoagulant"))
-                    TryModifyBleedAmount(uid, -bloodstream.BleedReductionAmount, bloodstream);
+                {
+                    var recovery = HasComp<Content.Shared._DeepLagoon.Medical.DeepLagoonReinforcedVesselsComponent>(uid) ? 1.25f : 1f;
+                    TryModifyBleedAmount(uid, -bloodstream.BleedReductionAmount * recovery, bloodstream);
+                }
             }
 
             // deal bloodloss damage if their blood level is below a threshold.
@@ -249,6 +252,8 @@ public sealed partial class BloodstreamSystem : EntitySystem
         // Does the calculation of how much bleed rate should be added/removed, then applies it
         var oldBleedAmount = ent.Comp.BleedAmount;
         var total = bloodloss.GetTotal();
+        if (total > 0 && HasComp<Content.Shared._DeepLagoon.Medical.DeepLagoonReinforcedVesselsComponent>(ent.Owner))
+            total *= 0.8f;
         var totalFloat = total.Float();
         TryModifyBleedAmount(ent, totalFloat, ent);
 

@@ -15,7 +15,6 @@
                 <Label Name="PartIntegrity" Access="Public" />
                 <Label Name="PartBleeding" Access="Public" />
                 <Label Name="PartBone" Access="Public" />
-                <Button Name="PartsButton" Access="Public" Text="{Loc 'surgery-ui-window-parts'}" />
             </BoxContainer>
         </ScrollContainer>
         <cc:VSeparator VerticalExpand="True" />
@@ -23,6 +22,7 @@
             <Label Text="{Loc 'dl-surgery-operations-title'}" FontColorOverride="#8ecfff" />
             <Label Text="{Loc 'dl-surgery-tools-hint'}" FontColorOverride="#aab4bf" />
             <BoxContainer Orientation="Horizontal" SeparationOverride="4">
+                <Button Name="PartsButton" Access="Public" Text="{Loc 'surgery-ui-window-parts'}" HorizontalExpand="True" />
                 <Button Name="SurgeriesButton" Access="Public" Text="{Loc 'surgery-ui-window-surgeries'}" HorizontalExpand="True" />
                 <Button Name="StepsButton" Access="Public" Text="{Loc 'surgery-ui-window-steps'}" HorizontalExpand="True" />
             </BoxContainer>

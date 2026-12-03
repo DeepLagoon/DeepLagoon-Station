@@ -73,6 +73,8 @@ public sealed class DeepLagoonInternalBleedingSystem : EntitySystem
             RemComp<DeepLagoonInternalBleedingComponent>(body);
 
         // Multiple injuries remain treatable, but never increase internal loss without limit.
+        if (HasComp<DeepLagoonReinforcedVesselsComponent>(body))
+            rate *= 0.8f;
         return MathF.Min(rate, 5f);
     }
 
@@ -89,8 +91,13 @@ public sealed class DeepLagoonInternalBleedingSystem : EntitySystem
 
             foreach (var trauma in inflicter.TraumaContainer.ContainedEntities)
             {
-                if (!TerminatingOrDeleted(trauma) && TryComp<TraumaBloodlossComponent>(trauma, out var bloodloss))
-                    rate += MathF.Max(0f, bloodloss.Amount);
+                if (!TerminatingOrDeleted(trauma) && !EntityManager.IsQueuedForDeletion(trauma)
+                    && TryComp<TraumaBloodlossComponent>(trauma, out var bloodloss))
+                {
+                    // A sealed vessel still leaks a little around an embedded fragment.
+                    var multiplier = HasComp<DeepLagoonStabilizedBleedingComponent>(trauma) ? 0.1f : 1f;
+                    rate += MathF.Max(0f, bloodloss.Amount) * multiplier;
+                }
             }
         }
 

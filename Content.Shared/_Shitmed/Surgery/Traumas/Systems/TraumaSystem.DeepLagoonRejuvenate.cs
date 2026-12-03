@@ -28,7 +28,7 @@ public partial class TraumaSystem
             }
             foreach (var (organ, comp) in _body.GetPartOrgans(part).ToArray())
             {
-                if (comp.Body == body && _dlNerveEffects.IsOrganicOrgan(organ))
+                if (comp.Body == body && _dlNerveEffects.CanTakeOrganTrauma(organ))
                     RestoreOrganIntegrity(organ, comp);
             }
             _pain.TryRemovePainFeelsModifier(part, DeepLagoonNerveEffectsSystem.InjuryModifier, part);

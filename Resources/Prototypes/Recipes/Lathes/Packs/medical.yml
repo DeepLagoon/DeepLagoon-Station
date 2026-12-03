@@ -82,7 +82,6 @@
   # - ChemMasterMachineCircuitboard # Frontier: dynamic
   - CondenserMachineCircuitBoard
   - ThermobathMachineCircuitboard
-  - OperatingTableCircuitboard # Shitmed Change
   - OrganHarvesterMachineCircuitboard # :)
 
 # Shitmed
@@ -121,10 +120,14 @@
   - SyringeCryostasis
   - BluespaceBeaker
   - SyringeBluespace
+  - DeepLagoonBluespaceSurgicalGloves
 
 - type: latheRecipePack
   id: MedicalBoards
   recipes:
+  - OperatingTableCircuitboard
+  - DeepLagoonSurgeryConsoleCircuitboard
+  - AutodocCircuitboard
   - StasisBedMachineCircuitboard
   - CryoPodMachineCircuitboard
   - BiomassReclaimerMachineCircuitboard

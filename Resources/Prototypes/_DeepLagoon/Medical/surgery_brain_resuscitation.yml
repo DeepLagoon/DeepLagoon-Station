@@ -9,6 +9,8 @@
     steps:
     - DLSurgeryStepBrainResuscitation
   - type: SurgeryPartPresentCondition
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonExperimentalSurgery
   - type: DeepLagoonBrainResuscitation
 
 - type: entity

@@ -42,6 +42,7 @@
     state: stitches
   - type: DeepLagoonTraumaRepairStep
     traumaType: VeinsDamage
+  - type: DeepLagoonHalfBleedingStep
 
 - type: entity
   parent: SurgeryStepBase

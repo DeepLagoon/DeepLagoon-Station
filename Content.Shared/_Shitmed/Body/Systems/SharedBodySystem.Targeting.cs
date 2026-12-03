@@ -1,4 +1,6 @@
 using Content.Shared.Body.Components;
+using Content.Shared._DeepLagoon.Medical;
+using Content.Shared.Damage.Components;
 using Content.Shared.Body.Part;
 using Content.Shared._Shitmed.Body.Events;
 using Content.Shared.Damage;
@@ -262,15 +264,34 @@ public partial class SharedBodySystem
         var partIdSlot = GetParentPartAndSlotOrNull(partEnt)?.Slot;
         var delta = args.DamageDelta;
 
+        // Roll once for each positive damage change on the actual struck head,
+        // not for wound creation/severity events (which may be capped or merged).
+        if (_net.IsServer && args.DamageIncreased && delta != null
+            && partEnt.Comp.PartType == BodyPartType.Head)
+            TryFractureJaw(partEnt, delta);
+
+        var organic = TryComp<WoundableComponent>(partEnt, out var severWoundable)
+            && EntityManager.System<DeepLagoonNerveEffectsSystem>().IsOrganicPart(partEnt, severWoundable);
+        var severingMultiplier = organic ? partEnt.Comp.PartType switch
+        {
+            BodyPartType.Hand or BodyPartType.Foot => 1.35f,
+            BodyPartType.Arm or BodyPartType.Leg => 1.75f,
+            BodyPartType.Head => 2.50f,
+            _ => 1f,
+        } : 1f;
+        if (organic && partEnt.Comp.Body is { } severBody
+            && HasComp<DeepLagoonReinforcedLigamentsComponent>(severBody))
+            severingMultiplier /= 0.70f;
+
         if (args.CanSever
             && partEnt.Comp.CanSever
             && partIdSlot is not null
             && delta != null
             && !HasComp<BodyPartReattachedComponent>(partEnt)
             && (args.OriginFlag == DamageableSystem.DamageOriginFlag.Explosion
-                ? GetExplosionSeveringDamage(delta) >= MinimumSeveringExplosionDamage
+                ? GetExplosionSeveringDamage(delta) >= MinimumSeveringExplosionDamage * severingMultiplier
                 : delta.DamageDict.GetValueOrDefault("Slash") >= MinimumSeveringSlashDamage
-                  && damageable.Damage.DamageDict.GetValueOrDefault("Slash") >= partEnt.Comp.SeverIntegrity))
+                  && damageable.Damage.DamageDict.GetValueOrDefault("Slash") >= partEnt.Comp.SeverIntegrity * severingMultiplier))
             severed = true;
 
         CheckBodyPart(partEnt, GetTargetBodyPart(partEnt), severed, damageable);
@@ -279,6 +300,40 @@ public partial class SharedBodySystem
             DropPart(partEnt);
 
         Dirty(partEnt, partEnt.Comp);
+    }
+
+    private void TryFractureJaw(Entity<BodyPartComponent> head, DamageSpecifier damage)
+    {
+        if (head.Comp.Body is not { } body || HasComp<DeepLagoonJawFractureComponent>(head)
+            || HasComp<GodmodeComponent>(head) || HasComp<GodmodeComponent>(body))
+            return;
+
+        var blunt = MathF.Max(0f, damage.DamageDict.GetValueOrDefault("Blunt").Float());
+        var piercing = MathF.Max(0f, damage.DamageDict.GetValueOrDefault("Piercing").Float());
+        if (blunt <= 0f && piercing <= 0f)
+            return;
+
+        if (!TryComp<WoundableComponent>(head, out var woundable)
+            || !EntityManager.System<DeepLagoonNerveEffectsSystem>().IsOrganicPart(head, woundable)
+            || woundable.Bone == null || woundable.Bone.ContainedEntities.Count == 0)
+            return;
+
+        // The bone container check above is anatomical only (exclude boneless heads).
+        // Never require a skull trauma or its severity: jaw injury has its own independent roll.
+        // Small punches remain unlikely; repeated heavy impacts have a meaningful chance.
+        var bluntChance = blunt > 0f
+            ? Math.Clamp(0.005f + MathF.Min(blunt, 5f) * 0.002f + MathF.Max(0f, blunt - 5f) * 0.005f, 0f, 0.12f)
+            : 0f;
+        var piercingChance = piercing > 0f ? Math.Clamp(0.04f + piercing * 0.002f, 0f, 0.12f) : 0f;
+        var chance = MathF.Max(bluntChance, piercingChance) * 0.85f;
+        if (HasComp<DeepLagoonReinforcedBonesComponent>(body))
+            chance *= 0.75f;
+
+        if (!_random.Prob(chance))
+            return;
+
+        EnsureComp<DeepLagoonJawFractureComponent>(head);
+        EnsureComp<DeepLagoonJawFractureComponent>(body);
     }
 
     private static FixedPoint2 GetExplosionSeveringDamage(DamageSpecifier damage)

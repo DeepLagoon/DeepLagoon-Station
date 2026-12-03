@@ -1,22 +1,75 @@
-# Basic Autodoc and AutodocSyndie entity prototypes
-# These are placeholder definitions to resolve the reference errors
+# DeepLagoon: automated surgery uses the same surgery steps as a manual surgeon.
 
 - type: entity
   id: Autodoc
-  parent: [BaseMachine, ConstructibleMachine]
+  parent: [BaseMachinePowered, ConstructibleMachine]
   name: autodoc
   description: An advanced medical machine for healing the critically wounded.
   components:
   - type: Sprite
-    sprite: Structures/Machines/scanner.rsi
+    sprite: _DeepLagoon/Structures/Machines/autodoc.rsi
     snapCardinals: true
     layers:
-    - state: open
-      map: [machineLayer]
-    - state: idle_unlit
-      map: [terminalLayer]
+    - state: idle
   - type: Machine
     board: AutodocCircuitboard
+  - type: DeepLagoonAutodoc
+  - type: UserInterface
+    interfaces:
+      enum.DeepLagoonAutodocUiKey.Key:
+        type: DeepLagoonAutodocBoundUserInterface
+      enum.StorageUiKey.Key:
+        type: StorageBoundUserInterface
+  - type: ActivatableUI
+    key: enum.DeepLagoonAutodocUiKey.Key
+  - type: ActivatableUIRequiresPower
+  - type: Storage
+    openOnActivate: false
+    clickInsert: true
+    maxItemSize: Huge
+    grid:
+    - 0,0,9,7
+    whitelist:
+      components:
+      - Organ
+      - BodyPart
+  - type: Construction
+    graph: Machine
+    node: machine
+    containers:
+    - machine_board
+    - machine_parts
+    - storagebase
+  - type: EmptyOnMachineDeconstruct
+    containers:
+    - storagebase
+  - type: DoAfter
+  - type: ApcPowerReceiver
+    powerLoad: 10000
+  - type: Sanitized
+  # The robot's built-in instruments, used only by the treatment controller.
+  - type: Scalpel
+    speed: 1
+  - type: Hemostat
+    speed: 1
+  - type: Retractor
+    speed: 1
+  - type: Cautery
+    speed: 1
+  - type: BoneGel
+    speed: 1
+  - type: BoneSetter
+    speed: 1
+  - type: BoneSaw
+    speed: 1
+  - type: Drill
+    speed: 1
+  - type: Tending
+    speed: 1
+  - type: Stitches
+    speed: 1
+  - type: Tweezers
+    speed: 1
 
 - type: entity
   id: AutodocSyndie
@@ -24,13 +77,5 @@
   name: syndicate autodoc
   description: An advanced medical machine for healing the critically wounded. This one has a suspicious red paint job.
   components:
-  - type: Sprite
-    sprite: Structures/Machines/scanner.rsi
-    snapCardinals: true
-    layers:
-    - state: open
-      map: [machineLayer]
-    - state: idle_unlit
-      map: [terminalLayer]
   - type: Machine
     board: AutodocSyndieCircuitboard

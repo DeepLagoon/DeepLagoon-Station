@@ -238,6 +238,13 @@ namespace Content.Shared.Damage
 
             damage = before.ReplacementDamage ?? damage;
 
+            if (!ignoreResistances && HasComp<global::Content.Shared._DeepLagoon.Medical.DeepLagoonGroundedNervesComponent>(uid.Value)
+                && damage.DamageDict.TryGetValue("Shock", out var shock) && shock > 0)
+            {
+                damage = new DamageSpecifier(damage);
+                damage.DamageDict["Shock"] = shock * 0.70f;
+            }
+
             // Shitmed Change Start
             var partDamage = new TryChangePartDamageEvent(damage, origin, targetPart, ignoreResistances, canSever ?? true, canEvade ?? false, partMultiplier ?? 1.00f, OriginFlag: originFlag,
                 Tool: tool, ArmorPenetration: armorPenetration);

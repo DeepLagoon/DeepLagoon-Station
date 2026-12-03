@@ -283,6 +283,11 @@ public sealed partial class StaminaSystem : EntitySystem
         if (ev.Cancelled)
             return;
 
+        // Surgical reinforcement affects incoming stamina damage, not healing or quiet stamina costs.
+        if (value > 0f && (visual || source != null)
+            && HasComp<Content.Shared._DeepLagoon.Medical.DeepLagoonReinforcedNervesComponent>(uid))
+            value *= 0.85f;
+
         // Have we already reached the point of max stamina damage?
         if (component.Critical && immediate)
         {
