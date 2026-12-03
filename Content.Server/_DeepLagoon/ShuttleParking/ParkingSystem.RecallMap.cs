@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Numerics;
+using System.IO;
 using Content.Server.Shuttles.Systems;
 using Content.Shared._DeepLagoon.ShuttleParking;
 using Content.Shared.Pinpointer;
@@ -11,6 +12,62 @@ namespace Content.Server._DeepLagoon.ShuttleParking;
 
 public sealed partial class ParkingSystem
 {
+    private sealed record StorageRecallRequest(Guid Owner, EntityUid Card, Guid Slot);
+    private readonly Dictionary<(EntityUid Console, EntityUid Actor), StorageRecallRequest> _storageRecallRequests = new();
+
+    private void SelectStorageRecall(Context context, Guid slot)
+    {
+        var stored = _store.Slot(context.Session.UserId.UserId, slot);
+        if (stored.Ship == null || stored.Phase is not ("stored" or "redeeming"))
+            throw new InvalidOperationException("Шаттл недоступен.");
+        _storageRecallRequests[(context.Console, context.Actor)] = new(context.Session.UserId.UserId, context.Card, slot);
+    }
+
+    private void PublishStorageRecallMap(Context context, ParkingUpdate state)
+    {
+        var key = (context.Console, context.Actor);
+        if (!_storageRecallRequests.TryGetValue(key, out var request)) return;
+        if (request.Owner != context.Session.UserId.UserId || request.Card != context.Card
+            || !state.Places.Any(place => place.Id == request.Slot && place.ShipName.Length > 0))
+        {
+            _storageRecallRequests.Remove(key);
+            return;
+        }
+        try
+        {
+            var stored = _store.Slot(request.Owner, request.Slot).Ship!;
+            state.StorageRecallMap = BuildStoredRecallMap(context.Console, stored, request.Owner);
+            state.StorageRecallSlot = request.Slot;
+        }
+        catch (Exception e)
+        {
+            _storageRecallRequests.Remove(key);
+            state.Message = "Не удалось построить предпросмотр шаттла. Сохранение и оплата не изменены.";
+            Log.Error($"Stored parking preview failed for {request.Owner}, slot {request.Slot}: {e}");
+        }
+    }
+
+    private ParkingRecallMap? BuildStoredRecallMap(EntityUid console, StoredShuttle stored, Guid owner)
+    {
+        if (stored.Version != 1 || stored.Grid.Length > 32_000_000 || ParkingStore.Hash(stored.Grid) != stored.Checksum)
+            throw new InvalidDataException("Снимок повреждён; сохранение оставлено для восстановления.");
+        // Use the real saved hull and docking solver, including custom-built ships.
+        // The clone stays on the paused isolation map and is removed synchronously;
+        // previewing never starts redemption, binds a deed or changes payment state.
+        var grid = LoadSnapshot(stored.Grid, connectDevices: false);
+        try
+        {
+            var restored = Comp<ParkingShuttleComponent>(grid);
+            if (restored.Identity != stored.Identity || restored.OwnerAccount != owner)
+                throw new InvalidDataException("Метаданные снимка не совпадают с сохранением.");
+            return BuildRecallMap(console, grid);
+        }
+        finally
+        {
+            if (Exists(grid)) Del(grid);
+        }
+    }
+
     private ParkingRecallMap? BuildRecallMap(EntityUid console, EntityUid ship)
     {
         var consoleTransform = Transform(console);

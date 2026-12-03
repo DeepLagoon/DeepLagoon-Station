@@ -70,6 +70,9 @@ public sealed class ParkingBoundUserInterface(EntityUid owner, Enum uiKey) : Bou
                 .Number("extra", ParkingRules.SlotPrice(category, true))));
         if (state.RecallMap is { } recall)
             data.Object("recallMap", BuildRecallData(recall));
+        data.String("storageRecallSlot", state.StorageRecallSlot == Guid.Empty ? "" : state.StorageRecallSlot.ToString());
+        if (state.StorageRecallMap is { } storedRecall)
+            data.Object("storageRecallMap", BuildRecallData(storedRecall));
         if (state.Repair is { } repair)
         {
             _repairPartIds = repair.Parts.Select(p => p.Id).ToArray();
@@ -189,7 +192,7 @@ public sealed class ParkingBoundUserInterface(EntityUid owner, Enum uiKey) : Bou
         Guid.TryParse(data.String("token"), out var token);
         data.TryInt("category", out var category);
         NetEntity? dock = NetEntity.TryParse(data.String("dock") ?? "", out var parsed) ? parsed : null;
-        if (action is "refresh" or "park" or "recall" or "preview" or "save" or "buy" or "redeem" or "cancel")
+        if (action is "refresh" or "park" or "recall" or "preview" or "redeemPreview" or "save" or "buy" or "redeem" or "cancel")
             SendMessage(new ParkingAction(action, slot, category, token, dock, data.String("preserveUpgrades") == "true"));
     }
 

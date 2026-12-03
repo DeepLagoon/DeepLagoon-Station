@@ -44,6 +44,25 @@ const resources = path.resolve(__dirname, '../../Resources/Web/DeepLagoon');
     }));
     await publish();
     await page.getByRole('button', { name: 'Долгосрочное хранение', exact: true }).click();
+    const ordinary = page.getByRole('button', { name: 'Обычный выкуп · 81733 кр.', exact: true });
+    assert.equal(await ordinary.isDisabled(), true, 'A saved ship needs an explicitly selected compatible port.');
+    await page.getByRole('button', { name: 'Выбрать порт на карте', exact: true }).click();
+    assert.equal((await sent()).length, 0, 'Requesting a station preview must not redeem the ship.');
+    assert.equal(await page.evaluate(() => window.__sent.some(m => m.type === 'act/redeemPreview' && m.payload.slot === 'slot')), true);
+    const hull = [{ points: [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 8, y: 8 }, { x: 0, y: 8 }] }];
+    data.storageRecallSlot = 'slot';
+    data.storageRecallMap = { x: -8, y: -8, width: 32, height: 24, station: hull, ship: hull,
+      ports: [
+        { id: 'dock', name: 'Свободный порт', status: 'fits', x: 8, y: 4, hasPose: true, shipX: 9, shipY: 0, shipAngle: 0 },
+        { id: 'blocked', name: 'Тесный порт', status: 'blocked', x: 4, y: 0, hasPose: true, shipX: 0, shipY: -4, shipAngle: 0 },
+        { id: 'occupied', name: 'Занятый порт', status: 'occupied', x: 0, y: 4, hasPose: true, shipX: -4, shipY: 0, shipAngle: 0 },
+      ] };
+    await publish();
+    for (const [name, status] of [['Тесный порт', 'blocked'], ['Занятый порт', 'occupied'], ['Свободный порт', 'fits']]) {
+      await page.getByRole('button', { name: new RegExp(`^${name} ·`) }).click();
+      assert.equal(await page.locator(`path.ShuttleParking__ship.ShuttleParking__port--${status}`).count(), 1, 'Selected ports show the saved shuttle at its attempted docking pose.');
+      assert.equal(await ordinary.isDisabled(), status !== 'fits');
+    }
     for (const [label, preserveUpgrades, price] of [['Обычный выкуп', false, 81733], ['Полный выкуп', true, 367799]]) {
       const before = (await sent()).length;
       await page.getByRole('button', { name: `${label} · ${price} кр.`, exact: true }).click();
@@ -68,6 +87,6 @@ const resources = path.resolve(__dirname, '../../Resources/Web/DeepLagoon');
     await publish();
     assert.equal(await page.getByRole('button', { name: /^Полный выкуп/ }).count(), 0);
     assert.deepEqual(errors, []);
-    console.log('Parking redemption: both prices, explicit confirmation, policy bridge, paid retries, legacy snapshots and narrow layout passed.');
+    console.log('Parking redemption: station preview, compatible port selection, both prices, explicit confirmation, policy bridge, paid retries, legacy snapshots and narrow layout passed.');
   } finally { if (browser) await browser.close(); await new Promise(resolve => server.close(resolve)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

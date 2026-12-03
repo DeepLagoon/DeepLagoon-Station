@@ -102,7 +102,11 @@ public sealed class ShuttleParkingTests
             typeof(NativeInterfacePanel).GetField("_parkingTab", flags)!.SetValue(panel, 1);
             var readyAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 65_000;
             var slot = Guid.NewGuid().ToString();
-            string State(int wait) => new TguiData().Bool("id", true)
+            typeof(NativeInterfacePanel).GetField("_parkingStorageRecallSlot", flags)!.SetValue(panel, slot);
+            typeof(NativeInterfacePanel).GetField("_parkingStorageRecallDock", flags)!.SetValue(panel, "101");
+            string State(int wait, string status = "fits") => new TguiData().Bool("id", true)
+                .String("storageRecallSlot", slot).Object("storageRecallMap", new TguiData()
+                    .Array("ports", [new TguiData().String("id", "101").String("name", "Шлюз").String("status", status)]))
                 .Array("docks", [new TguiData().String("id", "101").String("name", "Шлюз")])
                 .Array("places", [new TguiData().String("id", slot).String("name", "Orion-P").Number("price", 0)
                     .Number("returnWaitSeconds", wait).Number("returnReadyAtMs", wait > 0 ? readyAtMs : 0)]).ToString();
@@ -124,6 +128,9 @@ public sealed class ShuttleParkingTests
 
             panel.UpdateState("ShuttleParking", State(0));
             Assert.That(ReturnButton().Disabled, Is.False);
+            Assert.That(Descendants(panel).Any(control => control.GetType().Name == "NativeParkingDockMap"), Is.True);
+            panel.UpdateState("ShuttleParking", State(0, "blocked"));
+            Assert.That(ReturnButton().Disabled, Is.True, "A selected port that no longer fits must disable the native return button.");
         });
         await pair.CleanReturnAsync();
     }
@@ -554,6 +561,79 @@ public sealed class ShuttleParkingTests
             Assert.That(obstructed.StationHull.Count, Is.EqualTo(clear.StationHull.Count + 1),
                 "A non-station grid intersecting the hull should be visible in the preview");
             Assert.That(obstructed.StationHull.Last().All(point => point.X is > 5 and < 6 && point.Y is > 0 and < 1), Is.True);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task StoredRecallPreviewUsesSavedHullWithoutRedeemingOrLeavingAClone()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
+        await pair.Server.WaitAssertion(() =>
+        {
+            var entities = pair.Server.EntMan;
+            var maps = entities.System<SharedMapSystem>();
+            var transforms = entities.System<SharedTransformSystem>();
+            var map = maps.CreateMap(out var mapId);
+            maps.CreateMap(out var parkingMap);
+            var stationGrid = maps.CreateGridEntity(mapId);
+            var ship = maps.CreateGridEntity(parkingMap);
+            entities.EnsureComponent<ShuttleComponent>(ship.Owner);
+            var floor = new Tile(pair.Server.ResolveDependency<ITileDefinitionManager>()["Plating"].TileId);
+            for (var x = 0; x < 3; x++)
+                for (var y = 0; y < 3; y++)
+                {
+                    maps.SetTile(stationGrid, new Vector2i(x, y), floor);
+                    maps.SetTile(ship, new Vector2i(x, y), floor);
+                }
+            var station = entities.SpawnEntity(null, MapCoordinates.Nullspace);
+            entities.EnsureComponent<StationDataComponent>(station);
+            entities.System<StationSystem>().AddGridToStation(station, stationGrid.Owner);
+            var console = entities.SpawnEntity("ComputerShuttleParking", new EntityCoordinates(stationGrid.Owner, new Vector2(.5f)));
+            var stationPort = entities.SpawnEntity("AirlockShuttle", new EntityCoordinates(stationGrid.Owner, new Vector2(2.5f, 1.5f)));
+            var shipPort = entities.SpawnEntity("AirlockShuttle", new EntityCoordinates(ship.Owner, new Vector2(.5f, 1.5f)));
+            transforms.SetLocalRotation(stationPort, Angle.FromDegrees(90));
+            transforms.SetLocalRotation(shipPort, Angle.FromDegrees(270));
+            var parking = entities.System<ParkingSystem>();
+            var owner = Guid.NewGuid();
+            parking.RegisterPurchasedShip(ship.Owner, owner, 100, "", "Капитан");
+            var identity = entities.GetComponent<ParkingShuttleComponent>(ship.Owner).Identity;
+            var snapshot = parking.SerializeSnapshot(ship.Owner);
+            var stored = new StoredShuttle(identity, "Сохранённый шаттл", "Капитан", 0, 100, snapshot, ParkingStore.Hash(snapshot));
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var store = (ParkingStore) typeof(ParkingSystem).GetField("_store", flags)!.GetValue(parking)!;
+            var purchase = store.BeginPurchase(owner, Guid.NewGuid(), 0);
+            store.GrantPurchase(owner, purchase);
+            store.Save(owner, purchase.Id, stored);
+            store.FinishSave(owner, purchase.Id);
+            var before = store.Slot(owner, purchase.Id);
+            var preview = typeof(ParkingSystem).GetMethod("BuildStoredRecallMap", flags)!;
+            var grids = entities.EntityQuery<MapGridComponent>().Count();
+            var recall = (ParkingRecallMap) preview.Invoke(parking, [console, stored, owner])!;
+            Assert.That(recall.StationHull, Is.Not.Empty);
+            Assert.That(recall.ShuttleHull, Is.Not.Empty);
+            Assert.That(recall.Ports.Single().Status, Is.EqualTo(ParkingPortStatus.Fits));
+            Assert.That(recall.Ports.Single().ShipOrigin, Is.Not.Null);
+            Assert.That(store.Slot(owner, purchase.Id), Is.EqualTo(before), "Preview must not start a redemption or payment operation.");
+            Assert.That(entities.EntityQuery<MapGridComponent>().Count(), Is.EqualTo(grids), "The temporary snapshot grid must be deleted before returning.");
+            Assert.That(entities.EntityQuery<ParkingShuttleComponent>().Count(ship => ship.Identity == identity), Is.EqualTo(1));
+
+            var blocker = maps.CreateGridEntity(mapId);
+            maps.SetTile(blocker, Vector2i.Zero, floor);
+            transforms.SetCoordinates(blocker.Owner, new EntityCoordinates(map, new Vector2(3, 1)));
+            var blocked = (ParkingRecallMap) preview.Invoke(parking, [console, stored, owner])!;
+            Assert.That(blocked.Ports.Single().Status, Is.EqualTo(ParkingPortStatus.Blocked), "Refreshing the preview must use current berth obstructions.");
+            Assert.That(blocked.Ports.Single().ShipOrigin, Is.Not.Null, "A rejected port still shows the attempted shuttle placement.");
+            var wrongOwner = Assert.Throws<TargetInvocationException>(() => preview.Invoke(parking, [console, stored, Guid.NewGuid()]));
+            Assert.That(wrongOwner!.InnerException, Is.InstanceOf<InvalidDataException>());
+            Assert.That(entities.EntityQuery<MapGridComponent>().Count(), Is.EqualTo(grids + 1), "Failed previews must also remove their clone.");
+            using var stream = new MemoryStream();
+            var serializer = pair.Server.ResolveDependency<IRobustSerializer>();
+            serializer.SerializeDirect(stream, new ParkingUpdate { StorageRecallSlot = purchase.Id, StorageRecallMap = recall });
+            stream.Position = 0;
+            serializer.DeserializeDirect<ParkingUpdate>(stream, out var decoded);
+            Assert.That(decoded.StorageRecallSlot, Is.EqualTo(purchase.Id));
+            Assert.That(decoded.StorageRecallMap!.Ports, Is.EqualTo(recall.Ports));
         });
         await pair.CleanReturnAsync();
     }

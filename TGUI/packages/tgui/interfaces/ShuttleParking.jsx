@@ -176,12 +176,16 @@ export const ShuttleParking = () => {
   const [tab, setTab] = useState('parking');
   const [dock, setDock] = useState('');
   const [recallDock, setRecallDock] = useState('');
+  const [storageSelection, setStorageSelection] = useState({ slot: '', dock: '' });
   const [checked, setChecked] = useState(false);
   const docks = data.docks || [];
   const places = data.places || [];
   const usable = data.id && !data.busy;
   const arrival = docks.some(d => d.id === dock) ? dock : (docks[0]?.id || '');
   const recallPort = data.recallMap?.ports.find((port) => port.id === recallDock);
+  const storagePort = storageSelection.slot === data.storageRecallSlot
+    ? data.storageRecallMap?.ports.find((port) => port.id === storageSelection.dock) : undefined;
+  const setStorageDock = (dock) => setStorageSelection({ slot: data.storageRecallSlot, dock });
   useEffect(() => setChecked(false), [data.reviewToken]);
   useEffect(() => { if (!data.repairEnabled && tab === 'repair') setTab('parking'); }, [data.repairEnabled, tab]);
   const dockControl = <label className="ShuttleParking__field">Шлюз для возврата
@@ -208,11 +212,13 @@ export const ShuttleParking = () => {
           <button disabled={!usable || !data.hasShip || data.recoveredParking} onClick={() => setTab('storage')}>Сохранить надолго…</button></div>
       </section>{!data.recoveredParking && <p>Бесплатная парковка действует до конца смены. В конце смены шаттл продадут, а деньги поступят на ваш счёт. Для переноса в новую смену сохраните шаттл в долгосрочное место.</p>}
     </>}
-    {tab === 'storage' && <><p>{data.description}</p>{dockControl}
+    {tab === 'storage' && <><p>{data.description}</p>
       {places.length === 0 && <p>У вас пока нет мест долгосрочного хранения.</p>}
       {places.map((place,i) => {
         const freeReturn = place.price === 0;
         const waiting = place.returnWaitSeconds > 0;
+        const selected = place.id === data.storageRecallSlot;
+        const arrival = selected && storagePort?.status === 'fits' ? storagePort.id : '';
         return <section key={place.id}><div className="ShuttleParking__slot-title"><strong>{place.categoryName} · место {i+1}</strong><span>{place.name ? 'На диске' : 'Свободно'}</span></div>
         {place.name ? <><h3>{place.name}</h3><p>Категория шаттла: {place.shipCategory} · Владелец: {place.owner}</p>
           <p>{waiting
@@ -220,6 +226,10 @@ export const ShuttleParking = () => {
             : freeReturn ? 'Возврат бесплатный' : <>Выкуп: <b>{place.price} кр.</b></>}</p>
           {data.hasShip && <p className="ShuttleParking__warning">На карте уже есть действующий шаттл. Сначала сохраните его.</p>}
           {place.paid && <p>Оплата уже учтена. Повторного списания не будет.</p>}
+          <button disabled={!usable} onClick={() => act('redeemPreview', { slot: place.id })}>
+            {selected ? 'Обновить карту портов' : 'Выбрать порт на карте'}
+          </button>
+          {selected && <RecallMap key={place.id} map={data.storageRecallMap} dock={storagePort?.id || ''} setDock={setStorageDock} disabled={!usable} />}
           {freeReturn || place.recovering ? <>
             <p>{place.preserveUpgrades ? 'С сохранением улучшений и щита' : 'Со сбросом улучшений машин и щита'}</p>
             <Confirm label={place.paid ? 'Получить оплаченный шаттл…' : freeReturn ? 'Вернуть бесплатно…' : 'Завершить выкуп…'}

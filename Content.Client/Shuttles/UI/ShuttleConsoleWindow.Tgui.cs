@@ -182,6 +182,11 @@ public sealed partial class ShuttleConsoleWindow
 
     private void TguiAction(string action, string payload)
     {
+        if (action == "weaponLayout")
+        {
+            if (TguiActionData.TryParse(payload, out var layout, 32768)) UpdateWeaponCardBounds(layout!.String("cards"));
+            return;
+        }
         if (!TguiActionData.TryParse(payload, out var args)) return;
         if (action == "viewport" && args!.TryFloat("x", out var x) && args.TryFloat("y", out var y)
             && args.TryFloat("w", out var w) && args.TryFloat("h", out var h))

@@ -51,14 +51,41 @@ const WeaponSprite = ({ images = [] }) => {
 
 export const ShuttlePilotPanel = ({ nav, weapons, shield, act }) => {
   const entries = weapons.hasWeapons ? weapons.entries || [] : [];
+  const cards = useRef(null), sendLayout = useRef(act);
+  const cardIds = entries.map(weapon => weapon.id).join(';');
+  sendLayout.current = act;
+  useEffect(() => {
+    const pane = cards.current;
+    let frame = 0, last;
+    const report = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const clip = pane?.getBoundingClientRect();
+        const visible = [...(pane?.querySelectorAll('[data-weapon-id]') || [])].flatMap(button => {
+          const box = button.getBoundingClientRect();
+          const x = Math.max(0, box.left, clip.left), y = Math.max(0, box.top, clip.top);
+          const right = Math.min(innerWidth, box.right, clip.right), bottom = Math.min(innerHeight, box.bottom, clip.bottom);
+          return right > x && bottom > y ? [[button.dataset.weaponId,
+            (x / innerWidth).toFixed(5), (y / innerHeight).toFixed(5),
+            ((right - x) / innerWidth).toFixed(5), ((bottom - y) / innerHeight).toFixed(5)].join(',')] : [];
+        }).slice(0, 256).join(';');
+        if (visible !== last) { last = visible; sendLayout.current('weaponLayout', { cards: visible }); }
+      });
+    };
+    const observer = new ResizeObserver(report);
+    if (pane) observer.observe(pane);
+    window.addEventListener('resize', report); window.addEventListener('scroll', report, true);
+    report();
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); window.removeEventListener('resize', report); window.removeEventListener('scroll', report, true); };
+  }, [cardIds]);
   const send = (id, value) => act('nav', { id, ...(value === undefined ? {} : { value: String(value) }) });
   const health = Math.max(0, Math.min(1, shield.health || 0));
   const shieldStatus = !shield.powered ? 'Нет питания' : shield.overload > 0 ? `Перегрузка: ${Math.ceil(shield.overload)} с`
     : shield.recharging && health < 1 ? 'Восстановление' : shield.active ? 'Щит активен' : 'Щит отключён';
   return <main className={`ShuttlePilot${entries.length ? ' ShuttlePilot--armed' : ''}`}>
-    {entries.length > 0 && <aside className="ShuttlePilot__weapons" aria-label="Вооружение"><div className="ShuttlePilot__weapon-grid">
+    {entries.length > 0 && <aside ref={cards} className="ShuttlePilot__weapons" aria-label="Вооружение"><div className="ShuttlePilot__weapon-grid">
       {entries.map(weapon => <div className="ShuttlePilot__weapon-slot" key={weapon.id}>
-        <Key className={`ShuttlePilot__card ${weapon.selected ? 'is-selected' : ''}`} data-type={weapon.type}
+        <Key className={`ShuttlePilot__card ${weapon.selected ? 'is-selected' : ''}`} data-type={weapon.type} data-weapon-id={weapon.id}
           aria-label={weapon.name} selected={weapon.selected} disabled={weapon.disabled}
           title={`${weapon.name}${weapon.reloadSeconds > 0 ? ` · Готовность через ${weapon.reloadSeconds.toFixed(1)} с` : ' · Готово'}\nСКМ: назначить клавишу`}
           onMouseDown={event => { if (event.button === 1) event.preventDefault(); }}

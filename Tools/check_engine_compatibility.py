@@ -260,22 +260,22 @@ REVIEWED_ENGINE_PATHS = frozenset({
     "Robust.Shared/Serialization/NetComponentDeltaStateSerializer.cs",
     "Robust.Shared/Serialization/RobustSerializer.cs",
     "Robust.Shared.IntegrationTests/GameState/PvsComponentCandidateTests.cs",
+    # Reviewed per-recipient deferred-update ACK baselines and lifecycle cleanup.
+    # Scheduling is opt-in; serialized state layouts and client readers are unchanged.
+    "Robust.Server/GameStates/PvsSystem.UpdateBudget.cs",
+    "Robust.Server/GameStates/PvsSystem.DataStorage.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsUpdateBudgetTest.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsAckSchedulingTest.cs",
+    # Server-only isolated-body dormancy and existing native delta-field indices.
+    "Robust.Shared.IntegrationTests/Physics/PhysicsDormancyTests.cs",
+    "Robust.Shared.IntegrationTests/GameState/NativeDirtyFieldMaskTests.cs",
+    # The preload opt-out is limited to ClydeHeadless with preloading disabled.
+    "Robust.Client/ResourceManagement/ResourceCache.Preload.cs",
+    "Robust.Shared.IntegrationTests/ContentPack/HeadlessTexturePreloadTests.cs",
 })
 
 # Explicit local development only; never accepted as release metadata.
 REVIEWED_DEVELOPMENT_ENGINE_PATHS = frozenset({
-    # Opt-in update scheduling with real per-entity ACKs; no wire/trust changes.
-    "Robust.Server/GameStates/PvsSystem.UpdateBudget.cs",
-    "Robust.Server/GameStates/PvsSystem.DataStorage.cs",
-    "Robust.Server.IntegrationTests/GameStates/PvsUpdateBudgetTest.cs",
-    # Server-only isolated-body dormancy policy; shared prediction stays unchanged.
-    "Robust.Shared.IntegrationTests/Physics/PhysicsDormancyTests.cs",
-    "Robust.Shared.IntegrationTests/GameState/NativeDirtyFieldMaskTests.cs",
-    # Headless-only preload guard; rendered-client behavior, wire and loader stay unchanged.
-    "Robust.Client/ResourceManagement/ResourceCache.Preload.cs",
-    "Robust.Shared.IntegrationTests/ContentPack/HeadlessTexturePreloadTests.cs",
-    # Local-only ACK scheduling regression; no client/wire/trust implementation changes.
-    "Robust.Server.IntegrationTests/GameStates/PvsAckSchedulingTest.cs",
     # Bound PVS worker queues without dropping work; release session references after disconnection.
     "Robust.Server/GameStates/PvsSystem.Chunks.cs",
     # Read-only broadphase query transform reuse, discarded before contact callbacks.

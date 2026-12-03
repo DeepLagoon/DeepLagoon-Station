@@ -119,6 +119,7 @@ public sealed partial class ParkingSystem : EntitySystem
             _shift = Guid.NewGuid();
             _parkingMaps.Clear();
             _viewers.Clear();
+            _storageRecallRequests.Clear();
             _reviews.Clear();
             _activeShips.Clear();
             _refreshAfter.Clear();
@@ -231,6 +232,7 @@ public sealed partial class ParkingSystem : EntitySystem
     private void OnClose(EntityUid uid, ParkingConsoleComponent comp, BoundUIClosedEvent ev)
     {
         if (_viewers.TryGetValue(uid, out var viewers)) viewers.Remove(ev.Actor);
+        _storageRecallRequests.Remove((uid, ev.Actor));
     }
     private async void RefreshViewers(EntityUid console)
     {
@@ -283,6 +285,7 @@ public sealed partial class ParkingSystem : EntitySystem
                 state.Places.Add(new(slot.Id, slot.Category, slot.Ship?.Name ?? "", slot.Ship?.OwnerName ?? "", slot.Ship?.Category ?? -1,
                     price, slot.Phase == "redeeming", slot.Paid, wait, fullPrice, slot.Ship?.UpgradesPreserved ?? false, slot.PreserveUpgrades));
             }
+            PublishStorageRecallMap(context, state);
             state.Docks = AvailableDocks(console);
             if (_reviews.TryGetValue(user, out var review) && review.Expires > _timing.RealTime && Exists(review.Grid))
             {
@@ -293,17 +296,21 @@ public sealed partial class ParkingSystem : EntitySystem
             catch (Exception e) { Log.Warning($"Parking balance unavailable: {Content.Server._DeepLagoon.Diagnostics.ExceptionDiagnostics.Describe(e)}"); }
             if (GetContext(console, actor)?.Card != context.Card) return;
         }
-        else if (message.Length == 0) state.Message = "Вставьте свою ID-карту для управления парковкой.";
+        else
+        {
+            _storageRecallRequests.Remove((console, actor));
+            if (message.Length == 0) state.Message = "Вставьте свою ID-карту для управления парковкой.";
+        }
         if (Exists(console) && Exists(actor) && _viewers.TryGetValue(console, out viewers) && viewers.Contains(actor))
             _ui.ServerSendUiMessage(console, ParkingUiKey.Key, state, actor);
     }
     private async void OnAction(EntityUid uid, ParkingConsoleComponent comp, ParkingAction ev)
     {
-        if (ev.Action == "refresh")
+        if (ev.Action is "refresh" or "redeemPreview")
         {
             if (_refreshAfter.TryGetValue(ev.Actor, out var after) && after > _timing.RealTime) return;
             _refreshAfter[ev.Actor] = _timing.RealTime + TimeSpan.FromSeconds(1);
-            await Publish(uid, ev.Actor); return;
+            if (ev.Action == "refresh") { await Publish(uid, ev.Actor); return; }
         }
         if (_ticker.RunLevel == GameRunLevel.PostRound)
             return;
@@ -330,6 +337,8 @@ public sealed partial class ParkingSystem : EntitySystem
                 case "recall":
                     await RecallParked(context, ev.Dock); message = "Шаттл возвращён бесплатно."; break;
                 case "preview": PrepareReview(context, ev.Slot); message = "Проверьте список исключаемых предметов. Существа на борту будут высажены у стыковочного порта."; break;
+                case "redeemPreview":
+                    SelectStorageRecall(context, ev.Slot); break;
                 case "save":
                     if (OwnedShip(context) is { } saving) await CancelFreeParkingSnapshot(saving);
                     var save = Save(context, ev.Slot, ev.Token);

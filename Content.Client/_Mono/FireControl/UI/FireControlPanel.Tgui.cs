@@ -21,6 +21,13 @@ public sealed partial class FireControlPanel
     public void SetKeyBindings(Dictionary<NetEntity, string> bindings) => _keyBindings = bindings;
     public string WeaponKey(NetEntity entity) => _keyBindings.GetValueOrDefault(entity, "");
 
+    public void ToggleWeaponSelection(NetEntity target, bool shift, bool control)
+    {
+        if (!WeaponsList.ContainsKey(target)) return;
+        ToggleWeapons(shift && control ? WeaponsList.Keys : shift && _weaponTypes.TryGetValue(target, out var type)
+            ? WeaponsList.Keys.Where(id => _weaponTypes.GetValueOrDefault(id) == type) : new[] { target });
+    }
+
     public void ClearWeapons()
     {
         _currentState = null;
@@ -73,8 +80,7 @@ public sealed partial class FireControlPanel
         {
             var target = WeaponsList.Keys.FirstOrDefault(id => id.ToString() == args.String("id"));
             if (!WeaponsList.ContainsKey(target)) return;
-            ToggleWeapons(scope == "all" ? WeaponsList.Keys : scope == "category" && _weaponTypes.TryGetValue(target, out var type)
-                ? WeaponsList.Keys.Where(id => _weaponTypes.GetValueOrDefault(id) == type) : new[] { target });
+            ToggleWeaponSelection(target, scope is "all" or "category", scope == "all");
             return;
         }
         switch (args.String("id"))

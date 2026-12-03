@@ -52,30 +52,29 @@ public sealed partial class ShuttleConsoleWindow
         if (key <= Keyboard.Key.MouseButton9 || key is Keyboard.Key.Escape or Keyboard.Key.Tab or Keyboard.Key.Return
             or Keyboard.Key.BackSpace or Keyboard.Key.Control or Keyboard.Key.Shift or Keyboard.Key.Alt
             or Keyboard.Key.LSystem or Keyboard.Key.RSystem) return false;
-        return !_weaponInput.AllBindings.Any(binding => binding.Function.ToString().StartsWith("Shuttle", StringComparison.Ordinal)
+        return !_weaponInput.AllBindings.Any(binding => binding.Function.FunctionName.StartsWith("Shuttle", StringComparison.Ordinal)
             && (binding.BaseKey == key || binding.Mod1 == key || binding.Mod2 == key || binding.Mod3 == key));
     }
 
     private void WeaponKey(KeyEventArgs args, KeyEventType type)
     {
         if (args.Handled || args.IsRepeat || type != KeyEventType.Down || !VisibleInTree) return;
-        if (_bindingWindow is { IsOpen: true } popup && popup.IsAtFront() && _captureWeapon != null)
+        if (_bindingWindow is { IsOpen: true } popup && WeaponWindowAtFront(popup) && _captureWeapon != null)
         {
             if (args.Key <= Keyboard.Key.MouseButton9 || args.Key == Keyboard.Key.Tab) return;
             if (args.Key == Keyboard.Key.Escape) { popup.Close(); args.Handle(); return; }
             if (args.Key is Keyboard.Key.Shift or Keyboard.Key.Control or Keyboard.Key.Alt) return;
             args.Handle();
-            var allowed = WeaponKeyAllowed(args.Key) && !_weaponInput.IsKeyDown(Keyboard.Key.Control)
-                && !_weaponInput.IsKeyDown(Keyboard.Key.Alt) && !_weaponInput.IsKeyDown(Keyboard.Key.Shift);
+            var allowed = WeaponKeyAllowed(args.Key) && !args.Control && !args.Alt && !args.Shift && !args.System;
             _pendingWeaponKey = allowed ? args.Key.ToString() : null;
             _bindingKeyLabel!.Text = allowed ? "Клавиша: " + KeyLabel(_pendingWeaponKey!)
                 : "Эта клавиша занята управлением или интерфейсом.";
             _bindingSave!.Disabled = !allowed;
             return;
         }
-        if (!IsAtFront() || _nativeConsole || _statusMode || _mode != ShuttleConsoleMode.Nav
-            || !WeaponKeyAllowed(args.Key) || _weaponInput.IsKeyDown(Keyboard.Key.Control)
-            || _weaponInput.IsKeyDown(Keyboard.Key.Alt) || _weaponInput.IsKeyDown(Keyboard.Key.Shift)) return;
+        if (!WeaponWindowAtFront(this) || _nativeConsole || _statusMode || _mode != ShuttleConsoleMode.Nav) return;
+        if (WeaponPointer(args)) return;
+        if (!WeaponKeyAllowed(args.Key) || args.Control || args.Alt || args.Shift || args.System) return;
         var focus = UserInterfaceManager.KeyboardFocused;
         if (focus != null)
         {
@@ -118,7 +117,14 @@ public sealed partial class ShuttleConsoleWindow
         row.AddChild(clear); row.AddChild(cancel); row.AddChild(_bindingSave); body.AddChild(row);
         popup.Contents.AddChild(body);
         _captureWeapon = weapon; _pendingWeaponKey = null; _bindingWindow = popup;
-        popup.OnClose += () => { _captureWeapon = null; _pendingWeaponKey = null; _bindingWindow = null; popup.Dispose(); };
+        popup.OnClose += () =>
+        {
+            _captureWeapon = null; _pendingWeaponKey = null; _bindingWindow = null; popup.Dispose();
+            UserInterfaceManager.DeferAction(() =>
+            {
+                if (!Disposed && WeaponWindowAtFront(this) && !_nativeConsole) Tgui.Web.FocusInput();
+            });
+        };
         popup.OpenCentered();
     }
 }
