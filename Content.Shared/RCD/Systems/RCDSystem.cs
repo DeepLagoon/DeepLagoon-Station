@@ -28,6 +28,7 @@ using Robust.Shared.Timing;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Robust.Shared.Audio;
+using Content.Shared.StationRecords;
 
 // Mono
 using System.Numerics;
@@ -73,6 +74,7 @@ public partial class RCDSystem : EntitySystem
     {
         base.Initialize();
 
+        SubscribeLocalEvent<StationRecordKeyStorageComponent, AfterInteractEvent>(OnShuttleDeedSwipe);
         SubscribeLocalEvent<RCDComponent, MapInitEvent>(OnMapInit);
         SubscribeLocalEvent<RCDComponent, ExaminedEvent>(OnExamine);
         SubscribeLocalEvent<RCDComponent, AfterInteractEvent>(OnAfterInteract);
@@ -81,6 +83,102 @@ public partial class RCDSystem : EntitySystem
         SubscribeLocalEvent<RCDComponent, RCDSystemMessage>(OnRCDSystemMessage);
         SubscribeNetworkEvent<RCDConstructionGhostRotationEvent>(OnRCDconstructionGhostRotationEvent);
     }
+
+    private void OnShuttleDeedSwipe(
+    EntityUid uid,
+    StationRecordKeyStorageComponent component,
+    AfterInteractEvent args)
+    {
+        if (args.Handled || !args.CanReach)
+            return;
+
+        if (args.Target is not { } target ||
+            !TryComp<RCDComponent>(target, out var rcd))
+            return;
+
+        if (!rcd.RequireGridAccess || rcd.IsRpd)
+            return;
+
+        args.Handled = true;
+
+        if (!_net.IsServer)
+            return;
+
+        // The ID card must have a registered shuttle.
+        if (!TryComp<ShuttleDeedComponent>(uid, out var deed) ||
+            deed.ShuttleUid is not { } shuttleUid ||
+            !HasComp<MapGridComponent>(shuttleUid))
+        {
+            _popup.PopupEntity(
+                Loc.GetString("rcd-grid-access-missing-deed"),
+                target,
+                args.User);
+
+            return;
+        }
+
+        // Swiping the same card removes the authorization.
+        if (rcd.LinkedShuttleUid == shuttleUid)
+        {
+            rcd.LinkedShuttleUid = null;
+
+            _popup.PopupEntity(
+                Loc.GetString("rcd-grid-access-removed"),
+                target,
+                args.User);
+        }
+        else
+        {
+            rcd.LinkedShuttleUid = shuttleUid;
+
+            _popup.PopupEntity(
+                Loc.GetString("rcd-grid-access-accepted"),
+                target,
+                args.User);
+        }
+
+        Dirty(target, rcd);
+    }
+
+    private bool HasRCDGridAccess(
+    EntityUid uid,
+    RCDComponent component,
+    EntityUid gridUid,
+    EntityUid user,
+    bool popMsgs)
+    {
+        if (!component.RequireGridAccess || component.IsRpd)
+            return true;
+
+        if (component.LinkedShuttleUid == null)
+        {
+            if (popMsgs)
+            {
+                _popup.PopupClient(
+                    Loc.GetString("rcd-grid-access-no-link"),
+                    uid,
+                    user);
+            }
+
+            return false;
+        }
+
+        if (component.LinkedShuttleUid != gridUid)
+        {
+            if (popMsgs)
+            {
+                _popup.PopupClient(
+                    Loc.GetString("rcd-grid-access-denied"),
+                    uid,
+                    user);
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
 
     #region Event handling
 
@@ -327,12 +425,32 @@ public partial class RCDSystem : EntitySystem
         if (HasComp<Content.Shared._DeepLagoon.Apartments.ApartmentProtectedGridComponent>(mapGridData.GridUid) ||
             TryComp<ProtectedGridComponent>(mapGridData.GridUid, out var protection) && protection.PreventRCDUse)
         {
-            if (popMsgs) _popup.PopupClient(Loc.GetString("dl-apartment-protected-rcd"), uid, user);
+            if (popMsgs)
+                _popup.PopupClient(Loc.GetString("dl-apartment-protected-rcd"), uid, user);
+
             return false;
         }
 
+        // DeepLagoon - shuttle grid authorization.
+        if (!HasRCDGridAccess(uid, component, mapGridData.GridUid, user, popMsgs))
+            return false;
+
         // Update cached prototype if required
         UpdateCachedPrototype(uid, component);
+
+        // DeepLagoon - prevent deconstruction of objects on another grid.
+        if (component.RequireGridAccess &&
+            !component.IsRpd &&
+            component.CachedPrototype.Mode == RcdMode.Deconstruct &&
+            target is { } targetUid &&
+            (!TryComp<TransformComponent>(targetUid, out var targetTransform) ||
+             targetTransform.GridUid != mapGridData.GridUid))
+        {
+            if (popMsgs)
+                _popup.PopupClient(Loc.GetString("rcd-grid-access-denied"), uid, user);
+
+            return false;
+        }
 
         // Check that the RCD has enough ammo to get the job done
         TryComp<LimitedChargesComponent>(uid, out var charges);
@@ -365,9 +483,14 @@ public partial class RCDSystem : EntitySystem
         // Return whether the operation location is valid
         switch (component.CachedPrototype.Mode)
         {
-            case RcdMode.ConstructTile: return IsConstructionLocationValid(uid, component, mapGridData, user, popMsgs);
-            case RcdMode.ConstructObject: return IsConstructionLocationValid(uid, component, mapGridData, user, popMsgs);
-            case RcdMode.Deconstruct: return IsDeconstructionStillValid(uid, component, mapGridData, target, user, popMsgs);
+            case RcdMode.ConstructTile:
+                return IsConstructionLocationValid(uid, component, mapGridData, user, popMsgs);
+
+            case RcdMode.ConstructObject:
+                return IsConstructionLocationValid(uid, component, mapGridData, user, popMsgs);
+
+            case RcdMode.Deconstruct:
+                return IsDeconstructionStillValid(uid, component, mapGridData, target, user, popMsgs);
         }
 
         return false;
