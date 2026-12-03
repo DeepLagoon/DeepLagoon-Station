@@ -360,6 +360,9 @@
           type: WiresBoundUserInterface
   - type: Computer
     board: ComputerIFFCircuitboard
+  - type: ShipRepairable
+    repairTime: 30
+    repairCost: 75
 
 - type: entity
   parent: ComputerIFF
