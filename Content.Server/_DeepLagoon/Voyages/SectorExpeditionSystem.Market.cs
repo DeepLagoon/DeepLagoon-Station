@@ -222,6 +222,7 @@ public sealed partial class SectorExpeditionSystem
         }
         var positionScale = local ? HomePlanetMapScale : 1;
         var mission = trip?.PlanetMap is { } map && TryComp<Content.Server.Salvage.Expeditions.SalvageExpeditionComponent>(map, out var expedition) ? expedition : null;
+        if (status.Length == 0 && trip is { Phase: Phase.GeneratingPlanet }) status = _salvage.GenerationQueueStatus(ship);
         if (status.Length == 0 && trip is { Phase: Phase.Orbit } && _orbits.TryGetValue(trip.Sector, out var currentOrbit))
             status = _encounterBusy.Contains(trip.Sector) ? "Определение обстановки" : currentOrbit.Pirates.Count(p => !p.Counted) is var hostile && hostile > 0 ? "Пиратские корабли: " + hostile : "";
         var views = board.Crews.Select(c => new SectorCrewServiceView(c.Id, c.Captain, c.Ship, c.Description, c.Members, c.Weapons, c.Price, c.Level, c.Experience,

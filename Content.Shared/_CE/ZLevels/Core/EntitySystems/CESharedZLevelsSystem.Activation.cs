@@ -13,18 +13,51 @@ namespace Content.Shared._CE.ZLevels.Core.EntitySystems;
 public abstract partial class CESharedZLevelsSystem
 {
     private readonly List<EntityUid> _activeBodies = new();
+    private readonly HashSet<EntityUid> _activeBodySet = new();
 
     public IReadOnlyList<EntityUid> ActiveBodies => _activeBodies;
 
     private void InitializeActivation()
     {
         SubscribeLocalEvent<CEZPhysicsComponent, MapInitEvent>(OnMapInit);
+        SubscribeLocalEvent<CEZPhysicsComponent, ComponentInit>(OnZPhysicsInit);
+        SubscribeLocalEvent<CEZPhysicsComponent, ComponentRemove>(OnZPhysicsRemove);
         SubscribeLocalEvent<CEZPhysicsComponent, ComponentShutdown>(OnShutdown);
+        SubscribeLocalEvent<CEZPhysicsComponent, MapUidChangedEvent>(OnZMapChanged);
+        SubscribeLocalEvent<CEZPhysicsComponent, MetaFlagRemoveAttemptEvent>(OnZMetaFlagRemoveAttempt);
 
         SubscribeLocalEvent<CEZPhysicsComponent, AnchorStateChangedEvent>(OnAnchorStateChanged);
         SubscribeLocalEvent<CEZPhysicsComponent, PhysicsBodyTypeChangedEvent>(OnPhysicsBodyTypeChanged);
 
         SubscribeLocalEvent<CEZPhysicsComponent, EntParentChangedMessage>(OnParentChanged);
+    }
+
+    private void OnZPhysicsInit(Entity<CEZPhysicsComponent> entity, ref ComponentInit args)
+        => _zMeta.AddFlag(entity, MetaDataFlags.ExtraTransformEvents);
+
+    private void OnZPhysicsRemove(Entity<CEZPhysicsComponent> entity, ref ComponentRemove args)
+        => _zMeta.RemoveFlag(entity, MetaDataFlags.ExtraTransformEvents);
+
+    private void OnZMetaFlagRemoveAttempt(Entity<CEZPhysicsComponent> entity, ref MetaFlagRemoveAttemptEvent args)
+    {
+        if (entity.Comp.LifeStage <= ComponentLifeStage.Running)
+            args.ToRemove &= ~MetaDataFlags.ExtraTransformEvents;
+    }
+
+    private void OnZMapChanged(Entity<CEZPhysicsComponent> entity, ref MapUidChangedEvent args)
+    {
+        // Includes children of a grid whose map changed without changing their own parent.
+        // Defer tile lookups until the whole transform move has finished.
+        if (!_zMapQuery.HasComp(args.NewMap))
+        {
+            entity.Comp.CachedGroundHeight = 0;
+            entity.Comp.CachedStickyGround = false;
+            SleepBody((entity, entity));
+            return;
+        }
+        if (_dirtyMovementSet.Add(entity))
+            _dirtyMovementBodies.Add(entity);
+        RefreshBody(entity);
     }
 
     private void OnMapInit(Entity<CEZPhysicsComponent> entity, ref MapInitEvent args)
@@ -95,7 +128,15 @@ public abstract partial class CESharedZLevelsSystem
         if (!Resolve(entity, ref entity.Comp, false))
             return;
 
-        if (_activeBodies.Contains(entity))
+        if (!_zMapQuery.HasComp(Transform(entity).MapUid))
+        {
+            entity.Comp.CachedGroundHeight = 0;
+            entity.Comp.CachedStickyGround = false;
+            SleepBody(entity);
+            return;
+        }
+
+        if (!_activeBodySet.Add(entity))
             return;
 
         entity.Comp.Sleeping = false;
@@ -106,6 +147,9 @@ public abstract partial class CESharedZLevelsSystem
 
     [PublicAPI]
     public void SleepBody(Entity<CEZPhysicsComponent?> entity)
+        => SleepBody(entity, -1);
+
+    private void SleepBody(Entity<CEZPhysicsComponent?> entity, int activeIndex)
     {
         if (!Resolve(entity, ref entity.Comp, false))
             return;
@@ -113,7 +157,15 @@ public abstract partial class CESharedZLevelsSystem
         entity.Comp.Sleeping = true;
         entity.Comp.SleepTimer = 0f;
 
-        _activeBodies.Remove(entity);
+        if (_activeBodySet.Remove(entity))
+        {
+            // The reverse simulation loop already knows the position. Recheck it because
+            // landing/transition callbacks can remove a different body during processing.
+            if (activeIndex >= 0 && activeIndex < _activeBodies.Count && _activeBodies[activeIndex] == entity.Owner)
+                _activeBodies.RemoveAt(activeIndex);
+            else
+                _activeBodies.Remove(entity);
+        }
     }
 
     [PublicAPI]

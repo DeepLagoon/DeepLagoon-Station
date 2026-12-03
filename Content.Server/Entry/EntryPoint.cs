@@ -172,6 +172,16 @@ namespace Content.Server.Entry
 
             switch (level)
             {
+                case ModUpdateLevel.PreEngine:
+                    if (_sysMan != null && _sysMan.TryGetEntitySystem<Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem>(out var adaptiveStart))
+                        adaptiveStart.BeginTick();
+                    break;
+
+                case ModUpdateLevel.FramePreEngine:
+                    if (_sysMan != null && _sysMan.TryGetEntitySystem<Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem>(out var adaptiveEnd))
+                        adaptiveEnd.EndTickBatch();
+                    break;
+
                 case ModUpdateLevel.PostEngine:
                 {
                     _euiManager.SendUpdates();

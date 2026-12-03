@@ -194,7 +194,7 @@ public sealed partial class ExchangeView
         WalletAction(ExchangeAction.ChangePassword, _snapshot.Address, current, replacement);
     }
     private static long ParseUnits(string text) => decimal.TryParse(text.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint,
-        Invariant, out var n) && n is > 0 and <= 1000 && n * 1000 == decimal.Truncate(n * 1000) ? (long)(n * 1000) : 0;
+        Invariant, out var n) && n is > 0 and <= 100000 && n * Content.Shared.Database.ExchangeDenomination.UnitsPerCoin == decimal.Truncate(n * Content.Shared.Database.ExchangeDenomination.UnitsPerCoin) ? (long)(n * Content.Shared.Database.ExchangeDenomination.UnitsPerCoin) : 0;
     private void InvalidateTransfer()
     {
         _confirmTransfer.Disabled = true; _transferPreview.Text = L("transfer-review");
@@ -221,7 +221,7 @@ public sealed partial class ExchangeView
         _walletHeading.Text = L(s.WalletUnlocked ? "wallet" : "wallet-locked");
         _addressDisplay.Text = s.Address;
         _walletOwner.Text = s.WalletCharacter; _walletOwner.ToolTip = s.WalletCharacter;
-        var value = s.Assets.Sum(a => a.WalletUnits / 1000d * a.Price);
+        var value = s.Assets.Sum(a => a.WalletUnits / (double)Content.Shared.Database.ExchangeDenomination.UnitsPerCoin * a.Price);
         _portfolioValue.Text = s.WalletUnlocked && !_hideBalances ? "≈ " + Money(value) : "••••••";
         if (_lastWallet != s.Address || _lastUnlocked && !s.WalletUnlocked)
         {
@@ -247,7 +247,7 @@ public sealed partial class ExchangeView
             var balance = Column(); balance.Margin = new Thickness(0);
             var symbol = WalletLabel(asset.Symbol, true); symbol.FontColorOverride = Colours[index]; balance.AddChild(symbol);
             balance.AddChild(WalletLabel(!_hideBalances ? Coins(asset.WalletUnits) : "••••", true));
-            var estimated = WalletLabel(!_hideBalances ? "≈ " + Money(asset.WalletUnits / 1000d * asset.Price) : "—");
+            var estimated = WalletLabel(!_hideBalances ? "≈ " + Money(asset.WalletUnits / (double)Content.Shared.Database.ExchangeDenomination.UnitsPerCoin * asset.Price) : "—");
             estimated.FontColorOverride = WalletMuted; balance.AddChild(estimated);
             var send = new Button { Text = L("send-coins"), HorizontalExpand = true };
             send.OnPressed += _ => { _transferCurrency.SelectId(index); InvalidateTransfer(); _walletSections.CurrentTab = 1; };

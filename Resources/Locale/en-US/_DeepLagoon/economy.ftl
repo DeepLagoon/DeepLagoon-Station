@@ -76,3 +76,8 @@ dl-trade-status-wallet_missing = Wallet unavailable. Refresh the market.
 dl-trade-status-insufficient_crypto = Insufficient cryptocurrency in the selected wallet.
 dl-trade-status-invalid_currency = Listing currency changed. Refresh the market.
 dl-trade-status-mixed_currency = A basket can contain only one currency. Pay or clear it before adding another currency.
+
+
+dl-economy-sale-quote = Payment: { $payment }. Market-price purchase: { $full }. Liquidation purchase: { $discounted }.
+dl-economy-sale-confirm = Confirm sale: { $payment }
+dl-economy-sale-quote-changed = Available payment changed. Request a new appraisal.

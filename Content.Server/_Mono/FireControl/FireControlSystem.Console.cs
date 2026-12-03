@@ -290,6 +290,9 @@ public sealed partial class FireControlSystem : EntitySystem
                 controlled.NetEntity = GetNetEntity(controllable);
                 controlled.Coordinates = GetNetCoordinates(Transform(controllable).Coordinates);
                 controlled.Name = MetaData(controllable).EntityName;
+                controlled.Prototype = MetaData(controllable).EntityPrototype?.ID;
+                controlled.WeaponType = TryComp<Content.Shared._Mono.ShipGuns.ShipGunTypeComponent>(controllable, out var category)
+                    ? category.Type : Content.Shared._Mono.ShipGuns.ShipGunType.Other;
                 TryComp<FireControllableComponent>(controllable, out var fcComp);
                 controlled.IgnoresLos = fcComp != null ? fcComp.IgnoreLos : false;
 

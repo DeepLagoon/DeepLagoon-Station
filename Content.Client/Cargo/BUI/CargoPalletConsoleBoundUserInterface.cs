@@ -10,6 +10,7 @@ public sealed class CargoPalletConsoleBoundUserInterface : BoundUserInterface
 {
     [ViewVariables]
     private CargoPalletMenu? _menu;
+    private Guid _quote;
 
     public CargoPalletConsoleBoundUserInterface(EntityUid owner, Enum uiKey) : base(owner, uiKey)
     {
@@ -31,7 +32,15 @@ public sealed class CargoPalletConsoleBoundUserInterface : BoundUserInterface
 
     private void OnSell()
     {
-        SendMessage(new CargoPalletSellMessage());
+        SendMessage(new CargoPalletSellMessage(_quote));
+    }
+
+    protected override void ReceiveMessage(BoundUserInterfaceMessage message)
+    {
+        base.ReceiveMessage(message);
+        if (message is not CargoPalletSaleQuote quote || _menu == null) return;
+        _quote = quote.Quote;
+        _menu.SetSaleQuote(quote.Payment, quote.FullPrice, quote.Discounted);
     }
 
     protected override void UpdateState(BoundUserInterfaceState state)
@@ -40,6 +49,8 @@ public sealed class CargoPalletConsoleBoundUserInterface : BoundUserInterface
 
         if (state is not CargoPalletConsoleInterfaceState palletState)
             return;
+        _quote = Guid.Empty;
+        _menu?.ClearSaleQuote();
 
         _menu?.SetEnabled(palletState.Enabled);
         _menu?.SetAppraisal(palletState.Appraisal);

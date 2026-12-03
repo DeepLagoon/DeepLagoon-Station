@@ -62,7 +62,7 @@ public sealed partial class BluespaceErrorRule
                 if (HasComp<MapComponent>(entity) || HasComp<MapGridComponent>(entity))
                     EntityManager.System<StagedMapDeletionSystem>().Queue(entity);
                 else
-                    Del(entity);
+                    EntityManager.System<StagedMapDeletionSystem>().DeleteBranch(entity);
                 continue;
             }
             if (!_loading.TryPeek(out var load)) break;
@@ -147,7 +147,8 @@ public sealed partial class BluespaceErrorRule
         foreach (var load in _eventLoads.Values) load.Steps.Dispose();
         _eventLoads.Clear();
         _loading.Clear();
-        while (_cancelledLoadEntities.TryDequeue(out var entity)) if (Exists(entity)) Del(entity);
+        while (_cancelledLoadEntities.TryDequeue(out var entity))
+            EntityManager.System<StagedMapDeletionSystem>().DeleteBranch(entity);
         base.Shutdown();
     }
 }

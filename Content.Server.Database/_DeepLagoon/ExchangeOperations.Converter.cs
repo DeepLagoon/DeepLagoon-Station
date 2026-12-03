@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Content.Server.Database;
 
-public sealed record CryptoConversionPolicy(long IntervalMs = 600000, long WindowMs = 600000,
+public sealed record CryptoConversionPolicy(long IntervalMs = 600000, long WindowMs = 1800000,
     double BaseChance = .25, double MaximumChance = .9, long Units = 10 * ExchangeMarket.UnitsPerCoin)
 {
     public void Validate()
@@ -21,16 +21,16 @@ public sealed record CryptoConversionPolicy(long IntervalMs = 600000, long Windo
 
     public double Chance(decimal average)
     {
-        var ratio = Math.Clamp(average / 20000m, 0, 1000);
+        var ratio = Math.Clamp(average / 200m, 0, 1000);
         return Math.Min(MaximumChance, BaseChance * (double)(ratio * ratio));
     }
 
     /// <summary>Time-weighted price: a last-second pump only affects the seconds it actually lasted.</summary>
-    public static decimal Average(ExchangeMarket market, long now, long window)
+    public static decimal Average(ExchangeMarket market, long now, long window, string asset = "goida")
     {
-        var history = market.Pools["goida"].History.OrderBy(p => p.At).ToArray();
+        var history = market.Pools[asset].History.OrderBy(p => p.At).ToArray();
         var start = now - window;
-        var value = 20000m;
+        var value = (decimal)ExchangeMarket.Assets.Single(a => a.Id == asset).Anchor;
         var at = start;
         var integral = 0m;
         foreach (var point in history)
@@ -46,9 +46,17 @@ public sealed record CryptoConversionPolicy(long IntervalMs = 600000, long Windo
 }
 
 public sealed record CryptoConversionRequest(Guid Operation, int Slot, int Profile, string Address, Guid WalletVersion,
-    CryptoConversionPolicy Policy, double Roll, RecoveryExternal? Delivery = null);
+    CryptoConversionPolicy Policy, double Roll, RecoveryExternal? Delivery = null, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] string? Asset = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] int Crystals = 0);
 public sealed record CryptoConversionResult(bool Won, long NextAt, long Balance, decimal Spot, decimal Average,
-    double Chance, string Status, bool Applied = false);
+    double Chance, string Status, bool Applied = false)
+{
+    public int Crystals { get; init; }
+    public int HourlyRate { get; init; }
+    public int Level { get; init; }
+    public decimal NextThreshold { get; init; }
+    public long HoldRemaining { get; init; }
+}
 
 public static partial class ExchangeOperations
 {
@@ -58,7 +66,10 @@ public static partial class ExchangeOperations
         CryptoConversionRequest request, long now, CancellationToken cancel = default)
     {
         request.Policy.Validate();
+        var asset = request.Asset ?? "goida";
+        var crystals = request.Crystals == 0 ? 1 : request.Crystals;
         if (request.Operation == Guid.Empty || request.WalletVersion == Guid.Empty ||
+            !ExchangeMarket.Assets.Any(a => a.Id == asset) || crystals is < 1 or > 10000 ||
             !double.IsFinite(request.Roll) || request.Roll is < 0 or >= 1) throw new ArgumentException("invalid_conversion");
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
         await LockMarket(db, cancel);
@@ -84,32 +95,39 @@ public static partial class ExchangeOperations
         if (db.Entry(marketRow).State == EntityState.Added) marketRow.Data = JsonSerializer.Serialize(market);
         var (walletRow, wallet) = await Wallet(db, user, profile.Id, cancel, request.Address);
         if (db.Entry(walletRow).State == EntityState.Added) walletRow.Data = JsonSerializer.Serialize(wallet);
-        var balance = wallet.GetValueOrDefault("goida");
-        var average = CryptoConversionPolicy.Average(market, now, request.Policy.WindowMs);
-        var chance = request.Policy.Chance(average);
+        var balance = wallet.GetValueOrDefault(asset);
+        var average = CryptoConversionPolicy.Average(market, now, request.Policy.WindowMs, asset);
+        var production = market.Pools[asset].Production;
+        var chance = 1d;
         CryptoConversionResult result;
         if (next > now)
-            result = new(false, next, balance, market.Spot("goida"), average, chance, "cooldown");
+            result = new(false, next, balance, market.Spot(asset), average, chance, "cooldown");
         else
         {
             next = checked(now + request.Policy.IntervalMs);
             if (cycle == null)
                 db.LagoonEconomyRecords.Add(new() { Id = cycleKey, UserId = owner.User, Data = JsonSerializer.Serialize(next) });
             else cycle.Data = JsonSerializer.Serialize(next);
-            var won = balance >= request.Policy.Units && request.Roll < chance;
-            result = new(won, next, won ? balance - request.Policy.Units : balance, market.Spot("goida"), average,
-                chance, won ? "converted" : balance < request.Policy.Units ? "insufficient_crypto" : "failed", true);
+            var cost = checked(request.Policy.Units * crystals);
+            var won = balance >= cost && production.Spend(crystals, request.Policy.Units);
+            result = new(won, next, won ? balance - cost : balance, market.Spot(asset), average,
+                chance, won ? "converted" : balance < cost ? "insufficient_crypto" : "quota", true);
             if (won)
             {
-                wallet["goida"] = result.Balance;
+                wallet[asset] = result.Balance;
                 walletRow.Data = JsonSerializer.Serialize(wallet);
                 if (request.Delivery != null)
                     await CrashRecoveryOperations.ImportExternal(db, request.Delivery, user, profile.Id, cancel);
                 Audit(db, user, profile, "crypto_convert", 0,
-                    new(request.Operation, "goida", request.Policy.Units, request.Address, balance, result.Balance,
-                        Rate: average, Payment: "telecrystal", WalletCharacter: walletProfile.CharacterName));
+                    new(request.Operation, asset, cost, request.Address, balance, result.Balance,
+                        Rate: average, Payment: "faction_currency", WalletCharacter: walletProfile.CharacterName)
+                    { RewardCount = crystals, RewardCurrency = asset switch { "contrib" => "FMC", "ideas" => "MIC", _ => "TK" } });
             }
         }
+        result = result with { Crystals = result.Won ? crystals : 0, HourlyRate = production.HourlyRate, Level = production.Level,
+            NextThreshold = ExchangeMarket.Assets.Single(a => a.Id == asset).Anchor * (decimal)Math.Pow(1.2, production.Level + 1),
+            HoldRemaining = Math.Max(0, 1800000 - (now - production.CandidateSince)) };
+        marketRow.Data = JsonSerializer.Serialize(market);
         db.LagoonEconomyRecords.Add(new() { Id = key, UserId = user,
             Data = JsonSerializer.Serialize(new ConversionReceipt(fingerprint, result)) });
         await db.SaveChangesAsync(cancel);

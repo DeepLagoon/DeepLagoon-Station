@@ -85,6 +85,10 @@ public sealed class FireControlConsoleFireEvent : EntityEventArgs
 [Serializable, NetSerializable]
 public struct FireControllableEntry
 {
+    // The pilot may be outside a weapon's PVS. Its card must still have a
+    // prototype sprite and the authoritative category.
+    public string? Prototype;
+    public Content.Shared._Mono.ShipGuns.ShipGunType? WeaponType;
     /// <summary>
     /// The entity in question
     /// </summary>

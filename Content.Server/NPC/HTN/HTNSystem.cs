@@ -35,7 +35,7 @@ public sealed partial class HTNSystem : EntitySystem
     private EntityQuery<LoadedChunkComponent> _loadedQuery;
     // Frontier
 
-    private readonly JobQueue _planQueue = new(0.004);
+    private readonly Content.Server._DeepLagoon.Performance.AdaptiveJobQueue _planQueue = new(0.004);
 
     private readonly HashSet<ICommonSession> _subscribers = new();
 
@@ -265,7 +265,16 @@ public sealed partial class HTNSystem : EntitySystem
 
     public void UpdateNPC(ref int count, int maxUpdates, float frameTime)
     {
-        _planQueue.Process();
+        var adaptive = EntityManager.System<Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem>();
+        using (var slice = adaptive.BackgroundWork.Acquire(
+                   Content.Server._DeepLagoon.Performance.AdaptiveWorkKind.NpcPlanning, .004 * adaptive.BackgroundFactor))
+        {
+            if (slice.Granted)
+            {
+                _planQueue.BudgetSeconds = slice.Seconds;
+                _planQueue.Process();
+            }
+        }
         var query = EntityQueryEnumerator<ActiveNPCComponent, HTNComponent>();
 
         // Move ahead "count" entries in the query.
@@ -298,6 +307,13 @@ public sealed partial class HTNSystem : EntitySystem
 
             if (!comp.Enabled)
                 continue;
+
+            if (adaptive.IsDormant(uid))
+            {
+                _npc.SleepNPC(uid, comp);
+                updates++; // Cancelling a plan is budgeted work too.
+                continue;
+            }
 
             if (comp.PlanningJob != null)
             {
@@ -592,7 +608,8 @@ public sealed partial class HTNSystem : EntitySystem
             0.02,
             _prototypeManager,
             component.RootTask,
-            component.Blackboard.ShallowClone(), branchTraversal, cancelToken.Token);
+            component.Blackboard.ShallowClone(), branchTraversal, cancelToken.Token,
+            EntityManager.System<Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem>());
 
         _planQueue.EnqueueJob(job);
         component.PlanningJob = job;

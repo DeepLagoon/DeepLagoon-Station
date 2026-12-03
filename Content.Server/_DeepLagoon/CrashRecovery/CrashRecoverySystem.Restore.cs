@@ -38,8 +38,12 @@ public sealed partial class CrashRecoverySystem
         public RecoveryAsset[] Assets = assets;
         public Dictionary<Guid, EntityUid> Entities = new();
         public bool Prepared;
+        public bool ReassignProfile;
+        public int DestinationProfile;
+        public Guid[] DefaultItems = [];
         public bool Failed;
         public Task<RecoveryClaim>? Claim;
+        public Task? Acknowledgement;
         public bool Queued;
         public bool DeliveryInitialized;
         public Guid[] Refunds = [];
@@ -86,12 +90,12 @@ public sealed partial class CrashRecoverySystem
         finally { _recoveryReadPrototypes = null; }
     }
 
-    private void LoadIncidents(RecoveryBoot boot)
+    private static Bundle[] BuildIncidentBundles(RecoveryBoot boot, HashSet<Guid> persisted)
     {
+        var bundles = new List<Bundle>();
         foreach (var incident in boot.Incidents)
         {
-            bool Persisted(Guid id) => EntityManager.System<Content.Server._DeepLagoon.ShuttleParking.ParkingSystem>().ContainsRecoveryIdentity(id)
-                || EntityManager.System<Content.Server._DeepLagoon.Apartments.ApartmentSystem>().ContainsRecoveryIdentity(id);
+            bool Persisted(Guid id) => persisted.Contains(id);
             var known = incident.Assets.ToDictionary(a => a.Identity);
             // The bank receipt can commit before the first item-location batch. Persistence must
             // still win if that newly delivered product was already saved by another durable store.
@@ -110,17 +114,21 @@ public sealed partial class CrashRecoverySystem
             {
                 var bundle = new Bundle(header, group.Key.User, group.Key.Profile, group.ToArray())
                 { Refunds = refunds.GetValueOrDefault(group.Key, []) };
-                _restore.Enqueue(bundle);
-                _bundles.Add(bundle);
+                bundles.Add(bundle);
             }
             foreach (var group in refunds)
-                if (!_bundles.Any(b => b.Incident.Run.Identity == incident.Run.Identity && b.User == group.Key.User && b.Profile == group.Key.Profile))
+                if (!bundles.Any(b => b.Incident.Run.Identity == incident.Run.Identity && b.User == group.Key.User && b.Profile == group.Key.Profile))
                 {
                     var bundle = new Bundle(header, group.Key.User, group.Key.Profile, []) { Refunds = group.Value };
-                    _restore.Enqueue(bundle);
-                    _bundles.Add(bundle);
+                    bundles.Add(bundle);
                 }
         }
+        if (boot.Profiles != null)
+        {
+            var owners = boot.Profiles.Select(owner => (owner.User, owner.Profile)).ToHashSet();
+            foreach (var bundle in bundles) bundle.ReassignProfile = !owners.Contains((bundle.User, bundle.Profile));
+        }
+        return bundles.ToArray();
     }
 
     private EntityUid RecoveryMap()
@@ -130,64 +138,6 @@ public sealed partial class CrashRecoverySystem
         _maps.SetPaused(map, true);
         _recoveryMap = map;
         return map;
-    }
-
-    private void PrepareRecovery()
-    {
-        if (!_restore.TryDequeue(out var bundle)) return;
-        try
-        {
-            var missing = bundle.Assets.Where(a => a.Kind == "item" && (a.Data.Length == 0
-                || a.Prototype.Length > 0 && !_prototypeManager.HasIndex<EntityPrototype>(a.Prototype))).ToArray();
-            if (missing.Length > 0)
-            {
-                Log.Warning($"Recovery retains {missing.Length} incomplete item records for profile={bundle.Profile}; other items remain recoverable.");
-                bundle.Assets = bundle.Assets.Except(missing).ToArray();
-            }
-            var items = bundle.Assets.Where(a => a.Kind == "item").ToArray();
-            if (items.Length > 8192) throw new InvalidDataException("Recovery bundle exceeds entity limit.");
-            if (items.Length > 0)
-            {
-                if (!TryLoadRecoveryEntities(items, out var loaded))
-                    throw new InvalidDataException("Recovery deserialization failed.");
-                var byYaml = items.Select((asset, index) => (asset, index)).ToDictionary(pair => pair.index + 1, pair => pair.asset);
-                foreach (var uid in loaded!.Entities)
-                {
-                    if (!TryComp<YamlUidComponent>(uid, out var yaml) || !byYaml.TryGetValue(yaml.Uid, out var asset)) continue;
-                    EnsureComp<RecoveryIdentityComponent>(uid).Identity = asset.Identity;
-                    bundle.Entities[asset.Identity] = uid;
-                }
-                if (bundle.Entities.Count != items.Length)
-                    throw new InvalidDataException($"Recovery entity count mismatch: {bundle.Entities.Count}/{items.Length}; missing: {string.Join(", ", items.Where(a => !bundle.Entities.ContainsKey(a.Identity)).Select(a => a.Prototype).Distinct())}");
-                foreach (var asset in items.Where(a => a.Parent == null || !bundle.Entities.ContainsKey(a.Parent.Value)
-                             || !Transform(bundle.Entities[a.Identity]).ParentUid.IsValid()))
-                    _transform.SetCoordinates(bundle.Entities[asset.Identity], new EntityCoordinates(RecoveryMap(), 0, 0));
-            }
-            foreach (var research in bundle.Assets.Where(a => a.Kind == "research" && a.Amount > 0))
-            {
-                var disk = Spawn("ResearchDisk", new EntityCoordinates(RecoveryMap(), 0, 0));
-                Comp<ResearchDiskComponent>(disk).Points = research.Amount;
-                EnsureComp<Content.Shared.Cargo.Components.StaticPriceComponent>(disk).Price = research.Amount / 5.0;
-                EnsureComp<RecoveryIdentityComponent>(disk).Identity = research.Identity;
-                var metadata = EntityManager.System<MetaDataSystem>();
-                metadata.SetEntityName(disk, $"Компенсация РнД — {research.Amount:N0} очков");
-                metadata.SetEntityDescription(disk, "Очки исследований, восстановленные после аварийного завершения сервера.");
-                bundle.Entities[research.Identity] = disk;
-            }
-            bundle.Prepared = true;
-            bundle.AssetIds = bundle.Assets.Select(a => a.Identity).ToArray();
-            ReleasePreparedPayload(bundle);
-        }
-        catch (Exception e)
-        {
-            bundle.Failed = true;
-            _suppressDeletion = true;
-            try { foreach (var uid in bundle.Entities.Values) if (!Deleted(uid)) Del(uid); }
-            finally { _suppressDeletion = false; }
-            bundle.Entities.Clear();
-            Log.Error($"Recovery bundle quarantined; incident={bundle.Incident.Run.Identity} profile={bundle.Profile}: {e}");
-            ReleaseFinishedPayload(bundle);
-        }
     }
 
     /// <summary>Rebuild containment from the current ledger, not from stale backpack snapshots.</summary>
@@ -210,6 +160,12 @@ public sealed partial class CrashRecoverySystem
             node.Children.Remove(new YamlScalarNode("paused"));
             var hasParent = asset.Parent is { } parent && byId.ContainsKey(parent);
             if (!hasParent) roots.Add(new YamlScalarNode(yamlIds[asset.Identity].ToString(CultureInfo.InvariantCulture)));
+            // A prototype-only replacement still needs its authoritative ledger parent.
+            if (!node.Children.TryGetValue("components", out var existingComponents))
+                node.Children["components"] = existingComponents = new YamlSequenceNode();
+            if (existingComponents is YamlSequenceNode sequence && !sequence.Children.OfType<YamlMappingNode>()
+                    .Any(component => component.Children.TryGetValue("type", out var type) && type.ToString() == "Transform"))
+                sequence.Add(new YamlMappingNode { { "type", "Transform" } });
             if (node.Children.TryGetValue(new YamlScalarNode("components"), out var componentsNode) && componentsNode is YamlSequenceNode components)
             {
                 foreach (var component in components.Children.OfType<YamlMappingNode>().ToArray())
@@ -221,6 +177,13 @@ public sealed partial class CrashRecoverySystem
                         if (!hasParent) component.Children[new YamlScalarNode("pos")] = new YamlScalarNode("0,0");
                     }
                     if (type == "SubdermalImplant") component.Children.Remove(new YamlScalarNode("action"));
+                    // Detached organs/parts can retain a non-null EntityUid.Invalid from their
+                    // former body. Init handlers treat a nullable value as a real body reference.
+                    // Keep references inside this restored graph, and let absent bodies stay null.
+                    if (type is "Organ" or "BodyPart")
+                        foreach (var field in type == "Organ" ? new[] { "body", "originalBody" } : new[] { "body" })
+                            if (component.Children.TryGetValue(field, out var owner) && owner is YamlScalarNode { Value: "invalid" })
+                                component.Children.Remove(field);
                     // A separately saved backpack can still mention a dropped or transferred item.
                     // Keep UI positions only for children that this incident actually restores here.
                     if (type == "Storage" && component.Children.TryGetValue(new YamlScalarNode("storedItems"), out var storedNode)
@@ -287,9 +250,10 @@ public sealed partial class CrashRecoverySystem
 
     private void QueueDelivery(EntityUid body, Guid user, int profile)
     {
-        foreach (var bundle in _bundles.Where(b => b.User == user && b.Profile == profile && b.Prepared && !b.Failed && !b.Queued))
+        foreach (var bundle in _bundles.Where(b => b.User == user && (b.Profile == profile || b.ReassignProfile) && b.Prepared && !b.Failed && !b.Queued))
         {
             bundle.Body = body;
+            bundle.DestinationProfile = profile;
             bundle.Queued = true;
             _deliveries.Enqueue(bundle);
         }
@@ -304,6 +268,12 @@ public sealed partial class CrashRecoverySystem
             bundle.Queued = false;
             return; // another character's claim must not wait for this body's replacement
         }
+        if (!CanDeliverCompensation(bundle.Body))
+        {
+            // Waiting for one resident must not block other players or acknowledge a claim early.
+            _deliveries.Enqueue(_deliveries.Dequeue());
+            return;
+        }
         if (bundle.Claim == null)
         {
             if (_timing.RealTime < bundle.RetryAt)
@@ -312,7 +282,7 @@ public sealed partial class CrashRecoverySystem
                 return;
             }
             bundle.Claim = _db.ClaimCrashRecovery(_scope, bundle.Incident.Run.Identity, _run, bundle.User, bundle.Profile,
-                bundle.AssetIds, bundle.Refunds, _ticker.RoundId);
+                bundle.AssetIds, bundle.Refunds, _ticker.RoundId, bundle.DestinationProfile, bundle.DefaultItems);
             return;
         }
         if (bundle.Claim is not { IsCompleted: true } claim) return;
@@ -339,7 +309,8 @@ public sealed partial class CrashRecoverySystem
         if (TerminatingOrDeleted(bundle.Body)) return; // claimed assets remain on the private map and in the new run's journal
         if (bundle.Roots.TryDequeue(out var root) && bundle.Entities.TryGetValue(root.Identity, out var uid))
         {
-            var path = root.Kind == "research" ? Array.Empty<string>() : root.BodyPath;
+            // Deleted-character compensation belongs to this account, but must not overwrite its new loadout.
+            var path = root.Kind == "research" || bundle.ReassignProfile ? Array.Empty<string>() : root.BodyPath;
             var target = bundle.Body;
             var placed = false;
             if (path.Length == 1 && path[0] == ImplanterComponent.ImplantSlotId && TryComp<SubdermalImplantComponent>(uid, out var implant))
@@ -383,13 +354,34 @@ public sealed partial class CrashRecoverySystem
                 EntityManager.System<MetaDataSystem>().SetEntityName(holder, "Восстановленное имущество: " + Name(bundle.Body));
                 RegisterEscrow(holder, bundle.Body);
                 var escrow = EnsureComp<RecoveryEscrowComponent>(holder);
-                escrow.User = bundle.User; escrow.Profile = bundle.Profile;
+                escrow.User = bundle.User; escrow.Profile = bundle.DestinationProfile;
                 escrow.ReturnPaths[uid] = path;
-                _containers.Insert(uid, Comp<EntityStorageComponent>(holder).Contents);
+                if (!_containers.Insert(uid, Comp<EntityStorageComponent>(holder).Contents))
+                {
+                    // A rejected container insertion must not strand an acknowledged item on the private map.
+                    _transform.SetCoordinates(uid, Transform(bundle.Body).Coordinates);
+                    _transform.AttachToGridOrMap(uid);
+                    Log.Warning($"Recovered item {root.Identity} was placed beside its owner after crate insertion was rejected.");
+                }
             }
             // Register the whole loaded subtree incrementally; preserve the immutable item identities.
             _discover.Enqueue(uid, 65536);
             if (bundle.Roots.Count > 0) return;
+        }
+        if (bundle.Acknowledgement == null)
+        {
+            if (_timing.RealTime < bundle.RetryAt) { _deliveries.Enqueue(_deliveries.Dequeue()); return; }
+            bundle.Acknowledgement = _db.AcknowledgeCrashRecoveryDelivery(_scope, _run, bundle.Incident.Run.Identity, bundle.User, bundle.Profile);
+            return;
+        }
+        if (!bundle.Acknowledgement.IsCompleted) { _deliveries.Enqueue(_deliveries.Dequeue()); return; }
+        if (!bundle.Acknowledgement.IsCompletedSuccessfully)
+        {
+            Log.Warning($"Recovery delivery acknowledgement deferred: {bundle.Acknowledgement.Exception?.GetBaseException().Message}");
+            bundle.Acknowledgement = null;
+            bundle.RetryAt = _timing.RealTime + TimeSpan.FromSeconds(5);
+            _deliveries.Enqueue(_deliveries.Dequeue());
+            return;
         }
         _deliveries.Dequeue();
         bundle.Failed = true; // completed, cannot queue the same incident again in this process

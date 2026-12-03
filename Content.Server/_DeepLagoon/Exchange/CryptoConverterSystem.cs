@@ -1,3 +1,6 @@
+using Content.Shared.Mind.Components;
+using Content.Shared.Roles.Jobs;
+using Content.Shared.Stacks;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
@@ -25,6 +28,7 @@ public sealed partial class CryptoConverterSystem : EntitySystem
     [Dependency] private IServerDbManager _db = default!;
     [Dependency] private IConfigurationManager _config = default!;
     [Dependency] private ExchangeSystem _exchange = default!;
+    [Dependency] private BankSystem _bank = default!;
     [Dependency] private CrashRecoverySystem _recovery = default!;
     [Dependency] private SharedUserInterfaceSystem _ui = default!;
     [Dependency] private InteractionSystem _interaction = default!;
@@ -32,6 +36,7 @@ public sealed partial class CryptoConverterSystem : EntitySystem
     [Dependency] private SharedTransformSystem _transform = default!;
     [Dependency] private SharedAudioSystem _audio = default!;
     [Dependency] private IRobustRandom _random = default!;
+    [Dependency] private SharedStackSystem _stacks = default!;
     [Dependency] private IGameTiming _timing = default!;
     private TimeSpan _nextTick;
     private readonly Dictionary<EntityUid, HashSet<EntityUid>> _viewers = new();
@@ -96,6 +101,10 @@ public sealed partial class CryptoConverterSystem : EntitySystem
         {
             if (ev.Action == "bind")
             {
+                if (!TryComp<MindContainerComponent>(ev.Actor, out var mind) ||
+                    !EntityManager.System<SharedJobSystem>().MindTryGetJob(mind.Mind, out var job) ||
+                    !comp.AllowedCompanies.Contains(job.AssignedCompany.Id) && !comp.AllowedJobs.Contains(job.ID))
+                { comp.Status = "faction"; SendAll(uid, comp); return; }
                 if (!Powered(uid)) { comp.Status = "power"; SendAll(uid, comp); return; }
                 if (comp.Address.Length > 0 && !Controls(ev.Actor, comp)) { Send(uid, comp, ev.Actor); return; }
                 if (!_exchange.TryGetAuthenticatedWallet(attached.PlayerSession, out var wallet))
@@ -108,15 +117,18 @@ public sealed partial class CryptoConverterSystem : EntitySystem
             {
                 comp.Address = ""; comp.WalletVersion = Guid.Empty; comp.Status = "stopped";
             }
-            if (comp.Address.Length > 0 && Controls(ev.Actor, comp))
+            var controls = Controls(ev.Actor, comp);
+            if ((comp.Address.Length > 0 && controls || ev.Action == "refresh") &&
+                _bank.TryGetCharacter(attached.PlayerSession, out _, out _, out var displaySlot))
             {
                 var binding = (comp.User, comp.Profile, comp.Address);
-                var result = await _db.ReadExchangeAsync(new(comp.User), comp.Slot, now, walletAddress: comp.Address);
+                var result = await _db.ReadExchangeAsync(attached.PlayerSession.UserId, displaySlot, now,
+                    walletAddress: controls ? comp.Address : "");
                 if (!Exists(uid) || binding != (comp.User, comp.Profile, comp.Address)) return;
-                comp.Balance = result.Wallet.GetValueOrDefault("goida");
-                comp.Spot = result.Market.Spot("goida");
-                comp.Average = CryptoConversionPolicy.Average(result.Market, now, Policy().WindowMs);
-                comp.Chance = Policy().Chance(comp.Average);
+                if (controls) comp.Balance = result.Wallet.GetValueOrDefault(comp.Asset);
+                comp.Spot = result.Market.Spot(comp.Asset);
+                comp.Average = CryptoConversionPolicy.Average(result.Market, now, Policy().WindowMs, comp.Asset);
+                UpdateProduction(comp, result.Market);
             }
         }
         catch (Exception e)
@@ -146,23 +158,45 @@ public sealed partial class CryptoConverterSystem : EntitySystem
             if (TryComp<CryptoConverterComponent>(uid, out var comp)) foreach (var actor in viewers.ToArray()) Send(uid, comp, actor);
     }
 
-    private void Begin(EntityUid uid, CryptoConverterComponent comp)
+    private void UpdateProduction(CryptoConverterComponent comp, ExchangeMarket market)
     {
-        var escrow = Spawn(null, MapCoordinates.Nullspace);
-        var crystal = Spawn("Telecrystal1", MapCoordinates.Nullspace);
+        var production = market.Pools[comp.Asset].Production;
+        comp.HourlyRate = production.HourlyRate; comp.Level = production.Level;
+        comp.NextThreshold = ExchangeMarket.Assets.Single(a => a.Id == comp.Asset).Anchor * (decimal)Math.Pow(1.2, comp.Level + 1);
+        comp.HoldRemaining = production.Candidate > production.Level
+            ? (int)Math.Max(0, (1800000 - (Now - production.CandidateSince)) / 1000) : 1800;
+    }
+
+    private async void Begin(EntityUid uid, CryptoConverterComponent comp)
+    {
+        EntityUid escrow = default, crystal = default;
         try
         {
+            var binding = (comp.User, comp.Profile, comp.Address, comp.WalletVersion);
+            var state = await _db.ReadExchangeAsync(new(comp.User), comp.Slot, Now, walletAddress: comp.Address);
+            if (!Exists(uid) || !Powered(uid) || binding != (comp.User, comp.Profile, comp.Address, comp.WalletVersion))
+            { comp.Busy = false; return; }
+            comp.Balance = state.Wallet.GetValueOrDefault(comp.Asset);
+            comp.Spot = state.Market.Spot(comp.Asset);
+            comp.Average = CryptoConversionPolicy.Average(state.Market, Now, Policy().WindowMs, comp.Asset);
+            UpdateProduction(comp, state.Market);
+            var count = state.Market.Pools[comp.Asset].Production.Quote(comp.Balance, Policy().Units, Policy().IntervalMs);
+            if (count < 1)
+            { comp.Busy = false; comp.Status = comp.Balance < Policy().Units ? "insufficient_crypto" : "quota"; SendAll(uid, comp); return; }
+            escrow = Spawn(null, MapCoordinates.Nullspace);
+            crystal = Spawn(comp.RewardPrototype, MapCoordinates.Nullspace);
+            _stacks.SetCount(crystal, count);
             _containers.Insert(crystal, _containers.EnsureContainer<Container>(escrow, "conversion"));
             var capture = _recovery.CaptureExternalDelivery(comp.User, comp.Profile, [crystal]);
             var request = new CryptoConversionRequest(Guid.NewGuid(), comp.Slot, comp.Profile, comp.Address,
-                comp.WalletVersion, Policy(), _random.NextDouble(), capture);
+                comp.WalletVersion, Policy(), _random.NextDouble(), capture, comp.Asset, count);
             var job = new ConversionJob(uid, escrow, crystal, comp.User, request);
             _jobs.Add(request.Operation, job);
             _ = Process(job);
         }
         catch (Exception e)
         {
-            QueueDel(escrow); if (Exists(crystal)) QueueDel(crystal);
+            if (Exists(escrow)) QueueDel(escrow); if (Exists(crystal)) QueueDel(crystal);
             comp.Busy = false; comp.Status = "unavailable";
             Log.Warning($"Crypto converter preparation failed ({e.GetType().Name}).");
         }
@@ -198,7 +232,9 @@ public sealed partial class CryptoConverterSystem : EntitySystem
             {
                 comp.Balance = job.Result.Balance; comp.Spot = job.Result.Spot; comp.Average = job.Result.Average;
                 comp.Chance = job.Result.Chance; comp.Status = job.Result.Status; comp.NextAt = job.Result.NextAt;
-                if (job.Result.Won) comp.Produced++;
+                if (job.Result.Won) comp.Produced += Math.Max(1, job.Result.Crystals);
+                comp.HourlyRate = job.Result.HourlyRate; comp.Level = job.Result.Level;
+                comp.NextThreshold = job.Result.NextThreshold; comp.HoldRemaining = (int)(job.Result.HoldRemaining / 1000);
                 comp.Busy = false; SendAll(job.Machine, comp);
             }
             _jobs.Remove(job.Request.Operation); QueueDel(job.Escrow);
@@ -228,11 +264,14 @@ public sealed partial class CryptoConverterSystem : EntitySystem
         _ui.ServerSendUiMessage(uid, CryptoConverterUiKey.Key, new CryptoConverterUpdate
         {
             Bound = comp.Address.Length > 0, Powered = Powered(uid), Busy = comp.Busy, CanControl = Controls(actor, comp),
-            Address = comp.Address, Balance = Controls(actor, comp) ? (comp.Balance / 1000m).ToString("0.###", CultureInfo.CurrentCulture) : "—",
+            Address = comp.Address, Balance = Controls(actor, comp) ? (comp.Balance / (decimal)ExchangeMarket.UnitsPerCoin).ToString("0.###", CultureInfo.CurrentCulture) : "—",
             Spot = comp.Spot.ToString("N2", CultureInfo.CurrentCulture), Average = comp.Average.ToString("N2", CultureInfo.CurrentCulture),
             Chance = comp.Chance.ToString("P1", CultureInfo.CurrentCulture), Status = comp.Status,
             Remaining = (int)Math.Clamp((comp.NextAt - Now + 999) / 1000, 0, 86400),
-            Coins = (int)(Policy().Units / 1000), Produced = comp.Produced,
+            Asset = ExchangeMarket.Assets.Single(a => a.Id == comp.Asset).Symbol, Accent = comp.Accent,
+            Reward = comp.Asset == "contrib" ? "FMC" : comp.Asset == "ideas" ? "MIC" : "TK",
+            HourlyRate = comp.HourlyRate, Level = comp.Level, HoldRemaining = comp.HoldRemaining, NextThreshold = comp.NextThreshold.ToString("N2", CultureInfo.CurrentCulture),
+            Coins = (int)(Policy().Units / ExchangeMarket.UnitsPerCoin), Produced = comp.Produced,
         }, actor);
     }
 }

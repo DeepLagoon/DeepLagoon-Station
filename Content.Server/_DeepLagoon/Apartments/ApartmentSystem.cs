@@ -48,6 +48,7 @@ namespace Content.Server._DeepLagoon.Apartments;
 public sealed partial class ApartmentSystem : EntitySystem
 {
     public bool ContainsRecoveryIdentity(Guid identity) => Store.ContainsRecoveryIdentity(identity);
+    public Task<HashSet<Guid>> ReadRecoveryIdentitiesAsync() => Store.ReadRecoveryIdentitiesAsync();
     [Dependency] private IConfigurationManager _config = default!;
     [Dependency] private IResourceManager _resources = default!;
     [Dependency] private IPrototypeManager _prototypes = default!;

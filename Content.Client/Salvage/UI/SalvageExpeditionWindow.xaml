@@ -3,6 +3,7 @@
                       Title="{Loc 'salvage-expedition-window-title'}"
                       MinSize="800 360">
     <BoxContainer Orientation="Vertical">
+        <RichTextLabel Name="GenerationQueueLabel" Visible="False" Margin="5" HorizontalExpand="True" />
         <BoxContainer Orientation="Horizontal">
             <Label Name="NextOfferLabel"
                    Text="{Loc 'salvage-expedition-window-next'}"

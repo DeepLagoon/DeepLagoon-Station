@@ -2,7 +2,7 @@
   parent: BaseComputer
   id: ComputerGoidaTelecrystalConverter
   name: cryptocurrency market manipulator
-  description: Converts GOI into black-market uplink telecrystals. Sign in to a wallet in the PDA Exchange app, then connect it here. Higher sustained GOI prices increase the chance of conversion. Coins are charged only when a telecrystal is produced.
+  description: Converts GOI into black-market uplink telecrystals. Sustained price growth increases shared faction production. Coins are charged only when the currency is produced.
   components:
   - type: Sprite
     sprite: _DeepLagoon/Structures/crypto_converter.rsi
@@ -33,3 +33,88 @@
   components:
   - type: ComputerBoard
     prototype: ComputerGoidaTelecrystalConverter
+
+- type: entity
+  parent: ComputerGoidaTelecrystalConverter
+  id: ComputerContribTelecrystalConverter
+  name: TSF cryptocurrency market manipulator
+  description: Converts CTB into TSF military credits. Sustained price growth increases shared faction production.
+  components:
+  - type: Sprite
+    layers:
+    - state: off
+    - state: oldcomp
+      color: "#3B8EEA"
+      map: [computerLayerScreen]
+  - type: CryptoConverter
+    asset: contrib
+    rewardPrototype: FederationMilitaryCredit1
+    accent: "#3B8EEA"
+    allowedCompanies: [TSF, TSFCivilian, TSFHighComm]
+    allowedJobs: []
+  - type: Computer
+    board: ContribConverterCircuitboard
+
+- type: entity
+  parent: ComputerGoidaTelecrystalConverter
+  id: ComputerIdeasTelecrystalConverter
+  name: MMC cryptocurrency market manipulator
+  description: Converts IDEA into MMC industrial credits. Sustained price growth increases shared faction production.
+  components:
+  - type: Sprite
+    layers:
+    - state: off
+    - state: oldcomp
+      color: "#F4D35E"
+      map: [computerLayerScreen]
+  - type: CryptoConverter
+    asset: ideas
+    rewardPrototype: MMCIndustrialCredit1
+    accent: "#F4D35E"
+    allowedCompanies: [MMC]
+    allowedJobs: []
+  - type: Computer
+    board: IdeasConverterCircuitboard
+
+- type: entity
+  parent: GoidaConverterCircuitboard
+  id: ContribConverterCircuitboard
+  name: TSF cryptocurrency manipulator board
+  components:
+  - type: ComputerBoard
+    prototype: ComputerContribTelecrystalConverter
+
+- type: entity
+  parent: GoidaConverterCircuitboard
+  id: IdeasConverterCircuitboard
+  name: MMC cryptocurrency manipulator board
+  components:
+  - type: ComputerBoard
+    prototype: ComputerIdeasTelecrystalConverter
+
+- type: entity
+  parent: BaseNFFlatpack
+  id: ComputerContribTelecrystalConverterFlatpack
+  name: TSF cryptocurrency manipulator flatpack
+  components:
+  - type: Flatpack
+    entity: ComputerContribTelecrystalConverter
+  - type: StaticPrice
+    price: 250
+    vendPrice: 10000
+  - type: Sprite
+    layers:
+    - state: science_console
+      color: "#3B8EEA"
+
+- type: entity
+  parent: ComputerContribTelecrystalConverterFlatpack
+  id: ComputerIdeasTelecrystalConverterFlatpack
+  name: MMC cryptocurrency manipulator flatpack
+  components:
+  - type: Flatpack
+    entity: ComputerIdeasTelecrystalConverter
+  - type: Sprite
+    layers:
+    - state: science_console
+      color: "#F4D35E"

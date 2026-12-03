@@ -12,6 +12,8 @@ namespace Content.Server.NPC.HTN;
 /// </summary>
 public sealed class HTNPlanJob : Job<HTNPlan>
 {
+    private readonly Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem? _adaptive;
+    private readonly double _normalMaxTime;
     private readonly HTNTask _rootTask;
     private NPCBlackboard _blackboard;
 
@@ -28,8 +30,11 @@ public sealed class HTNPlanJob : Job<HTNPlan>
         HTNTask rootTask,
         NPCBlackboard blackboard,
         List<int>? branchTraversal,
-        CancellationToken cancellationToken = default) : base(maxTime, cancellationToken)
+        CancellationToken cancellationToken = default,
+        Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem? adaptive = null) : base(maxTime, cancellationToken)
     {
+        _adaptive = adaptive;
+        _normalMaxTime = maxTime;
         _protoManager = protoManager;
         _rootTask = rootTask;
         _blackboard = blackboard;
@@ -67,6 +72,10 @@ public sealed class HTNPlanJob : Job<HTNPlan>
 
         while (tasksToProcess.TryDequeue(out var currentTask))
         {
+            // The queue budget alone cannot shorten an individual cooperative planning slice.
+            MaxTime = _adaptive is { Enabled: true }
+                ? Math.Min(_normalMaxTime, Math.Max(.000001, _adaptive.BackgroundWork.SliceSeconds(
+                    Content.Server._DeepLagoon.Performance.AdaptiveWorkKind.NpcPlanning))) : _normalMaxTime;
             if (tasksProcessed++ > _rootTask.MaximumTasks)
                 throw new Exception("HTN Planner exceeded maximum tasks");
 

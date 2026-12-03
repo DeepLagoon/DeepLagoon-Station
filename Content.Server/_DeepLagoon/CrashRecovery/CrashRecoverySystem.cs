@@ -95,7 +95,7 @@ public sealed partial class CrashRecoverySystem : EntitySystem
     public int PendingCount => _pending.Count + _dirty.Count + _discover.Count + _childScans.Count + _equipmentScans.Count + _atomic.Count;
     public int TrackedCount => _assets.Count;
     public int CapturedCount => _capturedTicks.Count;
-    public bool Ready => !_enabled || _open && _restore.Count == 0 && _warmed;
+    public bool Ready => !_enabled || _open && _incidentsPrepared && _restore.Count == 0 && _restoreWork == null;
     public Guid RunIdentity => _run;
 
     public override void Initialize()
@@ -136,6 +136,7 @@ public sealed partial class CrashRecoverySystem : EntitySystem
         _run = Guid.NewGuid();
         _closing = false;
         _open = false;
+        ResetStartup();
         _boot = _db.BootCrashRecovery(_scope, _run);
         _signalTarget = new(_scope, _run, _boot);
     }
@@ -481,18 +482,18 @@ public sealed partial class CrashRecoverySystem : EntitySystem
     {
         if (!_enabled || _stopping) return;
         PollBootAndWriter();
+        PollIncidentPreparation();
+        NotifyPreparedPlayers();
         if (!_open || _closing) return;
+        PollPublicationAcknowledgements();
         var started = Stopwatch.GetTimestamp();
         var budget = Math.Clamp(_cfg.GetCVar(RecoveryCVars.BudgetMilliseconds), .1f, 3f);
         var limit = Math.Clamp(_cfg.GetCVar(RecoveryCVars.MaxEntitiesPerTick), 1, 32);
         var now = _timing.RealTime;
         PollProfiles();
-        // Expensive deserialization is restricted to the lobby; late join only moves already prepared entities.
-        if (_ticker.RunLevel == GameRunLevel.PreRoundLobby)
-        {
-            if (!_warmed) { WarmupOne(); StartWriter(_timing.RealTime); return; }
-            PrepareRecovery();
-        }
+        // Parsing is detached; native entity startup advances in bounded steps on a private paused map.
+        // Slow preparation may finish after the lobby deadline without delaying the round or claiming items.
+        PrepareRecovery();
         ProcessDelivery();
         var rootCount = _bodies.Count + _escrowRoots.Count;
         if (now >= _nextBodyScan && rootCount > 0 && _dirty.Count == 0 && _discover.Count == 0 && _childScans.Count == 0 && _equipmentScans.Count == 0)
@@ -503,9 +504,11 @@ public sealed partial class CrashRecoverySystem : EntitySystem
             _bodyCursor++;
             _discover.Enqueue(root, 65536);
         }
+        // Preparing old property must not starve checkpoints of players already in the new round.
+        var captureStarted = Stopwatch.GetTimestamp();
         for (var i = 0; i < limit && _pending.Count < Math.Clamp(_cfg.GetCVar(RecoveryCVars.MaxPending), 64, 16384); i++)
         {
-            if (Stopwatch.GetElapsedTime(started).TotalMilliseconds >= budget) break;
+            if (Stopwatch.GetElapsedTime(captureStarted).TotalMilliseconds >= budget) break;
             // Continuous container events must not starve snapshots or child traversal.
             // Keep the cursor across ticks so an exhausted time budget is fair too.
             for (var lane = 0; lane < 3; lane++)
@@ -588,7 +591,10 @@ public sealed partial class CrashRecoverySystem : EntitySystem
         _discoveredEntities.Clear(); _childrenDiscovered.Clear();
         _serializer = null; _nextYaml = 0; _revision = 0;
         _capturedTicks.Clear(); _failedUntil.Clear(); _purchaseDeliveries.Clear();
+        CancelRecoveryPreparation();
+        _publicationEntities.Clear(); _publications.Clear();
         _bundles.Clear(); _restore.Clear(); _deliveries.Clear(); _recoveryMap = null;
+        ResetStartup();
         ResetResearch();
         _restartRun = true;
     }

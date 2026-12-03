@@ -34,6 +34,7 @@ public sealed class SectorEconomyCVars
     public static readonly CVarDef<int> ProtectedDaily = CVarDef.Create("economy.protected_daily", 60000, CVar.SERVERONLY);
     public static readonly CVarDef<int> SmallSale = CVarDef.Create("economy.small_sale", 8000, CVar.SERVERONLY);
     public static readonly CVarDef<float> ProtectedShare = CVarDef.Create("economy.protected_share", .4f, CVar.SERVERONLY);
+    public static readonly CVarDef<float> LiquidationShare = CVarDef.Create("economy.liquidation_share", .15f, CVar.SERVERONLY);
     public static readonly CVarDef<int> FoodPerPlayerHour = CVarDef.Create("economy.food_per_player_hour", 1500, CVar.SERVERONLY);
     public static readonly CVarDef<int> MealReward = CVarDef.Create("economy.meal_reward", 1500, CVar.SERVERONLY);
     public static readonly CVarDef<int> NfsdPayrollHour = CVarDef.Create("economy.nfsd_payroll_hour", 250000, CVar.SERVERONLY);
@@ -68,7 +69,9 @@ public sealed partial class SectorEconomySystem : EntitySystem
     public static long UtcNow => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public EconomyPolicy Policy => new(Math.Clamp(_config.GetCVar(SectorEconomyCVars.HourlyPerPlayer), 1, 1000000),
         (decimal)Math.Clamp(_config.GetCVar(SectorEconomyCVars.ProtectedShare), 0, 1),
-        Math.Max(0, _config.GetCVar(SectorEconomyCVars.ProtectedDaily)), Math.Max(0, _config.GetCVar(SectorEconomyCVars.SmallSale)));
+        Math.Max(0, _config.GetCVar(SectorEconomyCVars.ProtectedDaily)), Math.Max(0, _config.GetCVar(SectorEconomyCVars.SmallSale)),
+        (decimal)Math.Clamp(_config.GetCVar(SectorEconomyCVars.LiquidationShare), 0,
+            1 - Math.Clamp(_config.GetCVar(SectorEconomyCVars.ProtectedShare), 0, 1)));
 
     public override void Initialize() => _config.OnValueChanged(SectorEconomyCVars.Enabled, OnEnabled, true);
     public override void Shutdown() => _config.UnsubValueChanged(SectorEconomyCVars.Enabled, OnEnabled);

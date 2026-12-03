@@ -247,6 +247,8 @@ REVIEWED_ENGINE_PATHS = frozenset({
     "Robust.Server.IntegrationTests/GameStates/PvsStableVisibilityTest.cs",
     "Robust.Server/GameStates/PvsSystem.Ack.cs",
     "Robust.Server/GameStates/PvsSystem.ComponentCandidates.cs",
+    # Opt-in, bounded server-side snapshots of recipient-independent native components.
+    "Robust.Server/GameStates/PvsSystem.CommonStates.cs",
     "Robust.Server/GameStates/PvsSystem.Leave.cs",
     "Robust.Shared.IntegrationTests/Physics/ContactRegistrationTests.cs",
     "Robust.Shared.IntegrationTests/Physics/LocalHierarchyLookupTests.cs",
@@ -262,6 +264,18 @@ REVIEWED_ENGINE_PATHS = frozenset({
 
 # Explicit local development only; never accepted as release metadata.
 REVIEWED_DEVELOPMENT_ENGINE_PATHS = frozenset({
+    # Opt-in update scheduling with real per-entity ACKs; no wire/trust changes.
+    "Robust.Server/GameStates/PvsSystem.UpdateBudget.cs",
+    "Robust.Server/GameStates/PvsSystem.DataStorage.cs",
+    "Robust.Server.IntegrationTests/GameStates/PvsUpdateBudgetTest.cs",
+    # Server-only isolated-body dormancy policy; shared prediction stays unchanged.
+    "Robust.Shared.IntegrationTests/Physics/PhysicsDormancyTests.cs",
+    "Robust.Shared.IntegrationTests/GameState/NativeDirtyFieldMaskTests.cs",
+    # Headless-only preload guard; rendered-client behavior, wire and loader stay unchanged.
+    "Robust.Client/ResourceManagement/ResourceCache.Preload.cs",
+    "Robust.Shared.IntegrationTests/ContentPack/HeadlessTexturePreloadTests.cs",
+    # Local-only ACK scheduling regression; no client/wire/trust implementation changes.
+    "Robust.Server.IntegrationTests/GameStates/PvsAckSchedulingTest.cs",
     # Bound PVS worker queues without dropping work; release session references after disconnection.
     "Robust.Server/GameStates/PvsSystem.Chunks.cs",
     # Read-only broadphase query transform reuse, discarded before contact callbacks.

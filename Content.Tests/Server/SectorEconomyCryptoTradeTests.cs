@@ -10,6 +10,36 @@ namespace Content.Tests.Server;
 
 public sealed partial class SectorEconomyTests
 {
+    [Test]
+    public async Task DenominationMigrationKeepsWalletAndBuyOrderEscrowRawUnitsAndRefundsTheirFullValue()
+    {
+        var buyer = await TradeWallet(_user, "goida", 1000);
+        var profile = await ProfileId(_user); var cycle = (await BeginCycle()).Id;
+        var order = new TradeCreate(Guid.NewGuid(), _user, profile, true, "SheetSteel", "Steel", "", 3, 123, new(), null, null)
+            { Cycle = cycle, Currency = "goida", WalletAddress = buyer.Address, WalletVersion = buyer.Version };
+        await CreateCycleOffer(order);
+        await using (var db = new SqliteServerDbContext(_options))
+        {
+            var old = new ExchangeMarket();
+            foreach (var asset in ExchangeMarket.Assets) old.Pools[asset.Id] = new() { Cash = 100000, Tokens = 10000000 };
+            (await db.LagoonEconomyRecords.SingleAsync(r => r.Id == "exchange:market:v1")).Data =
+                System.Text.Json.JsonSerializer.Serialize(old);
+            await db.SaveChangesAsync();
+        }
+        await using (var db = new SqliteServerDbContext(_options))
+        {
+            var migrated = await ExchangeOperations.Read(db, _user, 0, 0, walletAddress: buyer.Address);
+            Assert.That(migrated.Market.Version, Is.EqualTo(2));
+            Assert.That(migrated.Market.Pools["goida"].Cash, Is.EqualTo(100000));
+            Assert.That(migrated.Wallet["goida"], Is.EqualTo(631));
+            Assert.That(migrated.Bank, Is.EqualTo(800000));
+            var offer = (await EconomyOperations.Board(db, _user, profile)).Offers.Single();
+            Assert.That((offer.Price, offer.Escrow), Is.EqualTo((123L, 369L)));
+        }
+        await CloseCycle(cycle); await ExpireCycle();
+        Assert.That(await TradeWalletBalance(_user, "goida", buyer.Address), Is.EqualTo(1000));
+    }
+
     private async Task<ExchangeWalletAccess> TradeWallet(Guid user, string asset, long balance = 0)
     {
         await using var db = new SqliteServerDbContext(_options);

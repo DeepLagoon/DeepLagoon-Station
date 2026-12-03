@@ -30,7 +30,8 @@ public sealed partial class ExchangeSystem
 
     private void OnSale(ProcurementSaleObserved observation)
     {
-        if (!Enabled) return;
+        // A public liquidation subsidy is not an independent market-price observation.
+        if (!Enabled || observation.Sale.Liquidated) return;
         foreach (var item in observation.Sale.Items)
         {
             if (item.SuggestedCategory != ProcurementCategory.Materials || item.Materials.Count != 1 ||

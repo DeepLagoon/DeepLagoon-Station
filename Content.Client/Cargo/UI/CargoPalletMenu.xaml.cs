@@ -54,6 +54,20 @@ public sealed partial class CargoPalletMenu : FancyWindow
         SellButton.Disabled = !enabled;
     }
 
+    public void SetSaleQuote(long payment, long fullPrice, long discounted)
+    {
+        SaleQuoteLabel.SetMessage(FormattedMessage.FromUnformatted(Loc.GetString("dl-economy-sale-quote",
+            ("payment", payment), ("full", fullPrice), ("discounted", discounted))));
+        SaleQuoteLabel.Visible = true;
+        SellButton.Text = Loc.GetString("dl-economy-sale-confirm", ("payment", payment));
+        SellButton.Disabled = payment <= 0;
+    }
+    public void ClearSaleQuote()
+    {
+        SaleQuoteLabel.Visible = false;
+        SellButton.Text = Loc.GetString("cargo-pallet-sell-button");
+    }
+
     private void OnSellPressed(BaseButton.ButtonEventArgs obj)
     {
         SellRequested?.Invoke();

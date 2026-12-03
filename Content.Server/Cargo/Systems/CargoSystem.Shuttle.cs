@@ -622,7 +622,7 @@ public sealed partial class CargoSystem
     {
         if (EntityManager.System<Content.Server._DeepLagoon.Economy.SectorEconomySystem>().Enabled)
         {
-            BeginEconomySale(uid, component, args.Actor);
+            BeginEconomySale(uid, component, args.Actor, args.Quote);
             return;
         }
         var xform = Transform(uid);

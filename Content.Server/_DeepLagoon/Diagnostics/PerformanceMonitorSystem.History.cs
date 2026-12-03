@@ -53,9 +53,11 @@ public sealed partial class PerformanceMonitorSystem
         var pvs = new Dictionary<string, PerformancePvsComponent>();
         var memoryAt = 0d;
         PerformanceMonitorPhase[] phases = [];
+        string? adaptive = null;
         foreach (var report in history.Reports)
         {
             var line = report.Line;
+            if (line.StartsWith("Adaptive load:", StringComparison.Ordinal)) adaptive = line;
             if (line.StartsWith("Memory diagnostic summary:", StringComparison.Ordinal))
             { memory = ParseSummary(line); memoryAt = report.At; }
             else if (line.StartsWith("Server tick timing summary:", StringComparison.Ordinal))
@@ -80,6 +82,13 @@ public sealed partial class PerformanceMonitorSystem
         state.ContextMetrics = fresh ? context.Select(row => new PerformanceMetric(row.Key, row.Value)).ToArray() : [];
         state.PvsComponents = fresh ? pvs.Values.OrderByDescending(row => row.TotalMs).ToArray() : [];
         state.Phases = phases;
+        if (at > 0)
+        {
+            state.JournalStatus = adaptive == null ? "Нет записи адаптивного режима для выбранного момента." : adaptive.Split(" settings=", 2)[0];
+            if (adaptive != null)
+                state.ContextMetrics = state.ContextMetrics.Concat(ParseSummary(adaptive.Replace(";", ""))
+                    .Select(pair => new PerformanceMetric("adaptive." + pair.Key, pair.Value))).ToArray();
+        }
         state.Memory = memory.Select(row => new PerformanceMetric(row.Key, row.Value)).ToArray();
         state.MemoryAgeSeconds = memoryAt == 0 ? -1 : Math.Max(0, state.SelectedTime - memoryAt);
         state.MemorySequence = (long)(memoryAt * 1000);

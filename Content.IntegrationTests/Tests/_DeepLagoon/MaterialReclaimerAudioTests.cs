@@ -11,6 +11,11 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class MaterialReclaimerAudioTests
 {
+    // These cases deliberately reconstruct broken/replicated state. Keep writes in the
+    // fixture instead of relaxing the component's production Access restrictions.
+    private static void SetFixtureField<T>(object component, string field, T value)
+        => component.GetType().GetField(field)!.SetValue(component, value);
+
     [Test]
     public async Task ReplicatedEmptyProcessStopsAnIdlePredictedLoopOnTheClient()
     {
@@ -32,7 +37,8 @@ public sealed class MaterialReclaimerAudioTests
         {
             var uid = client.GetEntity(netMachine);
             var reclaimer = client.GetComponent<MaterialReclaimerComponent>(uid);
-            reclaimer.Stream = client.System<Robust.Client.Audio.AudioSystem>().PlayPvs(reclaimer.Sound, uid)?.Entity;
+            SetFixtureField(reclaimer, nameof(MaterialReclaimerComponent.Stream),
+                client.System<Robust.Client.Audio.AudioSystem>().PlayPvs(reclaimer.Sound, uid)?.Entity);
             Assert.That(reclaimer.Stream, Is.Not.Null);
             localLoop = reclaimer.Stream!.Value;
             Assert.That(client.HasComponent<ActiveMaterialReclaimerComponent>(uid), Is.False);
@@ -43,8 +49,9 @@ public sealed class MaterialReclaimerAudioTests
         {
             var active = server.AddComponent<ActiveMaterialReclaimerComponent>(machine);
             Assert.That(active.ReclaimingContainer.ContainedEntities, Is.Empty);
-            active.Duration = TimeSpan.FromSeconds(60);
-            active.EndTime = pair.Server.ResolveDependency<IGameTiming>().CurTime + active.Duration;
+            SetFixtureField(active, nameof(ActiveMaterialReclaimerComponent.Duration), TimeSpan.FromSeconds(60));
+            SetFixtureField(active, nameof(ActiveMaterialReclaimerComponent.EndTime),
+                pair.Server.ResolveDependency<IGameTiming>().CurTime + active.Duration);
         });
         await pair.RunTicksSync(10);
         await pair.Client.WaitAssertion(() => Assert.That(client.EntityExists(localLoop), Is.False,
@@ -104,7 +111,7 @@ public sealed class MaterialReclaimerAudioTests
             Assert.That(entities.System<MaterialReclaimerSystem>().TryStartProcessItem(machine, item, predictSound: false), Is.True);
             var active = entities.GetComponent<ActiveMaterialReclaimerComponent>(machine);
             entities.System<Robust.Shared.Containers.SharedContainerSystem>().Remove(item, active.ReclaimingContainer);
-            active.EndTime = server.ResolveDependency<IGameTiming>().CurTime;
+            SetFixtureField(active, nameof(ActiveMaterialReclaimerComponent.EndTime), server.ResolveDependency<IGameTiming>().CurTime);
         });
         await pair.RunSeconds(1);
         await server.WaitAssertion(() =>

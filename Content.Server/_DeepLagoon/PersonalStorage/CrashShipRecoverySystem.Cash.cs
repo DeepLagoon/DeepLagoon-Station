@@ -62,6 +62,7 @@ public sealed partial class CrashShipRecoverySystem
         foreach (var step in _recovery.CaptureExternalDeliverySteps(work.Sale.User, work.Sale.Profile, [stack], value => delivery = value)) yield return step;
         if (delivery == null) throw new InvalidOperationException("storage_invalid_recovery");
         var scope = Scope;
+        while (!_recovery.CanDeliverCompensation(work.Actor)) yield return true;
         while (!work.Committed)
         {
             if (_ending || work.Run != _recovery.RunIdentity) throw new InvalidOperationException("storage_run_closed");
@@ -79,6 +80,7 @@ public sealed partial class CrashShipRecoverySystem
             }
         }
         _recovery.AcceptExternalDelivery(delivery, [stack]);
+        while (!TerminatingOrDeleted(work.Actor) && !_recovery.CanDeliverCompensation(work.Actor)) yield return true;
         while (TerminatingOrDeleted(work.Actor) && TerminatingOrDeleted(work.Original.EntityId))
         {
             if (_ending || work.Run != _recovery.RunIdentity) throw new InvalidOperationException("storage_run_closed");

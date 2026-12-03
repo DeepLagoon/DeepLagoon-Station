@@ -56,6 +56,137 @@ public sealed class CrashRecoveryTests
         => new(id ?? Guid.NewGuid(), revision, _user, _profile, 1, "ResearchDisk", location, null, [], "uid: 1\ncomponents: []\n");
 
     [Test]
+    public async Task ProfileFallbackRequiresOwnedDestinationAndUnavailableSource()
+    {
+        var backend = new ServerDbSqlite(() => _options, true, Mock.Of<IConfigurationManager>(), true, Mock.Of<ISawmill>());
+        await backend.SaveCharacterSlotAsync(new NetUserId(_user), new HumanoidCharacterProfile(), 1);
+        await using var db = Db();
+        var destination = (await db.Profile.SingleAsync(profile => profile.Id != _profile)).Id;
+        Assert.That(await CrashRecoveryOperations.CanReassignProfile(db, _user, 0, destination), Is.True);
+        Assert.That(await CrashRecoveryOperations.CanReassignProfile(db, _user, _profile, destination), Is.False);
+        Assert.That(await CrashRecoveryOperations.CanReassignProfile(db, Guid.NewGuid(), 0, destination), Is.False);
+        Assert.That(await CrashRecoveryOperations.CanReassignProfile(db, _user, 0, int.MaxValue), Is.False);
+        await db.Profile.Where(profile => profile.Id == _profile).ExecuteDeleteAsync();
+        Assert.That(await CrashRecoveryOperations.CanReassignProfile(db, _user, _profile, destination), Is.True);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task NormalCloseRetainsOnlyUnpublishedCompensation(bool acknowledged)
+    {
+        var source = Guid.NewGuid(); var middle = Guid.NewGuid(); var final = Guid.NewGuid();
+        var recovered = Asset(); var ordinary = Asset();
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", source, _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "test", source, [recovered], [], _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", middle, _now.AddMinutes(1));
+        await using (var db = Db()) await CrashRecoveryOperations.Claim(db, "test", source, middle, _user, _profile, [recovered.Identity], []);
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "test", middle, [ordinary], [], _now.AddMinutes(1));
+        if (acknowledged)
+            await using (var db = Db()) await CrashRecoveryOperations.AcknowledgeDelivery(db, "test", middle, source, _user, _profile);
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", middle, _now.AddMinutes(2));
+        await using var read = Db();
+        var boot = await CrashRecoveryOperations.Boot(read, "test", final, _now.AddMinutes(3));
+        var eligible = boot.Incidents.SelectMany(incident => incident.Assets).Where(asset => asset.Location == RecoveryLocation.Carried).ToArray();
+        Assert.That(eligible.Select(asset => asset.Identity), Is.EquivalentTo(acknowledged ? Array.Empty<Guid>() : new[] { recovered.Identity }));
+        if (!acknowledged)
+        {
+            var incident = boot.Incidents.Single(item => item.Run.Identity == middle);
+            Assert.That(incident.Run.State, Is.EqualTo("delivery-pending"));
+            var claim = await CrashRecoveryOperations.Claim(read, "test", middle, final, _user, _profile, [recovered.Identity], []);
+            Assert.That(claim.Assets.Single().Identity, Is.EqualTo(recovered.Identity));
+        }
+    }
+
+    [Test]
+    public async Task ExplicitDefaultReplacementIsDurableBeforeItsOriginalEntitlementIsConsumed()
+    {
+        var incident = Guid.NewGuid(); var current = Guid.NewGuid(); var asset = Asset() with { Data = "", Prototype = "SignalTrigger" };
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", incident, _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "test", incident, [asset], [], _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", current, _now.AddMinutes(1));
+        await using (var db = Db()) Assert.ThrowsAsync<InvalidOperationException>(() => CrashRecoveryOperations.Claim(db, "test", incident, current,
+            _user, _profile, [asset.Identity], []));
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            await using var db = Db();
+            var result = await CrashRecoveryOperations.Claim(db, "test", incident, current, _user, _profile,
+                [asset.Identity], [], defaultItems: [asset.Identity]);
+            Assert.That(result.Assets.Single().Data, Is.EqualTo(CrashRecoveryOperations.DefaultItemSnapshot));
+        }
+        await using var read = Db();
+        Assert.That((await CrashRecoveryOperations.ReadIncident(read, "test", incident)).Assets.Single().Location, Is.EqualTo(RecoveryLocation.Issued));
+        Assert.That((await CrashRecoveryOperations.ReadIncident(read, "test", current)).Assets.Single().Data, Is.Not.Empty);
+    }
+
+    [Test]
+    public async Task ManualReviewRetainsRawChildAfterItsParentWasIssuedAndNormalRetentionExpired()
+    {
+        var source = Guid.NewGuid(); var current = Guid.NewGuid();
+        var parent = Asset();
+        var child = Asset() with { Parent = parent.Identity, Prototype = "", Data = "", YamlId = 2 };
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", source, _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "test", source, [parent, child], [], _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", current, _now.AddMinutes(1));
+        await using (var db = Db()) await CrashRecoveryOperations.Claim(db, "test", source, current, _user, _profile, [parent.Identity], []);
+        await using (var db = Db()) await CrashRecoveryOperations.AcknowledgeDelivery(db, "test", current, source, _user, _profile);
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", current, _now.AddMinutes(2));
+        var next = Guid.NewGuid();
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", next, _now.AddMinutes(3));
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", next, _now.AddMinutes(4));
+        await using var read = Db();
+        var boot = await CrashRecoveryOperations.Boot(read, "test", Guid.NewGuid(), _now.AddDays(10));
+        Assert.That(boot.Incidents.Any(incident => incident.Run.Identity == source), Is.False);
+        var retained = await CrashRecoveryOperations.ReadIncident(read, "test", source);
+        Assert.That(retained.Run.State, Is.EqualTo("manual-review"));
+        Assert.That(retained.Assets.Single(asset => asset.Identity == child.Identity).Data, Is.Empty);
+        Assert.That(retained.Assets.Single(asset => asset.Identity == child.Identity).Parent, Is.EqualTo(parent.Identity));
+    }
+
+    [Test]
+    public async Task DeletedCharacterCompensationTransfersOnlyToTheSameAccountsCurrentCharacterAndReplaysOnce()
+    {
+        var incident = Guid.NewGuid(); var current = Guid.NewGuid(); var asset = Asset();
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", incident, _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "test", incident, [asset], [], _now);
+        await using (var db = Db()) await db.Profile.Where(profile => profile.Id == _profile).ExecuteDeleteAsync();
+        var backend = new ServerDbSqlite(() => _options, true, Mock.Of<IConfigurationManager>(), true, Mock.Of<ISawmill>());
+        await backend.SaveCharacterSlotAsync(new NetUserId(_user), new HumanoidCharacterProfile().WithBankBalance(1000), 0);
+        int destination;
+        await using (var db = Db())
+        {
+            destination = (await db.Profile.SingleAsync()).Id;
+            Assert.That(destination, Is.Not.EqualTo(_profile));
+            var boot = await CrashRecoveryOperations.Boot(db, "test", current, _now.AddMinutes(1));
+            Assert.That(boot.Profiles.Any(owner => owner.Profile == _profile && owner.User == _user), Is.False);
+        }
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            await using var db = Db();
+            var claim = await CrashRecoveryOperations.Claim(db, "test", incident, current, _user, _profile,
+                [asset.Identity], [], destinationProfile: destination);
+            Assert.That(claim.Assets.Single().Profile, Is.EqualTo(destination));
+        }
+        await using var read = Db();
+        Assert.That((await CrashRecoveryOperations.ReadIncident(read, "test", incident)).Assets.Single().Location, Is.EqualTo(RecoveryLocation.Issued));
+        Assert.That((await CrashRecoveryOperations.ReadIncident(read, "test", current)).Assets.Single().Identity, Is.EqualTo(asset.Identity));
+    }
+
+    [Test]
+    public async Task ExistingCharactersPropertyCannotBeMovedToAnotherCharacterByFallback()
+    {
+        var incident = Guid.NewGuid(); var current = Guid.NewGuid(); var asset = Asset();
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", incident, _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "test", incident, [asset], [], _now);
+        var backend = new ServerDbSqlite(() => _options, true, Mock.Of<IConfigurationManager>(), true, Mock.Of<ISawmill>());
+        await backend.SaveCharacterSlotAsync(new NetUserId(_user), new HumanoidCharacterProfile(), 1);
+        await using var read = Db();
+        var target = (await read.Profile.SingleAsync(profile => profile.Slot == 1)).Id;
+        await CrashRecoveryOperations.Boot(read, "test", current, _now.AddMinutes(1));
+        Assert.ThrowsAsync<InvalidOperationException>(() => CrashRecoveryOperations.Claim(read, "test", incident, current,
+            _user, _profile, [asset.Identity], [], destinationProfile: target));
+    }
+
+    [Test]
     public async Task CrashSurvivesContextRestartButNormalRoundNeverRecovers()
     {
         var clean = Guid.NewGuid(); var crashed = Guid.NewGuid();

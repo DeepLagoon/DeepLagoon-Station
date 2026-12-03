@@ -110,7 +110,10 @@ public sealed class ShuttleCombatConsoleTests
                 var settings = nav.FindControl<Robust.Client.UserInterface.Controls.ScrollContainer>("NavigationScroll");
                 foreach (var panel in new Robust.Client.UserInterface.Control[] { settings, nav.FireControlPanel })
                 {
-                    Assert.That(panel.GlobalPosition.X, Is.GreaterThanOrEqualTo(nav.CombatRadar.GlobalPosition.X + nav.CombatRadar.Size.X));
+                    if (panel == nav.FireControlPanel)
+                        Assert.That(panel.GlobalPosition.X + panel.Size.X, Is.LessThanOrEqualTo(nav.CombatRadar.GlobalPosition.X), "The classic weapon column is left of the radar.");
+                    else
+                        Assert.That(panel.GlobalPosition.X, Is.GreaterThanOrEqualTo(nav.CombatRadar.GlobalPosition.X + nav.CombatRadar.Size.X));
                     Assert.That(panel.GlobalPosition.X + panel.Size.X, Is.LessThanOrEqualTo(size.X + 1));
                     Assert.That(panel.Size.Y, Is.LessThanOrEqualTo(size.Y + 1));
                 }

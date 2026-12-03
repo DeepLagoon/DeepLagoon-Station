@@ -31,37 +31,69 @@ public sealed record ExchangeTransferRequest(Guid Operation, int Slot, int Profi
     string Asset, long Units, string SenderAddress = "", Guid? WalletVersion = null);
 public sealed record ExchangeAudit(Guid Operation, string Asset, long Units, string Address, long Before, long After,
     long Fee = 0, decimal Rate = 0, string Payment = "wallet", string? RecipientAddress = null,
-    long? RecipientBefore = null, long? RecipientAfter = null, string? WalletCharacter = null);
+    long? RecipientBefore = null, long? RecipientAfter = null, string? WalletCharacter = null)
+{
+    public long Denomination { get; init; }
+    public int RewardCount { get; init; }
+    public string? RewardCurrency { get; init; }
+}
 public sealed record ExchangeMiningRequest(Guid Operation, Guid User, int ProfileId);
 public sealed record ExchangeMiningResult(Guid Operation, string? Asset, long Units, bool Applied, string? Error = null);
 
 /// <summary>Closed speso liquidity: trading moves existing player money; the market starts with zero cash.</summary>
 public sealed class ExchangeMarket
 {
-    public const long UnitsPerCoin = 1000;
+    public const long UnitsPerCoin = Content.Shared.Database.ExchangeDenomination.UnitsPerCoin;
+    public const long PhysicalCoinUnits = Content.Shared.Database.ExchangeDenomination.PhysicalCoinUnits;
+    public const long Scale = Content.Shared.Database.ExchangeDenomination.Scale;
     public const long MaxOrderUnits = 1000000;
     public const long MintUnitsPerHour = 10000; // Shared by ALL farms for each asset, not per machine.
     public static readonly ExchangeAsset[] Assets =
     [
-        new("contrib", "CTB", 10000, "BitcoinContribcoin"),
-        new("ideas", "IDEA", 15000, "BitcoinIdeascoin"),
-        new("goida", "GOI", 20000, "BitcoinGoidacoin"),
+        new("contrib", "CTB", 100, "BitcoinContribcoin"),
+        new("ideas", "IDEA", 150, "BitcoinIdeascoin"),
+        new("goida", "GOI", 200, "BitcoinGoidacoin"),
     ];
 
     public sealed class Pool
     {
-        public long Tokens { get; set; } = 10000000; // Finite initial offering: 10,000 coins.
+        public long Tokens { get; set; } = 10000000; // Finite initial offering: 1,000,000 redenominated coins.
         public long Cash { get; set; }
         public long FeesBurned { get; set; }
         public decimal MintAllowance { get; set; }
         public long MintAt { get; set; }
         public long MinedUnits { get; set; }
+        public long TokenOffset { get; set; }
+        public decimal CashOffset { get; set; }
+        public CryptoProduction Production { get; set; } = new();
         public List<ExchangeCandle> History { get; set; } = new();
     }
     public int Version { get; set; } = 1;
     public Dictionary<string, Pool> Pools { get; set; } = new();
     public Dictionary<string, List<ExchangeCandle>> Materials { get; set; } = new();
     public Dictionary<string, decimal> MaterialBase { get; set; } = new();
+
+    public bool UpgradeDenomination()
+    {
+        if (Version >= 2) return false;
+        foreach (var asset in Assets)
+        {
+            var pool = Pools[asset.Id];
+            var price = ((decimal)asset.Anchor * Scale * 10000 + pool.Cash) * UnitsPerCoin / pool.Tokens;
+            SetDepth(pool, price);
+            pool.History = pool.History.Select(p => p with { Price = p.Price / Scale }).ToList();
+        }
+        Version = 2;
+        return true;
+    }
+
+    private static void SetDepth(Pool pool, decimal price)
+    {
+        // A 500 legacy-coin pricing depth. Actual inventory, cash, wallets and escrow remain intact.
+        var depth = Math.Max(500 * PhysicalCoinUnits, (long)decimal.Ceiling(pool.Cash * UnitsPerCoin / price));
+        pool.TokenOffset = pool.Tokens - depth;
+        pool.CashOffset = price * depth / UnitsPerCoin - pool.Cash;
+    }
 
     public void SampleMaterials(ExchangeMaterialSample[] samples, long now)
     {
@@ -103,10 +135,11 @@ public sealed class ExchangeMarket
 
     public static ExchangeMarket Create(long now)
     {
-        var market = new ExchangeMarket();
+        var market = new ExchangeMarket { Version = 2 };
         foreach (var asset in Assets)
         {
             market.Pools[asset.Id] = new() { MintAt = now };
+            SetDepth(market.Pools[asset.Id], asset.Anchor);
             market.Sample(asset.Id, now, 0);
         }
         return market;
@@ -114,21 +147,20 @@ public sealed class ExchangeMarket
 
     public decimal Spot(string asset)
     {
-        var spec = Assets.Single(a => a.Id == asset);
         var pool = Pools[asset];
         // Virtual cash anchors the initial ask, but is NEVER available for withdrawals.
-        return ((decimal)spec.Anchor * 10000 + pool.Cash) * UnitsPerCoin / pool.Tokens;
+        return (pool.CashOffset + pool.Cash) * UnitsPerCoin / (pool.Tokens - pool.TokenOffset);
     }
 
     public ExchangeQuote Quote(string asset, long units)
     {
         if (units is < 1 or > MaxOrderUnits || !Pools.TryGetValue(asset, out var pool))
             throw new ArgumentException("invalid_order");
-        var spec = Assets.Single(a => a.Id == asset);
-        var quoteCash = (decimal)spec.Anchor * 10000 + pool.Cash;
-        var buyGross = units < pool.Tokens ? checked((long)decimal.Ceiling(quoteCash * units / (pool.Tokens - units))) : 0;
+        var quoteCash = pool.CashOffset + pool.Cash;
+        var depth = pool.Tokens - pool.TokenOffset;
+        var buyGross = units < pool.Tokens && units < depth ? checked((long)decimal.Ceiling(quoteCash * units / (depth - units))) : 0;
         var buyFee = buyGross > 0 ? Math.Max(1, checked((long)decimal.Ceiling(buyGross * .01m))) : 0;
-        var sellGross = checked((long)decimal.Floor(quoteCash * units / (pool.Tokens + units)));
+        var sellGross = checked((long)decimal.Floor(quoteCash * units / (depth + units)));
         var sellFee = sellGross > 0 ? Math.Max(1, checked((long)decimal.Ceiling(sellGross * .01m))) : 0;
         return new(units, checked(buyGross + buyFee), Math.Max(0, sellGross - sellFee), buyFee, sellFee,
             sellGross <= pool.Cash && sellGross > sellFee);
@@ -173,9 +205,9 @@ public sealed class ExchangeMarket
         {
             var asset = Assets.OrderByDescending(a => Pools[a.Id].MintAllowance).First();
             var pool = Pools[asset.Id];
-            if (pool.MintAllowance < UnitsPerCoin) break;
-            pool.MintAllowance -= UnitsPerCoin;
-            pool.MinedUnits = checked(pool.MinedUnits + UnitsPerCoin);
+            if (pool.MintAllowance < PhysicalCoinUnits) break;
+            pool.MintAllowance -= PhysicalCoinUnits;
+            pool.MinedUnits = checked(pool.MinedUnits + PhysicalCoinUnits);
             minted.Add(asset.CoinPrototype);
         }
         return minted.ToArray();

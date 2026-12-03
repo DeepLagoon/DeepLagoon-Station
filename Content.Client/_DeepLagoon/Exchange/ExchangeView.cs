@@ -125,8 +125,8 @@ public sealed partial class ExchangeView : BoxContainer
     private long Units()
     {
         return decimal.TryParse(_quantity.Text.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint, Invariant, out var quantity) &&
-            quantity is > 0 and <= 1000 && quantity * 1000 == decimal.Truncate(quantity * 1000)
-                ? (long)(quantity * 1000) : 0;
+            quantity is > 0 and <= 100000 && quantity * Content.Shared.Database.ExchangeDenomination.UnitsPerCoin == decimal.Truncate(quantity * Content.Shared.Database.ExchangeDenomination.UnitsPerCoin)
+                ? (long)(quantity * Content.Shared.Database.ExchangeDenomination.UnitsPerCoin) : 0;
     }
     private void Send(ExchangeAction action)
     {
@@ -222,7 +222,7 @@ public sealed partial class ExchangeView : BoxContainer
     private static BoxContainer Column() => new() { Orientation = LayoutOrientation.Vertical, SeparationOverride = 8, Margin = new Thickness(4, 10), HorizontalExpand = true };
     internal static string L(string key) => Loc.GetString("dl-exchange-" + key);
     internal static string Money(double value) => "$" + value.ToString("N2", Invariant);
-    internal static string Coins(long units) => (units / 1000d).ToString("0.###", Invariant);
+    internal static string Coins(long units) => (units / (double)Content.Shared.Database.ExchangeDenomination.UnitsPerCoin).ToString("0.###", Invariant);
     internal static string Time(long milliseconds) => DateTimeOffset.FromUnixTimeMilliseconds(milliseconds).ToOffset(TimeSpan.FromHours(3)).ToString("dd.MM HH:mm", Invariant);
 
     private sealed class ChartPanel : BoxContainer

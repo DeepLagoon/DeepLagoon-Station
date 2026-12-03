@@ -16,7 +16,13 @@ public sealed record ProcurementValuation(double OwnBaseAppraisal, double OwnPay
 public sealed record ProcurementSale(Guid Id, long UtcMilliseconds, int Round, Guid? Player,
     string? Character, string? Console, ProcurementRoot[] Roots, ProcurementItem[] Items,
     long CashPayout, long ReturnedPrincipal, Dictionary<string, long> FactionAccruals,
-    bool ManifestComplete, string Currency = "Credit");
+    bool ManifestComplete, string Currency = "Credit")
+{
+    public long FullPricePayout { get; init; }
+    public long LiquidationPayout { get; init; }
+    public long CreditBonus { get; init; }
+    public bool Liquidated { get; init; }
+}
 
 public sealed record ProcurementParkingManifest(Guid Operation, Guid Player, int Slot, long Payout,
     double ConfiscatedAppraisal, double MaterialAppraisal, double ResearchAppraisal,

@@ -4,6 +4,8 @@ using Robust.Client.Graphics;
 using Robust.Client.Input;
 using Robust.Shared.IoC;
 using Robust.Shared.Timing;
+using Robust.Shared.Map;
+using Robust.Shared.Physics.Components;
 
 namespace Content.Client._DeepLagoon.Shuttles;
 
@@ -50,6 +52,7 @@ public sealed class CombatShuttleNavControl : FireControlNavControl
         if (PixelSize.X <= 0 || PixelSize.Y <= 0)
             return;
         handle.UseShader(null);
+        DrawPilotSpeed(handle);
 
         // Fixed upper bound on draw work; no noise textures or off-screen render targets.
         var step = MathF.Max(4f, PixelSize.Y / 96f);
@@ -77,5 +80,29 @@ public sealed class CombatShuttleNavControl : FireControlNavControl
             handle.DrawRect(new UIBox2(inset, inset, PixelSize.X - inset, PixelSize.Y - inset),
                 new Color(0, 0.03f, 0.015f, 0.16f), filled: false);
         }
+    }
+
+    private void DrawPilotSpeed(DrawingHandleScreen handle)
+    {
+        if (!PilotReadouts || _coordinates == null || _rotation == null || _consoleEntity is not { } console
+            || !EntManager.TryGetComponent<TransformComponent>(console, out var consoleXform)
+            || consoleXform.GridUid is not { } grid
+            || !EntManager.TryGetComponent<PhysicsComponent>(grid, out var body)) return;
+        var transform = EntManager.System<SharedTransformSystem>();
+        var origin = transform.ToMapCoordinates(_coordinates.Value).Offset(_rotation.Value.RotateVec(Offset));
+        var worldToView = Matrix3Helpers.CreateTranslation(-origin.Position) * Matrix3Helpers.CreateRotation(-_rotation.Value)
+            * Matrix3x2.CreateScale(new Vector2(MinimapScale, -MinimapScale)) * Matrix3x2.CreateTranslation(MidPointVector);
+        var center = Vector2.Transform(transform.ToMapCoordinates(new EntityCoordinates(grid, body.LocalCenter)).Position, worldToView);
+        var speed = $"{body.LinearVelocity.Length():0.0} м/с";
+        var angular = -MathHelper.RadiansToDegrees(body.AngularVelocity);
+        var rotation = MathF.Abs(angular) >= 0.05f ? $"ω {angular:+0.0;-0.0} °/с" : null;
+        var scale = 0.9f * UIScale;
+        var size = handle.GetDimensions(Font, speed, scale);
+        if (rotation != null) size = Vector2.Max(size, handle.GetDimensions(Font, rotation, scale));
+        var position = center + new Vector2(40, -8) * UIScale;
+        if (position.X + size.X > PixelSize.X - 8 * UIScale) position.X = center.X - size.X - 40 * UIScale;
+        position = Vector2.Clamp(position, Vector2.One * 4 * UIScale, Vector2.Max(Vector2.One * 4 * UIScale, PixelSize - new Vector2(size.X + 4, size.Y * 2 + 4)));
+        handle.DrawString(Font, position, speed, scale, Color.FromHex("#D6EDF0"));
+        if (rotation != null) handle.DrawString(Font, position + new Vector2(0, size.Y + 3 * UIScale), rotation, scale, Color.FromHex("#B9E2E8"));
     }
 }

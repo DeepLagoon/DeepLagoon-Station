@@ -10,7 +10,8 @@ namespace Content.Server.Database;
 /// <summary>Ownership/catalog metadata only. Active grid/entity state never enters this ledger.</summary>
 public sealed record RecoveryShipModel(Guid Identity, Guid Owner, int Profile, string Vessel, string Name,
     string? Faction, bool PurchasedWithVoucher, Guid ParkingIdentity, Guid Run, long Epoch = 0,
-    string State = "active", Guid Claim = default, Guid Operation = default, long Revision = 0, int OriginalPrice = 0);
+    string State = "active", Guid Claim = default, Guid Operation = default, long Revision = 0, int OriginalPrice = 0,
+    Guid PreviousOwner = default);
 public sealed record RecoveryShipOwner(long Epoch, Guid[] Ships, Guid[] PendingCash);
 public sealed record RecoveryShipSale(Guid Operation, Guid Ship, Guid User, int Profile, long Amount, Guid Run,
     long Epoch, bool Cash, string State = "completed", string DeliveryHash = "");
@@ -45,11 +46,34 @@ public static partial class PersonalStorageOperations
         if (!await db.Profile.AnyAsync(p => p.Id == request.Profile && p.Preference.UserId == request.Owner, cancel))
             throw new InvalidOperationException("storage_invalid_ship");
         var (_, account) = await Account(db, scope, run, request.Owner, cancel);
+        var crossEpochTransfer = false;
+        // A crash-retained owner may still use the old epoch. Retire that exact identity before
+        // creating the new owner's current-epoch model; otherwise both heads could claim it.
+        if (request.PreviousOwner != Guid.Empty && request.PreviousOwner != request.Owner)
+        {
+            var previousHeadRow = await Find(db, ShipOwnerKey(scope, request.PreviousOwner), cancel);
+            if (previousHeadRow != null)
+            {
+                var previousHead = Read<RecoveryShipOwner>(previousHeadRow);
+                if (previousHead.Epoch != account.Epoch)
+                {
+                    var previousRow = await Find(db, ShipKey(scope, previousHead.Epoch, request.Identity), cancel);
+                    if (previousRow != null && Read<RecoveryShipModel>(previousRow) is { } previousModel && previousModel.Owner == request.PreviousOwner &&
+                        previousHead.Ships.Contains(request.Identity) && previousModel.State is not ("sold" or "deleted" or "transferred"))
+                    {
+                        crossEpochTransfer = true;
+                        Set(previousRow, previousModel with { State = "transferred" });
+                        Set(previousHeadRow, previousHead with { Ships = previousHead.Ships.Where(id => id != request.Identity).ToArray() });
+                    }
+                }
+            }
+        }
         var key = ShipKey(scope, account.Epoch, request.Identity);
         var row = await Find(db, key, cancel);
         var previous = row == null ? null : Read<RecoveryShipModel>(row);
+        if (previous?.State == "transferred" && !crossEpochTransfer) return previous;
         if (previous != null && previous.Run == run && previous.State is "sold" or "deleted") return previous;
-        if (previous is { Run: var oldRun } && oldRun == run && previous.Revision >= request.Revision) return previous;
+        if (previous is { Run: var oldRun } && oldRun == run && previous.Revision >= request.Revision && !crossEpochTransfer) return previous;
         if (previous is { Owner: var oldOwner } && oldOwner != request.Owner)
         {
             var (oldRow, oldHead) = await ShipOwner(db, scope, oldOwner, account.Epoch, cancel);
@@ -57,7 +81,7 @@ public static partial class PersonalStorageOperations
         }
         var (ownerRow, owner) = await ShipOwner(db, scope, request.Owner, account.Epoch, cancel);
         if (!owner.Ships.Contains(request.Identity)) Set(ownerRow, owner with { Ships = [..owner.Ships, request.Identity] });
-        var model = request with { Epoch = account.Epoch, State = "active", Claim = Guid.Empty, Operation = Guid.Empty };
+        var model = request with { Epoch = account.Epoch, State = "active", Claim = Guid.Empty, Operation = Guid.Empty, PreviousOwner = Guid.Empty };
         if (row == null)
         {
             db.LagoonEconomyRecords.Add(Row(key, request.Owner, model));
@@ -88,7 +112,7 @@ public static partial class PersonalStorageOperations
             var row = await Find(db, ShipKey(scope, account.Epoch, id), cancel);
             if (row == null) continue;
             var model = Read<RecoveryShipModel>(row);
-            if (model.Owner != user || model.Epoch != account.Epoch || model.State is "deleted" or "sold") continue;
+            if (model.Owner != user || model.Epoch != account.Epoch || model.State is "deleted" or "sold" or "transferred") continue;
             if (retired.Contains(model.ParkingIdentity))
             { Set(row, model with { State = "sold", Claim = Guid.Empty, Operation = Guid.Empty }); continue; }
             if (parked.Contains(model.ParkingIdentity))
@@ -97,7 +121,13 @@ public static partial class PersonalStorageOperations
             else if (model.Run != run)
             {
                 var previous = await db.LagoonEconomyRecords.AsNoTracking().SingleOrDefaultAsync(r => r.Id == RunKey(scope, model.Run), cancel);
-                if (previous == null || Read<RecoveryRun>(previous).State != "crashed") continue;
+                var retainedVoucher = false;
+                if (account.RecoveryOrigin != Guid.Empty && model.State is "voucher" or "redeeming")
+                {
+                    var origin = await Find(db, RunKey(scope, account.RecoveryOrigin), cancel);
+                    retainedVoucher = origin != null && Read<RecoveryRun>(origin).State == "crashed";
+                }
+                if ((previous == null || Read<RecoveryRun>(previous).State != "crashed") && !retainedVoucher) continue;
                 if (model.State is "active" or "redeeming" or "voucher" or "parked")
                     model = model with { Run = run, State = "voucher", Claim = Guid.NewGuid(), Operation = Guid.Empty, Revision = 0 };
             }
@@ -127,7 +157,7 @@ public static partial class PersonalStorageOperations
         else if (row != null)
         {
             var model = Read<RecoveryShipModel>(row);
-            if (model.Owner == user && (model.Run != run || revision > model.Revision) && model.State is not ("sold" or "deleted") &&
+            if (model.Owner == user && (model.Run != run || revision > model.Revision) && model.State is not ("sold" or "deleted" or "transferred") &&
                 (model.State != "redeeming" || state == "deleted"))
             {
                 Set(row, model with { State = state, Run = run, Revision = revision });

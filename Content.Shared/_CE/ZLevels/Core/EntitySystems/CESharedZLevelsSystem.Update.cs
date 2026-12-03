@@ -38,12 +38,14 @@ public abstract partial class CESharedZLevelsSystem
                 !_physicsQuery.TryComp(uid, out var physics))
             {
                 _activeBodies.RemoveAt(i);
+                _activeBodySet.Remove(uid);
                 continue;
             }
 
             if (!_zMapQuery.HasComp(xform.MapUid))
             {
                 _activeBodies.RemoveAt(i);
+                _activeBodySet.Remove(uid);
                 continue;
             }
 
@@ -51,11 +53,11 @@ public abstract partial class CESharedZLevelsSystem
             if (_net.IsClient && !physics.Predict)
                 continue;
 
-            ProcessZPhysics((uid, zPhysicsComponent, physics), frameTime);
+            ProcessZPhysics((uid, zPhysicsComponent, physics), frameTime, i);
         }
     }
 
-    private void ProcessZPhysics(Entity<CEZPhysicsComponent, PhysicsComponent> entity, float frameTime)
+    private void ProcessZPhysics(Entity<CEZPhysicsComponent, PhysicsComponent> entity, float frameTime, int activeIndex)
     {
         UpdateCalls++;
 
@@ -166,10 +168,10 @@ public abstract partial class CESharedZLevelsSystem
             }
         }
 
-        SleepUpdate((entity, entity.Comp1), frameTime);
+        SleepUpdate((entity, entity.Comp1), frameTime, activeIndex);
     }
 
-    private void SleepUpdate(Entity<CEZPhysicsComponent> entity, float frameTime)
+    private void SleepUpdate(Entity<CEZPhysicsComponent> entity, float frameTime, int activeIndex)
     {
         var distanceToGround = entity.Comp.LocalPosition - entity.Comp.CachedGroundHeight;
         var almostStopped = float.Abs(entity.Comp.Velocity) < entity.Comp.SleepThreshold && float.Abs(distanceToGround) <= 0.01f;
@@ -184,7 +186,7 @@ public abstract partial class CESharedZLevelsSystem
         if (entity.Comp.SleepTimer < entity.Comp.TimeToSleep)
             return;
 
-        SleepBody((entity, entity));
+        SleepBody((entity, entity), activeIndex);
     }
 }
 

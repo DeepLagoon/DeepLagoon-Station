@@ -55,6 +55,31 @@ public sealed partial class SectorEconomyTests
         var epoch = Guid.NewGuid();
         for (var minute = 0; minute <= 60; minute++) await EconomyOperations.Sample(db, epoch, minute * 60000L, 30, new(), []);
     }
+
+    [Test]
+    public async Task CashLiquidationConfirmationIsAtomicIdempotentAndDoesNotCreditTheBank()
+    {
+        await Fund(); var profile = await ProfileId(_user);
+        var costs = new Dictionary<string, long> { ["Materials"] = 1000000 };
+        long confirmed;
+        await using (var read = new SqliteServerDbContext(_options))
+            confirmed = (long)decimal.Floor((await EconomyOperations.Read(read, _user, 0)).Finance
+                .QuoteSale(_user, costs, 1000000, 3600000, new()).PaidCost);
+        var request = new EconomyProcurement(Guid.NewGuid(), _user, profile, 0, 0, costs, null, QuotaPayout: 1000000)
+            { FlexibleSale = true, MinimumFunding = confirmed, Round = 221 };
+        var results = await Task.WhenAll(Task.Run(() => Pay(request)), Task.Run(() => Pay(request)));
+        Assert.That(results.All(r => r.Accepted), Is.True);
+        Assert.That(results.Count(r => r.Applied), Is.EqualTo(1));
+        Assert.That(results[0].DiscountCost, Is.GreaterThan(0));
+        await using var check = new SqliteServerDbContext(_options);
+        var actual = await EconomyOperations.Read(check, _user, 0);
+        Assert.That(actual.Bank, Is.EqualTo(800000));
+        Assert.That(actual.Finance.Spent, Is.EqualTo((decimal)confirmed).Within(.000001m));
+        var changed = await Pay(request with { Operation = Guid.NewGuid() });
+        Assert.That(changed.Applied || changed.Accepted, Is.False);
+        Assert.That(changed.Reason, Is.EqualTo("sale_quote_changed"));
+        Assert.That(await check.LagoonEconomyRecords.CountAsync(r => r.Id.StartsWith("economy:npc-audit:")), Is.EqualTo(1));
+    }
     [Test]
     public void IssuanceRequiresMeasuredActiveTimeAndDoesNotCatchUpAcrossRestart()
     {
@@ -62,7 +87,7 @@ public sealed partial class SectorEconomyTests
         model.Sample(epoch, 0, 30, policy);
         for (var minute = 1; minute <= 60; minute++) model.Sample(epoch, minute * 60000L, 30, policy);
         Assert.That(model.Issued, Is.EqualTo(600000));
-        Assert.That(model.Pools["Gas"].General, Is.EqualTo(36000));
+        Assert.That(model.Pools["Gas"].General, Is.EqualTo(27000));
         Assert.That(model.Pools["Gas"].Protected, Is.EqualTo(24000));
         var amount = model.Issued;
         model.Sample(Guid.NewGuid(), 86400000, 30, policy);

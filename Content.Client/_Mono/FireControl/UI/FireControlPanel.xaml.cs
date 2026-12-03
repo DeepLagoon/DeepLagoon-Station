@@ -298,7 +298,11 @@ public sealed partial class FireControlPanel : BoxContainer
 
             // Store the weapon type if available
             var entity = _entityManager.GetEntity(controllable.NetEntity);
-            if (_entityManager.TryGetComponent<ShipGunTypeComponent>(entity, out var typeComp))
+            if (controllable.WeaponType is { } knownType)
+            {
+                _weaponTypes[controllable.NetEntity] = knownType;
+            }
+            else if (_entityManager.TryGetComponent<ShipGunTypeComponent>(entity, out var typeComp))
             {
                 _weaponTypes[controllable.NetEntity] = typeComp.Type;
             }

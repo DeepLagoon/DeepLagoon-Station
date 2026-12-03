@@ -700,7 +700,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
                 break;
         }
 
-        if (worldRot != Angle.Zero)
+        if (worldRot != Angle.Zero || PilotReadouts)
         {
             DrawCompassOverlay(handle, coordEntRot);
         }

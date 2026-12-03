@@ -14,7 +14,7 @@ public sealed class ExchangeMarketTests
     public void InitialOfferingHasARealAskButNoSpessosToPayFarmers()
     {
         var market = ExchangeMarket.Create(0);
-        Assert.That(market.Spot("contrib"), Is.EqualTo(10000));
+        Assert.That(market.Spot("contrib"), Is.EqualTo(100));
         var quote = market.Quote("contrib", 1000);
         Assert.That(quote.BuyCost, Is.GreaterThan(10000));
         Assert.That(quote.CanSell, Is.False);
@@ -29,7 +29,7 @@ public sealed class ExchangeMarketTests
         long bank = 1000000;
         var buy = market.Quote("contrib", 1000);
         bank += market.Trade("contrib", 1000, true, buy.BuyCost, 0, bank, 1).BankChange;
-        Assert.That(market.Spot("contrib"), Is.GreaterThan(10000));
+        Assert.That(market.Spot("contrib"), Is.GreaterThan(100));
         bank += market.Trade("contrib", 1000, false, 0, 1000, bank, 2).BankChange;
         Assert.That(bank, Is.LessThan(1000000));
         Assert.That(bank + market.Pools.Values.Sum(p => p.Cash + p.FeesBurned), Is.EqualTo(1000000));
@@ -68,7 +68,7 @@ public sealed class ExchangeMarketTests
     }
 
     [Test]
-    public void AllFarmsShareThirtyCoinsAnHourAndCanCarryAtMostTwoHours()
+    public void AllFarmsShareThreeThousandRedenominatedCoinsPerHourAndCarryAtMostTwoHours()
     {
         var market = ExchangeMarket.Create(0);
         Assert.That(market.Mint(64, 0), Is.Empty);

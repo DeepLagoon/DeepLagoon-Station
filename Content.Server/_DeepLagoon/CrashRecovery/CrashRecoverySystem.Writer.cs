@@ -65,8 +65,7 @@ public sealed partial class CrashRecoverySystem
             if (boot.IsCompletedSuccessfully)
             {
                 _open = true;
-                QueueWarmup();
-                LoadIncidents(boot.GetAwaiter().GetResult());
+                StartIncidentPreparation(boot.GetAwaiter().GetResult());
             }
             else
             {
@@ -163,6 +162,8 @@ public sealed partial class CrashRecoverySystem
         var priorWriter = _writer;
         var priorBoot = _boot;
         var priorClaims = _bundles.Where(bundle => bundle.Claim != null).Select(bundle => (Task)bundle.Claim!).ToArray();
+        var priorAcknowledgements = _bundles.Where(bundle => bundle.Acknowledgement != null).Select(bundle => bundle.Acknowledgement!)
+            .Concat(_publications.Where(publication => publication.Acknowledgement != null).Select(publication => publication.Acknowledgement!)).ToArray();
         var scope = _scope;
         var run = _run;
         async Task CloseRun()
@@ -172,6 +173,8 @@ public sealed partial class CrashRecoverySystem
             if (priorBoot != null) try { await priorBoot; } catch { /* no open run may have been created */ }
             foreach (var claim in priorClaims)
                 try { await claim; } catch { /* failed claims retain their source entitlement */ }
+            foreach (var acknowledgement in priorAcknowledgements)
+                try { await acknowledgement; } catch { /* an unpublished receipt survives a normal close */ }
             await _db.CloseCrashRecovery(scope, run);
         }
         _close = _synchronousDatabase ? CloseRun() : Task.Run(CloseRun);
@@ -188,6 +191,8 @@ public sealed partial class CrashRecoverySystem
         if (_close != null) tasks.Add(_close);
         tasks.AddRange(_profiles.Values);
         tasks.AddRange(_bundles.Where(b => b.Claim != null).Select(b => (Task)b.Claim!));
+        tasks.AddRange(_bundles.Where(b => b.Acknowledgement != null).Select(b => b.Acknowledgement!));
+        tasks.AddRange(_publications.Where(publication => publication.Acknowledgement != null).Select(publication => publication.Acknowledgement!));
         foreach (var task in tasks)
             try { await task.ConfigureAwait(false); }
             catch { /* failure was reported by its normal polling path; no clean marker is written here */ }

@@ -24,7 +24,12 @@ public static partial class ExchangeOperations
     private static async Task<(LagoonEconomyRecord Row, ExchangeMarket Market)> Market(ServerDbContext db, long now, CancellationToken cancel)
     {
         var row = await db.LagoonEconomyRecords.SingleOrDefaultAsync(r => r.Id == MarketId, cancel);
-        if (row != null) return (row, JsonSerializer.Deserialize<ExchangeMarket>(row.Data)!);
+        if (row != null)
+        {
+            var saved = JsonSerializer.Deserialize<ExchangeMarket>(row.Data)!;
+            if (saved.UpgradeDenomination()) row.Data = JsonSerializer.Serialize(saved);
+            return (row, saved);
+        }
         row = new() { Id = MarketId, UserId = Guid.Empty };
         db.LagoonEconomyRecords.Add(row);
         return (row, ExchangeMarket.Create(now));
@@ -180,7 +185,7 @@ public static partial class ExchangeOperations
             var exists = await db.Profile.AnyAsync(p => p.Id == request.ProfileId && p.Preference.UserId == request.User, cancel);
             var coin = exists ? market.Mint(1, now).SingleOrDefault() : null;
             var asset = coin == null ? null : ExchangeMarket.Assets.Single(a => a.CoinPrototype == coin).Id;
-            var result = new ExchangeMiningResult(request.Operation, asset, asset == null ? 0 : ExchangeMarket.UnitsPerCoin,
+            var result = new ExchangeMiningResult(request.Operation, asset, asset == null ? 0 : ExchangeMarket.PhysicalCoinUnits,
                 true, exists ? null : "character_missing");
             if (asset != null)
             {
@@ -209,7 +214,11 @@ public static partial class ExchangeOperations
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
         await LockMarket(db, cancel);
         var (row, market) = await Market(db, now, cancel);
-        foreach (var asset in ExchangeMarket.Assets) market.Sample(asset.Id, now, 0);
+        foreach (var asset in ExchangeMarket.Assets)
+        {
+            market.Sample(asset.Id, now, 0);
+            market.Pools[asset.Id].Production.Sample(CryptoConversionPolicy.Average(market, now, 1800000, asset.Id), asset.Anchor, now);
+        }
         market.SampleMaterials(materials, now);
         row.Data = JsonSerializer.Serialize(market);
         await db.SaveChangesAsync(cancel);

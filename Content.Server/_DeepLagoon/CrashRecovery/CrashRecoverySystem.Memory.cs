@@ -60,7 +60,9 @@ public sealed partial class CrashRecoverySystem
         bundle.Entities = new();
         bundle.Roots = new();
         bundle.Claim = null;
+        bundle.Acknowledgement = null;
         bundle.AssetIds = [];
+        bundle.DefaultItems = [];
         bundle.Refunds = [];
         bundle.Body = default;
         bundle.Crate = null;

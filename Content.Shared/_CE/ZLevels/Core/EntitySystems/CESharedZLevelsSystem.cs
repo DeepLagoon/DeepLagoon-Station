@@ -25,15 +25,16 @@ public abstract partial class CESharedZLevelsSystem : EntitySystem
     [Dependency] private INetManager _net = null!;
     [Dependency] private IGameTiming _timing = null!;
     [Dependency] private IConfigurationManager _config = null!;
-    private SharedMapSystem _mapManager => Robust.Shared.IoC.IoCManager.Resolve<Robust.Shared.GameObjects.IEntityManager>().System<SharedMapSystem>();
+    private SharedMapSystem _mapManager => _map;
 
     [Dependency] private SharedPhysicsSystem _physicsSystem = null!;
     [Dependency] private SharedTransformSystem _transform = null!;
     [Dependency] private SharedAudioSystem _audio = null!;
     [Dependency] private ActionBlockerSystem _blocker = null!;
     [Dependency] private EntityLookupSystem _lookup = null!;
-    private SharedMapSystem _map => Robust.Shared.IoC.IoCManager.Resolve<Robust.Shared.GameObjects.IEntityManager>().System<SharedMapSystem>();
+    [Dependency] private SharedMapSystem _map = null!;
     [Dependency] private SharedPopupSystem _popup = null!;
+    [Dependency] private MetaDataSystem _zMeta = null!;
 
     [Dependency] protected EntityQuery<CEZPhysicsComponent> ZPhysicsQuery = default!;
 

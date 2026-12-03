@@ -15,6 +15,7 @@ public sealed class SalvageExpeditionConsoleState : BoundUserInterfaceState
     public bool CanFinish; // Frontier
     public ushort ActiveMission;
     public List<SalvageMissionParams> Missions;
+    public int GenerationQueuePosition;
 
     public SalvageExpeditionConsoleState(TimeSpan nextOffer, bool claimed, bool cooldown, bool canFinish, ushort activeMission, List<SalvageMissionParams> missions)
     {

@@ -83,6 +83,7 @@ public sealed partial class SectorExpeditionSystem
     private void EmergencyReturn(Trip trip)
     {
         if (HasComp<Content.Shared.Shuttles.Components.FTLComponent>(trip.Ship)) return;
+        CancelQueuedPlanetPreparation(trip);
         SecureEmergencyCrew(trip);
         EntityManager.System<Content.Server.Shuttles.Systems.DockingSystem>().UndockDocks(trip.Ship);
         trip.Path = trip.HomePath; trip.Phase = Phase.EmergencyHome; trip.Depart = Now; trip.Arrive = Now + (long)(12000 * FlightMultiplier(trip.Ship));

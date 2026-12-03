@@ -235,6 +235,7 @@ public static partial class ExchangeOperations
         Guid? recipient = null, Profile? target = null)
     {
         var id = BankFinancialOperation.Record(db, user, profile, amount, kind, recipientId: recipient, recipient: target);
-        db.LagoonEconomyRecords.Add(new() { Id = AuditPrefix + id.ToString("N"), UserId = user, Data = JsonSerializer.Serialize(details) });
+        db.LagoonEconomyRecords.Add(new() { Id = AuditPrefix + id.ToString("N"), UserId = user,
+            Data = JsonSerializer.Serialize(details with { Denomination = ExchangeMarket.UnitsPerCoin }) });
     }
 }

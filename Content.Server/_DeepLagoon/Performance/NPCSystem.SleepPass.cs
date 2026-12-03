@@ -1,9 +1,11 @@
 using System.Numerics;
 using Content.Server.NPC.HTN;
+using Content.Server.NPC.Components;
 using Content.Shared.Ghost;
 using Content.Shared.Mind.Components;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Components;
+using Content.Shared.NPC;
 using Robust.Server.Player;
 using Robust.Shared.Map;
 using Robust.Shared.Physics.Components;
@@ -91,9 +93,11 @@ public sealed partial class NPCSystem
 
         RefreshSleepPlayers();
 
+        var adaptive = EntityManager.System<Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem>();
+        var batch = adaptive.FreezeInactive ? Math.Min(_sleepBatch, Math.Max(8, _maxUpdates / 2)) : _sleepBatch;
         var end = Math.Min(
             _sleepQueue.Count,
-            _sleepIndex + _sleepBatch);
+            _sleepIndex + batch);
 
         for (; _sleepIndex < end; _sleepIndex++)
             CheckSleep(_sleepQueue[_sleepIndex]);
@@ -110,7 +114,13 @@ public sealed partial class NPCSystem
             _mobState.IsIncapacitated(npcUid))
             return;
 
-        var hasNearbyPlayer = false;
+        var adaptive = EntityManager.System<Content.Server._DeepLagoon.Performance.AdaptiveLoadSystem>();
+        if (adaptive.IsDormant(npcUid))
+        {
+            if (HasComp<ActiveNPCComponent>(npcUid)) SleepNPC(npcUid, htn);
+            return;
+        }
+        var hasNearbyPlayer = adaptive.FreezeInactive;
 
         var minDistance =
             htn.SleepPlayerCheckRangeOverride

@@ -61,7 +61,9 @@ public sealed partial class GridCleanupSystem
 
     public override void Update(float frameTime)
     {
-        var deadline = Stopwatch.GetTimestamp() + Math.Max(1, Stopwatch.Frequency / 1000);
+        using var slice = EntityManager.System<AdaptiveLoadSystem>().BackgroundWork.Acquire(AdaptiveWorkKind.Appraisal, .001);
+        if (!slice.Granted) return;
+        var deadline = slice.Deadline;
         var remaining = 512;
         UpdatePeriodicCleanup(frameTime, ref remaining, deadline);
         while (remaining-- > 0 && Stopwatch.GetTimestamp() < deadline)

@@ -76,3 +76,8 @@ dl-trade-status-wallet_missing = Кошелёк недоступен. Обнов
 dl-trade-status-insufficient_crypto = В выбранном кошельке недостаточно криптовалюты.
 dl-trade-status-invalid_currency = Валюта объявления изменилась. Обновите рынок.
 dl-trade-status-mixed_currency = В одну корзину можно добавлять только товары за одну валюту. Сначала оплатите или очистите корзину.
+
+
+dl-economy-sale-quote = К оплате: { $payment }. По рыночной цене: { $full }. Ликвидационный выкуп: { $discounted }.
+dl-economy-sale-confirm = Подтвердить продажу: { $payment }
+dl-economy-sale-quote-changed = Доступная оплата изменилась. Требуется новая оценка.
