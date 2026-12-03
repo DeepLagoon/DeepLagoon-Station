@@ -138,14 +138,17 @@ namespace Content.Client.Lobby
 
             content.AddChild(new Label
             {
-                Text = "Персонажи в криосне:"
+                Text = Loc.GetString("cryo-returnable-characters")
             });
 
             foreach (var character in response.Characters)
             {
+
                 var button = new Button
                 {
-                    Text = $"{character.Name} — пробудиться"
+                    Text = character.IsSsd
+                        ? $"{character.Name} — вернуться в тело (ССД)"
+                        : $"{character.Name} — пробудиться"
                 };
 
                 button.OnPressed += _ =>
@@ -153,7 +156,47 @@ namespace Content.Client.Lobby
                     _cryoLobby.Wakeup(character.Id);
                 };
 
-                content.AddChild(button);
+                if (character.Revived || character.IsSsd)
+                {
+                    content.AddChild(button);
+                    continue;
+                }
+
+                var row = new BoxContainer
+                {
+                    Orientation = BoxContainer.LayoutOrientation.Horizontal,
+                    SeparationOverride = 6
+                };
+                row.AddChild(button);
+
+                if (character.IsSsd)
+                {
+                    content.AddChild(row);
+                    continue;
+                }
+
+                var confirmed = false;
+                var deepSleep = new Button
+                {
+                    Text = Loc.GetString("cryo-deep-sleep-button")
+                };
+                deepSleep.OnPressed += _ =>
+                {
+                    if (!confirmed)
+                    {
+                        confirmed = true;
+                        deepSleep.Text = Loc.GetString("cryo-deep-sleep-confirm");
+                        if (_cryoStatus != null)
+                            _cryoStatus.Text = Loc.GetString("cryo-deep-sleep-warning");
+                        return;
+                    }
+
+                    confirmed = false;
+                    deepSleep.Text = Loc.GetString("cryo-deep-sleep-button");
+                    _cryoLobby.DeepSleep(character.Id);
+                };
+                row.AddChild(deepSleep);
+                content.AddChild(row);
             }
 
             content.AddChild(new Label
@@ -199,6 +242,12 @@ namespace Content.Client.Lobby
 
                 ReturnToBodyStatus.Disabled =>
                     "Пробуждение отключено.",
+
+                ReturnToBodyStatus.BodyMissing =>
+                    Loc.GetString("cryo-return-body-unavailable"),
+
+                ReturnToBodyStatus.DeepSleepDenied =>
+                    Loc.GetString("cryo-deep-sleep-denied"),
 
                 _ => "Не удалось пробудить персонажа."
             };

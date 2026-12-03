@@ -24,34 +24,44 @@ public sealed partial class CryoSleepSystem
         SubscribeNetworkEvent<CryoCharacterWakeupRequest>(OnCharacterWakeupRequest);
     }
 
+
     private void OnCharacterListRequest(
-    CryoCharacterListRequest message,
-    EntitySessionEventArgs args)
+        CryoCharacterListRequest message,
+        EntitySessionEventArgs args)
     {
         var session = args.SenderSession;
         var response = new CryoCharacterListResponse();
 
-        if (_gameTicker.CanWakeFromCryoLobby(session)
-            && _configurationManager.GetCVar(
-                NFCCVars.CryoReturnEnabled)
-            && _storedBodies.TryGetValue(
-                session.UserId, out var bodies))
+        if (_gameTicker.CanWakeFromCryoLobby(session) &&
+            _configurationManager.GetCVar(
+                NFCCVars.CryoReturnEnabled))
         {
-            foreach (var body in bodies)
+            if (_storedBodies.TryGetValue(
+                    session.UserId, out var bodies))
             {
-                if (TerminatingOrDeleted(body.Body))
-                    continue;
-
-                response.Characters.Add(new CryoCharacterEntry
+                foreach (var body in bodies)
                 {
-                    Id = body.Id,
-                    Name = body.Name
-                });
+                    if (TerminatingOrDeleted(body.Body) ||
+                        Transform(body.Body).MapUid != _storageMap ||
+                        !_mobSystem.IsAlive(body.Body))
+                        continue;
+
+                    response.Characters.Add(new CryoCharacterEntry
+                    {
+                        Id = body.Id,
+                        Name = body.Name,
+                        IsSsd = false
+                    });
+                }
             }
+
+            AddSsdCharacters(session.UserId, response);
         }
 
         RaiseNetworkEvent(response, session);
     }
+
+
 
     private void OnCharacterWakeupRequest(
         CryoCharacterWakeupRequest message,
@@ -62,18 +72,28 @@ public sealed partial class CryoSleepSystem
         if (!_gameTicker.CanWakeFromCryoLobby(session))
             return;
 
-        if (!_storedBodies.TryGetValue(
-            session.UserId, out var bodies))
-            return;
+        var result = ReturnToBodyStatus.BodyMissing;
 
-        var index = bodies.FindIndex(
-            body => body.Id == message.Id);
+        if (_storedBodies.TryGetValue(
+                session.UserId, out var bodies))
+        {
+            var index = bodies.FindIndex(
+                body => body.Id == message.Id);
 
-        if (index < 0)
-            return;
-
-        var result = TryWakeStoredBody(
-            session.UserId, bodies, bodies[index]);
+            if (index >= 0)
+            {
+                result = TryWakeStoredBody(
+                    session.UserId, bodies, bodies[index]);
+            }
+            else
+            {
+                result = TryWakeSsd(session.UserId, message.Id);
+            }
+        }
+        else
+        {
+            result = TryWakeSsd(session.UserId, message.Id);
+        }
 
         if (result == ReturnToBodyStatus.Success)
             _gameTicker.PlayerJoinGame(session, silent: true);
@@ -82,6 +102,7 @@ public sealed partial class CryoSleepSystem
             new WakeupRequestMessage.Response(result),
             session);
     }
+
 
     private void OnWakeupMessage(WakeupRequestMessage message, EntitySessionEventArgs session)
     {
@@ -114,7 +135,8 @@ public sealed partial class CryoSleepSystem
         var cryopod = storedBody.Cryopod;
 
         if (TerminatingOrDeleted(body)
-            || Transform(body).MapUid != _storageMap)
+            || Transform(body).MapUid != _storageMap
+            || !_mobSystem.IsAlive(body))
             return ReturnToBodyStatus.BodyMissing;
 
         if (TryComp<MindComponent>(storedBody.Mind, out var savedMind) &&
@@ -165,6 +187,9 @@ public sealed partial class CryoSleepSystem
         {
             bodyMindComp.CharacterName = storedBody.Name;
             Dirty(bodyMind, bodyMindComp);
+            if (storedBody.CharacterId is { } characterId &&
+                _registeredBodies.TryGetValue(id, out var registered))
+                registered[characterId] = (body, bodyMind);
         }
 
         bodies.Remove(storedBody);
