@@ -23,8 +23,6 @@
   position: -3, 12
   technologyPrerequisites:
   - DeepLagoonSurgeryEquipment
-  recipeUnlocks:
-  - AutodocCircuitboard
   genericUnlocks:
   - unlockDescription: research-unlock-dl-advanced-surgery
 

@@ -8,4 +8,5 @@ namespace Content.Shared._Shitmed.Medical.Surgery.Conditions;
 public sealed partial class DeepLagoonTraumaRepairConditionComponent : Component
 {
     [DataField(required: true)] public ProtoId<TraumaTypePrototype> TraumaType;
+    [DataField] public bool Mechanical;
 }

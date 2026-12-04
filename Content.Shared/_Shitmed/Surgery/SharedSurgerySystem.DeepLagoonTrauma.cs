@@ -8,6 +8,8 @@ using Content.Shared._Shitmed.Medical.Surgery.Traumas.Components;
 using Content.Shared._Shitmed.Medical.Surgery.Wounds.Components;
 using Robust.Shared.Prototypes;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas;
+using Content.Shared._Shitmed.Medical.Surgery.Tools;
+using Content.Shared.Stacks;
 
 namespace Content.Shared._Shitmed.Medical.Surgery;
 
@@ -15,6 +17,7 @@ public abstract partial class SharedSurgerySystem
 {
     [Dependency] private TraumaSystem _dlTrauma = default!;
     [Dependency] private DeepLagoonNerveEffectsSystem _dlNerveEffects = default!;
+    [Dependency] private SharedStackSystem _repairStacks = default!;
 
     private void InitializeTraumaTreatment()
     {
@@ -26,7 +29,7 @@ public abstract partial class SharedSurgerySystem
     {
         if (!TryComp<BodyPartComponent>(args.Part, out var part) || part.Body != args.Body
             || !_dlNerveEffects.IsOrganicPart(args.Part)
-            || !HasDlRepairableTrauma(args.Part, ent.Comp.TraumaType))
+            || !HasDlRepairableTrauma(args.Part, ent.Comp.TraumaType, ent.Comp.Mechanical))
             args.Cancelled = true;
     }
 
@@ -38,11 +41,26 @@ public abstract partial class SharedSurgerySystem
 
         if (ent.Comp.TraumaType.Id == "OrganDamage")
         {
-            // Exposure damage uses one bounded modifier per organ, not a fake wound.
-            // This operation also restores a destroyed brain or heart before defibrillation.
+            if (ent.Comp.Mechanical && !HasComp<DeepLagoonAutodocComponent>(args.User))
+            {
+                if (!HasDlRepairableTrauma(args.Part, ent.Comp.TraumaType, true))
+                    return;
+
+                var supplied = false;
+                foreach (var tool in args.Tools)
+                {
+                    if (!HasComp<OrganRepairCableComponent>(tool) || !_repairStacks.Use(tool, 1))
+                        continue;
+
+                    supplied = true;
+                    break;
+                }
+                if (!supplied)
+                    return;
+            }
+
             foreach (var (organ, organComp) in _body.GetPartOrgans(args.Part))
-                if (!TerminatingOrDeleted(organ) && !EntityManager.IsQueuedForDeletion(organ)
-                    && organComp.OrganIntegrity < organComp.IntegrityCap)
+                if (NeedsOrganRepair(organ, organComp, ent.Comp.Mechanical))
                     _dlTrauma.RestoreOrganIntegrity(organ, organComp);
             return;
         }
@@ -69,27 +87,27 @@ public abstract partial class SharedSurgerySystem
             if (TerminatingOrDeleted(trauma.Owner) || EntityManager.IsQueuedForDeletion(trauma.Owner))
                 continue;
 
-            if (ent.Comp.TraumaType.Id == "OrganDamage" && trauma.Comp.TraumaTarget is { } organ
-                && !TerminatingOrDeleted(organ) && TryComp<OrganComponent>(organ, out var organComp)
-                && _dlTrauma.TryRemoveOrganDamageModifier(organ, trauma.Owner, "WoundableDamage", organComp))
-                continue; // The integrity API also removes its associated trauma.
-
             _dlTrauma.RemoveTrauma(trauma);
         }
     }
 
     private void OnDlTraumaCheck(Entity<DeepLagoonTraumaRepairStepComponent> ent, ref SurgeryStepCompleteCheckEvent args)
     {
-        if (HasDlRepairableTrauma(args.Part, ent.Comp.TraumaType))
+        if (HasDlRepairableTrauma(args.Part, ent.Comp.TraumaType, ent.Comp.Mechanical))
             args.Cancelled = true;
     }
 
-    private bool HasDlRepairableTrauma(EntityUid part, ProtoId<TraumaTypePrototype> traumaType)
+    private bool NeedsOrganRepair(EntityUid organ, OrganComponent component, bool mechanical) =>
+        _dlNerveEffects.CanTakeOrganTrauma(organ)
+        && _dlNerveEffects.IsOrganicOrgan(organ) != mechanical
+        && component.OrganIntegrity < component.IntegrityCap;
+
+    private bool HasDlRepairableTrauma(EntityUid part, ProtoId<TraumaTypePrototype> traumaType, bool mechanical)
     {
         if (traumaType.Id == "OrganDamage")
         {
-            foreach (var (_, organ) in _body.GetPartOrgans(part))
-                if (organ.OrganIntegrity < organ.IntegrityCap)
+            foreach (var (id, organ) in _body.GetPartOrgans(part))
+                if (NeedsOrganRepair(id, organ, mechanical))
                     return true;
             return false;
         }

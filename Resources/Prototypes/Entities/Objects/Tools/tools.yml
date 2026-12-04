@@ -73,6 +73,7 @@
   id: Screwdriver
   description: Industrial grade torque in a small screwdriving package.
   components:
+  - type: SurgeryScrewdriver
   # Goobstation edit start
   - type: EmitSoundOnPickup
     sound:

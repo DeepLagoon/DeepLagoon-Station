@@ -8,4 +8,5 @@ namespace Content.Shared._Shitmed.Medical.Surgery.Steps;
 public sealed partial class DeepLagoonTraumaRepairStepComponent : Component
 {
     [DataField(required: true)] public ProtoId<TraumaTypePrototype> TraumaType;
+    [DataField] public bool Mechanical;
 }

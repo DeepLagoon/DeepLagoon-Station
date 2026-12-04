@@ -183,7 +183,7 @@ public partial class TraumaSystem
     /// <summary>Heal only mild damage. Never repair a severely injured organ here.</summary>
     public void HealMinorOrganDamage(EntityUid uid, OrganComponent organ)
     {
-        if (!_net.IsServer || organ.IntegrityCap <= 0 || organ.OrganIntegrity >= organ.IntegrityCap
+        if (!_net.IsServer || !_dlNerveEffects.IsOrganicOrgan(uid) || organ.IntegrityCap <= 0 || organ.OrganIntegrity >= organ.IntegrityCap
             || organ.OrganIntegrity < organ.IntegrityCap * 0.9f || TerminatingOrDeleted(uid))
             return;
 

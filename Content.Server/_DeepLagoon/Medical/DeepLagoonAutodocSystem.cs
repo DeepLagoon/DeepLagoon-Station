@@ -57,7 +57,7 @@ public sealed class DeepLagoonAutodocSystem : EntitySystem
     private static readonly EntProtoId[] RepairPart =
     [
         "DLSurgeryStopInternalBleeding", "DLSurgeryExtractForeignBody", "DLSurgeryMendBones",
-        "DLSurgeryHealOrgans", "DLSurgeryRepairNerves", "DLSurgeryRepairJaw", "DLSurgeryRepairHearing",
+        "DLSurgeryHealOrgans", "DLSurgeryRepairCyberneticOrgans", "DLSurgeryRepairNerves", "DLSurgeryRepairJaw", "DLSurgeryRepairHearing",
         "DeepLagoonSurgeryTendWoundsExperimental", "DeepLagoonSurgeryTendWoundsAdvanced",
         "DeepLagoonSurgeryTendWounds", "DeepLagoonSurgeryTendWoundsBurn",
         "SurgeryCloseIncision",

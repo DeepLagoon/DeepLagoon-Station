@@ -1026,7 +1026,7 @@ public partial class TraumaSystem
             if (organ.SlotId is ("eye" or "eyes"))
                 organDamage *= 0.8f;
             if (!_dlNerveEffects.IsOrganicOrgan(targetChosen))
-                organDamage *= 0.65f;
+                organDamage *= EntityManager.System<DeepLagoonOrganExposureSystem>().GetStructuralDamageMultiplier(targetChosen);
             else if (bodyPart.Body is { } reinforcedBody && HasComp<DeepLagoonReinforcedOrgansComponent>(reinforcedBody))
                 organDamage *= 0.85f;
             organDamage = FixedPoint2.Min(organDamage, organ.OrganIntegrity);

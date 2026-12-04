@@ -586,7 +586,8 @@ public abstract partial class SharedSurgerySystem
             {
                 EnsureComp<OrganReattachedComponent>(tool);
                 if (_body.TrySetOrganUsed(tool, true, insertedOrgan)
-                    && insertedOrgan.OriginalBody != args.Body)
+                    && insertedOrgan.OriginalBody != args.Body
+                    && !HasComp<global::Content.Shared._DeepLagoon.Medical.DeepLagoonCyberneticOrganComponent>(tool))
                 {
                     var ev = new SurgeryStepDamageChangeEvent(args.User, args.Body, args.Part, ent);
                     RaiseLocalEvent(ent, ref ev);

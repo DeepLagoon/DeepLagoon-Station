@@ -10,6 +10,7 @@ using Robust.Shared.Containers;
 using Content.Shared.Damage;
 using Content.Shared._Shitmed.BodyEffects;
 using Content.Shared._Shitmed.Body.Organ;
+using Content.Shared._DeepLagoon.Medical;
 
 namespace Content.Shared.Body.Systems;
 
@@ -165,6 +166,10 @@ public partial class SharedBodySystem
         {
             return false;
         }
+
+        if (HasComp<DeepLagoonCyberneticOrganComponent>(organId)
+            && (organ.SlotId != slotId || !EntityManager.System<DeepLagoonNerveEffectsSystem>().IsOrganicPart(partId)))
+            return false;
 
         var containerId = GetOrganContainerId(slotId);
 

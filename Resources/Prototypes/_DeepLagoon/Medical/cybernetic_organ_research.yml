@@ -1,0 +1,28 @@
+- type: technology
+  id: DeepLagoonBasicCyberneticOrgans
+  name: dl-research-basic-cybernetic-organs
+  entityIcon: BasicCyberneticHeart
+  discipline: CivilianServices
+  tier: 2
+  cost: 50000
+  recipeUnlocks:
+  - BasicCyberneticHeart
+  - BasicCyberneticLiver
+  - BasicCyberneticLungs
+  technologyPrerequisites:
+  - CyberneticEnhancements
+  position: -5, 12
+
+- type: technology
+  id: DeepLagoonExperimentalCyberneticOrgans
+  name: dl-research-experimental-cybernetic-organs
+  entityIcon: UpgradedCyberneticHeart
+  discipline: CivilianServices
+  tier: 3
+  cost: 80000
+  recipeUnlocks:
+  - UpgradedCyberneticHeart
+  - UpgradedCyberneticLungs
+  technologyPrerequisites:
+  - DeepLagoonBasicCyberneticOrgans
+  position: -5, 13

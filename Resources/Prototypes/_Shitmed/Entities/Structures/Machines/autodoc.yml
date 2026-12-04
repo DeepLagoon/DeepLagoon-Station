@@ -68,6 +68,8 @@
     speed: 1
   - type: Stitches
     speed: 1
+  - type: SurgeryScrewdriver
+  - type: OrganRepairCable
   - type: Tweezers
     speed: 1
 

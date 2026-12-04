@@ -95,7 +95,7 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
                 if (organ.SlotId is ("eye" or "eyes"))
                     amount *= 0.8f;
                 if (!_organic.IsOrganicOrgan(id))
-                    amount *= 0.65f;
+                    amount *= GetStructuralDamageMultiplier(id);
                 else if (HasComp<DeepLagoonReinforcedOrgansComponent>(body))
                     amount *= 0.85f;
                 ApplyOrganDamage(id, organ, amount);
@@ -141,6 +141,11 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
         return false;
     }
 
+    public float GetStructuralDamageMultiplier(EntityUid organ) =>
+        TryComp<DeepLagoonCyberneticOrganComponent>(organ, out var cybernetic)
+            ? Math.Clamp(cybernetic.StructuralDamageMultiplier, 0.01f, 1f)
+            : 0.65f;
+
     private void OnRejuvenate(EntityUid uid, DeepLagoonOrganicPhysiologyComponent component, RejuvenateEvent args)
     {
         if (!_net.IsServer)
@@ -175,6 +180,10 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
             return;
 
         float eyes = 1f, brain = 1f, lungs = 1f, liver = 1f, kidneys = 1f;
+        var oxygenReserve = 0f;
+        var staminaRecoveryBonus = 0f;
+        var independentLifeSupport = false;
+        var destroyedCyberneticHeart = false;
         var minorDamage = false;
         foreach (var (part, _) in _body.GetBodyChildren(body))
         {
@@ -188,6 +197,22 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
                 var fraction = Math.Clamp(organ.OrganIntegrity.Float() / organ.IntegrityCap.Float(), 0f, 1f);
                 if (_organic.IsOrganicOrgan(id))
                     minorDamage |= fraction >= 0.9f && fraction < 1f;
+                else if (TryComp<DeepLagoonCyberneticOrganComponent>(id, out var cybernetic))
+                {
+                    var integrity = fraction;
+                    fraction = cybernetic.Efficiency(organ);
+                    if (organ.SlotId == "lungs")
+                    {
+                        oxygenReserve = MathF.Max(oxygenReserve, cybernetic.OxygenReserve * fraction);
+                        independentLifeSupport |= integrity > 0f && cybernetic.IndependentLifeSupport
+                            && integrity >= cybernetic.LifeSupportIntegrity;
+                    }
+                    if (organ.SlotId == "heart")
+                    {
+                        staminaRecoveryBonus = MathF.Max(staminaRecoveryBonus, cybernetic.StaminaRecoveryBonus * fraction);
+                        destroyedCyberneticHeart |= integrity <= 0f;
+                    }
+                }
                 else
                 {
                     // Full function until a lower integrity threshold; zero still gives the same failure effect.
@@ -213,14 +238,16 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
         if (TryComp<DeepLagoonOrganicPhysiologyComponent>(body, out var physiology))
             physiology.HasMinorOrganDamage = minorDamage;
 
-        var affected = eyes < 1f || brain < 0.7f || lungs < 0.5f || liver <= 0f || kidneys <= 0f;
-        if (!affected && !HasComp<DeepLagoonOrganFunctionsComponent>(body))
+        var affected = eyes < 1f || brain < 0.7f || lungs < 0.5f || liver <= 0f || kidneys <= 0f
+            || oxygenReserve > 0f || independentLifeSupport || staminaRecoveryBonus > 0f;
+        if (!affected && !destroyedCyberneticHeart && !HasComp<DeepLagoonOrganFunctionsComponent>(body))
             return;
 
         var functions = EnsureComp<DeepLagoonOrganFunctionsComponent>(body);
         var eyeChanged = functions.Eyes != eyes;
         var liverChanged = functions.LiverFailed != (liver <= 0f);
-        var networkChanged = eyeChanged || liverChanged || functions.Brain != brain || functions.Lungs != lungs;
+        var networkChanged = eyeChanged || liverChanged || functions.Brain != brain || functions.Lungs != lungs
+            || functions.StaminaRecoveryBonus != staminaRecoveryBonus;
         if (LungInterval(functions.Lungs) != LungInterval(lungs))
             functions.NextLungDamage = TimeSpan.Zero;
         if (functions.KidneysFailed != (kidneys <= 0f))
@@ -230,6 +257,9 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
         functions.Lungs = lungs;
         functions.LiverFailed = liver <= 0f;
         functions.KidneysFailed = kidneys <= 0f;
+        functions.OxygenReserve = oxygenReserve;
+        functions.IndependentLifeSupport = independentLifeSupport;
+        functions.StaminaRecoveryBonus = staminaRecoveryBonus;
         if (networkChanged)
             Dirty(body, functions);
         if (eyeChanged)
@@ -241,6 +271,10 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
             _movement.RefreshMovementSpeedModifiers(body);
         if (!affected)
             RemComp<DeepLagoonOrganFunctionsComponent>(body);
+
+        // Inserting an already destroyed heart does not raise an integrity-change event.
+        if (destroyedCyberneticHeart && !_mob.IsDead(body))
+            _mob.ChangeMobState(body, Content.Shared.Mobs.MobState.Dead);
     }
 
     /// <summary>Runs only on the existing respiration interval; healthy bodies do not enumerate organs.</summary>

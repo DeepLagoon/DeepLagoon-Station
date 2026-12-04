@@ -86,6 +86,21 @@ public sealed partial class RespiratorSystem : EntitySystem
             UpdateSaturation(uid, -(float) respirator.UpdateInterval.TotalSeconds, respirator);
 
             var organFunctions = EntityManager.System<DeepLagoonOrganExposureSystem>();
+            if (TryComp<DeepLagoonOrganFunctionsComponent>(uid, out var functions))
+            {
+                if (functions.IndependentLifeSupport && !HasComp<DebrainedComponent>(uid))
+                {
+                    UpdateSaturation(uid, respirator.MaxSaturation, respirator);
+                    organFunctions.ProcessSymptoms(uid, false);
+                    StopSuffocation((uid, respirator));
+                    respirator.SuffocationCycles = 0;
+                    continue;
+                }
+
+                if (!_mobState.IsIncapacitated(uid))
+                    UpdateSaturation(uid, Math.Clamp(functions.OxygenReserve, 0f, 0.95f)
+                        * (float) respirator.UpdateInterval.TotalSeconds, respirator);
+            }
             if (!organFunctions.HasLungFailure(uid)
                 && !_mobState.IsIncapacitated(uid) && !HasComp<DebrainedComponent>(uid)) // Shitmed Change - Cannot breathe in crit or when no brain.
             {

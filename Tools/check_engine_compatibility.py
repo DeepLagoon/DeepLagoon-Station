@@ -163,7 +163,10 @@ REVIEWED_ENGINE_PATHS = frozenset({
     "Robust.Server/GameStates/PvsSystem.Overrides.cs",
     "Robust.Server.IntegrationTests/GameStates/PvsSystemTests.cs",
     "Robust.Server.IntegrationTests/GameStates/ServerPerformanceLoggingTest.cs",
+    # Reviewed ECS lookups and deferred-removal fixes; no serialized state or wire changes.
     "Robust.Shared/GameObjects/EntityManager.Components.cs",
+    "Robust.Shared/Utility/UniqueIndexHkm.cs",
+    "Robust.Shared.IntegrationTests/GameObjects/EntityManager_Components_Tests.cs",
     "Robust.Shared/GameObjects/EntityManager.cs",
     "Robust.Shared/GameObjects/EntitySystemManager.cs",
     "Robust.Shared/Physics/Controllers/VirtualController.cs",

@@ -377,12 +377,23 @@ public sealed partial class HealthAnalyzerSystem : EntitySystem
             }
         }
 
+        var anatomy = EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>();
         foreach (var (organId, organ) in _bodySystem.GetBodyOrgans(target))
         {
             var percentage = organ.IntegrityCap > 0
                 ? (float) organ.OrganIntegrity / (float) organ.IntegrityCap * 100f
                 : 0f;
-            message.OrganDiagnostics.Add($"{MetaData(organId).EntityName}: {percentage:F0}% ({organ.OrganIntegrity} / {organ.IntegrityCap})");
+            var name = MetaData(organId).EntityName;
+            if (anatomy.IsOrganicOrgan(organId))
+                message.OrganDiagnostics.Add($"{name}: {percentage:F0}% ({organ.OrganIntegrity} / {organ.IntegrityCap})");
+            else
+            {
+                var condition = Loc.GetString(organ.OrganIntegrity <= 0 ? "dl-cyber-organ-destroyed"
+                    : organ.OrganIntegrity < organ.IntegrityCap ? "dl-cyber-organ-damaged" : "dl-cyber-organ-intact");
+                message.OrganDiagnostics.Add(Loc.GetString("dl-cyber-organ-analyzer", ("name", name),
+                    ("condition", condition), ("percent", MathF.Round(percentage)),
+                    ("current", organ.OrganIntegrity.ToString()), ("max", organ.IntegrityCap.ToString())));
+            }
             message.OrganDiagnosticFractions.Add(percentage / 100f);
         }
 
