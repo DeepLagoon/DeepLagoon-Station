@@ -6,6 +6,15 @@
   save: false
   components:
   - type: PsionicInsulation
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      100: Dead
+  - type: SlowOnDamage
+    speedModifierThresholds:
+      60: 0.7
+      90: 0.5
+      120: 0.3
   - type: Sprite
     noRot: true
     drawdepth: Mobs
