@@ -200,11 +200,11 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
                 else if (TryComp<DeepLagoonCyberneticOrganComponent>(id, out var cybernetic))
                 {
                     var integrity = fraction;
-                    fraction = cybernetic.Efficiency(organ);
+                    fraction = organ.Enabled ? cybernetic.Efficiency(organ) : 0f;
                     if (organ.SlotId == "lungs")
                     {
                         oxygenReserve = MathF.Max(oxygenReserve, cybernetic.OxygenReserve * fraction);
-                        independentLifeSupport |= integrity > 0f && cybernetic.IndependentLifeSupport
+                        independentLifeSupport |= organ.Enabled && integrity > 0f && cybernetic.IndependentLifeSupport
                             && integrity >= cybernetic.LifeSupportIntegrity;
                     }
                     if (organ.SlotId == "heart")

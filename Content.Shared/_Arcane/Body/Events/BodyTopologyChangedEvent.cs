@@ -1,6 +1,4 @@
 namespace Content.Shared.Body.Events;
 
-public sealed class BodyTopologyChangedEvent
-{
-
-}
+[ByRefEvent]
+public readonly record struct BodyTopologyChangedEvent(EntityUid Part, EntityUid Parent);

@@ -398,9 +398,10 @@ public partial class TraumaSystem
 
     // Arcane-Start
     private void OnBodyTopologyChanged(Entity<BodyComponent> body, ref BodyTopologyChangedEvent args) =>
-        ProcessLegsState(body);
+        ProcessLegsState(body, args.Part, body.Comp, args.Parent);
 
-    private void ProcessLegsState(EntityUid body, EntityUid? operatedPart = null, BodyComponent? bodyComp = null) // Arcane-Edit
+    private void ProcessLegsState(EntityUid body, EntityUid? operatedPart = null, BodyComponent? bodyComp = null,
+        EntityUid? surgicalParent = null) // Arcane-Edit
     {
         if (!Resolve(body, ref bodyComp) || bodyComp.RequiredLegs <= 0)
             return;
@@ -416,7 +417,8 @@ public partial class TraumaSystem
             && !HasComp<KnockedDownComponent>(body)
             && !HasComp<SleepingComponent>(body)
             && !_mobState.IsIncapacitated(body)
-            && !HasSurgicalField(operatedPart))
+            && !HasSurgicalField(operatedPart)
+            && !HasSurgicalField(surgicalParent))
             _standing.Stand(body);
     }
 

@@ -47,7 +47,7 @@ public sealed class DeepLagoonHearingTraumaSystem : EntitySystem
     private void OnVolumeChanged(float volume)
     {
         if (_affected != null)
-            _audio.SetMasterGain(volume * 0.30f);
+            _audio.SetMasterGain(volume * 0.15f);
     }
 
     private void Restore()

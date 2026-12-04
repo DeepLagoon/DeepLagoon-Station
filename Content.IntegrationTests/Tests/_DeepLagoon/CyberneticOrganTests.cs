@@ -2,16 +2,20 @@ using System.Linq;
 using System.Numerics;
 using Content.Server._Shitmed.Medical.Surgery;
 using Content.Server.Body.Systems;
+using Content.Server.Emp;
 using Content.Server.Power.Components;
 using Content.Shared._DeepLagoon.Medical;
 using Content.Shared._Shitmed.Medical.Surgery;
 using Content.Shared._Shitmed.Medical.Surgery.Conditions;
+using Content.Shared._Shitmed.Medical.Surgery.Consciousness.Systems;
+using Content.Shared._Shitmed.Medical.Surgery.Pain.Systems;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas.Systems;
 using Content.Shared.Body.Organ;
 using Content.Shared.Body.Part;
 using Content.Shared.Buckle;
 using Content.Shared.Damage;
 using Content.Shared._Shitmed.Medical.Surgery.Wounds.Components;
+using Content.Shared.Emp;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Systems;
 using Content.Shared.Stacks;
@@ -25,6 +29,93 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture]
 public sealed class CyberneticOrganTests
 {
+    [Test]
+    public async Task EmpDisablesCyberneticBenefitsEvenAfterReimplantation()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false });
+        var map = await pair.CreateTestMap();
+        var entities = pair.Server.EntMan;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var patient = entities.SpawnEntity("MobHuman", map.GridCoords);
+            var body = entities.System<BodySystem>();
+            var torso = body.GetBodyChildrenOfType(patient, BodyPartType.Torso).Single().Id;
+            var heart = Replace("heart", "UpgradedCyberneticHeart");
+            var lungs = Replace("lungs", "UpgradedCyberneticLungs");
+            var emp = entities.System<EmpSystem>();
+            var organExposure = entities.System<DeepLagoonOrganExposureSystem>();
+
+            Assert.That(Functions().StaminaRecoveryBonus, Is.Positive);
+            Assert.That(Functions().IndependentLifeSupport, Is.True);
+            Assert.That(emp.TryEmpEffects(heart, 0, TimeSpan.FromSeconds(5)), Is.True);
+            Assert.That(emp.TryEmpEffects(lungs, 0, TimeSpan.FromSeconds(5)), Is.True);
+            Assert.That(Functions().StaminaRecoveryBonus, Is.Zero);
+            Assert.That(Functions().IndependentLifeSupport, Is.False);
+            Assert.That(Functions().OxygenReserve, Is.Zero);
+            Assert.That(organExposure.HasLungFailure(patient), Is.True);
+
+            Assert.That(body.RemoveOrgan(lungs), Is.True);
+            Assert.That(body.InsertOrgan(torso, lungs, "lungs"), Is.True);
+            Assert.That(entities.GetComponent<OrganComponent>(lungs).Enabled, Is.False);
+            Assert.That(organExposure.HasLungFailure(patient), Is.True);
+
+            entities.RemoveComponent<EmpDisabledComponent>(heart);
+            entities.RemoveComponent<EmpDisabledComponent>(lungs);
+            Assert.That(Functions().StaminaRecoveryBonus, Is.EqualTo(0.15f));
+            Assert.That(Functions().IndependentLifeSupport, Is.True);
+            Assert.That(Functions().OxygenReserve, Is.Positive);
+            Assert.That(organExposure.HasLungFailure(patient), Is.False);
+
+            DeepLagoonOrganFunctionsComponent Functions() => entities.GetComponent<DeepLagoonOrganFunctionsComponent>(patient);
+
+            EntityUid Replace(string slot, string prototype)
+            {
+                var original = body.GetPartOrgans(torso).Single(organ => organ.Component.SlotId == slot).Id;
+                Assert.That(body.RemoveOrgan(original), Is.True);
+                var donor = entities.SpawnEntity(prototype, map.GridCoords);
+                Assert.That(body.InsertOrgan(torso, donor, slot), Is.True);
+                return donor;
+            }
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task OrganPainFollowsTheDamagedOrganThroughReplacement()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false });
+        var map = await pair.CreateTestMap();
+        var entities = pair.Server.EntMan;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var patient = entities.SpawnEntity("MobHuman", map.GridCoords);
+            var body = entities.System<BodySystem>();
+            var torso = body.GetBodyChildrenOfType(patient, BodyPartType.Torso).Single().Id;
+            var liver = body.GetPartOrgans(torso).Single(organ => organ.Component.SlotId == "liver").Id;
+            var replacement = entities.SpawnEntity("BasicCyberneticLiver", map.GridCoords);
+            var trauma = entities.System<TraumaSystem>();
+            var pain = entities.System<PainSystem>();
+            var nerves = entities.System<ConsciousnessSystem>().GetNerveSystem(patient).Value;
+            Assert.That(pain.TryAddPainModifier(nerves, torso, "UnrelatedTestPain", 3), Is.True);
+            Assert.That(trauma.TrySetOrganDamageModifier(liver, 40, liver, "TestDamage"), Is.True);
+            Assert.That(HasOrganPain(), Is.True);
+
+            Assert.That(body.RemoveOrgan(liver), Is.True);
+            Assert.That(HasOrganPain(), Is.False);
+            Assert.That(body.InsertOrgan(torso, replacement, "liver"), Is.True);
+            Assert.That(HasOrganPain(), Is.False);
+            Assert.That(pain.TryGetPainModifier(nerves, torso, "UnrelatedTestPain", out _), Is.True);
+
+            Assert.That(body.RemoveOrgan(replacement), Is.True);
+            Assert.That(body.InsertOrgan(torso, liver, "liver"), Is.True);
+            Assert.That(pain.TryGetPainModifier(nerves, torso, "OrganDamage", out var restored), Is.True);
+            Assert.That(restored.Value.Change.Float(), Is.Positive);
+
+            bool HasOrganPain() => pain.TryGetPainModifier(nerves, torso, "OrganDamage", out _);
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task ImpactAndBlastDamageUseCyberneticResistance()
     {

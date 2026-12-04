@@ -127,7 +127,7 @@ namespace Content.Server.Body.Systems
         {
             _organQuery.Resolve(ent, ref ent.Comp2, logMissing: false);
             var cybernetic = CompOrNull<DeepLagoonCyberneticOrganComponent>(ent);
-            if (cybernetic != null && (ent.Comp2 is not { Body: not null } || ent.Comp2.OrganIntegrity <= 0))
+            if (cybernetic != null && (ent.Comp2 is not { Body: not null, Enabled: true } || ent.Comp2.OrganIntegrity <= 0))
                 return;
 
             var efficiency = cybernetic != null && ent.Comp2 != null ? cybernetic.Efficiency(ent.Comp2) : 1f;

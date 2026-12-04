@@ -1,11 +1,16 @@
 using System;
 using System.Linq;
+using Content.Server._DeepLagoon.Medical;
 using Content.Server.Body.Components;
 using Content.Server.Body.Systems;
 using Content.Server.Explosion.Components;
 using Content.Server.Explosion.EntitySystems;
 using Content.Server.Humanoid;
 using Content.Server.Traits;
+using Content.Shared._DeepLagoon.Medical;
+using Content.Shared._Shitmed.Medical.Surgery.Traumas.Systems;
+using Content.Shared._Shitmed.Medical.Surgery.Wounds.Components;
+using Content.Shared.Body.Part;
 using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Chemistry.Reagent;
 using Content.Shared.Implants.Components;
@@ -21,6 +26,57 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class BloodAndMedicalMinorFixTests
 {
+    [TestCase("VeinsDamage", 0.6f, false)]
+    [TestCase("Shrapnel", 0.35f, false)]
+    [TestCase("Shrapnel", 0.035f, true)]
+    public async Task InternalInjuriesSlowBloodRecoveryUntilTreated(string injury, float rate, bool stabilized)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false });
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var entities = pair.Server.EntMan;
+            var patient = entities.SpawnEntity("MobHuman", map.GridCoords);
+            var blood = entities.GetComponent<BloodstreamComponent>(patient);
+            var solutions = entities.System<SharedSolutionContainerSystem>();
+            Assert.That(solutions.ResolveSolution(patient, blood.BloodSolutionName, ref blood.BloodSolution, out var solution), Is.True);
+            var bloodstream = entities.System<BloodstreamSystem>();
+            Assert.That(bloodstream.TryRemoveBloodWithoutSpill(patient, 20, blood), Is.True);
+            var torso = entities.System<BodySystem>().GetBodyChildrenOfType(patient, BodyPartType.Torso).Single().Id;
+            var trauma = entities.System<TraumaSystem>();
+            Assert.That(trauma.TryInflictTrauma((torso, entities.GetComponent<WoundableComponent>(torso)), injury, 80), Is.True);
+            Assert.That(trauma.TryGetWoundableTrauma(torso, out var injuries, injury), Is.True);
+            var internalInjury = injuries.Single();
+            if (stabilized)
+                entities.AddComponent<DeepLagoonStabilizedBleedingComponent>(internalInjury);
+            Assert.That(entities.System<DeepLagoonInternalBleedingSystem>().GetRate(patient), Is.EqualTo(rate).Within(0.0001f));
+
+            const int intervals = 8;
+            var start = solution.Volume;
+            for (var i = 0; i < intervals; i++)
+                UpdateBlood();
+
+            var capacity = blood.BloodMaxVolume;
+            var loss = capacity.Float() * rate / 100f * (float) blood.UpdateInterval.TotalMinutes * intervals;
+            var effectiveRecovery = (blood.BloodRefreshAmount * 0.65f).Float() * intervals - loss;
+            Assert.That((solution.Volume - start).Float(), Is.EqualTo(effectiveRecovery).Within(0.011f));
+
+            trauma.RemoveTrauma(internalInjury);
+            start = solution.Volume;
+            UpdateBlood();
+            Assert.That(solution.Volume - start, Is.EqualTo(blood.BloodRefreshAmount));
+
+            void UpdateBlood()
+            {
+#pragma warning disable RA0002 // Seed the timer to exercise the scheduled bloodstream path.
+                blood.NextUpdate = pair.Server.ResolveDependency<IGameTiming>().CurTime;
+#pragma warning restore RA0002
+                bloodstream.Update(0);
+            }
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task BloodDeficiencyDestroysBloodWithoutSpillingWhileWoundsStillBleed()
     {

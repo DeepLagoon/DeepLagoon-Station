@@ -325,7 +325,7 @@ public partial class SharedBodySystem
             ? Math.Clamp(0.005f + MathF.Min(blunt, 5f) * 0.002f + MathF.Max(0f, blunt - 5f) * 0.005f, 0f, 0.12f)
             : 0f;
         var piercingChance = piercing > 0f ? Math.Clamp(0.04f + piercing * 0.002f, 0f, 0.12f) : 0f;
-        var chance = MathF.Max(bluntChance, piercingChance) * 0.85f;
+        var chance = MathF.Max(bluntChance, piercingChance);
         if (HasComp<DeepLagoonReinforcedBonesComponent>(body))
             chance *= 0.75f;
 

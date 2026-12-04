@@ -126,10 +126,10 @@ public sealed partial class BloodstreamSystem : EntitySystem
                 continue;
 
             // DeepLagoon: persistent internal injuries use the existing blood update interval.
-            // Natural regeneration resumes once the last internal bleed is treated.
+            // Full natural regeneration resumes once the last internal bleed is treated.
             var alive = !_mobStateSystem.IsDead(uid);
             var internalBleed = alive ? _internalBleeding.GetRate(uid) : 0f;
-            var regeneration = internalBleed > 0f ? FixedPoint2.Zero : bloodstream.BloodRefreshAmount;
+            var regeneration = internalBleed > 0f ? bloodstream.BloodRefreshAmount * 0.65f : bloodstream.BloodRefreshAmount;
             if (TryComp<BloodDeficiencyComponent>(uid, out var deficiency) && alive)
                 TryRemoveBloodWithoutSpill(uid, regeneration + bloodstream.BloodMaxVolume * deficiency.BloodLossPercentage, bloodstream);
 
@@ -139,8 +139,9 @@ public sealed partial class BloodstreamSystem : EntitySystem
             if (internalBleed > 0f)
             {
                 // Amount is a percentage of maximum blood volume per minute, not a per-tick value.
-                // Multiply before converting to FixedPoint2 to preserve small fractional losses.
-                var loss = FixedPoint2.New(bloodstream.BloodMaxVolume.Float() * internalBleed / 100f * (float) bloodstream.UpdateInterval.TotalSeconds / 60f);
+                // Keep fractional losses between updates, including around a stabilized fragment.
+                var amount = bloodstream.BloodMaxVolume.Float() * internalBleed / 100f * (float) bloodstream.UpdateInterval.TotalSeconds / 60f;
+                var loss = _internalBleeding.AccumulateBloodLoss(uid, amount);
                 if (loss > 0)
                     TryRemoveBloodWithoutSpill(uid, loss, bloodstream);
             }

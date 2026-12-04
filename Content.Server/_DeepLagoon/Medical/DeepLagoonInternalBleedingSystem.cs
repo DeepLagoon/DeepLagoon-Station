@@ -5,6 +5,7 @@ using Content.Shared._Shitmed.Medical.Surgery.Traumas.Components;
 using Content.Shared._Shitmed.Medical.Surgery.Wounds.Components;
 using Content.Shared._Shitmed.Medical.Surgery.Wounds.Systems;
 using Content.Shared.Body.Part;
+using Content.Shared.FixedPoint;
 
 namespace Content.Server._DeepLagoon.Medical;
 
@@ -75,7 +76,18 @@ public sealed class DeepLagoonInternalBleedingSystem : EntitySystem
         // Multiple injuries remain treatable, but never increase internal loss without limit.
         if (HasComp<DeepLagoonReinforcedVesselsComponent>(body))
             rate *= 0.8f;
-        return MathF.Min(rate, 5f);
+        return MathF.Min(rate, 1.5f);
+    }
+
+    public FixedPoint2 AccumulateBloodLoss(EntityUid body, float amount)
+    {
+        if (!TryComp<DeepLagoonInternalBleedingComponent>(body, out var bleeding))
+            return FixedPoint2.Zero;
+
+        bleeding.PendingBloodLoss += amount;
+        var loss = FixedPoint2.New(bleeding.PendingBloodLoss);
+        bleeding.PendingBloodLoss -= loss.Float();
+        return loss;
     }
 
     private float GetPartRate(WoundableComponent woundable)

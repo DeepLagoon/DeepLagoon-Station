@@ -34,31 +34,47 @@ public partial class TraumaSystem
 
     private void OnOrganIntegrityOnWoundableChanged(Entity<WoundableComponent> bodyPart, ref OrganIntegrityChangedEventOnWoundable args)
     {
-        if (args.Organ.Comp.Body == null)
+        if (args.Organ.Comp.Body is { } body)
+            RefreshOrganDamagePain(body, bodyPart.Owner);
+    }
+
+    internal void RefreshOrganDamagePain(EntityUid body, EntityUid part)
+    {
+        if (TerminatingOrDeleted(body) || TerminatingOrDeleted(part) || !HasComp<WoundableComponent>(part)
+            || !_consciousness.TryGetNerveSystem(body, out var nerveSys))
             return;
 
-        if (!_consciousness.TryGetNerveSystem(args.Organ.Comp.Body.Value, out var nerveSys))
-            return;
+        var totalIntegrity = FixedPoint2.Zero;
+        var totalIntegrityCap = FixedPoint2.Zero;
+        foreach (var (_, organ) in _body.GetPartOrgans(part))
+        {
+            if (organ.Body != body)
+                continue;
 
-        var organs = _body.GetPartOrgans(bodyPart.Owner).ToList();
-        var totalIntegrity = organs.Aggregate(FixedPoint2.Zero, (current, organ) => current + organ.Component.OrganIntegrity);
-        var totalIntegrityCap = organs.Aggregate(FixedPoint2.Zero, (current, organ) => current + organ.Component.IntegrityCap);
+            totalIntegrity += organ.OrganIntegrity;
+            totalIntegrityCap += organ.IntegrityCap;
+        }
 
         var damageFraction = totalIntegrityCap > 0
             ? (totalIntegrityCap - totalIntegrity) / totalIntegrityCap
             : FixedPoint2.Zero;
         var organPain = damageFraction * OrganDamagePainBudget;
+        if (organPain <= 0)
+        {
+            _pain.TryRemovePainModifier(nerveSys.Value, part, OrganDamagePainIdentifier, nerveSys.Value.Comp);
+            return;
+        }
 
         if (!_pain.TryChangePainModifier(
                 nerveSys.Value,
-                bodyPart.Owner,
+                part,
                 OrganDamagePainIdentifier,
                 organPain,
                 nerveSys.Value.Comp))
         {
             _pain.TryAddPainModifier(
                 nerveSys.Value,
-                bodyPart.Owner,
+                part,
                 OrganDamagePainIdentifier,
                 organPain,
                 PainDamageTypes.TraumaticPain,

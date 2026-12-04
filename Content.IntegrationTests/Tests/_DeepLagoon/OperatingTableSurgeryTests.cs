@@ -8,6 +8,7 @@ using Content.Shared.Buckle;
 using Content.Shared.Buckle.Components;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Systems;
+using Content.Shared.Movement.Components;
 using Content.Shared.Standing;
 using Content.Shared.Storage;
 using Content.Shared.Storage.EntitySystems;
@@ -19,6 +20,39 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture]
 public sealed class OperatingTableSurgeryTests
 {
+    [Test]
+    public async Task FootRemovalAndReattachmentRefreshMovementAndStanding()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false });
+        var map = await pair.CreateTestMap();
+        var entities = pair.Server.EntMan;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var patient = entities.SpawnEntity("MobHuman", map.GridCoords);
+            var body = entities.System<BodySystem>();
+            var standing = entities.System<StandingStateSystem>();
+            var movement = entities.GetComponent<MovementSpeedModifierComponent>(patient);
+            var originalSpeed = movement.WalkSpeedModifier;
+            var feet = body.GetBodyChildrenOfType(patient, BodyPartType.Foot)
+                .Select(foot => (foot.Id, Site: body.GetParentPartAndSlotOrNull(foot.Id).Value)).ToArray();
+            Assert.That(feet, Has.Length.EqualTo(2));
+            Assert.That(standing.IsDown(patient), Is.False);
+
+            foreach (var (foot, (leg, slot)) in feet)
+                Assert.That(body.DetachPart(leg, slot, foot), Is.True);
+
+            Assert.That(movement.WalkSpeedModifier, Is.LessThan(originalSpeed));
+            Assert.That(standing.IsDown(patient), Is.True);
+
+            foreach (var (foot, (leg, slot)) in feet)
+                Assert.That(body.AttachPart(leg, slot, foot), Is.True);
+
+            Assert.That(movement.WalkSpeedModifier, Is.EqualTo(originalSpeed).Within(0.001f));
+            Assert.That(standing.IsDown(patient), Is.False);
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public async Task LegReplacementsAndCriticalRecoveryPreserveRestraint(bool selfUnbuckle)

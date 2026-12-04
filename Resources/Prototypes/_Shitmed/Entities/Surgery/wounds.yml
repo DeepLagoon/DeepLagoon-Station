@@ -328,7 +328,7 @@
   - type: Trauma
     traumaType: VeinsDamage
   - type: TraumaBloodloss
-    amount: 1.5
+    amount: 0.6
 
 - type: entity
   id: NerveDamage
@@ -350,7 +350,7 @@
   - type: Trauma
     traumaType: Shrapnel
   - type: TraumaBloodloss
-    amount: 0.8
+    amount: 0.35
 
 - type: entity
   id: TraumaBraindeath
