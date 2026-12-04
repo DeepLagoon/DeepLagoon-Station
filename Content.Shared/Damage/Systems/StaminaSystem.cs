@@ -1,4 +1,5 @@
 using System.Linq;
+using Content.Shared._DeepLagoon.Medical;
 using Content.Shared.Administration.Logs;
 using Content.Shared.Alert;
 using Content.Shared.CombatMode;
@@ -102,7 +103,7 @@ public sealed partial class StaminaSystem : EntitySystem
 
         var curTime = _timing.CurTime;
         var pauseTime = _metadata.GetPauseTime(uid);
-        return MathF.Max(0f, component.StaminaDamage - MathF.Max(0f, (float) (curTime - (component.NextUpdate + pauseTime)).TotalSeconds * component.Decay));
+        return MathF.Max(0f, component.StaminaDamage - MathF.Max(0f, (float) (curTime - (component.NextUpdate + pauseTime)).TotalSeconds * GetRecoveryRate(component.Owner, component)));
     }
 
     private void OnRejuvenate(EntityUid uid, StaminaComponent component, RejuvenateEvent args)
@@ -283,6 +284,11 @@ public sealed partial class StaminaSystem : EntitySystem
         if (ev.Cancelled)
             return;
 
+        // Surgical reinforcement affects incoming stamina damage, not healing or quiet stamina costs.
+        if (value > 0f && (visual || source != null)
+            && HasComp<Content.Shared._DeepLagoon.Medical.DeepLagoonReinforcedNervesComponent>(uid))
+            value *= 0.85f;
+
         // Have we already reached the point of max stamina damage?
         if (component.Critical && immediate)
         {
@@ -380,9 +386,14 @@ public sealed partial class StaminaSystem : EntitySystem
             }
 
             comp.NextUpdate += TimeSpan.FromSeconds(1f);
-            TakeStaminaDamage(uid, -comp.Decay, comp);
+            TakeStaminaDamage(uid, -GetRecoveryRate(uid, comp), comp);
             Dirty(uid, comp);
         }
+    }
+
+    private float GetRecoveryRate(EntityUid uid, StaminaComponent component)
+    {
+        return component.Decay * (1f + (CompOrNull<DeepLagoonOrganFunctionsComponent>(uid)?.StaminaRecoveryBonus ?? 0f));
     }
 
     // goob edit - stunmeta

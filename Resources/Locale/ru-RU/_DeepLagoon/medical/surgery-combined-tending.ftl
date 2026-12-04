@@ -1,0 +1,4 @@
+ent-DeepLagoonSurgeryTendWounds = Восстановление тканей
+ent-DeepLagoonSurgeryStepRepairTissues = Восстановить повреждённые ткани
+ent-DeepLagoonSurgeryTendWoundsBurn = Восстановление физических повреждений
+ent-DeepLagoonSurgeryStepRepairTissuesBurn = Восстановить повреждённые ожогами ткани

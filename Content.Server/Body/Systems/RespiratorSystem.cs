@@ -1,4 +1,5 @@
 using Content.Shared.Mood;
+using Content.Shared._DeepLagoon.Medical;
 using Content.Server.Administration.Logs;
 using Content.Server.Atmos.EntitySystems;
 using Content.Server.Body.Components;
@@ -77,12 +78,31 @@ public sealed partial class RespiratorSystem : EntitySystem
 
             respirator.NextUpdate += respirator.UpdateInterval;
 
-            if (_mobState.IsDead(uid) || HasComp<BreathingImmunityComponent>(uid)) // Shitmed: BreathingImmunity
+            var dead = _mobState.IsDead(uid);
+            EntityManager.System<DeepLagoonOrganExposureSystem>().ProcessOrganMaintenance(uid, dead);
+            if (dead || HasComp<BreathingImmunityComponent>(uid)) // Shitmed: BreathingImmunity
                 continue;
 
             UpdateSaturation(uid, -(float) respirator.UpdateInterval.TotalSeconds, respirator);
 
-            if (!_mobState.IsIncapacitated(uid) && !HasComp<DebrainedComponent>(uid)) // Shitmed Change - Cannot breathe in crit or when no brain.
+            var organFunctions = EntityManager.System<DeepLagoonOrganExposureSystem>();
+            if (TryComp<DeepLagoonOrganFunctionsComponent>(uid, out var functions))
+            {
+                if (functions.IndependentLifeSupport && !HasComp<DebrainedComponent>(uid))
+                {
+                    UpdateSaturation(uid, respirator.MaxSaturation, respirator);
+                    organFunctions.ProcessSymptoms(uid, false);
+                    StopSuffocation((uid, respirator));
+                    respirator.SuffocationCycles = 0;
+                    continue;
+                }
+
+                if (!_mobState.IsIncapacitated(uid))
+                    UpdateSaturation(uid, Math.Clamp(functions.OxygenReserve, 0f, 0.95f)
+                        * (float) respirator.UpdateInterval.TotalSeconds, respirator);
+            }
+            if (!organFunctions.HasLungFailure(uid)
+                && !_mobState.IsIncapacitated(uid) && !HasComp<DebrainedComponent>(uid)) // Shitmed Change - Cannot breathe in crit or when no brain.
             {
                 switch (respirator.Status)
                 {
@@ -97,7 +117,9 @@ public sealed partial class RespiratorSystem : EntitySystem
                 }
             }
 
-            if (respirator.Saturation < respirator.SuffocationThreshold)
+            var suffocating = respirator.Saturation < respirator.SuffocationThreshold;
+            organFunctions.ProcessSymptoms(uid, suffocating);
+            if (suffocating)
             {
                 if (_gameTiming.CurTime >= respirator.LastGaspEmoteTime + respirator.GaspEmoteCooldown)
                 {
@@ -107,10 +129,14 @@ public sealed partial class RespiratorSystem : EntitySystem
 
                 TakeSuffocationDamage((uid, respirator));
                 respirator.SuffocationCycles += 1;
+                // Only prolonged, actual suffocation injures lung tissue.
+                if (respirator.SuffocationCycles * respirator.UpdateInterval.TotalSeconds >= 30)
+                    EntityManager.System<DeepLagoonOrganExposureSystem>().DamageSlot(uid, "lungs",
+                        MathF.Min(0.5f, 0.05f * (float) respirator.UpdateInterval.TotalSeconds));
                 continue;
             }
 
-            StopSuffocation((uid, respirator));
+            StopSuffocation((uid, respirator), recover: !organFunctions.HasDamagedLungs(uid));
             respirator.SuffocationCycles = 0;
         }
     }
@@ -304,7 +330,7 @@ public sealed partial class RespiratorSystem : EntitySystem
         _damageableSys.TryChangeDamage(ent, HasComp<DebrainedComponent>(ent) ? ent.Comp.Damage * 4.5f : ent.Comp.Damage, interruptsDoAfters: false);
     }
 
-    private void StopSuffocation(Entity<RespiratorComponent> ent)
+    private void StopSuffocation(Entity<RespiratorComponent> ent, bool recover = true)
     {
         if (ent.Comp.SuffocationCycles >= 2)
             _adminLogger.Add(LogType.Asphyxiation, $"{ToPrettyString(ent):entity} stopped suffocating");
@@ -317,7 +343,8 @@ public sealed partial class RespiratorSystem : EntitySystem
             RaiseLocalEvent(ent, new MoodRemoveEffectEvent("Suffocating"));
         }
 
-        _damageableSys.TryChangeDamage(ent, ent.Comp.DamageRecovery);
+        if (recover)
+            _damageableSys.TryChangeDamage(ent, ent.Comp.DamageRecovery);
     }
 
     public void UpdateSaturation(EntityUid uid, float amount,

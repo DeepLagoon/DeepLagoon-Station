@@ -1,0 +1,14 @@
+dl-surgery-parts-title = Body parts
+dl-surgery-operations-title = Operations
+dl-surgery-steps-title = Operation steps
+dl-surgery-select-part = Select a body part.
+dl-surgery-select-operation = Select an operation.
+dl-surgery-tools-hint = Hold the required tool and select the next step.
+dl-surgery-part-integrity = Integrity: { $current } / { $max }
+dl-surgery-part-bleeding-yes = Bleeding: yes
+dl-surgery-part-bleeding-no = Bleeding: no
+dl-surgery-part-bone = Bone: { $status }
+dl-surgery-bone-Normal = intact
+dl-surgery-bone-Damaged = damaged
+dl-surgery-bone-Cracked = cracked
+dl-surgery-bone-Broken = broken

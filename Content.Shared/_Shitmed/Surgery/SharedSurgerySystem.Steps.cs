@@ -34,6 +34,8 @@ public abstract partial class SharedSurgerySystem
 {
     private static readonly string[] BruteDamageTypes = { "Slash", "Blunt", "Piercing" };
     private static readonly string[] BurnDamageTypes = { "Heat", "Shock", "Cold", "Caustic" };
+    private static readonly string[] CombinedDamageTypes = { "Slash", "Blunt", "Piercing", "Heat", "Shock", "Cold", "Caustic" };
+
     private void InitializeSteps()
     {
         SubscribeLocalEvent<SurgeryStepComponent, SurgeryStepEvent>(OnToolStep);
@@ -279,7 +281,12 @@ public abstract partial class SharedSurgerySystem
             }
         }
 
-        if (_inventory.TryGetContainerSlotEnumerator(args.Body, out var containerSlotEnumerator, args.TargetSlots))
+        // Bluespace surgical gloves bypass clothing only while equipped by the surgeon.
+        var ignoresClothing = _inventory.TryGetSlotEntity(args.User, "gloves", out var gloves)
+            && HasComp<SurgeryIgnoreClothingComponent>(gloves);
+
+        if (!ignoresClothing &&
+            _inventory.TryGetContainerSlotEnumerator(args.Body, out var containerSlotEnumerator, args.TargetSlots))
         {
             while (containerSlotEnumerator.MoveNext(out var containerSlot))
             {
@@ -340,37 +347,62 @@ public abstract partial class SharedSurgerySystem
 
     }
 
+    // The body and its parts can carry independent damage. Do not use only the part's
+    // DamagePerGroup: the analyzer can show piercing damage on the body even when the part is healed.
+    private Content.Shared.FixedPoint.FixedPoint2 GetTendDamageTotal(EntityUid body, EntityUid part, string[] group)
+    {
+        var bodyDamage = GetTendDamageTotal(body, group);
+        var partDamage = GetTendDamageTotal(part, group);
+        return Content.Shared.FixedPoint.FixedPoint2.Max(bodyDamage, partDamage);
+    }
+
+    private Content.Shared.FixedPoint.FixedPoint2 GetTendDamageTotal(EntityUid uid, string[] group)
+    {
+        var total = Content.Shared.FixedPoint.FixedPoint2.Zero;
+        if (!TryComp<DamageableComponent>(uid, out var damageable))
+            return total;
+
+        foreach (var type in group)
+            if (damageable.Damage.DamageDict.TryGetValue(type, out var value) && value > 0)
+                total += value;
+        return total;
+    }
+
     private void OnTendWoundsStep(Entity<SurgeryTendWoundsEffectComponent> ent, ref SurgeryStepEvent args)
     {
-        var group = ent.Comp.MainGroup == "Brute" ? BruteDamageTypes : BurnDamageTypes;
-
-        if (!HasDamageGroup(args.Body, group, out var damageable)
-            && !HasDamageGroup(args.Part, group, out var _)
-            || damageable == null) // This shouldnt be possible but the compiler doesn't shut up.
+        var group = ent.Comp.MainGroup switch
+        {
+            "Brute" => BruteDamageTypes,
+            "Both" => CombinedDamageTypes,
+            _ => BurnDamageTypes,
+        };
+        var total = GetTendDamageTotal(args.Body, args.Part, group);
+        if (total <= 0)
             return;
 
-
-        // Right now the bonus is based off the body's total damage, maybe we could make it based off each part in the future.
-        var bonus = ent.Comp.HealMultiplier * damageable.DamagePerGroup[ent.Comp.MainGroup];
+        var bonus = ent.Comp.HealMultiplier * total;
         if (_mobState.IsDead(args.Body))
             bonus *= 0.2;
 
-        var adjustedDamage = new DamageSpecifier(ent.Comp.Damage);
-
+        // Basic surgery heals one category; researched surgery heals both.
+        var adjustedDamage = new DamageSpecifier();
         foreach (var type in group)
-            adjustedDamage.DamageDict[type] -= bonus;
+            if (ent.Comp.Damage.DamageDict.TryGetValue(type, out var heal) && heal < 0)
+                adjustedDamage.DamageDict[type] = heal - bonus;
 
-        var ev = new SurgeryStepDamageEvent(args.User, args.Body, args.Part, args.Surgery, adjustedDamage, 2.5f); // 0.5 -> 2.5f part damage, buffed wound surgery tending - Mono
+        var ev = new SurgeryStepDamageEvent(args.User, args.Body, args.Part, args.Surgery, adjustedDamage, 2.5f);
         RaiseLocalEvent(args.Body, ref ev);
     }
 
     private void OnTendWoundsCheck(Entity<SurgeryTendWoundsEffectComponent> ent, ref SurgeryStepCompleteCheckEvent args)
     {
-        var group = ent.Comp.MainGroup == "Brute" ? BruteDamageTypes : BurnDamageTypes;
-
-        if (HasDamageGroup(args.Body, group, out var _)
-            || HasDamageGroup(args.Part, group, out var _))
-            args.Cancelled = true;
+        var group = ent.Comp.MainGroup switch
+        {
+            "Brute" => BruteDamageTypes,
+            "Both" => CombinedDamageTypes,
+            _ => BurnDamageTypes,
+        };
+        args.Cancelled |= GetTendDamageTotal(args.Body, args.Part, group) > 0;
     }
 
     /*private void OnCutLarvaRootsStep(Entity<SurgeryCutLarvaRootsStepComponent> ent, ref SurgeryStepEvent args)
@@ -554,7 +586,8 @@ public abstract partial class SharedSurgerySystem
             {
                 EnsureComp<OrganReattachedComponent>(tool);
                 if (_body.TrySetOrganUsed(tool, true, insertedOrgan)
-                    && insertedOrgan.OriginalBody != args.Body)
+                    && insertedOrgan.OriginalBody != args.Body
+                    && !HasComp<global::Content.Shared._DeepLagoon.Medical.DeepLagoonCyberneticOrganComponent>(tool))
                 {
                     var ev = new SurgeryStepDamageChangeEvent(args.User, args.Body, args.Part, ent);
                     RaiseLocalEvent(ent, ref ev);
@@ -767,7 +800,7 @@ public abstract partial class SharedSurgerySystem
             && surgerySpeedMod is not null)
             duration = duration / surgerySpeedMod.SpeedModifier;
         if (user == body)
-            duration = duration * 4;
+            duration = duration * 2.5f;
 
         var doAfter = new DoAfterArgs(EntityManager, user, TimeSpan.FromSeconds(duration), ev, body, part)
         {

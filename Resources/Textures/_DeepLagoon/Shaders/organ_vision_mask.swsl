@@ -1,0 +1,16 @@
+// Structural eye injuries: keep a small area visible even at zero integrity.
+light_mode unshaded;
+
+uniform highp vec2 centerPx;
+uniform highp float radiusPx;
+uniform highp float fadePx;
+uniform highp float outerAlpha;
+uniform highp float innerAlpha;
+
+void fragment() {
+    highp float distance = length(FRAGCOORD.xy - centerPx);
+    highp float start = max(0.0, radiusPx - fadePx);
+    highp float ratio = clamp((distance - start) / max(fadePx, 0.001), 0.0, 1.0);
+    highp float alpha = mix(innerAlpha, outerAlpha, ratio * ratio * (3.0 - 2.0 * ratio));
+    COLOR = vec4(0.0, 0.0, 0.0, alpha);
+}

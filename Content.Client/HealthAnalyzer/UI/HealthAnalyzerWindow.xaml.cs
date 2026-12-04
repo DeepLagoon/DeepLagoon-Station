@@ -45,6 +45,8 @@ namespace Content.Client.HealthAnalyzer.UI
 
         private readonly Dictionary<TargetBodyPart, TextureButton> _bodyPartControls;
         private EntityUid? _target;
+        private int _diagnosticTab;
+        private HealthAnalyzerScannedUserMessage? _lastScan;
         // Shitmed Change End
 
         public HealthAnalyzerWindow()
@@ -78,6 +80,11 @@ namespace Content.Client.HealthAnalyzer.UI
                 bodyPartButton.Value.OnPressed += _ => SetActiveBodyPart(bodyPartButton.Key, bodyPartButton.Value);
             }
             ReturnButton.OnPressed += _ => ResetBodyPart();
+            DlBodyButton.OnPressed += _ => SetDiagnosticTab(0);
+            DlOrgansButton.OnPressed += _ => SetDiagnosticTab(1);
+            DlChemicalsButton.OnPressed += _ => SetDiagnosticTab(2);
+            DlDamageButton.OnPressed += _ => SetDiagnosticTab(3);
+            SetDiagnosticTab(3);
             // Shitmed Change End
         }
 
@@ -106,8 +113,20 @@ namespace Content.Client.HealthAnalyzer.UI
         }
 
         // Not all of this function got messed with, but it was spread enough to warrant being covered entirely by a Shitmed Change
+        private void SetDiagnosticTab(int tab)
+        {
+            _diagnosticTab = tab;
+            DlBodyButton.Disabled = tab == 0;
+            DlOrgansButton.Disabled = tab == 1;
+            DlChemicalsButton.Disabled = tab == 2;
+            DlDamageButton.Disabled = tab == 3;
+            if (_lastScan != null)
+                Populate(_lastScan);
+        }
+
         public void Populate(HealthAnalyzerScannedUserMessage msg)
         {
+            _lastScan = msg;
             // Start-Shitmed
             _target = _entityManager.GetEntity(msg.TargetEntity);
             EntityUid? part = msg.Part != null ? _entityManager.GetEntity(msg.Part.Value) : null;
@@ -117,11 +136,18 @@ namespace Content.Client.HealthAnalyzer.UI
                 || !_entityManager.TryGetComponent<DamageableComponent>(isPart ? part : _target, out var damageable))
             {
                 NoPatientDataText.Visible = true;
+                PatientDataContainer.Visible = false;
+                DlAlertsPanel.Visible = false;
+                AlertsDivider.Visible = false;
+                DlReturnPanel.Visible = false;
+                GroupsContainer.DisposeAllChildren();
                 return;
             }
 
             SetActiveButtons(_entityManager.HasComponent<TargetingComponent>(_target.Value));
 
+            PatientDataContainer.Visible = true;
+            DlReturnPanel.Visible = isPart;
             ReturnButton.Visible = isPart;
             PartNameLabel.Visible = isPart;
 
@@ -180,11 +206,20 @@ namespace Content.Client.HealthAnalyzer.UI
             // Total Damage
 
             DamageLabel.Text = damageable.TotalDamage.ToString();
+            StatusLabel.FontColorOverride = mobStateComponent?.CurrentState switch
+            {
+                MobState.Alive => DiagnosticGood,
+                MobState.Dead => DiagnosticCritical,
+                MobState.Critical => DiagnosticWarning,
+                _ => Color.White,
+            };
+            BloodLabel.FontColorOverride = float.IsNaN(msg.BloodLevel) ? Color.White : IntegrityColor(msg.BloodLevel);
 
             // Alerts
 
             var showAlerts = msg.Unrevivable == true || msg.Uncloneable == true || msg.Bleeding == true; // Frontier: add Uncloneable
 
+            DlAlertsPanel.Visible = showAlerts;
             AlertsDivider.Visible = showAlerts;
             AlertsContainer.Visible = showAlerts;
 
@@ -225,9 +260,83 @@ namespace Content.Client.HealthAnalyzer.UI
 
             IReadOnlyDictionary<string, FixedPoint2> damagePerType = damageable.Damage.DamageDict;
 
-            DrawDiagnosticGroups(damageSortedGroups, damagePerType);
+            GroupsContainer.DisposeAllChildren();
+            if (_diagnosticTab == 3)
+            {
+                DrawDiagnosticGroups(damageSortedGroups, damagePerType);
+            }
+            else if (msg.ScanMode != true)
+            {
+                GroupsContainer.AddChild(CreateDiagnosticItemLabel(Loc.GetString("dl-analyzer-no-data")));
+            }
+            else if (_diagnosticTab == 0)
+            {
+                GroupsContainer.AddChild(new Label { Text = Loc.GetString("dl-analyzer-parts-hint"), FontColorOverride = DiagnosticMuted });
+                DrawTraumaDiagnostics(msg);
+            }
+            else if (_diagnosticTab == 1)
+            {
+                if (msg.OrganDiagnostics.Count == 0)
+                    GroupsContainer.AddChild(CreateDiagnosticItemLabel(Loc.GetString("dl-analyzer-no-data")));
+                for (var i = 0; i < msg.OrganDiagnostics.Count; i++)
+                {
+                    var fraction = i < msg.OrganDiagnosticFractions.Count ? msg.OrganDiagnosticFractions[i] : 0f;
+                    AddDiagnosticHeading(msg.OrganDiagnostics[i], fraction);
+                }
+            }
+            else
+            {
+                if (msg.ChemicalDiagnostics.Count == 0)
+                    GroupsContainer.AddChild(CreateDiagnosticItemLabel(Loc.GetString("dl-analyzer-no-data")));
+                foreach (var line in msg.ChemicalDiagnostics)
+                    GroupsContainer.AddChild(new Label { Text = line, FontColorOverride = DiagnosticInfo, Margin = new Thickness(4, 3) });
+            }
         }
         // Shitmed Change End
+        private static readonly Color DiagnosticGood = new(0.45f, 0.85f, 0.55f);
+        private static readonly Color DiagnosticMild = new(0.95f, 0.85f, 0.40f);
+        private static readonly Color DiagnosticWarning = new(1f, 0.60f, 0.30f);
+        private static readonly Color DiagnosticCritical = new(1f, 0.36f, 0.36f);
+        private static readonly Color DiagnosticMuted = new(0.65f, 0.70f, 0.75f);
+        private static readonly Color DiagnosticInfo = new(0.55f, 0.82f, 1f);
+
+        private static Color IntegrityColor(float fraction) => fraction >= 0.99f ? DiagnosticGood
+            : fraction >= 0.70f ? DiagnosticMild
+            : fraction >= 0.40f ? DiagnosticWarning : DiagnosticCritical;
+
+        private void AddDiagnosticHeading(string text, float fraction)
+        {
+            var panel = new PanelContainer
+            {
+                Margin = new Thickness(0, 5, 0, 1),
+                PanelOverride = new StyleBoxFlat { BackgroundColor = new Color(0.16f, 0.18f, 0.20f) },
+            };
+            panel.AddChild(new Label { Text = text, FontColorOverride = IntegrityColor(fraction), Margin = new Thickness(6, 4) });
+            GroupsContainer.AddChild(panel);
+        }
+
+        private void DrawTraumaDiagnostics(HealthAnalyzerScannedUserMessage msg)
+        {
+            if (msg.TraumaDiagnostics.Count == 0)
+            {
+                GroupsContainer.AddChild(new Label
+                {
+                    Text = Loc.GetString(msg.HasWoundableDiagnostics ? "dl-analyzer-no-injuries" : "dl-analyzer-no-data"),
+                    FontColorOverride = msg.HasWoundableDiagnostics ? DiagnosticGood : DiagnosticMuted,
+                });
+                return;
+            }
+
+            for (var i = 0; i < msg.TraumaDiagnostics.Count; i++)
+            {
+                var fraction = i < msg.TraumaDiagnosticFractions.Count ? msg.TraumaDiagnosticFractions[i] : -1f;
+                if (fraction >= 0f)
+                    AddDiagnosticHeading(msg.TraumaDiagnostics[i], fraction);
+                else
+                    GroupsContainer.AddChild(new Label { Text = "• " + msg.TraumaDiagnostics[i], FontColorOverride = DiagnosticWarning, Margin = new Thickness(12, 2, 0, 2) });
+            }
+        }
+
         private static string GetStatus(MobState mobState)
         {
             return mobState switch
@@ -243,7 +352,7 @@ namespace Content.Client.HealthAnalyzer.UI
             Dictionary<string, FixedPoint2> groups,
             IReadOnlyDictionary<string, FixedPoint2> damageDict)
         {
-            GroupsContainer.RemoveAllChildren();
+            GroupsContainer.DisposeAllChildren();
 
             foreach (var (damageGroupId, damageAmount) in groups)
             {

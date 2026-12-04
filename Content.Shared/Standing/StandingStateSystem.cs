@@ -3,6 +3,7 @@
 // regards.
 
 using System.Xml.Schema;
+using Content.Shared._Shitmed.Medical.Surgery;
 using Content.Shared._White;
 using Content.Shared.Buckle;
 using Content.Shared.Buckle.Components;
@@ -151,8 +152,13 @@ public sealed partial class StandingStateSystem : EntitySystem
         if (standingState.CurrentState is StandingState.Standing)
             return true;
 
-        if (TryComp(uid, out BuckleComponent? buckle) && buckle.Buckled && !_buckle.TryUnbuckle(uid, uid, buckleComp: buckle)) // WD EDIT
-            return false;
+        if (TryComp(uid, out BuckleComponent? buckle) && buckle.Buckled)
+        {
+            // Automatic standing must not undo the restraint during surgery.
+            if (HasComp<OperatingTableComponent>(buckle.BuckledTo)
+                || !_buckle.TryUnbuckle(uid, uid, buckleComp: buckle))
+                return false;
+        }
 
         if (!force)
         {

@@ -6,6 +6,7 @@
   components:
   - type: Damageable
     damageContainer: OrganicPart # Shitmed Change
+  - type: Nerve
 #  - type: Destructible
 #    thresholds:
 #    - trigger:

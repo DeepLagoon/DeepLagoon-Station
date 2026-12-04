@@ -25,6 +25,16 @@ using Content.Shared.Body.Part;
 using Content.Shared.Body.Systems;
 using Content.Shared._Shitmed.Targeting;
 using System.Linq;
+using Content.Shared._Shitmed.Medical.Surgery.Wounds.Components;
+using Content.Shared._Shitmed.Medical.Surgery.Traumas.Components;
+using Content.Shared._Shitmed.Medical.Surgery.Traumas.Systems;
+using Content.Shared._Shitmed.Medical.Surgery.Pain.Components;
+using Content.Shared._Shitmed.Medical.Surgery.Consciousness.Components;
+using Content.Shared._Shitmed.Medical.Surgery.Consciousness.Systems;
+using Content.Shared.Chemistry.Reagent;
+using Content.Shared.Chemistry.Components.SolutionManager;
+using Content.Shared.Body.Components;
+using Robust.Shared.Prototypes;
 
 namespace Content.Server.Medical;
 
@@ -40,6 +50,10 @@ public sealed partial class HealthAnalyzerSystem : EntitySystem
     [Dependency] private UserInterfaceSystem _uiSystem = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
     [Dependency] private SharedPopupSystem _popupSystem = default!;
+
+    [Dependency] private TraumaSystem _diagnosticTrauma = default!;
+    [Dependency] private ConsciousnessSystem _diagnosticConsciousness = default!;
+    [Dependency] private IPrototypeManager _diagnosticPrototypes = default!;
 
     public override void Initialize()
     {
@@ -212,7 +226,10 @@ public sealed partial class HealthAnalyzerSystem : EntitySystem
     /// <param name="args">The message containing the selected part</param>
     private void OnHealthAnalyzerPartSelected(Entity<HealthAnalyzerComponent> healthAnalyzer, ref HealthAnalyzerPartMessage args)
     {
-        if (!TryGetEntity(args.Owner, out var owner))
+        if (!TryGetEntity(args.Owner, out var owner)
+            || owner != healthAnalyzer.Comp.ScannedEntity
+            || !_transformSystem.InRange(Transform(owner.Value).Coordinates,
+                Transform(healthAnalyzer.Owner).Coordinates, healthAnalyzer.Comp.MaxScanRange))
             return;
 
         if (args.BodyPart == null)
@@ -273,7 +290,7 @@ public sealed partial class HealthAnalyzerSystem : EntitySystem
         if (TryComp<UncloneableComponent>(target, out var uncloneableComp) && uncloneableComp.Analyzable) // Frontier
             uncloneable = true; // Frontier
 
-        _uiSystem.ServerSendUiMessage(healthAnalyzer, HealthAnalyzerUiKey.Key, new HealthAnalyzerScannedUserMessage(
+        var message = new HealthAnalyzerScannedUserMessage(
             GetNetEntity(target),
             bodyTemperature,
             bloodAmount,
@@ -284,6 +301,119 @@ public sealed partial class HealthAnalyzerSystem : EntitySystem
             // Shitmed Change
             body,
             part != null ? GetNetEntity(part) : null
-        ));
+        );
+
+        if (scanMode)
+            PopulateDiagnostics(target, part, message);
+
+        _uiSystem.ServerSendUiMessage(healthAnalyzer, HealthAnalyzerUiKey.Key, message);
+    }
+
+    // Only runs on an existing scan update; no additional entity-wide Update loop.
+    private void PopulateDiagnostics(EntityUid target, EntityUid? selectedPart, HealthAnalyzerScannedUserMessage message)
+    {
+        if (TryComp<ConsciousnessComponent>(target, out var consciousness))
+        {
+            message.ConsciousnessDiagnostic = $"{consciousness.Consciousness} / {consciousness.Cap}";
+            message.ConsciousnessFraction = consciousness.Cap > 0
+                ? (float) consciousness.Consciousness / (float) consciousness.Cap : 0f;
+        }
+
+        if (_diagnosticConsciousness.TryGetNerveSystem(target, out var nerveSystem))
+        {
+            var nerves = nerveSystem.Value.Comp;
+            message.PainDiagnostic = $"{nerves.Pain} / {nerves.PainCap}";
+            message.PainFraction = nerves.PainCap > 0 ? (float) nerves.Pain / (float) nerves.PainCap : 0f;
+        }
+
+        if (!HasComp<BodyComponent>(target))
+            return;
+
+        foreach (var (partId, _) in _bodySystem.GetBodyChildren(target))
+        {
+            if (selectedPart != null && selectedPart != partId)
+                continue;
+
+            if (!TryComp<WoundableComponent>(partId, out var woundable))
+                continue;
+
+            message.HasWoundableDiagnostics = true;
+            var details = new List<string>();
+            if (HasComp<global::Content.Shared._DeepLagoon.Medical.DeepLagoonJawFractureComponent>(partId))
+                details.Add(Loc.GetString("dl-analyzer-jaw-fracture"));
+            if (HasComp<global::Content.Shared._DeepLagoon.Medical.DeepLagoonHearingTraumaComponent>(partId))
+                details.Add(Loc.GetString("dl-analyzer-hearing-trauma"));
+            if (woundable.Bleeds > 0)
+                details.Add(Loc.GetString("dl-analyzer-local-bleeding", ("amount", woundable.Bleeds.ToString())));
+
+            if (TryComp<NerveComponent>(partId, out var nerve) && nerve.PainFeels != 1)
+                details.Add(Loc.GetString("dl-analyzer-nerve-sensitivity", ("amount", ((float) nerve.PainFeels * 100f).ToString("F0"))));
+
+            if (_diagnosticTrauma.TryGetWoundableTrauma(partId, out var traumas))
+            {
+                foreach (var trauma in traumas)
+                {
+                    var type = trauma.Comp.TraumaType.ToString();
+                    var description = Loc.GetString($"dl-analyzer-trauma-{type}");
+                    if (trauma.Comp.TraumaTarget is { } bone
+                        && TryComp<BoneComponent>(bone, out var boneComp))
+                        description += $" — {Loc.GetString($"dl-analyzer-bone-{boneComp.BoneSeverity}")}";
+
+                    details.Add(description);
+                }
+            }
+
+            if (selectedPart == null && woundable.WoundableIntegrity >= woundable.IntegrityCap && details.Count == 0)
+                continue;
+
+            var name = MetaData(partId).EntityName;
+            message.TraumaDiagnostics.Add($"{name}: {woundable.WoundableIntegrity} / {woundable.IntegrityCap}");
+            message.TraumaDiagnosticFractions.Add(woundable.IntegrityCap > 0
+                ? (float) woundable.WoundableIntegrity / (float) woundable.IntegrityCap : 0f);
+            foreach (var detail in details.Distinct())
+            {
+                message.TraumaDiagnostics.Add(detail);
+                message.TraumaDiagnosticFractions.Add(-1f);
+            }
+        }
+
+        var anatomy = EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>();
+        foreach (var (organId, organ) in _bodySystem.GetBodyOrgans(target))
+        {
+            var percentage = organ.IntegrityCap > 0
+                ? (float) organ.OrganIntegrity / (float) organ.IntegrityCap * 100f
+                : 0f;
+            var name = MetaData(organId).EntityName;
+            if (anatomy.IsOrganicOrgan(organId))
+                message.OrganDiagnostics.Add($"{name}: {percentage:F0}% ({organ.OrganIntegrity} / {organ.IntegrityCap})");
+            else
+            {
+                var condition = Loc.GetString(organ.OrganIntegrity <= 0 ? "dl-cyber-organ-destroyed"
+                    : organ.OrganIntegrity < organ.IntegrityCap ? "dl-cyber-organ-damaged" : "dl-cyber-organ-intact");
+                message.OrganDiagnostics.Add(Loc.GetString("dl-cyber-organ-analyzer", ("name", name),
+                    ("condition", condition), ("percent", MathF.Round(percentage)),
+                    ("current", organ.OrganIntegrity.ToString()), ("max", organ.IntegrityCap.ToString())));
+            }
+            message.OrganDiagnosticFractions.Add(percentage / 100f);
+        }
+
+        // Inspect the patient's solutions, including the separate chemical solution.
+        // Do not enumerate world entities or internal temporary/printing buffers.
+        if (TryComp<SolutionContainerManagerComponent>(target, out var container))
+        {
+            foreach (var (solutionName, solution) in _solutionContainerSystem.EnumerateSolutions((target, container)))
+            {
+                if (solutionName is null || solutionName == BloodstreamComponent.DefaultBloodTemporarySolutionName || solutionName == "print")
+                    continue;
+
+                var contents = solution.Comp.Solution.Contents;
+                foreach (var reagent in contents)
+                {
+                    var name = _diagnosticPrototypes.TryIndex(reagent.Reagent.Prototype, out ReagentPrototype? proto)
+                        ? proto.LocalizedName : reagent.Reagent.Prototype.ToString();
+                    message.ChemicalDiagnostics.Add($"{name}: {reagent.Quantity}");
+                }
+            }
+        }
     }
 }

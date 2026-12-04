@@ -3,6 +3,11 @@
   name: Urist McHands
   parent: BaseMobHuman
   id: MobHuman
+  components:
+  - type: Consciousness
+    threshold: 95
+    cap: 190
+    hasPainScreams: true
 
 #Syndie
 - type: entity
