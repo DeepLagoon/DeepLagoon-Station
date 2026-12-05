@@ -154,10 +154,10 @@ ClosetBase: ClosetSteelBase
 # TransmitterSubspaceStockPart: null # Frontier
 
 # 2024-01-12
-SpaceMedipen: null
+# Frontier retains SpaceMedipen; deleting it also breaks persisted containers holding one.
 
 # 2024-01-18
-ClothingHeadHelmetVoidParamed: null
+# Frontier retains ClothingHeadHelmetVoidParamed; preserve it in saved entity graphs.
 
 # 2024-01-19
 DefaultStationBeaconTeslaEngine: null
@@ -424,8 +424,7 @@ CentcomPDAFake: null
 CentcomIDCardSyndie: null
 
 # 2024-09-06
-AntimovCircuitBoard: null
-OverlordCircuitBoard: null
+# Frontier retains these law boards; preserve them in saved entity graphs.
 
 # 2024-09-08
 HatBase: null

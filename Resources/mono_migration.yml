@@ -52,10 +52,8 @@ WeaponRevolverDeckardExpeditionGrifty: WeaponRevolverInspector
 WeaponRevolverDeckard: WeaponRevolverInspector
 WeaponRevolverPirate: WeaponRevolverInspector
 
-# Hyperlink books
-
-HyperlinkBookSpaceLaw: null
-HyperlinkBookNfsdSop: null
+# DeepLagoon retains HyperlinkBookSpaceLaw and HyperlinkBookNfsdSop.
+# Preserve these books in saved entity graphs.
 
 
 # base planet water replaced by CE water (z-level safe landing + distortion)
