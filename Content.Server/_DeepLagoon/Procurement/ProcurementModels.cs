@@ -22,6 +22,7 @@ public sealed record ProcurementSale(Guid Id, long UtcMilliseconds, int Round, G
     public long LiquidationPayout { get; init; }
     public long CreditBonus { get; init; }
     public bool Liquidated { get; init; }
+    public long GuaranteedPayout { get; init; }
 }
 
 public sealed record ProcurementParkingManifest(Guid Operation, Guid Player, int Slot, long Payout,

@@ -431,7 +431,8 @@ public sealed partial class CargoSystem
         }
     }
 
-    private void GetPalletGoods(Entity<CargoPalletConsoleComponent> consoleUid, EntityUid gridUid, out HashSet<EntityUid> toSell, out double amount, out double noMultiplierAmount, out double blackMarketTaxAmount, out double frontierTaxAmount, out double nfsdTaxAmount, out double medicalTaxAmount, out Dictionary<string, FixedPoint2>? currencyInjections, out ProtoId<CompanyPrototype>? injectionCompany, List<ProcurementRoot>? observations = null, Dictionary<int, ProcurementValuation>? valuations = null) // Frontier: first arg to Entity, add noMultiplierAmount // Mono: add currencyInjections
+    private void GetPalletGoods(Entity<CargoPalletConsoleComponent> consoleUid, EntityUid gridUid, out HashSet<EntityUid> toSell, out double amount, out double noMultiplierAmount, out double blackMarketTaxAmount, out double frontierTaxAmount, out double nfsdTaxAmount, out double medicalTaxAmount, out Dictionary<string, FixedPoint2>? currencyInjections, out ProtoId<CompanyPrototype>? injectionCompany, List<ProcurementRoot>? observations = null, Dictionary<int, ProcurementValuation>? valuations = null,
+        IEnumerable<EntityUid>? selectedRoots = null, Func<EntityUid, bool>? include = null)
     {
         amount = 0;
         noMultiplierAmount = 0;
@@ -445,113 +446,114 @@ public sealed partial class CargoSystem
 
         var priceObserver = valuations == null ? null : CreatePriceObserver(valuations);
 
-        foreach (var (palletUid, _, _) in GetCargoPallets(consoleUid, gridUid, BuySellType.Sell))
+        foreach (var ent in selectedRoots ?? PalletCandidates(consoleUid, gridUid))
         {
-            // Containers should already get the sell price of their children so can skip those.
-            _setEnts.Clear();
-
-            _lookup.GetEntitiesIntersecting(palletUid, _setEnts,
-                LookupFlags.Dynamic | LookupFlags.Sundries);
-
-            foreach (var ent in _setEnts)
+            // Dont sell:
+            // - anything already being sold
+            // - anything anchored (e.g. light fixtures)
+            // - anything blacklisted (e.g. players).
+            if (toSell.Contains(ent) ||
+                _xformQuery.TryGetComponent(ent, out var xform) &&
+                (xform.Anchored || !CanSell(ent, xform)))
             {
-                // Dont sell:
-                // - anything already being sold
-                // - anything anchored (e.g. light fixtures)
-                // - anything blacklisted (e.g. players).
-                if (toSell.Contains(ent) ||
-                    _xformQuery.TryGetComponent(ent, out var xform) &&
-                    (xform.Anchored || !CanSell(ent, xform)))
-                {
-                    continue;
-                }
-
-                // Frontier: whitelisted consoles
-                if (_whitelist.IsWhitelistFail(consoleUid.Comp.Whitelist, ent))
-                    continue;
-                // End Frontier
-
-                if (_blacklistQuery.HasComponent(ent))
-                    continue;
-
-                var station = _station.GetOwningStation(ent);
-                var ignoresMultiplier = HasComp<IgnoreMarketModifierComponent>(ent);
-                double multiplier = 1;
-
-                if (station != null
-                    && !HasComp<TradeCrateWildcardDestinationComponent>(station)
-                    && TryComp<MarketModifierComponent>(consoleUid, out var marketModifier)
-                    && !ignoresMultiplier
-                    && !marketModifier.Buy
-                    && !HasComp<TradeCrateComponent>(ent))
-                {
-                    multiplier = marketModifier.Mod;
-                }
-
-                if (station != null
-                    && TryComp<TradeCrateWildcardDestinationComponent>(station, out var wildcard)
-                    && HasComp<TradeCrateComponent>(ent))
-                {
-                    multiplier = wildcard.ValueMultiplier;
-                }
-
-                var payout = _pricing.GetPalletPrice(ent, gridUid, ignoresMultiplier ? 1 : multiplier, out var price,
-                    observeOwnPrice: priceObserver);
-                if (price == 0)
-                    continue;
-                toSell.Add(ent);
-                observations?.Add(new(ent.Id, price, ignoresMultiplier ? price : payout, ProcurementCategory.Unclassified));
-
-                if (ignoresMultiplier)
-                    noMultiplierAmount += price;
-                else
-                    amount += payout;
-
-
-                // End Frontier: check for items that are immune to market modifiers
-                // Mono: ItemTaxs to budgets.
-                if (TryComp<ItemTaxComponent>(ent, out var itemTax))
-                {
-                    foreach (var (account, taxCoeff) in itemTax.TaxAccounts)
-                    {
-                        switch (account)
-                        {
-                            case SectorBankAccount.BlackMarket:
-                                blackMarketTaxAmount += price * taxCoeff;
-                                break;
-                            case SectorBankAccount.Frontier:
-                                frontierTaxAmount += price * taxCoeff;
-                                break;
-                            case SectorBankAccount.Nfsd:
-                                nfsdTaxAmount += price * taxCoeff;
-                                break;
-                            case SectorBankAccount.Medical:
-                                medicalTaxAmount += price * taxCoeff;
-                                break;
-                            default:
-                                break;
-                        }
-                    }
-                }
-                // Mono: Calculate if any factions need to receive currency
-                if (TryComp<CurrencyInjectionOnSellComponent>(ent, out var injection))
-                {
-                    injectionCompany = injection.Company;
-                    if (currencyInjections == null)
-                        currencyInjections = new(injection.Amount);
-                    else
-                    {
-                        foreach (var key in injection.Amount.Keys)
-                        {
-                            if (currencyInjections.Keys.Contains(key))
-                                currencyInjections[key] += injection.Amount[key];
-                            else
-                                currencyInjections[key] = injection.Amount[key];
-                        }
-                    }
-                }
-                // End Mono
+                continue;
             }
+
+            // Frontier: whitelisted consoles
+            if (_whitelist.IsWhitelistFail(consoleUid.Comp.Whitelist, ent))
+                continue;
+            // End Frontier
+
+            if (_blacklistQuery.HasComponent(ent))
+                continue;
+
+            var station = _station.GetOwningStation(ent);
+            var ignoresMultiplier = HasComp<IgnoreMarketModifierComponent>(ent);
+            double multiplier = 1;
+
+            if (station != null
+                && !HasComp<TradeCrateWildcardDestinationComponent>(station)
+                && TryComp<MarketModifierComponent>(consoleUid, out var marketModifier)
+                && !ignoresMultiplier
+                && !marketModifier.Buy
+                && !HasComp<TradeCrateComponent>(ent))
+            {
+                multiplier = marketModifier.Mod;
+            }
+
+            if (station != null
+                && TryComp<TradeCrateWildcardDestinationComponent>(station, out var wildcard)
+                && HasComp<TradeCrateComponent>(ent))
+            {
+                multiplier = wildcard.ValueMultiplier;
+            }
+
+            var payout = _pricing.GetPalletPrice(ent, gridUid, ignoresMultiplier ? 1 : multiplier, out var price,
+                observeOwnPrice: priceObserver, include: include);
+            if (price == 0)
+                continue;
+            toSell.Add(ent);
+            observations?.Add(new(ent.Id, price, ignoresMultiplier ? price : payout, ProcurementCategory.Unclassified));
+
+            if (ignoresMultiplier)
+                noMultiplierAmount += price;
+            else
+                amount += payout;
+
+
+            // End Frontier: check for items that are immune to market modifiers
+            // Mono: ItemTaxs to budgets.
+            if (TryComp<ItemTaxComponent>(ent, out var itemTax))
+            {
+                foreach (var (account, taxCoeff) in itemTax.TaxAccounts)
+                {
+                    switch (account)
+                    {
+                        case SectorBankAccount.BlackMarket:
+                            blackMarketTaxAmount += price * taxCoeff;
+                            break;
+                        case SectorBankAccount.Frontier:
+                            frontierTaxAmount += price * taxCoeff;
+                            break;
+                        case SectorBankAccount.Nfsd:
+                            nfsdTaxAmount += price * taxCoeff;
+                            break;
+                        case SectorBankAccount.Medical:
+                            medicalTaxAmount += price * taxCoeff;
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+            // Mono: Calculate if any factions need to receive currency
+            if (TryComp<CurrencyInjectionOnSellComponent>(ent, out var injection))
+            {
+                injectionCompany = injection.Company;
+                if (currencyInjections == null)
+                    currencyInjections = new(injection.Amount);
+                else
+                {
+                    foreach (var key in injection.Amount.Keys)
+                    {
+                        if (currencyInjections.Keys.Contains(key))
+                            currencyInjections[key] += injection.Amount[key];
+                        else
+                            currencyInjections[key] = injection.Amount[key];
+                    }
+                }
+            }
+            // End Mono
+        }
+    }
+
+    private IEnumerable<EntityUid> PalletCandidates(Entity<CargoPalletConsoleComponent> console, EntityUid grid)
+    {
+        foreach (var (pallet, _, _) in GetCargoPallets(console, grid, BuySellType.Sell))
+        {
+            _setEnts.Clear();
+            _lookup.GetEntitiesIntersecting(pallet, _setEnts, LookupFlags.Dynamic | LookupFlags.Sundries);
+            foreach (var entity in _setEnts) yield return entity;
         }
     }
 

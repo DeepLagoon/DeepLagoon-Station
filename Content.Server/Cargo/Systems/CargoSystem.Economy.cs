@@ -41,6 +41,7 @@ public sealed partial class CargoSystem
         public required EntityUid Console, Escrow;
         public required EntityUid[] Roots, Entities;
         public required Dictionary<EntityUid, EntityCoordinates> Positions;
+        public Dictionary<EntityUid, BaseContainer> OriginalContainers = new();
         public required EntityUid Grid;
         public required NetUserId User;
         public required int Slot;
@@ -130,19 +131,47 @@ public sealed partial class CargoSystem
                 [SectorBankAccount.Nfsd] = nfsd, [SectorBankAccount.Medical] = medical };
             var principal = component.CashType == "Credit" ? Math.Min(gross, observation.ReturnedPrincipal) : 0;
             var newPayout = (component.CashType == "Credit" ? gross - principal : gross) + creditBonus - fundedBonus;
+            var guaranteedItems = component.CashType == "Credit"
+                ? values.Keys.Select(id => new EntityUid(id)).Where(IsGuaranteedPalletLoot).ToHashSet()
+                : new HashSet<EntityUid>();
+            var guaranteedPayout = (long)Math.Floor(guaranteedItems.Sum(uid => values[uid.Id].OwnPayout));
+            var guaranteedOverhead = GuaranteedRootOverhead(roots, guaranteedItems, quotes);
+            newPayout = Math.Max(0, newPayout - guaranteedPayout);
             var overhead = taxes.Values.Where(v => v > 0).Sum(v => (long)v)
                 + (injections?.Values.Where(v => v > FixedPoint2.Zero).Sum(v => (long)Math.Ceiling(v.Double())) ?? 0);
-            var costs = AllocateProcurement(newPayout + overhead, observation);
+            var budgetObservation = guaranteedPayout == 0 ? observation : observation with
+                { Items = observation.Items.Where(i => !guaranteedItems.Contains(new EntityUid(i.Entity))).ToArray() };
+            var costs = AllocateProcurement(newPayout + Math.Max(0, overhead - guaranteedOverhead), budgetObservation);
             var creditPayout = (component.CashType == "Credit" ? gross : 0L) + creditBonus;
             if (creditPayout > int.MaxValue || newPayout > int.MaxValue) { EconomyStatus(console, "manifest-too-large"); return; }
             var totalCost = costs.Values.Sum();
             var funding = account.Finance.QuoteSale(session.UserId.UserId, costs, newPayout, SectorEconomySystem.UtcNow, economy.Policy);
+            var retainedGoods = false;
+            if (guaranteedPayout > 0 && funding.FullCost < totalCost)
+            {
+                // Reprice only the selected leaf items, without moving them or their containing crates.
+                quotes.Clear(); values.Clear();
+                GetPalletGoods((console, component), grid, out roots, out price, out unmodified,
+                    out black, out frontier, out nfsd, out medical, out injections, out company, quotes, values,
+                    selectedRoots: guaranteedItems, include: IsGuaranteedPalletLoot);
+                gross = checked((int)(price + unmodified));
+                if (roots.Count == 0 || gross <= 0) return;
+                observation = _procurement.CapturePallet(console, grid, actor, quotes, values, gross, component.CashType.Id);
+                if (observation is not { ManifestComplete: true }) { EconomyStatus(console, "manifest-too-large"); return; }
+                taxes = new() { [SectorBankAccount.BlackMarket] = black, [SectorBankAccount.Frontier] = frontier,
+                    [SectorBankAccount.Nfsd] = nfsd, [SectorBankAccount.Medical] = medical };
+                principal = creditBonus = fundedBonus = newPayout = 0;
+                guaranteedPayout = gross; costs = new(); totalCost = 0;
+                funding = account.Finance.QuoteSale(session.UserId.UserId, costs, 0, SectorEconomySystem.UtcNow, economy.Policy);
+                bountyLocks.Clear(); retainedGoods = true;
+            }
             var paidCost = (long)decimal.Floor(funding.PaidCost);
             var factor = totalCost == 0 ? 1m : Math.Clamp(paidCost / (decimal)totalCost, 0, 1);
-            var quotedPayment = component.CashType == "Credit" ? principal + fundedBonus + (long)decimal.Floor(newPayout * factor)
+            var quotedPayment = component.CashType == "Credit" ? principal + fundedBonus + guaranteedPayout + (long)decimal.Floor(newPayout * factor)
                 : (long)decimal.Floor(gross * factor);
             var fingerprint = string.Join(";", roots.OrderBy(r => r.Id).Select(r => r.Id)) +
-                $"/{gross}/{principal}/{creditBonus}/{fundedBonus}/{component.CashType.Id}/" +
+                $"/{gross}/{principal}/{creditBonus}/{fundedBonus}/{guaranteedPayout}/{component.CashType.Id}/" +
+                string.Join(";", observation.Items.OrderBy(i => i.Entity).Select(i => $"{i.Entity}:{i.Parent}:{i.OwnPayout}")) + "/" +
                 string.Join(";", costs.OrderBy(p => p.Key).Select(p => $"{p.Key}:{p.Value}"));
             var quoteKey = (console, session.UserId.UserId);
             if (!_saleQuotes.TryGetValue(quoteKey, out var quote) || quote.Id != confirmation ||
@@ -150,12 +179,14 @@ public sealed partial class CargoSystem
             {
                 if (_saleQuotes.Count >= 128 && !_saleQuotes.ContainsKey(quoteKey)) { EconomyStatus(console, "busy"); return; }
                 var normal = totalCost == 0 ? quotedPayment : Math.Min(quotedPayment,
-                    principal + fundedBonus + (long)decimal.Floor(newPayout * funding.FullCost / totalCost));
+                    principal + fundedBonus + guaranteedPayout + (long)decimal.Floor(newPayout * funding.FullCost / totalCost));
                 quote = new(Guid.NewGuid(), fingerprint, paidCost, quotedPayment, quotedPayment - normal,
                     _timing.RealTime + TimeSpan.FromSeconds(30));
                 _saleQuotes[quoteKey] = quote;
                 _uiSystem.ServerSendUiMessage(console, CargoPalletConsoleUiKey.Sale,
                     new Content.Shared.Cargo.Events.CargoPalletSaleQuote(quote.Id, quotedPayment, normal, quotedPayment - normal), actor);
+                // A UI-state update clears the client's confirmation. Keep this notice separate from the quote.
+                if (retainedGoods) _popup.PopupEntity(Loc.GetString("dl-economy-guaranteed-only"), console, actor);
                 return;
             }
             paidCost = quote.Funding;
@@ -164,7 +195,8 @@ public sealed partial class CargoSystem
             var foreignPayout = component.CashType == "Credit" ? quote.Payment : (long)decimal.Floor(gross * factor);
             observation = observation with { CashPayout = foreignPayout, FullPricePayout = gross,
                 LiquidationPayout = quote.DiscountedPayment,
-                CreditBonus = component.CashType == "Credit" ? 0 : creditPayout, Liquidated = factor < 1 };
+                CreditBonus = component.CashType == "Credit" ? 0 : creditPayout, Liquidated = factor < 1,
+                GuaranteedPayout = guaranteedPayout };
             foreach (var tax in taxes.Keys.ToArray()) if (taxes[tax] > 0) taxes[tax] = (long)decimal.Floor((decimal)taxes[tax] * factor);
             if (injections != null)
                 foreach (var currency in injections.Keys.ToArray())
@@ -186,11 +218,13 @@ public sealed partial class CargoSystem
             var container = _container.EnsureContainer<Container>(escrow, "procurement");
             recovery.RegisterEscrow(escrow, actor);
             var positions = roots.ToDictionary(uid => uid, uid => Transform(uid).Coordinates);
+            var originalContainers = roots.Where(uid => _container.TryGetContainingContainer((uid, null, null), out _))
+                .ToDictionary(uid => uid, uid => { _container.TryGetContainingContainer((uid, null, null), out var original); return original!; });
             foreach (var root in roots)
-                if (!_container.Insert(root, container))
+                if ((originalContainers.ContainsKey(root) && !_container.TryRemoveFromContainer(root)) || !_container.Insert(root, container))
                 {
-                    foreach (var previous in roots.Where(r => _container.TryGetContainingContainer((r, null, null), out var held) && held.Owner == escrow))
-                    { _container.TryRemoveFromContainer(previous, force: true); _transformSystem.SetCoordinates(previous, positions[previous]); }
+                    foreach (var previous in roots)
+                        RestoreProcurementRoot(previous, positions, originalContainers);
                     QueueDel(escrow);
                     EconomyStatus(console, "busy");
                     return;
@@ -199,9 +233,11 @@ public sealed partial class CargoSystem
             // The receipt spends the procurement budget; the console dispenses the physical payment.
             var request = new EconomyProcurement(observation.Id, session.UserId.UserId, account.Profile, 0,
                 0, costs, removal, QuotaPayout: newPayout)
-                { FlexibleSale = true, MinimumFunding = paidCost, Round = EntityManager.System<Content.Server.GameTicking.GameTicker>().RoundId };
+                { FlexibleSale = true, MinimumFunding = paidCost, GuaranteedPayout = guaranteedPayout,
+                    Round = EntityManager.System<Content.Server.GameTicking.GameTicker>().RoundId };
             var job = new NpcSale { Console = console, Grid = grid, Escrow = escrow, User = session.UserId, Slot = slot,
-                Roots = roots.ToArray(), Entities = entities.ToArray(), Positions = positions, Request = request, Observation = observation,
+                Roots = roots.ToArray(), Entities = entities.ToArray(), Positions = positions, OriginalContainers = originalContainers,
+                Request = request, Observation = observation,
                 Bounties = bountyLocks.ToArray(), Taxes = taxes, Currency = component.CashType.Id,
                 ForeignPayout = (int)foreignPayout,
                 CashBonus = component.CashType != "Credit" ? (int)creditPayout : 0,
@@ -250,8 +286,7 @@ public sealed partial class CargoSystem
             {
                 foreach (var root in job.Roots.Where(Exists))
                 {
-                    _container.TryRemoveFromContainer(root, force: true);
-                    if (Exists(job.Positions[root].EntityId)) _transformSystem.SetCoordinates(root, job.Positions[root]);
+                    RestoreProcurementRoot(root, job.Positions, job.OriginalContainers);
                 }
                 FinishEconomySale(job, result.Reason == "sale_quote_changed" ? "sale-quote-changed" : "procurement-exhausted");
                 return;
@@ -294,8 +329,7 @@ public sealed partial class CargoSystem
         {
             foreach (var root in job.Roots.Where(Exists))
             {
-                _container.TryRemoveFromContainer(root, force: true);
-                if (Exists(job.Positions[root].EntityId)) _transformSystem.SetCoordinates(root, job.Positions[root]);
+                RestoreProcurementRoot(root, job.Positions, job.OriginalContainers);
             }
             FinishEconomySale(job, "character-missing");
         }

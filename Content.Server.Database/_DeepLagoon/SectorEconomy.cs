@@ -168,6 +168,8 @@ public sealed record EconomyProcurement(Guid Operation, Guid User, int Profile, 
     public long? MinimumFunding { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int Round { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public long GuaranteedPayout { get; init; }
 }
 public sealed record EconomyPayment(Guid Operation, bool Applied, bool Accepted, long Bank, string Reason)
 {

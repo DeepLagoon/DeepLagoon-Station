@@ -7,6 +7,7 @@
   suffix: AI
   parent: [BaseStructure, BaseFactionGearOtherFactionT2]
   components:
+  - type: GuaranteedProcurement
   - type: NpcDroneCoreCleanup
   - type: Destructible
     thresholds:
