@@ -152,6 +152,10 @@ def prepare(root=ROOT):
     with preparation_lock(root):
         prepare_pnpm(root, env)
         prepare_engine(root, env)
+        # Magic ACZ needs this file even when starting without a build.
+        run([sys.executable, str(root / "Tools/check_engine_compatibility.py"),
+             "--metadata-output", str(root / "release/engine-compatibility.json")],
+            root=root, env=env)
     return env
 
 

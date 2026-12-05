@@ -277,8 +277,50 @@ REVIEWED_ENGINE_PATHS = frozenset({
     "Robust.Shared.IntegrationTests/ContentPack/HeadlessTexturePreloadTests.cs",
 })
 
+# Reviewed in cb6fed23842de455619a22988da117a571265667: byte-identical PVS
+# payload buffering/counting, independent tile snapshots and broadphase refits.
+# Existing client readers, wire layouts and sandbox/trust checks are unchanged.
+REVIEWED_ENGINE_PATHS = REVIEWED_ENGINE_PATHS | frozenset({
+    "Robust.Server/GameStates/PvsNetComponentSetPool.cs",
+    "Robust.Server/GameStates/PvsWriteBuffer.cs",
+    "Robust.Shared.IntegrationTests/GameState/MapChunkSnapshotTests.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsComponentChangePoolTests.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsCrossAckStateTests.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsNetComponentSetPoolTests.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsOverrideParentCacheTests.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsStringSizeCounterTests.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsWriteBufferTests.cs",
+    "Robust.Shared.IntegrationTests/Physics/DynamicTreeRefitTests.cs",
+    "Robust.Shared/Map/MapChunk.cs",
+    "Robust.Shared/Physics/DynamicTree.cs",
+    "Robust.Shared/Serialization/ISerializationByteCounter.cs",
+    "Robust.Shared/Serialization/RobustMappedStringSerializer.MappedStringDict.cs",
+})
+
 # Explicit local development only; never accepted as release metadata.
 REVIEWED_DEVELOPMENT_ENGINE_PATHS = frozenset({
+    # Independent row-major grid tile snapshots, same tile fields and wire ordering.
+    "Robust.Shared/Map/MapChunk.cs",
+    "Robust.Shared/GameObjects/Systems/SharedMapSystem.Grid.cs",
+    "Robust.Shared.IntegrationTests/GameState/MapChunkSnapshotTests.cs",
+    # Internal count-only string payload shortcut; native headers and real payload writers unchanged.
+    "Robust.Shared/Serialization/ISerializationByteCounter.cs",
+    "Robust.Shared/Serialization/RobustMappedStringSerializer.MappedStringDict.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsStringSizeCounterTests.cs",
+    # Bounded empty server-side component-ID storage; no states, ACK or authorization cached.
+    "Robust.Server/GameStates/PvsNetComponentSetPool.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsNetComponentSetPoolTests.cs",
+    # Server-only batching of native codec writes; identical payload bytes and ACK rules.
+    "Robust.Server/GameStates/PvsWriteBuffer.cs",
+    "Robust.Shared.IntegrationTests/GameState/PvsWriteBufferTests.cs",
+    # Local regression for native cross-ACK state identity; no shipped API or wire change.
+    "Robust.Shared.IntegrationTests/GameState/PvsCrossAckStateTests.cs",
+    # Exact in-branch refitting, equivalent to the existing fixture broadphase path.
+    # No widened bounds, changed contacts, client protocol or trust changes.
+    "Robust.Shared/Physics/DynamicTree.cs",
+    "Robust.Shared.IntegrationTests/Physics/DynamicTreeRefitTests.cs",
+    # Test-only global override parent ordering; no shipped API or wire changes.
+    "Robust.Shared.IntegrationTests/GameState/PvsOverrideParentCacheTests.cs",
     # Bound PVS worker queues without dropping work; release session references after disconnection.
     "Robust.Server/GameStates/PvsSystem.Chunks.cs",
     # Read-only broadphase query transform reuse, discarded before contact callbacks.
@@ -310,6 +352,8 @@ REVIEWED_DEVELOPMENT_ENGINE_PATHS = frozenset({
     "Robust.Shared.IntegrationTests/Physics/MovingGridSleepTests.cs",
     "Robust.Benchmarks/Networking/PvsComponentPoolBenchmark.cs",
     "Robust.Shared.IntegrationTests/GameState/PvsStatePreparationProfileTests.cs",
+    # Bounded server-side empty-list reuse; no client or wire-contract changes.
+    "Robust.Shared.IntegrationTests/GameState/PvsComponentChangePoolTests.cs",
     # Native single-entity incremental staging; no client API dependency or trust changes.
     "Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalEntity.cs",
     "Robust.Shared/EntitySerialization/EntitySerializer.Runtime.cs",
