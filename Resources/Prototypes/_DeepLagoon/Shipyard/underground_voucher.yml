@@ -1,3 +1,5 @@
+# Additional Hydra, Infiltrator and Klesh/Hunter voucher designs by smeagorld:
+# https://discord.com/channels/1554134059490349066/1574382302388289556/1577504710947246170
 - type: entity
   parent: BaseShipLPCOneUse
   id: ShipVoucherUnderground
@@ -8,6 +10,36 @@
     consoleType: Syndicate
     vessels: [Mudskipper, UndergroundGungnir]
 
+- type: entity
+  parent: BaseShipLPCOneUse
+  id: ShipVoucherUndergroundHydra
+  name: Underground Hydra voucher
+  description: Redeem at the Underground shipyard for one Hydra.
+  components:
+  - type: ShipyardVoucher
+    consoleType: Syndicate
+    vessels: [Hydra]
+
+- type: entity
+  parent: BaseShipLPCOneUse
+  id: ShipVoucherUndergroundInfiltrator
+  name: Underground Infiltrator voucher
+  description: Redeem at the Underground shipyard for one Infiltrator.
+  components:
+  - type: ShipyardVoucher
+    consoleType: Syndicate
+    vessels: [Infiltrator]
+
+- type: entity
+  parent: BaseShipLPCOneUse
+  id: ShipVoucherUndergroundKlesh
+  name: Underground Klesh or Hunter voucher
+  description: Redeem at the Underground shipyard for one Klesh or Hunter.
+  components:
+  - type: ShipyardVoucher
+    consoleType: Syndicate
+    vessels: [Klesh, Hunter]
+
 - type: Tag
   id: UndergroundVoucherVendor
 
@@ -17,6 +49,7 @@
   name: UndergroundVend
   description: Sells black market equipment and Underground ship vouchers.
   components:
+  - type: UndergroundRequisitions
   - type: AccessReader
     access: [[Underground]]
   - type: Tag
@@ -29,6 +62,45 @@
   productEntity: ShipVoucherUnderground
   cost:
     Telecrystal: 100
+  categories: [UplinkPointless]
+  conditions:
+  - !type:StoreWhitelistCondition
+    whitelist:
+      tags: [UndergroundVoucherVendor]
+
+- type: listing
+  id: UplinkUndergroundShipVoucherHydra
+  name: dl-underground-voucher-hydra
+  description: dl-underground-voucher-hydra-desc
+  productEntity: ShipVoucherUndergroundHydra
+  cost:
+    Telecrystal: 150
+  categories: [UplinkPointless]
+  conditions:
+  - !type:StoreWhitelistCondition
+    whitelist:
+      tags: [UndergroundVoucherVendor]
+
+- type: listing
+  id: UplinkUndergroundShipVoucherInfiltrator
+  name: dl-underground-voucher-infiltrator
+  description: dl-underground-voucher-infiltrator-desc
+  productEntity: ShipVoucherUndergroundInfiltrator
+  cost:
+    Telecrystal: 200
+  categories: [UplinkPointless]
+  conditions:
+  - !type:StoreWhitelistCondition
+    whitelist:
+      tags: [UndergroundVoucherVendor]
+
+- type: listing
+  id: UplinkUndergroundShipVoucherKleshorHunter
+  name: dl-underground-voucher-klesh-hunter
+  description: dl-underground-voucher-klesh-hunter-desc
+  productEntity: ShipVoucherUndergroundKlesh
+  cost:
+    Telecrystal: 50
   categories: [UplinkPointless]
   conditions:
   - !type:StoreWhitelistCondition
