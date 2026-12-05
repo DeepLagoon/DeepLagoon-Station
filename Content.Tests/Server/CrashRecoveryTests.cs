@@ -98,6 +98,71 @@ public sealed class CrashRecoveryTests
     }
 
     [Test]
+    public async Task CompletedRoundCancelsOldIncidentsAndUnpublishedDeliveriesOnlyInItsScope()
+    {
+        var source = Guid.NewGuid(); var current = Guid.NewGuid();
+        var claimed = Asset(); var offline = Asset();
+        var research = Asset() with { Kind = "research", Amount = 47382 };
+        var refund = new RecoveryPurchase(Guid.NewGuid(), _user, _profile, 700, []);
+        var other = Guid.NewGuid(); var otherItem = Asset();
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "other", other, _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "other", other, [otherItem], [], _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", source, _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "test", source, [claimed, offline, research], [refund], _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", current, _now.AddMinutes(1));
+        await using (var db = Db()) await CrashRecoveryOperations.Claim(db, "test", source, current, _user, _profile, [claimed.Identity], []);
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", current, _now.AddMinutes(2), endRound: true);
+        var next = Guid.NewGuid();
+        await using (var db = Db())
+        {
+            Assert.That((await CrashRecoveryOperations.Boot(db, "test", next, _now.AddMinutes(3))).Incidents, Is.Empty);
+            Assert.ThrowsAsync<InvalidOperationException>(() => CrashRecoveryOperations.Claim(db, "test", source, next,
+                _user, _profile, [offline.Identity], [refund.Identity]));
+        }
+        await using (var db = Db())
+        {
+            var boot = await CrashRecoveryOperations.Boot(db, "other", Guid.NewGuid(), _now.AddMinutes(3));
+            Assert.That(boot.Incidents.Single().Assets.Single().Identity, Is.EqualTo(otherItem.Identity));
+            Assert.That((await db.Profile.SingleAsync()).BankBalance, Is.EqualTo(1000));
+        }
+    }
+
+    [Test]
+    public async Task RepeatedRoundCompletionsDoNotRenewCancelledSnapshotRetention()
+    {
+        var old = Guid.NewGuid(); var current = Guid.NewGuid();
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", old, _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "test", old, [Asset()], [], _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", old, _now, endRound: true);
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", current, _now.AddDays(6));
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", current, _now.AddDays(6), endRound: true);
+        await using var read = Db();
+        await CrashRecoveryOperations.Boot(read, "test", Guid.NewGuid(), _now.AddDays(8));
+        Assert.That(await read.LagoonEconomyRecords.AnyAsync(row => row.Id == "crash-v1:test:run:" + old.ToString("N")), Is.False);
+        Assert.That(await read.LagoonEconomyRecords.AnyAsync(row => row.Id.StartsWith("crash-v1:test:" + old.ToString("N") + ":")), Is.False);
+    }
+
+    [Test]
+    public async Task CompletedRoundUpgradesANormalStopAndStaleCompletionCannotCancelANewerCrash()
+    {
+        var source = Guid.NewGuid(); var current = Guid.NewGuid(); var next = Guid.NewGuid();
+        var item = Asset();
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", source, _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "test", source, [item], [], _now);
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", current, _now.AddMinutes(1));
+        await using (var db = Db()) await CrashRecoveryOperations.Claim(db, "test", source, current, _user, _profile, [item.Identity], []);
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", current, _now.AddMinutes(2));
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", current, _now.AddMinutes(2), endRound: true);
+        await using (var db = Db()) Assert.That((await CrashRecoveryOperations.Boot(db, "test", next, _now.AddMinutes(3))).Incidents, Is.Empty);
+        var fresh = Asset();
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "test", next, [fresh], [], _now.AddMinutes(3));
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", current, _now.AddMinutes(4), endRound: true);
+        await using var read = Db();
+        var crash = await CrashRecoveryOperations.Boot(read, "test", Guid.NewGuid(), _now.AddMinutes(5));
+        Assert.That(crash.Incidents.Single().Assets.Single().Identity, Is.EqualTo(fresh.Identity));
+    }
+
+    [Test]
     public async Task ExplicitDefaultReplacementIsDurableBeforeItsOriginalEntitlementIsConsumed()
     {
         var incident = Guid.NewGuid(); var current = Guid.NewGuid(); var asset = Asset() with { Data = "", Prototype = "SignalTrigger" };

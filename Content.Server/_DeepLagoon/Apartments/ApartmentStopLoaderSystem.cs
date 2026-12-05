@@ -58,7 +58,7 @@ public sealed partial class ApartmentStopLoaderSystem : EntitySystem
     public override void Update(float frameTime)
     {
         base.Update(frameTime);
-        if (_attempted || !_config.GetCVar(ApartmentCVars.Enabled) ||
+        if (_attempted || !_config.GetCVar(ApartmentCVars.Enabled) || !EntityManager.System<ApartmentHubSystem>().EnabledForRound ||
             _ticker.RunLevel != GameRunLevel.InRound || _timing.CurTime < _nextCheck) return;
         _nextCheck = _timing.CurTime + TimeSpan.FromSeconds(1);
         _attempted = true;

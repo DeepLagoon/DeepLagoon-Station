@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Numerics;
 using Content.Server._NF.CryoSleep;
+using Content.Server.GameTicking;
 using Content.Server.Station.Systems;
 using Content.Shared._DeepLagoon.Apartments;
 using Content.Shared.Administration.Logs;
@@ -31,6 +32,7 @@ namespace Content.Server._DeepLagoon.Apartments;
 public sealed class ApartmentHubSystem : EntitySystem
 {
     [Dependency] private ApartmentSystem _apartments = default!;
+    [Dependency] private GameTicker _ticker = default!;
     [Dependency] private SharedJobSystem _jobs = default!;
     [Dependency] private StationSystem _stations = default!;
     [Dependency] private SharedInteractionSystem _interaction = default!;
@@ -43,6 +45,8 @@ public sealed class ApartmentHubSystem : EntitySystem
     [Dependency] private ISharedAdminLogManager _admin = default!;
 
     private static readonly SoundSpecifier TravelSound = new SoundPathSpecifier("/Audio/Effects/teleport_arrival.ogg");
+
+    public bool EnabledForRound => (_ticker.CurrentPreset ?? _ticker.Preset)?.ID is not ("MonoRogueTSFHyperwar" or "MonoCrocus");
 
     public override void Initialize()
     {
@@ -107,6 +111,7 @@ public sealed class ApartmentHubSystem : EntitySystem
 
     public bool HasStationGate(EntityUid body, EntityUid station)
     {
+        if (!EnabledForRound) return false;
         var gates = EntityQueryEnumerator<ApartmentHubGateComponent>();
         while (gates.MoveNext(out var uid, out var gate))
             if (gate.Station && ValidGate(uid) && Allows(body, gate) && _stations.GetOwningStation(uid) == station)
@@ -174,6 +179,7 @@ public sealed class ApartmentHubSystem : EntitySystem
 
     public string? Travel(EntityUid body, EntityUid source)
     {
+        if (!EnabledForRound) return "Жилой хаб недоступен в этом режиме.";
         if (!_apartments.Enabled || !TryComp<ApartmentHubGateComponent>(source, out var gate) || !ValidGate(source) ||
             !TryComp<ActorComponent>(body, out var actor) || actor.PlayerSession.AttachedEntity != body ||
             HasComp<GhostComponent>(body) || !TryComp<MobStateComponent>(body, out var mob) || mob.CurrentState != MobState.Alive ||

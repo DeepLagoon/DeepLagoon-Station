@@ -81,7 +81,10 @@ through the normal bank channel.
 ## Normal shutdown
 
 Round end, immediate round restart, scheduled server update, SIGTERM/SIGINT, CTRL+C and console shutdown close the run
-before teardown. `EntitySystem.Shutdown` deliberately does not mark a run clean, because it can
+before teardown. Completing or immediately restarting an active round also cancels all outstanding
+crash compensation in that scope, including older incidents and unpublished deliveries for offline
+players. Startup lobby cleanup and ordinary server stops preserve unpublished compensation from
+real crashes. `EntitySystem.Shutdown` deliberately does not mark a run clean, because it can
 also run during fatal teardown.
 
 Control's root-owned runtime helper calls the loopback-only authenticated

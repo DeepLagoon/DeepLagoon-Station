@@ -5,9 +5,12 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Content.Server.Database;
 using Content.Server.Research.Disk;
+using Content.Server.GameTicking;
 using Content.Server._DeepLagoon.CrashRecovery;
 using Content.Shared._DeepLagoon.Apartments;
 using Content.Shared.Storage;
+using Content.Shared.GameTicking;
+using Robust.Shared.Asynchronous;
 using Robust.Shared.GameObjects;
 using Moq;
 
@@ -17,6 +20,100 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 public sealed class CrashRecoveryStartupIntegrationTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [TestCase("startup", false)]
+    [TestCase("post-round", true)]
+    [TestCase("immediate-restart", true)]
+    public async Task OnlyActualRoundCompletionCancelsOutstandingCompensation(string lifecycle, bool completed)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true, Connected = false });
+        var scope = "test" + Guid.NewGuid().ToString("N");
+        var recovery = pair.Server.EntMan.System<CrashRecoverySystem>();
+        await pair.Server.WaitAssertion(() =>
+        {
+            pair.Server.CfgMan.SetCVar(RecoveryCVars.Scope, scope);
+            pair.Server.CfgMan.SetCVar(RecoveryCVars.Enabled, true);
+        });
+        await PoolManager.WaitUntil(pair.Server, () => recovery.Ready, 600);
+        var run = recovery.RunIdentity;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var e = pair.Server.EntMan;
+            if (lifecycle != "startup")
+                e.EventBus.RaiseEvent(EventSource.Local, new GameRunLevelChangedEvent(GameRunLevel.PreRoundLobby, GameRunLevel.InRound));
+            if (lifecycle == "post-round")
+                e.EventBus.RaiseEvent(EventSource.Local, new GameRunLevelChangedEvent(GameRunLevel.InRound, GameRunLevel.PostRound));
+            if (lifecycle == "immediate-restart")
+                e.EventBus.RaiseEvent(EventSource.Local, new GameRunLevelChangedEvent(GameRunLevel.InRound, GameRunLevel.PreRoundLobby));
+            e.EventBus.RaiseEvent(EventSource.Local, new RoundRestartCleanupEvent());
+            var tasks = pair.Server.ResolveDependency<ITaskManager>();
+            tasks.BlockWaitOnTask(recovery.CloseNormally());
+            var read = pair.Server.ResolveDependency<IServerDbManager>().ReadCrashRecovery(scope, run);
+            tasks.BlockWaitOnTask(read);
+            var incident = read.GetAwaiter().GetResult();
+            Assert.That(incident.Run.State, Is.EqualTo("closed"));
+            Assert.That(incident.Run.RoundCompleted, Is.EqualTo(completed));
+        });
+        await recovery.StopWorker();
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task RoundCompletionSurvivesAPendingStopOrFailedClose(bool failedClose)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true, Connected = false });
+        var scope = "test" + Guid.NewGuid().ToString("N");
+        var recovery = pair.Server.EntMan.System<CrashRecoverySystem>();
+        await pair.Server.WaitAssertion(() =>
+        {
+            pair.Server.CfgMan.SetCVar(RecoveryCVars.Scope, scope);
+            pair.Server.CfgMan.SetCVar(RecoveryCVars.Enabled, true);
+        });
+        await PoolManager.WaitUntil(pair.Server, () => recovery.Ready, 600);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var database = typeof(CrashRecoverySystem).GetField("_db", Private)!;
+            var original = (IServerDbManager) database.GetValue(recovery)!;
+            var pending = new TaskCompletionSource();
+            var calls = new System.Collections.Generic.List<bool>();
+            var mock = new Mock<IServerDbManager>();
+            mock.Setup(db => db.CloseCrashRecovery(scope, recovery.RunIdentity, It.IsAny<bool>()))
+                .Returns((string _, Guid _, bool endRound) =>
+                {
+                    calls.Add(endRound);
+                    return calls.Count > 1 ? Task.CompletedTask : failedClose
+                        ? Task.FromException(new InvalidOperationException("temporary database failure")) : pending.Task;
+                });
+            database.SetValue(recovery, mock.Object);
+            var tasks = pair.Server.ResolveDependency<ITaskManager>();
+            try
+            {
+                if (failedClose)
+                {
+                    Assert.ThrowsAsync<InvalidOperationException>(() => recovery.CloseNormally(endRound: true));
+                    tasks.BlockWaitOnTask(recovery.CloseNormally());
+                    Assert.That(calls, Is.EqualTo(new[] { true, true }));
+                }
+                else
+                {
+                    _ = recovery.CloseNormally();
+                    var completion = recovery.CloseNormally(endRound: true);
+                    Assert.That(completion.IsCompleted, Is.False);
+                    pending.SetResult();
+                    tasks.BlockWaitOnTask(completion);
+                    Assert.That(calls, Is.EqualTo(new[] { false, true }));
+                }
+            }
+            finally
+            {
+                database.SetValue(recovery, original);
+                tasks.BlockWaitOnTask(original.CloseCrashRecovery(scope, recovery.RunIdentity, endRound: true));
+            }
+        });
+        await recovery.StopWorker();
+        await pair.CleanReturnAsync();
+    }
 
     [Test]
     public async Task OfflineOwnersMultipleRootsPrepareIncrementallyWithoutConsumingTheIncident()

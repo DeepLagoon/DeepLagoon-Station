@@ -45,6 +45,7 @@ public sealed partial class CrashRecoverySystem : EntitySystem
     private bool _synchronousDatabase;
     private bool _open;
     private bool _closing;
+    private bool _runEnteredRound;
     private bool _suppressDeletion;
     private string _scope = "";
     private Guid _run;
@@ -110,8 +111,9 @@ public sealed partial class CrashRecoverySystem : EntitySystem
         SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => EndRound());
         SubscribeLocalEvent<GameRunLevelChangedEvent>(args =>
         {
+            if (args.New == GameRunLevel.InRound) _runEnteredRound = true;
             if (args.New == GameRunLevel.PostRound || args.New == GameRunLevel.PreRoundLobby && args.Old == GameRunLevel.InRound)
-                _ = CloseNormally();
+                _ = CloseNormally(endRound: true);
         });
         InitializeLifecycle();
         InitializeRecoveryReader();
@@ -135,6 +137,8 @@ public sealed partial class CrashRecoverySystem : EntitySystem
         if (_stopping) return;
         _run = Guid.NewGuid();
         _closing = false;
+        _closeEndedRound = false;
+        _runEnteredRound = _ticker.RunLevel == GameRunLevel.InRound;
         _open = false;
         ResetStartup();
         _boot = _db.BootCrashRecovery(_scope, _run);
@@ -483,8 +487,8 @@ public sealed partial class CrashRecoverySystem : EntitySystem
         if (!_enabled || _stopping) return;
         PollBootAndWriter();
         PollIncidentPreparation();
-        NotifyPreparedPlayers();
         if (!_open || _closing) return;
+        NotifyPreparedPlayers();
         PollPublicationAcknowledgements();
         var started = Stopwatch.GetTimestamp();
         var budget = Math.Clamp(_cfg.GetCVar(RecoveryCVars.BudgetMilliseconds), .1f, 3f);
@@ -578,7 +582,7 @@ public sealed partial class CrashRecoverySystem : EntitySystem
 
     private void EndRound()
     {
-        _ = CloseNormally();
+        _ = CloseNormally(endRound: _runEnteredRound);
         _assets.Clear(); _entitiesByIdentity.Clear(); _tracked.Clear(); _trackedIndices.Clear(); _bodies.Clear();
         _escrowRoots.Clear(); _deferredEscrows.Clear();
         _dirty.Clear(); _discover.Clear(); _captureAfter.Clear(); _profiles.Clear(); _profileUsers.Clear();

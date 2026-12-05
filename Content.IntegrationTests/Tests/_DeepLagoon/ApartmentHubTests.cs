@@ -5,6 +5,8 @@ using System.Reflection;
 using Content.Server._DeepLagoon.Apartments;
 using Content.Server._NF.CryoSleep;
 using Content.Server.Mind;
+using Content.Server.GameTicking;
+using Content.Server.GameTicking.Presets;
 using Content.Shared._DeepLagoon.Apartments;
 using Content.Shared.Access.Systems;
 using Content.Shared.Access.Components;
@@ -29,6 +31,7 @@ using Robust.Shared.Map.Components;
 using Robust.Shared.Maths;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
+using Robust.Shared.Prototypes;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
 
@@ -36,6 +39,44 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 public sealed class ApartmentHubTests
 {
     private const string HubPath = "/Maps/_DeepLagoon/Apartments/apartment_hub.yml";
+
+    [TestCase("MonoRogueTSFHyperwar", false)]
+    [TestCase("MonoCrocus", false)]
+    [TestCase("MonoStandard", true)]
+    public async Task ResidentialHubIsUnavailableInCombatModes(string preset, bool enabled)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true, Connected = false });
+        await pair.Server.WaitAssertion(() =>
+        {
+            var e = pair.Server.EntMan;
+            var ticker = e.System<GameTicker>();
+            var current = typeof(GameTicker).GetProperty(nameof(GameTicker.CurrentPreset))!;
+            var runLevel = typeof(GameTicker).GetField("_runLevel", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var oldPreset = current.GetValue(ticker);
+            var oldLevel = runLevel.GetValue(ticker);
+            try
+            {
+                current.SetValue(ticker, pair.Server.ResolveDependency<IPrototypeManager>().Index<GamePresetPrototype>(preset));
+                runLevel.SetValue(ticker, GameRunLevel.InRound);
+                pair.Server.CfgMan.SetCVar(ApartmentCVars.Enabled, true);
+                var hub = e.System<ApartmentHubSystem>();
+                Assert.That(hub.EnabledForRound, Is.EqualTo(enabled));
+                if (!enabled)
+                {
+                    e.System<ApartmentStopLoaderSystem>().Update(0);
+                    Assert.That(e.EntityQuery<ApartmentHubComponent>(includePaused: true), Is.Empty);
+                    Assert.That(hub.HasStationGate(default, default), Is.False);
+                    Assert.That(hub.Travel(default, default), Is.EqualTo("Жилой хаб недоступен в этом режиме."));
+                }
+            }
+            finally
+            {
+                current.SetValue(ticker, oldPreset);
+                runLevel.SetValue(ticker, oldLevel);
+            }
+        });
+        await pair.CleanReturnAsync();
+    }
 
     [Test]
     public async Task HubLightsAreFilledAndDoorsFollowTheCurrentCharactersFaction()

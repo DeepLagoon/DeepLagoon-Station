@@ -528,7 +528,8 @@ namespace Content.Server.GameTicking
             RoundEndForced = forced;
 
             // Persist the normal-end fence before post-round cleanup can invalidate player property.
-            EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>().CloseNormally().GetAwaiter().GetResult();
+            EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>()
+                .CloseNormally(endRound: true).GetAwaiter().GetResult();
             RunLevel = GameRunLevel.PostRound;
 
             try
@@ -996,6 +997,10 @@ namespace Content.Server.GameTicking
 
             ReplayEndRound();
 
+            // An update can exit without cleanup, so fence completed-round compensation first.
+            EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>()
+                .CloseNormally(endRound: RunLevel is GameRunLevel.InRound or GameRunLevel.PostRound).GetAwaiter().GetResult();
+
             // Handle restart for server update
             if (_serverUpdates.RoundEnded())
                 return;
@@ -1004,7 +1009,6 @@ namespace Content.Server.GameTicking
             TryResetPreset();
 
             _sawmill.Info("Restarting round!");
-            EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>().CloseNormally().GetAwaiter().GetResult();
 
             SendServerMessage(Loc.GetString("game-ticker-restart-round"));
 
