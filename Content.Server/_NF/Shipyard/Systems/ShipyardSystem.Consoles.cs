@@ -474,8 +474,8 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
         CommitPhase("shipyard.commit.deed_records", ref phaseAt);
         EntityManager.AddComponents(shuttleUid, vessel.AddComponents);
 
-        if (vessel.InstallCloakingConsole)
-            InstallCloakingConsole(shuttleUid);
+        // if (vessel.InstallCloakingConsole)
+        //     InstallCloakingConsole(shuttleUid);
 
         // Add ship access control
         AddShipAccessToEntities(shuttleUid);

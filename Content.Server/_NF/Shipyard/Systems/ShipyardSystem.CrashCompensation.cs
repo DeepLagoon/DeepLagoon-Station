@@ -46,7 +46,7 @@ public sealed partial class ShipyardSystem
         if (TryComp<ShipyardConsoleComponent>(console, out var terminal))
             _accessSystem.TrySetTags(card, terminal.NewAccessLevels);
         var pending = new Stack<EntityUid>(); pending.Push(grid);
-        var cloakInstalled = false;
+        // var cloakInstalled = false;
         while (pending.TryPop(out var uid))
         {
             if (TerminatingOrDeleted(grid) || TerminatingOrDeleted(uid)) throw new InvalidOperationException("storage_run_closed");
@@ -56,16 +56,16 @@ public sealed partial class ShipyardSystem
                 var consoleLock = EnsureComp<ShuttleConsoleLockComponent>(uid);
                 _shuttleConsoleLock.SetShuttleId(uid, grid.ToString(), consoleLock);
             }
-            if (vessel.InstallCloakingConsole && !cloakInstalled && HasComp<IFFConsoleComponent>(uid) && Prototype(uid)?.ID == "ComputerIFF")
-            {
-                var replacement = Spawn("ComputerIFFSyndicate", Transform(uid).Coordinates);
-                _transform.SetLocalRotation(replacement, Transform(uid).LocalRotation);
-                // Fixed stock console, on our private map: remove it before rebuilding the
-                // blueprint, without retaining a live child enumerator across this deletion.
-                Del(uid); cloakInstalled = true;
-                yield return true;
-                continue;
-            }
+            // if (vessel.InstallCloakingConsole && !cloakInstalled && HasComp<IFFConsoleComponent>(uid) && Prototype(uid)?.ID == "ComputerIFF")
+            // {
+            //     var replacement = Spawn("ComputerIFFSyndicate", Transform(uid).Coordinates);
+            //     _transform.SetLocalRotation(replacement, Transform(uid).LocalRotation);
+            //     // Fixed stock console, on our private map: remove it before rebuilding the
+            //     // blueprint, without retaining a live child enumerator across this deletion.
+            //     Del(uid); cloakInstalled = true;
+            //     yield return true;
+            //     continue;
+            // }
             var children = Transform(uid).ChildEnumerator; var snapshot = new List<EntityUid>();
             while (children.MoveNext(out var child)) snapshot.Add(child);
             foreach (var child in snapshot) pending.Push(child);
