@@ -37,10 +37,13 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
     private readonly Dictionary<EntityUid, List<Fit>> _fits = new();
     private long _lastUse;
 
-    private sealed class Map(OwnedTexture? texture, Vector2 scale)
+    private sealed class Map(OwnedTexture? texture, Vector2 scale, Image<Rgba32>? sampling = null)
     {
+        private static long _nextCoverageId;
+        public readonly long CoverageId = ++_nextCoverageId;
         public readonly OwnedTexture? Texture = texture;
         public readonly Vector2 Scale = scale;
+        public readonly Image<Rgba32>? Sampling = sampling;
         public int Users;
         public long LastUse;
     }
@@ -383,7 +386,7 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
             if (!changed) return new Map(null, Vector2.One);
             var texture = (OwnedTexture) Texture.LoadFromImage(atlas, "clothing-body-fit", new TextureLoadParameters
             { Srgb = false, SampleParameters = new TextureSampleParameters { Filter = false } });
-            return new Map(texture, new Vector2((width + padding * 2f) / width, (height + padding * 2f) / height));
+            return new Map(texture, new Vector2((width + padding * 2f) / width, (height + padding * 2f) / height), atlas.Clone());
         }
         finally
         {
@@ -487,6 +490,7 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
                      .Take(_maps.Count - IdleCacheLimit).ToArray())
         {
             pair.Value.Texture?.Dispose();
+            pair.Value.Sampling?.Dispose();
             _maps.Remove(pair.Key);
         }
     }
@@ -495,7 +499,7 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
     {
         EntityManager.ComponentRemoved -= OnComponentRemoved;
         foreach (var uid in _fits.Keys.ToArray()) Clear(uid);
-        foreach (var map in _maps.Values) map.Texture?.Dispose();
+        foreach (var map in _maps.Values) { map.Texture?.Dispose(); map.Sampling?.Dispose(); }
         _maps.Clear();
         base.Shutdown();
     }

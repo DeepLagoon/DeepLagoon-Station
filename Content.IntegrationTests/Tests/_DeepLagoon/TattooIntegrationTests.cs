@@ -227,7 +227,8 @@ public sealed class TattooIntegrationTests
                     {
                         var key = $"dl-tattoo/{tattoo.Id}/{glow}";
                         Assert.That(sprite.LayerMapTryGet(key, out var index), Is.True);
-                        Assert.That(index, Is.GreaterThan(anatomy.LastLayerIndex(uid, sprite)));
+                        Assert.That(index, Is.GreaterThan(anatomy.LayerIndices(uid, sprite, tattoo.BodyPart).DefaultIfEmpty(-1).Max()),
+                            "Ink follows its own skin; torso overlays must not raise ink on unrelated limbs over clothing.");
                         Assert.That(sprite.LayerMapTryGet(key + "/sampler-guard", out var guard), Is.True);
                         Assert.That(guard, Is.EqualTo(index - 1));
                     }

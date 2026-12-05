@@ -127,6 +127,12 @@ public static class TattooBodyPreview
     {
         var state = layer.ActualState!;
         using var image = TattooSpriteFrames.Read(state, direction, Math.Clamp(layer.AnimationFrame, 0, state.DelayCount - 1));
+        CompositeFrame(output, image, layer, direction, bodyMatrix, sprite);
+    }
+
+    public static void CompositeFrame(Image<Rgba32> output, Image<Rgba32> image, SpriteComponent.Layer layer,
+        int direction, Matrix3x2 bodyMatrix, SpriteComponent sprite)
+    {
         layer.GetLayerDrawMatrix(unchecked((RsiDirection)direction), out var matrix);
         if (!Matrix3x2.Invert(matrix, out var inverse)) return;
         var relative = bodyMatrix * inverse;
