@@ -21,6 +21,10 @@ public sealed partial class TurfSystem : EntitySystem
     public bool IsIndestructibleGround(EntityUid grid)
         => HasComp<Content.Shared._DeepLagoon.Salvage.ExpeditionGroundComponent>(grid);
 
+    public bool IsFixedDrillFloor(TileRef tile)
+        => TryComp<Content.Shared._DeepLagoon.Mining.FixedDrillFloorComponent>(tile.GridUid, out var protection) &&
+           protection.Tiles.Contains(tile.GridIndices);
+
     private SharedMapSystem _mapManager => Robust.Shared.IoC.IoCManager.Resolve<Robust.Shared.GameObjects.IEntityManager>().System<SharedMapSystem>();
     [Dependency] private EntityLookupSystem _entityLookup = default!;
     [Dependency] private SharedTransformSystem _transform = default!;

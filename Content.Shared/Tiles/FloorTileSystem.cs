@@ -57,6 +57,13 @@ public sealed partial class FloorTileSystem : EntitySystem
         if (!args.CanReach || args.Handled)
             return;
 
+        if (_turf.TryGetTileRef(args.ClickLocation, out var protectedTile) && _turf.IsFixedDrillFloor(protectedTile.Value))
+        {
+            _popup.PopupClient(Loc.GetString("invalid-floor-placement"), args.User, args.User);
+            args.Handled = true;
+            return;
+        }
+
         if (!TryComp<StackComponent>(uid, out var stack))
             return;
 

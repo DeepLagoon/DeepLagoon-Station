@@ -294,7 +294,8 @@ public sealed partial class ExplosionSystem
 
             // finally check if the new tile is itself an edge tile
             if (IsEdge((ev.Entity, grid), change.GridIndices, out var spaceDir))
-                edges.Add(change.GridIndices, spaceDir);
+                // A protected floor can be restored by a nested tile-change event while its old edge is still cached.
+                edges[change.GridIndices] = spaceDir;
         }
     }
 
