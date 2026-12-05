@@ -203,8 +203,7 @@ public sealed partial class BankSystem : SharedBankSystem
             var payment = _db.WithdrawBankAsync(session.UserId, index, profile.BankBalance, amount, recovery: recovery, expectedProfile: ExpectedProfile(session, index));
             _tasks.BlockWaitOnTask(payment);
             var balance = payment.GetAwaiter().GetResult();
-            _prefsManager.SetProfile(session.UserId, index, profile.WithBankBalance(balance), persist: false)
-                .GetAwaiter().GetResult();
+            UpdateConfirmedCachedBalance(session, index, profile, balance);
             newBalance = balance;
         }
         catch (Exception e)
@@ -256,8 +255,7 @@ public sealed partial class BankSystem : SharedBankSystem
             var deposit = _db.DepositBankAsync(session.UserId, index, profile.BankBalance, amount, origins: origins, recovery: recovery, expectedProfile: ExpectedProfile(session, index));
             _tasks.BlockWaitOnTask(deposit);
             newBalance = deposit.GetAwaiter().GetResult();
-            _prefsManager.SetProfile(session.UserId, index, profile.WithBankBalance(newBalance.Value), persist: false)
-                .GetAwaiter().GetResult();
+            UpdateConfirmedCachedBalance(session, index, profile, newBalance.Value);
         }
         catch (Exception e)
         {
@@ -268,6 +266,19 @@ public sealed partial class BankSystem : SharedBankSystem
         // Update any active admin UI with new balance
         RaiseLocalEvent(new BalanceChangedEvent(session, newBalance.Value));
         return true;
+    }
+
+    private void UpdateConfirmedCachedBalance(ICommonSession session, int slot, HumanoidCharacterProfile profile, long balance)
+        => UpdateConfirmedCachedBalance(session.UserId, slot, profile, balance);
+
+    private void UpdateConfirmedCachedBalance(NetUserId user, int slot, HumanoidCharacterProfile profile, long balance)
+    {
+        if (_prefsManager.TryUpdateCachedBankBalance(user, slot, profile, balance))
+            return;
+
+        // Keep the existing validated update for callers whose cached profile changed during the operation.
+        _prefsManager.SetProfile(user, slot, profile.WithBankBalance(balance), persist: false)
+            .GetAwaiter().GetResult();
     }
 
     /// <summary>

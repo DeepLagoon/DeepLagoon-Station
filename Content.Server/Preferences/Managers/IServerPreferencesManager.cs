@@ -24,5 +24,8 @@ namespace Content.Server.Preferences.Managers
         Task RefreshPreferencesAsync(ICommonSession session, CancellationToken cancel);
         Task SetProfile(NetUserId userId, int slot, ICharacterProfile profile,
             bool authoritative = true, bool persist = true); // Mono
+
+        /// <summary>Updates only a confirmed database balance on the same already-validated cached profile.</summary>
+        bool TryUpdateCachedBankBalance(NetUserId userId, int slot, HumanoidCharacterProfile expectedProfile, long balance);
     }
 }

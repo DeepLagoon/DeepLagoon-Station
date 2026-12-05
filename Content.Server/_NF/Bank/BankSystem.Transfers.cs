@@ -23,8 +23,7 @@ public sealed partial class BankSystem
             if (_prefsManager.TryGetCachedPreferences(user, out var prefs)
                 && prefs.Characters.TryGetValue(credit.Character, out var selected) && selected is HumanoidCharacterProfile profile)
             {
-                _prefsManager.SetProfile(user, credit.Character, profile.WithBankBalance(credit.Balance), persist: false)
-                    .GetAwaiter().GetResult();
+                UpdateConfirmedCachedBalance(user, credit.Character, profile, credit.Balance);
                 if (_playerManager.TryGetSessionById(user, out var session) && IsCharacter(session, credit.Character))
                 {
                     if (session.AttachedEntity is { } actor && HasComp<BankAccountComponent>(actor))
@@ -87,14 +86,14 @@ public sealed partial class BankSystem
     {
         try
         {
-            _prefsManager.SetProfile(session.UserId, slot, profile.WithBankBalance(balance), persist: false)
-                .GetAwaiter().GetResult();
+            UpdateConfirmedCachedBalance(session, slot, profile, balance);
             if (session.AttachedEntity is { } entity && IsBodyCharacter(entity, session.UserId.UserId, slot) && HasComp<BankAccountComponent>(entity))
                 SetConfirmedBankBalance(entity, balance);
             RaiseLocalEvent(new BalanceChangedEvent(session, balance));
-            var refresh = _prefsManager.RefreshPreferencesAsync(session, default);
-            _tasks.BlockWaitOnTask(refresh);
-            refresh.GetAwaiter().GetResult();
+            // Both balances were returned by the committed transaction and applied
+            // above. Publish that cache instead of blocking on a full preferences
+            // reload for each participant (including every character/loadout).
+            _prefsManager.SendPreferences(session);
         }
         catch (Exception e)
         {
