@@ -6,6 +6,9 @@
   placement:
     mode: SnapgridCenter
   components:
+  - type: Construction
+    graph: DLOmnidirectionalFan
+    node: fan
   - type: Transform
     anchored: true
   - type: Physics
@@ -52,6 +55,9 @@
   placement:
     mode: SnapgridCenter
   components:
+  - type: Construction
+    graph: DLDirectionalFan
+    node: fan
   - type: Transform
     anchored: true
   - type: Physics

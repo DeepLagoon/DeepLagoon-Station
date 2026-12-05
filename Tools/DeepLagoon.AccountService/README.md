@@ -13,8 +13,19 @@ context. LC remains restricted to its exact existing LC management role.
 Whitelist review links accounts through HWID and Discord history. A shared IP
 alone neither blocks admission nor includes that account in related-account or
 whitelist-history results, even when it is banned. Direct bans and bans linked
-through HWID or Discord history still block admission. Deploy this service update
+through HWID or Discord history still block admission while they remain active. Deploy this service update
 before the matching Bot update; updating Bot alone cannot remove the old IP gate.
+Expired and manually repealed server bans produce `has_past_bans` without blocking
+admission. The same UID, HWID and Discord-history rules apply; an IP-only match
+never imports ban history. `whitelist_check` with `include_accounts: true` also
+returns `ban_history` (up to 100 newest completed bans, with
+`ban_history_has_more` when truncated): reason, ban date, original expiration,
+manual unban date and account identity. Normal summaries and grant responses
+never include those reasons. The Bot publishes only the generic warning in the
+ticket/log and restricts details to ephemeral registrar/host responses.
+Apply the updated `deploy/grants.sql` before replacing the service: reading
+`server_ban.reason`, `server_ban.ban_time`, and `server_unban.unban_time` is required.
+No game schema migration or game restart is needed for ban-history warnings.
 The service also requires a linked, active game HOST for LC/history, privileged
 economy operations, and host-authorized WL removal. A claimed `host_authorized`
 value alone is insufficient. Suspended/deadminned actors are rejected. Independent

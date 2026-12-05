@@ -84,8 +84,14 @@ public sealed partial class CrashRecoverySystem
         _recoveryReadPrototypes = assets.Select(a => a.Prototype).Where(p => p.Length > 0).ToHashSet();
         try
         {
-            return _loader.TryLoadGeneric(reader, "crash-recovery", out loaded,
-                new MapLoadOptions { DeserializationOptions = new DeserializationOptions { StoreYamlUids = true, LogInvalidEntities = false } });
+            if (!_loader.TryLoadGeneric(reader, "crash-recovery", out loaded,
+                new MapLoadOptions { DeserializationOptions = new DeserializationOptions { StoreYamlUids = true, LogInvalidEntities = false } })) return false;
+            var all = loaded.Entities.ToHashSet();
+            foreach (var root in all.Where(uid => !TerminatingOrDeleted(uid) && !all.Contains(Transform(uid).ParentUid)).ToArray())
+                EntityManager.System<Content.Server._Mono.ShipRepair.ShipRepairLineageSystem>().PurgeObsolete(root);
+            foreach (var uid in loaded.Entities)
+                if (!TerminatingOrDeleted(uid)) RepairRecoveredEquipment(uid);
+            return true;
         }
         finally { _recoveryReadPrototypes = null; }
     }
@@ -299,7 +305,7 @@ public sealed partial class CrashRecoverySystem
             bundle.DeliveryInitialized = true;
             var result = claim.GetAwaiter().GetResult();
             foreach (var asset in result.Assets.Where(a => bundle.Entities.TryGetValue(a.Identity, out var uid)
-                         && Transform(uid).ParentUid == _recoveryMap)) bundle.Roots.Enqueue(asset);
+                         && !TerminatingOrDeleted(uid) && Transform(uid).ParentUid == _recoveryMap)) bundle.Roots.Enqueue(asset);
             if (!TerminatingOrDeleted(bundle.Body)) _bank.SetConfirmedBankBalance(bundle.Body, result.Balance);
             if (TryComp<RecoveryBodyComponent>(bundle.Body, out var body) && body.Slot >= 0 &&
                 _preferences.TryGetCachedPreferences(new NetUserId(bundle.User), out var prefs) &&
@@ -307,7 +313,7 @@ public sealed partial class CrashRecoverySystem
                 _ = _preferences.SetProfile(new NetUserId(bundle.User), body.Slot, profile.WithBankBalance(result.Balance), persist: false);
         }
         if (TerminatingOrDeleted(bundle.Body)) return; // claimed assets remain on the private map and in the new run's journal
-        if (bundle.Roots.TryDequeue(out var root) && bundle.Entities.TryGetValue(root.Identity, out var uid))
+        if (bundle.Roots.TryDequeue(out var root) && bundle.Entities.TryGetValue(root.Identity, out var uid) && !TerminatingOrDeleted(uid))
         {
             // Deleted-character compensation belongs to this account, but must not overwrite its new loadout.
             var path = root.Kind == "research" || bundle.ReassignProfile ? Array.Empty<string>() : root.BodyPath;
@@ -334,13 +340,31 @@ public sealed partial class CrashRecoverySystem
                         if ((HasComp<Content.Shared.Body.Organ.OrganComponent>(uid) || HasComp<Content.Shared.Body.Part.BodyPartComponent>(uid))
                             && container.ContainedEntities.Count == 1 && !HasComp<RecoveryIdentityComponent>(container.ContainedEntities[0]))
                         {
+                            // Validate insertion while the original is still safely attached.
+                            if (!_containers.CanInsert(uid, container, assumeEmpty: true)) break;
+                            if (TryComp<Content.Shared.Body.Part.BodyPartComponent>(uid, out var incoming) &&
+                                TryComp<Content.Shared.Body.Part.BodyPartComponent>(target, out var parentPart))
+                            {
+                                var slot = EntityManager.System<Content.Shared.Body.Systems.SharedBodySystem>().GetSlotFromBodyPart(incoming);
+                                if (!parentPart.Children.TryGetValue(slot, out var expected) || expected.Type != incoming.PartType) break;
+                            }
                             var original = container.ContainedEntities[0];
-                            _containers.Remove(original, container, force: true);
-                            QueueDel(original);
+                            if (!PreserveDisplacedAnatomy(bundle, original, container)) break;
                         }
                         // Existing spawn gear must not be silently destroyed or overwritten.
                         if (container.ContainedEntities.Count == 0 || container is not ContainerSlot)
-                            placed = _containers.Insert(uid, container);
+                        {
+                            if (TryComp<Content.Shared.Body.Part.BodyPartComponent>(uid, out var restoredPart) &&
+                                HasComp<Content.Shared.Body.Part.BodyPartComponent>(target) &&
+                                EntityManager.System<Content.Shared.Body.Systems.SharedBodySystem>().GetParentPartAndSlotOrNull(uid) == null)
+                            {
+                                var bodies = EntityManager.System<Content.Shared.Body.Systems.SharedBodySystem>();
+                                var slot = bodies.GetSlotFromBodyPart(restoredPart);
+                                placed = bodies.AttachPart(target, slot, uid);
+                            }
+                            else placed = _containers.Insert(uid, container);
+                            if (placed) RepairRecoveredHands(bundle.Body);
+                        }
                     }
                     else if (container.ContainedEntities.Count == 1) target = container.ContainedEntities[0];
                     else break;
@@ -349,25 +373,13 @@ public sealed partial class CrashRecoverySystem
             if (!placed)
             {
                 // A personal escrow remains protected and follows this character, even if slots are occupied.
-                var holder = bundle.Crate is { } existing && !Deleted(existing) ? existing : Spawn("CrateGenericSteel", Transform(bundle.Body).Coordinates);
-                bundle.Crate = holder;
-                EntityManager.System<MetaDataSystem>().SetEntityName(holder, "Восстановленное имущество: " + Name(bundle.Body));
-                RegisterEscrow(holder, bundle.Body);
-                var escrow = EnsureComp<RecoveryEscrowComponent>(holder);
-                escrow.User = bundle.User; escrow.Profile = bundle.DestinationProfile;
-                escrow.ReturnPaths[uid] = path;
-                if (!_containers.Insert(uid, Comp<EntityStorageComponent>(holder).Contents))
-                {
-                    // A rejected container insertion must not strand an acknowledged item on the private map.
-                    _transform.SetCoordinates(uid, Transform(bundle.Body).Coordinates);
-                    _transform.AttachToGridOrMap(uid);
-                    Log.Warning($"Recovered item {root.Identity} was placed beside its owner after crate insertion was rejected.");
-                }
+                PlaceInRecoveryEscrow(bundle, uid, path);
             }
             // Register the whole loaded subtree incrementally; preserve the immutable item identities.
             _discover.Enqueue(uid, 65536);
-            if (bundle.Roots.Count > 0) return;
         }
+        // A root invalidated by SRD while its claim was pending must not discard the remaining items.
+        if (bundle.Roots.Count > 0) return;
         if (bundle.Acknowledgement == null)
         {
             if (_timing.RealTime < bundle.RetryAt) { _deliveries.Enqueue(_deliveries.Dequeue()); return; }

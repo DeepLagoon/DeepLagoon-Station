@@ -74,6 +74,8 @@ public partial class RCDSystem : EntitySystem
     {
         base.Initialize();
 
+        InitializeShuttleLinks();
+
         SubscribeLocalEvent<StationRecordKeyStorageComponent, AfterInteractEvent>(OnShuttleDeedSwipe);
         SubscribeLocalEvent<RCDComponent, MapInitEvent>(OnMapInit);
         SubscribeLocalEvent<RCDComponent, ExaminedEvent>(OnExamine);
@@ -148,6 +150,10 @@ public partial class RCDSystem : EntitySystem
     bool popMsgs)
     {
         if (!component.RequireGridAccess || component.IsRpd)
+            return true;
+
+        // Unowned grids do not require shuttle authorization, regardless of the tool's link.
+        if (!HasComp<ShuttleDeedComponent>(gridUid) && !HasComp<ShipOwnershipComponent>(gridUid))
             return true;
 
         if (component.LinkedShuttleUid == null)
@@ -630,7 +636,7 @@ public partial class RCDSystem : EntitySystem
             // The tile cannot be destroyed
             var tileDef = _turf.GetContentTileDefinition(mapGridData.Tile);
 
-            if (tileDef.Indestructible || _turf.IsIndestructibleGround(mapGridData.GridUid))
+            if (tileDef.Indestructible || _turf.IsIndestructibleGround(mapGridData.GridUid) || _turf.IsFixedDrillFloor(mapGridData.Tile))
             {
                 if (popMsgs)
                     _popup.PopupClient(Loc.GetString("rcd-component-tile-indestructible-message"), uid, user);

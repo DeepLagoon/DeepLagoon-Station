@@ -18,6 +18,7 @@ public sealed partial class CrashRecoverySystem
     private Task? _writer;
     private readonly object _writerGate = new();
     private Task? _close;
+    private bool _closeEndedRound;
     private PendingState[] _inFlight = [];
     private RecoveryPurchase[] _inFlightPurchases = [];
     private int _writeFailures;
@@ -151,10 +152,13 @@ public sealed partial class CrashRecoverySystem
     }
 
     /// <summary>Only explicit normal lifecycle paths call this; EntitySystem.Shutdown may follow a fatal error.</summary>
-    public Task CloseNormally()
+    public Task CloseNormally(bool endRound = false)
     {
+        endRound |= _closeEndedRound; // A retry must retain an already requested round completion.
         if (_close is { IsFaulted: true }) _closing = false;
-        if (!_enabled || _closing) return _close ?? Task.CompletedTask;
+        if (!_enabled || _closing && (!endRound || _closeEndedRound)) return _close ?? Task.CompletedTask;
+        var priorClose = _closing ? _close : null;
+        _closeEndedRound |= endRound;
         _closeFailureReported = false;
         _closing = true;
         _open = false;
@@ -168,6 +172,7 @@ public sealed partial class CrashRecoverySystem
         var run = _run;
         async Task CloseRun()
         {
+            if (priorClose != null) try { await priorClose; } catch { /* retry the close with round completion */ }
             // A failed snapshot must not turn an explicitly completed round into a crash.
             if (priorWriter != null) try { await priorWriter; } catch { /* closing invalidates this run */ }
             if (priorBoot != null) try { await priorBoot; } catch { /* no open run may have been created */ }
@@ -175,7 +180,7 @@ public sealed partial class CrashRecoverySystem
                 try { await claim; } catch { /* failed claims retain their source entitlement */ }
             foreach (var acknowledgement in priorAcknowledgements)
                 try { await acknowledgement; } catch { /* an unpublished receipt survives a normal close */ }
-            await _db.CloseCrashRecovery(scope, run);
+            await _db.CloseCrashRecovery(scope, run, endRound);
         }
         _close = _synchronousDatabase ? CloseRun() : Task.Run(CloseRun);
         return _close;

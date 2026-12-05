@@ -1,0 +1,32 @@
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryRepairCyberneticOrgans
+  name: Repair cybernetic organs
+  categories: [HideSpawnMenu]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepRepairCyberneticOrgans
+  - type: SurgeryPartPresentCondition
+  - type: DeepLagoonTraumaRepairCondition
+    traumaType: OrganDamage
+    mechanical: true
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepRepairCyberneticOrgans
+  name: Replace damaged wiring
+  categories: [HideSpawnMenu]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: SurgeryScrewdriver
+    - type: OrganRepairCable
+    duration: 9
+  - type: Sprite
+    sprite: Objects/Tools/screwdriver.rsi
+    state: screwdriver
+  - type: DeepLagoonTraumaRepairStep
+    traumaType: OrganDamage
+    mechanical: true

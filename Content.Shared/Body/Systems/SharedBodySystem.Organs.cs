@@ -10,6 +10,9 @@ using Robust.Shared.Containers;
 using Content.Shared.Damage;
 using Content.Shared._Shitmed.BodyEffects;
 using Content.Shared._Shitmed.Body.Organ;
+using Content.Shared._DeepLagoon.Medical;
+using Content.Shared._Shitmed.Cybernetics;
+using Content.Shared._Shitmed.Medical.Surgery.Traumas.Systems;
 
 namespace Content.Shared.Body.Systems;
 
@@ -51,10 +54,14 @@ public partial class SharedBodySystem
         // Shitmed Change End
 
         Dirty(organEnt, organEnt.Comp);
+        EntityManager.System<TraumaSystem>().RefreshOrganDamagePain(bodyUid, parentPartUid);
+        EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonOrganExposureSystem>()
+            .RefreshFunctions(bodyUid);
     }
 
     private void RemoveOrgan(Entity<OrganComponent> organEnt, EntityUid parentPartUid)
     {
+        var oldBody = organEnt.Comp.Body;
         var removedEv = new OrganRemovedEvent(parentPartUid);
         RaiseLocalEvent(organEnt, ref removedEv);
 
@@ -76,6 +83,12 @@ public partial class SharedBodySystem
 
         organEnt.Comp.Body = null;
         Dirty(organEnt, organEnt.Comp);
+        if (oldBody is { } previousBody)
+        {
+            EntityManager.System<TraumaSystem>().RefreshOrganDamagePain(previousBody, parentPartUid);
+            EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonOrganExposureSystem>()
+                .RefreshFunctions(previousBody);
+        }
     }
 
     /// <summary>
@@ -159,6 +172,10 @@ public partial class SharedBodySystem
         {
             return false;
         }
+
+        if (HasComp<DeepLagoonCyberneticOrganComponent>(organId)
+            && (organ.SlotId != slotId || !EntityManager.System<DeepLagoonNerveEffectsSystem>().IsOrganicPart(partId)))
+            return false;
 
         var containerId = GetOrganContainerId(slotId);
 
@@ -272,9 +289,12 @@ public partial class SharedBodySystem
 
     private void OnOrganEnableChanged(Entity<OrganComponent> organEnt, ref OrganEnableChangedEvent args)
     {
-        if (!organEnt.Comp.CanEnable && args.Enabled)
+        var cybernetic = HasComp<DeepLagoonCyberneticOrganComponent>(organEnt);
+        if (args.Enabled && (!organEnt.Comp.CanEnable
+            || cybernetic && TryComp<CyberneticsComponent>(organEnt, out var cybernetics) && cybernetics.Disabled))
             return;
 
+        var changed = organEnt.Comp.Enabled != args.Enabled;
         organEnt.Comp.Enabled = args.Enabled;
 
         if (args.Enabled)
@@ -283,7 +303,11 @@ public partial class SharedBodySystem
             DisableOrgan(organEnt);
 
         if (organEnt.Comp.Body is { Valid: true } bodyEnt)
+        {
             RaiseLocalEvent(organEnt, new OrganComponentsModifyEvent(bodyEnt, args.Enabled));
+            if (changed && cybernetic)
+                EntityManager.System<DeepLagoonOrganExposureSystem>().RefreshFunctions(bodyEnt);
+        }
 
         Dirty(organEnt, organEnt.Comp);
     }

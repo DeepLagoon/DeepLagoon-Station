@@ -1,0 +1,67 @@
+- type: construction
+  id: DLDirectionalFan
+  name: dl-construction-directional-fan-name
+  description: dl-construction-directional-fan-description
+  graph: DLDirectionalFan
+  startNode: start
+  targetNode: fan
+  category: construction-category-utilities
+  objectType: Structure
+  placementMode: SnapgridCenter
+  canRotate: true
+  canBuildInImpassable: false
+  icon:
+    sprite: Structures/Piping/Atmospherics/directionalfan.rsi
+    state: icon
+  conditions:
+  - !type:TileNotBlocked
+
+- type: constructionGraph
+  id: DLDirectionalFan
+  start: start
+  graph:
+  - node: start
+    edges:
+    - to: fan
+      completed:
+      - !type:SnapToGrid
+      steps:
+      - material: Gold
+        amount: 50
+        doAfter: 5
+  - node: fan
+    entity: AtmosDeviceFanDirectional
+
+- type: construction
+  id: DLOmnidirectionalFan
+  name: dl-construction-omnidirectional-fan-name
+  description: dl-construction-omnidirectional-fan-description
+  graph: DLOmnidirectionalFan
+  startNode: start
+  targetNode: fan
+  category: construction-category-utilities
+  objectType: Structure
+  placementMode: SnapgridCenter
+  canRotate: false
+  canBuildInImpassable: false
+  icon:
+    sprite: Structures/Piping/Atmospherics/tinyfan.rsi
+    state: icon
+  conditions:
+  - !type:TileNotBlocked
+
+- type: constructionGraph
+  id: DLOmnidirectionalFan
+  start: start
+  graph:
+  - node: start
+    edges:
+    - to: fan
+      completed:
+      - !type:SnapToGrid
+      steps:
+      - material: Gold
+        amount: 100
+        doAfter: 5
+  - node: fan
+    entity: AtmosDeviceFanTiny

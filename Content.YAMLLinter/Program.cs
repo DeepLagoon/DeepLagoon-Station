@@ -48,7 +48,10 @@ namespace Content.YAMLLinter
 
             foreach (var error in fieldErrors)
             {
-                Console.WriteLine(error);
+                // Static prototype fields have no YAML location. Still expose
+                // the actual failure in CI annotations instead of just exit 255.
+                var message = error.Replace("%", "%25").Replace("\r", "%0D").Replace("\n", "%0A");
+                Console.WriteLine($"::error::{message}");
             }
 
             Console.WriteLine($"{count} errors found in {(int) stopwatch.Elapsed.TotalMilliseconds} ms.");

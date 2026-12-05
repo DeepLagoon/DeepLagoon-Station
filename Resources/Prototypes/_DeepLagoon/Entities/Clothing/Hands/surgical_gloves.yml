@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Adapted from ArcaneSS14/arcane, _Shitmed/Clothing/Hands/gloves.yml.
+- type: entity
+  parent: ClothingHandsGlovesLatex
+  id: ClothingHandsGlovesSurgical
+  name: bluespace surgical gloves
+  description: Experimental gloves that allow surgery through clothing.
+  components:
+  - type: Sprite
+    sprite: _Shitmed/Clothing/Hands/surgery_gloves.rsi
+  - type: Clothing
+    sprite: _Shitmed/Clothing/Hands/surgery_gloves.rsi
+  - type: Fiber
+    fiberMaterial: fibers-latex
+    fiberColor: fibers-blue
+  - type: SurgeryIgnoreClothing

@@ -248,6 +248,14 @@ public sealed partial class AccountServiceTests
         await service.CheckSchema();
         await service.Execute("whitelist", new AccountRequest(Target));
         await service.Execute("remove_whitelist", new AccountRequest(Target));
+        owner.Ban.Add(new ServerBan { PlayerUserId = _user, Reason = "Past ban under restricted grants",
+            BanTime = DateTime.UtcNow.AddDays(-2), ExpirationTime = DateTime.UtcNow.AddDays(-1) });
+        var repealed = new ServerBan { PlayerUserId = _user, Reason = "Repealed under restricted grants", BanTime = DateTime.UtcNow.AddDays(-1) };
+        owner.Ban.Add(repealed);
+        owner.Unban.Add(new ServerUnban { Ban = repealed, UnbanTime = DateTime.UtcNow });
+        await owner.SaveChangesAsync();
+        var checkedBans = JsonSerializer.SerializeToElement(await service.Execute("whitelist_check", new AccountRequest(Target, IncludeAccounts: true)));
+        Assert.That(checkedBans.GetProperty("review").GetProperty("ban_history").GetArrayLength(), Is.EqualTo(2));
         await service.Execute("lc_add", new AccountRequest(Target, Actor, Receipt, 10, "test", true));
         await service.Execute("lc_remove", new AccountRequest(Target, Actor, "1554164947804487773", 5, "test", true));
         await service.Execute("lc_history", new AccountRequest(Target, Actor, Receipt, HostAuthorized: true));

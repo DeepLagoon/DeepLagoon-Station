@@ -1,0 +1,49 @@
+# Existing apartment snapshots/layouts keep their original IDs. These aliases use
+# the exact successor of each renamed Bitrun appearance, without rewriting saves.
+- type: entity
+  id: DLAptFloorBitrunTile213423256bfcEntity
+  parent: DLAptFloorBitrunMapTileOpenMiscGrassJungleEntity
+
+- type: apartmentFurniture
+  id: DLAptFloorBitrunTile213423256bfc
+  name: dl-apt-finish-dlaptfloorbitrunmaptileopenmiscgrassjungle
+  entity: DLAptFloorBitrunTile213423256bfcEntity
+  category: Полы и плитка
+  price: 10
+  maxCount: 12
+  layer: FloorFinish
+  allowsOverlap: true
+  blocksMovement: false
+  canRotate: false
+
+- type: entity
+  id: DLAptFloorBitrunTile43efc592a59eEntity
+  parent: DLAptFloorBitrunMapTileOpenFloorWoodStateWoodEntity
+
+- type: apartmentFurniture
+  id: DLAptFloorBitrunTile43efc592a59e
+  name: dl-apt-finish-dlaptfloorbitrunmaptileopenfloorwoodstatewood
+  entity: DLAptFloorBitrunTile43efc592a59eEntity
+  category: Полы и плитка
+  price: 10
+  maxCount: 12
+  layer: FloorFinish
+  allowsOverlap: true
+  blocksMovement: false
+  canRotate: false
+
+- type: entity
+  id: DLAptUtilityCarpetCyanBitrunArtffc47b617db1Entity
+  parent: DLAptUtilityBitrunMapOpenFloorCarpetCyanEntity
+
+- type: apartmentFurniture
+  id: DLAptUtilityCarpetCyanBitrunArtffc47b617db1
+  name: dl-apt-utility-bitrunmapopenfloorcarpetcyan
+  entity: DLAptUtilityCarpetCyanBitrunArtffc47b617db1Entity
+  category: Ковры
+  price: 15
+  legacyFree: true
+  maxCount: 8
+  blocksMovement: false
+  allowsOverlap: true
+  layer: Floor

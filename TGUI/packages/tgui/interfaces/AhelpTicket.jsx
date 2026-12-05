@@ -137,7 +137,12 @@ export const AhelpTicket = () => {
           <div ref={history}>
             {data.older && <button type="button" onClick={() => act('older')}>Ранние сообщения</button>}
             {lines.map((line) => (
-              <article key={line.id} className={line.staff ? 'AhelpTicket__staff' : undefined}>
+              <article key={line.id} className={line.staff ? 'AhelpTicket__staff' : undefined}
+                onContextMenu={event => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  act('context-menu', { id: line.id, round: data.round, conversation: data.ticket });
+                }}>
                 <header><strong style={{ color: line.color }}>{line.author}</strong> <time>{line.at}</time>{line.staff && ' · для администраторов'}</header>
                 {line.text && <div className="AhelpTicket__text">{line.text}</div>}
                 {line.file && (

@@ -357,7 +357,10 @@ public sealed partial class HumanoidProfileEditor
             .Number("maxCustomSpeciesNameLength", HumanoidCharacterProfile.MaxCustomSpeciesNameLength)
             .Bool("markingSpeciesRestricted", !p.UnrestrictedMarkings && p.Species.Id != "Synth")
             .Number("sex", (int)p.Sex).Number("gender", (int)p.Gender)
-            .Number("spawn", (int)p.SpawnPriority).Number("height", p.Appearance.Height).Number("width", p.Appearance.Width)
+            .Number("spawn", (int)(p.SpawnPriority == SpawnPriorityPreference.Apartment ? SpawnPriorityPreference.Apartment : SpawnPriorityPreference.None))
+            .String("spawnLabel", Loc.GetString("dl-character-spawn-location"))
+            .String("spawnHint", Loc.GetString("dl-character-spawn-location-hint"))
+            .Number("height", p.Appearance.Height).Number("width", p.Appearance.Width)
             .String("hairStyle", p.Appearance.HairStyleId).String("beardStyle", p.Appearance.FacialHairStyleId)
             .String("hairColor", p.Appearance.HairColor.ToHexNoAlpha()).String("beardColor", p.Appearance.FacialHairColor.ToHexNoAlpha())
             .String("eyeColor", p.Appearance.EyeColor.ToHexNoAlpha()).String("skinColor", p.Appearance.SkinColor.ToHexNoAlpha())
@@ -374,7 +377,11 @@ public sealed partial class HumanoidProfileEditor
             data.Array("speciesOptions", _species.Select(s => Choice(s.ID, Loc.GetString(s.Name))))
                 .Array("sexOptions", species.Sexes.Select(s => Choice(((int)s).ToString(), Loc.GetString($"humanoid-profile-editor-sex-{s.ToString().ToLowerInvariant()}-text"))))
                 .Array("genderOptions", Enum.GetValues<Gender>().Select(g => Choice(((int)g).ToString(), Loc.GetString($"humanoid-profile-editor-pronouns-{g.ToString().ToLowerInvariant()}-text"))))
-                .Array("spawnOptions", Enum.GetValues<SpawnPriorityPreference>().Select(s => Choice(((int)s).ToString(), Loc.GetString($"humanoid-profile-editor-preference-spawn-priority-{s.ToString().ToLowerInvariant()}"))))
+                .Array("spawnOptions", new[]
+                {
+                    Choice(((int)SpawnPriorityPreference.None).ToString(), Loc.GetString("dl-character-spawn-station")),
+                    Choice(((int)SpawnPriorityPreference.Apartment).ToString(), Loc.GetString("humanoid-profile-editor-preference-spawn-priority-apartment")),
+                })
                 .Array("hairOptions", HairChoices(false)).Array("beardOptions", HairChoices(true));
         }
         else if (mode == "jobs")
@@ -798,7 +805,7 @@ public sealed partial class HumanoidProfileEditor
                 if (!args.TryInt("value", out var gender) || !Enum.IsDefined((Gender)gender)) return false;
                 SetGender((Gender)gender); UpdateGenderControls(); break;
             case "spawn":
-                if (!args.TryInt("value", out var spawn) || !Enum.IsDefined((SpawnPriorityPreference)spawn)) return false;
+                if (!args.TryInt("value", out var spawn) || (SpawnPriorityPreference)spawn is not (SpawnPriorityPreference.None or SpawnPriorityPreference.Apartment)) return false;
                 SetSpawnPriority((SpawnPriorityPreference)spawn); UpdateSpawnPriorityControls(); break;
             case "height":
             case "width":

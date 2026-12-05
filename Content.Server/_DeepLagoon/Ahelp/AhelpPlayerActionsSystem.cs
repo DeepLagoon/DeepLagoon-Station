@@ -52,7 +52,7 @@ public sealed class AhelpPlayerActionsSystem : EntitySystem
             case "vv":
                 var id = new NetUserId(request.Player);
                 var entity = _players.TryGetSessionById(id, out var player) ? player.AttachedEntity : null;
-                if (entity == null && EntityManager.System<SharedMindSystem>().TryGetMind(id, out _, out var mind))
+                if (entity == null && _players.HasPlayerData(id) && EntityManager.System<SharedMindSystem>().TryGetMind(id, out _, out var mind))
                     entity = mind.VisitingEntity ?? mind.OwnedEntity;
                 var valid = entity is { } uid && !TerminatingOrDeleted(uid);
                 RaiseNetworkEvent(new AhelpPlayerActionResult(request.Player,

@@ -15,6 +15,9 @@ public sealed partial class SectorBankComponent : Component
     [ViewVariables(VVAccess.ReadOnly)]
     [DataField] public HashSet<Guid> VoyageRefunds = new();
 
+    [DataField] public HashSet<Guid> TerminalPayments = new();
+    [DataField] public Guid TerminalPaymentEpoch = Guid.NewGuid();
+
     [ViewVariables(VVAccess.ReadOnly)]
     public float SecondsSinceLastIncrease = 0.0f;
 

@@ -286,5 +286,7 @@ public sealed partial class CryoSleepSystem
         _usedCharacters.Clear();
         _deadCharacters.Clear();
         _registeredBodies.Clear();
+        _administrativeDeletions.Clear();
+        _administrativeDeletionRoots.Clear();
     }
 }

@@ -32,6 +32,15 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class PersonalStorageRuntimeTests
 {
+    private static readonly string[] RetainedMigrationItems =
+    [
+        "ClothingHeadHelmetVoidParamed",
+        "AntimovCircuitBoard",
+        "OverlordCircuitBoard",
+        "HyperlinkBookSpaceLaw",
+        "HyperlinkBookNfsdSop",
+    ];
+
     private static T Complete<T>(ITaskManager tasks, Task<T> task) { tasks.BlockWaitOnTask(task); return task.GetAwaiter().GetResult(); }
     private static IDictionary Work(PersonalStorageSystem system) => (IDictionary)typeof(PersonalStorageSystem)
         .GetField("_work", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(system)!;
@@ -142,9 +151,16 @@ public sealed class PersonalStorageRuntimeTests
                 {
                     var toolbox = e.SpawnEntity("ToolboxMechanical", map.GridCoords);
                     var timer = e.SpawnEntity("GrenadeFlashBang", map.GridCoords);
+                    var medipen = e.SpawnEntity("SpaceMedipen", map.GridCoords);
                     e.EnsureComponent<ActiveTimerTriggerComponent>(timer).TimeRemaining = 123.5f;
                     Assert.That(e.System<SharedContainerSystem>().Insert(timer, e.GetComponent<StorageComponent>(toolbox).Container), Is.True);
+                    Assert.That(e.System<SharedContainerSystem>().Insert(medipen, e.GetComponent<StorageComponent>(toolbox).Container), Is.True);
                     Assert.That(e.System<SharedContainerSystem>().Insert(toolbox, e.GetComponent<EntityStorageComponent>(root).Contents), Is.True);
+                    foreach (var retainedPrototype in RetainedMigrationItems)
+                    {
+                        var retained = e.SpawnEntity(retainedPrototype, map.GridCoords);
+                        Assert.That(e.System<SharedContainerSystem>().Insert(retained, e.GetComponent<EntityStorageComponent>(root).Contents), Is.True);
+                    }
                 }
                 e.EventBus.RaiseLocalEvent(firstBox, new InteractUsingEvent(firstBody, root, firstBox, map.GridCoords));
             });
@@ -212,8 +228,16 @@ public sealed class PersonalStorageRuntimeTests
                 }
                 if (item.Prototype == "CrateGenericSteel")
                 {
-                    var toolbox = e.GetComponent<EntityStorageComponent>(restored).Contents.ContainedEntities.Single();
-                    var timer = e.GetComponent<StorageComponent>(toolbox).Container.ContainedEntities.Single();
+                    var crateContents = e.GetComponent<EntityStorageComponent>(restored).Contents.ContainedEntities;
+                    Assert.That(crateContents.Select(uid => e.GetComponent<MetaDataComponent>(uid).EntityPrototype?.ID),
+                        Is.EquivalentTo(RetainedMigrationItems.Append("ToolboxMechanical")),
+                        "Retained helmets, law boards and books must be delivered with their crate.");
+                    var toolbox = crateContents.Single(uid => e.GetComponent<MetaDataComponent>(uid).EntityPrototype?.ID == "ToolboxMechanical");
+                    var contents = e.GetComponent<StorageComponent>(toolbox).Container.ContainedEntities;
+                    Assert.That(contents.Select(uid => e.GetComponent<MetaDataComponent>(uid).EntityPrototype?.ID),
+                        Is.EquivalentTo(new[] { "GrenadeFlashBang", "SpaceMedipen" }),
+                        "An active prototype must survive map migration inside a stored container.");
+                    var timer = contents.Single(uid => e.GetComponent<MetaDataComponent>(uid).EntityPrototype?.ID == "GrenadeFlashBang");
                     Assert.That(e.GetComponent<ActiveTimerTriggerComponent>(timer).TimeRemaining, Is.EqualTo(123.5f).Within(.3));
                 }
                 if (item.Prototype == "MechRipley")

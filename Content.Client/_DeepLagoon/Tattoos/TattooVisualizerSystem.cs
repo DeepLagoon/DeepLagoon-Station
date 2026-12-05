@@ -30,11 +30,18 @@ public sealed partial class TattooVisualizerSystem : EntitySystem
         public readonly List<(string Key, HumanoidVisualLayers Part)> Layers = new();
         public readonly List<OwnedTexture> Textures = new();
         public readonly List<ShaderInstance> Shaders = new();
+        public readonly List<(HumanoidVisualLayers Part, int Direction, ShaderInstance Ink, ShaderInstance Guard, Texture Fallback)> MaskBindings = new();
+        public readonly Dictionary<(HumanoidVisualLayers Part, int Direction), OwnedTexture> Masks = new();
+        public string MaskKey = "";
+        public bool MaskDirty = true, AnimatedClothing;
     }
     private readonly Dictionary<EntityUid, Visuals> _visuals = new();
 
     public override void Initialize()
     {
+        UpdatesAfter.Add(typeof(SpriteSystem));
+        SubscribeLocalEvent<Content.Shared.Clothing.EquipmentVisualsUpdatedEvent>(OnEquipmentVisualsUpdated);
+        SubscribeLocalEvent<Content.Shared.Inventory.Events.DidUnequipEvent>(args => MarkClothingDirty(args.Equipee));
         SubscribeLocalEvent<HumanoidAppearanceComponent, ComponentShutdown>((uid, _, _) => Clear(uid));
         SubscribeLocalEvent<LocalPlayerAttachedEvent>(_ => RefreshVisibility());
         SubscribeLocalEvent<LocalPlayerDetachedEvent>(_ => RefreshVisibility());
@@ -59,18 +66,22 @@ public sealed partial class TattooVisualizerSystem : EntitySystem
     public void Refresh(EntityUid uid, HumanoidAppearanceComponent humanoid, SpriteComponent sprite)
     {
         var tattoos = Tattoo.Sanitize(humanoid.Tattoos);
+        var anatomy = EntityManager.System<Content.Client._DeepLagoon.BodyCustomization.BodyCustomizationVisualizerSystem>();
+        var visibleAnatomy = anatomy.LayerIndices(uid, sprite, HumanoidVisualLayers.Chest).Where(index => sprite[index].Visible);
         var key = Fingerprint(tattoos) + string.Join(';', tattoos.Select(t =>
             TattooBodyPreview.TrySource(humanoid, sprite, _prototypes, t.BodyPart, out var index)
                 ? TattooBodyPreview.Key(sprite, new[] { index }.Concat(TattooBodyPreview.MarkingLayers(humanoid, sprite, _prototypes, t.BodyPart, visibleOnly: true)), t.Direction, animation: false) : "missing"))
-            + "/anatomy/" + string.Join(';', humanoid.BodyFeatures.Select(f => $"{f.Part}/{f.Enabled}/{f.Shape}/{f.Size}/{f.Visibility}/{f.SecondaryEnabled}/{f.SecondaryColor}"));
-        var anatomy = EntityManager.System<Content.Client._DeepLagoon.BodyCustomization.BodyCustomizationVisualizerSystem>();
-        var anatomyEnd = anatomy.LastLayerIndex(uid, sprite);
+            + "/anatomy/" + string.Join(';', humanoid.BodyFeatures.Select(f => $"{f.Part}/{f.Enabled}/{f.Shape}/{f.Size}/{f.Visibility}/{f.SecondaryEnabled}/{f.SecondaryColor}/{f.ShowThroughClothing}"))
+            + "/surface/" + TattooBodyPreview.Key(sprite, visibleAnatomy, 0, animation: false);
         var lowerBounds = tattoos.Select(t => t.BodyPart).Distinct().ToDictionary(part => part,
-            part => Math.Max(anatomyEnd, TattooBodyPreview.MarkingLayers(humanoid, sprite, _prototypes, part).DefaultIfEmpty(-1).Max()));
+            part => Math.Max(TattooBodyPreview.TrySource(humanoid, sprite, _prototypes, part, out var source) ? source : -1,
+                Math.Max(anatomy.LayerIndices(uid, sprite, part).DefaultIfEmpty(-1).Max(),
+                    TattooBodyPreview.MarkingLayers(humanoid, sprite, _prototypes, part).DefaultIfEmpty(-1).Max())));
         if (_visuals.TryGetValue(uid, out var cached) && cached.Key == key
             && cached.Layers.All(l => sprite.LayerMapTryGet(l.Key, out var index) && index > lowerBounds[l.Part]))
         {
             UpdateVisibility(uid, humanoid, sprite);
+            RefreshClothingMasks(uid, humanoid, sprite, cached);
             return;
         }
         Clear(uid);
@@ -98,7 +109,8 @@ public sealed partial class TattooVisualizerSystem : EntitySystem
                     using var canvas = new Image<Rgba32>(state.Size.X, state.Size.Y, new Rgba32(255, 255, 255, 255));
                     using var ink = TattooRasterizer.Render(tattoo, glow, canvas);
                     var texture = Upload(ink, visuals);
-                    var anatomyLayers = TattooBodyPreview.ContourLayers(humanoid, sprite, _prototypes, tattoo.BodyPart, anatomy.LayerIndices(uid, sprite, tattoo.BodyPart));
+                    var anatomyLayers = TattooBodyPreview.ContourLayers(humanoid, sprite, _prototypes, tattoo.BodyPart,
+                        anatomy.LayerIndices(uid, sprite, tattoo.BodyPart).Where(index => sprite[index].Visible));
                     var anatomyTexture = texture;
                     if (anatomyLayers.Length > 0)
                     {
@@ -110,6 +122,8 @@ public sealed partial class TattooVisualizerSystem : EntitySystem
                     visuals.Shaders.Add(shader);
                     shader.SetParameter("inkTexture", texture);
                     shader.SetParameter("anatomyMask", anatomyTexture);
+                    shader.SetParameter("clothingMask", texture);
+                    shader.SetParameter("clothingMaskEnabled", 0f);
                     shader.SetParameter("anatomyMaskEnabled", anatomyLayers.Length > 0 ? 1f : 0f);
                     var min = new Vector2[32];
                     var max = new Vector2[32];
@@ -128,8 +142,8 @@ public sealed partial class TattooVisualizerSystem : EntitySystem
                     var layerKey = "dl-tattoo/" + tattoo.Id + "/" + glow;
                     TattooBodyPreview.TrySource(humanoid, sprite, _prototypes, tattoo.BodyPart, out target);
                     // Recompute live indices: removing cached ink shifts anatomy and markings.
-                    // Parts configured above clothing also keep their ink above those clothes.
-                    var insertion = Math.Max(target + 1, Math.Max(anatomy.LastLayerIndex(uid, sprite),
+                    // Follow only this body part. Garment opacity masks ink even over exposed anatomy.
+                    var insertion = Math.Max(target + 1, Math.Max(anatomy.LayerIndices(uid, sprite, tattoo.BodyPart).DefaultIfEmpty(-1).Max(),
                         TattooBodyPreview.MarkingLayers(humanoid, sprite, _prototypes, tattoo.BodyPart).DefaultIfEmpty(-1).Max()) + 1);
                     foreach (var (previousKey, previousPart) in visuals.Layers)
                         if (previousPart == tattoo.BodyPart && sprite.LayerMapTryGet(previousKey, out var previousIndex))
@@ -152,9 +166,11 @@ public sealed partial class TattooVisualizerSystem : EntitySystem
                     sprite.LayerMapSet(layerKey, index);
                     sprite.LayerSetShader(index, shader, shaderId);
                     visuals.Layers.Add((layerKey, tattoo.BodyPart));
+                    visuals.MaskBindings.Add((tattoo.BodyPart, tattoo.Direction, shader, guard, texture));
                 }
             }
             UpdateVisibility(uid, humanoid, sprite);
+            RefreshClothingMasks(uid, humanoid, sprite, visuals);
         }
         catch (Exception exception)
         {
@@ -192,12 +208,15 @@ public sealed partial class TattooVisualizerSystem : EntitySystem
                 if (sprite.LayerMapTryGet(key, out var index)) _sprites.RemoveLayer((uid, sprite), index);
         foreach (var texture in visuals.Textures) texture.Dispose();
         foreach (var shader in visuals.Shaders) shader.Dispose();
+        foreach (var mask in visuals.Masks.Values) mask.Dispose();
     }
 
     public override void Shutdown()
     {
         _cfg.UnsubValueChanged(TattooCVars.Enabled, OnPreferenceChanged);
         foreach (var uid in _visuals.Keys.ToArray()) Clear(uid);
+        foreach (var frame in _coverageFrames.Values) frame.Dispose();
+        _coverageFrames.Clear();
         base.Shutdown();
     }
 }

@@ -3,6 +3,16 @@
   name: "left dwarf hand"
   parent: [PartHuman, BaseLeftHand]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 50
+    integrityCap: 50
+    thresholds:
+      Minor: 42
+      Moderate: 36
+      Severe: 26
+      Critical: 15
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Human/parts.rsi
     state: "l_hand"
@@ -12,6 +22,16 @@
   name: "right dwarf hand"
   parent: [PartHuman, BaseRightHand]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Human/parts.rsi
     state: "r_hand"
@@ -21,6 +41,16 @@
   name: "left felinid hand"
   parent: [PartHuman, BaseLeftHand]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 50
+    integrityCap: 50
+    thresholds:
+      Minor: 42
+      Moderate: 36
+      Severe: 26
+      Critical: 15
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Human/parts.rsi
     state: "l_hand"
@@ -30,6 +60,16 @@
   name: "right felinid hand"
   parent: [PartHuman, BaseRightHand]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Human/parts.rsi
     state: "r_hand"
@@ -39,6 +79,16 @@
   name: "left yowie hand"
   parent: [PartHuman, BaseLeftHand]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 50
+    integrityCap: 50
+    thresholds:
+      Minor: 42
+      Moderate: 36
+      Severe: 26
+      Critical: 15
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Human/parts.rsi
     state: "l_hand"
@@ -48,6 +98,16 @@
   name: "right yowie hand"
   parent: [PartHuman, BaseRightHand]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     sprite: Mobs/Species/Human/parts.rsi
     state: "r_hand"

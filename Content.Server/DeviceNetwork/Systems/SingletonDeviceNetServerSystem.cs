@@ -1,7 +1,6 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using Content.Server.DeviceNetwork.Components;
 using Content.Server.Medical.CrewMonitoring;
-using Content.Server.Station.Systems;
 using Content.Shared.DeviceNetwork.Components;
 using Content.Shared.Power;
 using Robust.Shared.Map;
@@ -9,13 +8,12 @@ using Robust.Shared.Map;
 namespace Content.Server.DeviceNetwork.Systems;
 
 /// <summary>
-/// Keeps one active server entity per station. Activates another available one if the currently active server becomes unavailable
+/// Keeps one active server per device network and receive frequency. Broadcasts in this network span maps.
 /// Server in this context means an entity that manages the devicenet packets like the <see cref="Content.Server.Medical.CrewMonitoring.CrewMonitoringServerSystem"/>
 /// </summary>
 public sealed partial class SingletonDeviceNetServerSystem : EntitySystem
 {
     [Dependency] private DeviceNetworkSystem _deviceNetworkSystem = default!;
-    [Dependency] private StationSystem _stationSystem = default!;
 
     public override void Initialize()
     {
@@ -28,20 +26,22 @@ public sealed partial class SingletonDeviceNetServerSystem : EntitySystem
     /// </summary>
     public bool IsActiveServer(EntityUid serverId, SingletonDeviceNetServerComponent? serverComponent = default)
     {
-        return Resolve(serverId, ref serverComponent) && serverComponent.Active;
+        return Resolve(serverId, ref serverComponent) && serverComponent.Active && serverComponent.Available &&
+            TryComp<DeviceNetworkComponent>(serverId, out var device) && _deviceNetworkSystem.IsDeviceConnected(serverId, device);
     }
 
     /// <summary>
-    /// Returns the address of the currently active server for the given map (instead of station id) if there is one.<br/>
+    /// Returns the active server for a network, preferring the caller's map when electing a replacement.<br/>
     /// What kind of server you're trying to get the active instance of is determined by the component type parameter TComp.<br/>
     /// <br/>
     /// Setting TComp to <see cref="CrewMonitoringServerComponent"/>, for example, gives you the address of an entity containing the crew monitoring server component.<br/>
     /// </summary>
-    /// <param name="stationId">The entityUid of the station</param>
+    /// <param name="map">Preferred map when no connected active server remains</param>
     /// <param name="address">The address of the active server if it exists</param>
     /// <typeparam name="TComp">The component type that determines what type of server you're getting the address of</typeparam>
     /// <returns>True if there is an active serve. False otherwise</returns>
-    public bool TryGetActiveServerAddress<TComp>(MapId map, [NotNullWhen(true)] out string? address) where TComp : IComponent
+    public bool TryGetActiveServerAddress<TComp>(MapId map, [NotNullWhen(true)] out string? address,
+        int? networkId = null, uint? receiveFrequency = null) where TComp : IComponent
     {
         var servers = EntityQueryEnumerator<
             SingletonDeviceNetServerComponent,
@@ -50,40 +50,47 @@ public sealed partial class SingletonDeviceNetServerSystem : EntitySystem
             TransformComponent // Frontier
         >();
 
-        (EntityUid id, SingletonDeviceNetServerComponent server, DeviceNetworkComponent device)? last = default;
+        var candidates = new List<(EntityUid Id, SingletonDeviceNetServerComponent Server, DeviceNetworkComponent Device, MapId Map)>();
+        EntityUid? selected = null;
 
         while (servers.MoveNext(out var uid, out var server, out var device, out _, out var xform))
         {
-            // Frontier PR 1053 QoL tweaks to displayed coordinates
-            //if (!_stationSystem.GetOwningStation(uid)?.Equals(stationId) ?? true)
-            if (xform.MapID != map) //Frontier
+            if (networkId != null && device.DeviceNetId != networkId ||
+                receiveFrequency != null && device.ReceiveFrequency != receiveFrequency)
                 continue;
-
-            if (!server.Available)
-            {
-                DisconnectServer(uid,server, device);
-                continue;
-            }
-
-            last = (uid, server, device);
-
-            if (!server.Active || string.IsNullOrEmpty(device.Address))
-                continue;
-
-            address = device.Address;
-            return true;
+            candidates.Add((uid, server, device, xform.MapID));
+            if (selected == null && server.Available && server.Active && _deviceNetworkSystem.IsDeviceConnected(uid, device))
+                selected = uid;
         }
 
-        //If there was no active server for the station make the last available inactive one active
-        if (last.HasValue)
+        // A server arriving from another map may still have its old active flag and network connection.
+        // Keep one live primary and disconnect every competing sender, including restored legacy servers.
+        if (selected == null)
         {
-            ConnectServer(last.Value.id, last.Value.server, last.Value.device);
-            address = last.Value.device.Address;
-            return true;
+            foreach (var preferLocal in new[] { true, false })
+            {
+                foreach (var candidate in candidates)
+                {
+                    if (!candidate.Server.Available || preferLocal && candidate.Map != map)
+                        continue;
+                    if (!ConnectServer(candidate.Id, candidate.Server, candidate.Device))
+                        continue;
+                    selected = candidate.Id;
+                    break;
+                }
+                if (selected != null) break;
+            }
         }
 
         address = null;
-        return address != null;
+        foreach (var candidate in candidates)
+        {
+            if (candidate.Id == selected)
+                address = candidate.Device.Address;
+            else if (candidate.Server.Active || _deviceNetworkSystem.IsDeviceConnected(candidate.Id, candidate.Device))
+                DisconnectServer(candidate.Id, candidate.Server, candidate.Device);
+        }
+        return !string.IsNullOrEmpty(address);
     }
 
     /// <summary>
@@ -97,20 +104,23 @@ public sealed partial class SingletonDeviceNetServerSystem : EntitySystem
             DisconnectServer(uid, component);
     }
 
-    private void ConnectServer(EntityUid uid, SingletonDeviceNetServerComponent? server = null, DeviceNetworkComponent? device = null)
+    private bool ConnectServer(EntityUid uid, SingletonDeviceNetServerComponent? server = null, DeviceNetworkComponent? device = null)
     {
         if (!Resolve(uid, ref server, ref device))
-            return;
+            return false;
+
+        if (!_deviceNetworkSystem.IsDeviceConnected(uid, device) && !_deviceNetworkSystem.ConnectDevice(uid, device))
+        {
+            server.Active = false;
+            return false;
+        }
 
         server.Active = true;
 
         var connectedEvent = new DeviceNetServerConnectedEvent();
         RaiseLocalEvent(uid, ref connectedEvent);
 
-        if (_deviceNetworkSystem.IsDeviceConnected(uid, device))
-            return;
-
-        _deviceNetworkSystem.ConnectDevice(uid, device);
+        return true;
     }
 
     /// <summary>

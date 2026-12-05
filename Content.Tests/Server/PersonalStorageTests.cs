@@ -239,6 +239,31 @@ public sealed class PersonalStorageTests
     }
 
     [Test]
+    public async Task InvalidatedWithdrawalChecksTheExactCountAndNeverRestoresConsumedSnapshots()
+    {
+        await Purchase();
+        var item = Item();
+        await Deposit(item);
+        var claim = Guid.NewGuid();
+        await using (var db = Db()) await PersonalStorageOperations.BeginWithdrawal(db, "test", _run, _user, item.Item.Id, claim);
+        await using (var db = Db()) Assert.ThrowsAsync<InvalidOperationException>(() =>
+            PersonalStorageOperations.CompleteWithdrawal(db, "test", _run, _user, item.Item.Id, claim, _profile, null, invalidatedEntities: 2));
+        Assert.That((await Account()).Catalog, Has.Length.EqualTo(1));
+        for (var i = 0; i < 2; i++)
+        {
+            await using var db = Db();
+            await PersonalStorageOperations.CompleteWithdrawal(db, "test", _run, _user, item.Item.Id, claim, _profile, null, invalidatedEntities: 1);
+        }
+        await Deposit(item);
+        Assert.That((await Account()).Catalog, Is.Empty);
+        var originalRun = _run;
+        await Crash();
+        await using var read = Db();
+        Assert.That((await CrashRecoveryOperations.ReadIncident(read, "test", originalRun)).Assets, Is.Empty);
+        Assert.That((await Account()).Catalog, Is.Empty);
+    }
+
+    [Test]
     public async Task ClaimConflictAndBadSnapshotDoNotConsumeGoodSnapshot()
     {
         await Purchase(); var item = Item(); await Deposit(item); var claim = Guid.NewGuid();
@@ -354,6 +379,33 @@ public sealed class PersonalStorageTests
 
     private RecoveryShipModel Ship(Guid? identity = null, bool voucher = false) => new(identity ?? Guid.NewGuid(), _user, _profile,
         "Wyvern_mini", "Owned ship", "Syndicate", voucher, Guid.NewGuid(), _run, Revision: 1, OriginalPrice: 50000);
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task CompletedRoundCancelsOfflineAndPreparedStorageAndShipCompensation(bool prepared)
+    {
+        await Purchase(); await Deposit(Item());
+        var ship = Ship();
+        await using (var db = Db()) await PersonalStorageOperations.RegisterShip(db, "test", _run, ship);
+        await Crash();
+        if (prepared)
+        {
+            var account = await Account();
+            await using (var db = Db()) await PersonalStorageOperations.ClaimBoxDelivery(db, "test", _run, _user,
+                account.BoxDelivery, new("test", _run, [Guid.NewGuid()]));
+            await using (var db = Db()) Assert.That(await PersonalStorageOperations.GetShips(db, "test", _run, _user, []), Has.Length.EqualTo(1));
+        }
+        await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", _run, _clock, endRound: true);
+        await Crash();
+        var next = await Account();
+        Assert.That(next.Catalog, Is.Empty);
+        Assert.That(next.Purchased, Is.False);
+        Assert.That(next.CrashVoucher, Is.False);
+        Assert.That(next.BoxDelivery, Is.EqualTo(Guid.Empty));
+        await using var read = Db();
+        Assert.That(await PersonalStorageOperations.GetShips(read, "test", _run, _user, []), Is.Empty);
+        Assert.That((await CrashRecoveryOperations.Boot(read, "test", _run, _clock)).Incidents, Is.Empty);
+    }
 
     [TestCase(false)]
     [TestCase(true)]

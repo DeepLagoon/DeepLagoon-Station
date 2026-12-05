@@ -20,6 +20,7 @@ public sealed partial class CrewMonitoringServerSystem : EntitySystem
 
     private const float UpdateRate = 3f;
     private float _updateDiff;
+    private readonly Dictionary<(int Network, uint? Frequency), string?> _activeServers = new();
 
     public override void Initialize()
     {
@@ -39,11 +40,19 @@ public sealed partial class CrewMonitoringServerSystem : EntitySystem
             return;
         _updateDiff -= UpdateRate;
 
-        var servers = EntityQueryEnumerator<CrewMonitoringServerComponent>();
+        _activeServers.Clear();
+        var servers = EntityQueryEnumerator<CrewMonitoringServerComponent, DeviceNetworkComponent, TransformComponent>();
 
-        while (servers.MoveNext(out var id, out var server))
+        while (servers.MoveNext(out var id, out var server, out var device, out var xform))
         {
-            if (!_singletonServerSystem.IsActiveServer(id))
+            var network = (device.DeviceNetId, device.ReceiveFrequency);
+            if (!_activeServers.TryGetValue(network, out var activeAddress))
+            {
+                _singletonServerSystem.TryGetActiveServerAddress<CrewMonitoringServerComponent>(xform.MapID, out activeAddress,
+                    device.DeviceNetId, device.ReceiveFrequency);
+                _activeServers[network] = activeAddress;
+            }
+            if (activeAddress == null || activeAddress != device.Address || !_singletonServerSystem.IsActiveServer(id))
                 continue;
 
             UpdateTimeout(id);
@@ -83,7 +92,7 @@ public sealed partial class CrewMonitoringServerSystem : EntitySystem
         foreach (var (address, sensor) in component.SensorStatus)
         {
             var dif = _gameTiming.CurTime - sensor.Timestamp;
-            if (dif.Seconds > component.SensorTimeout)
+            if (dif.TotalSeconds > component.SensorTimeout)
                 component.SensorStatus.Remove(address);
         }
     }

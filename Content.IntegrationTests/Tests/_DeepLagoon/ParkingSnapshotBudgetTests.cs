@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
@@ -26,6 +27,8 @@ public sealed class ParkingSnapshotBudgetTests
         var phase = type.GetField("_savePhase", flags)!;
         var maxMs = 0.0;
         var count = 0;
+        var baselineEntities = new HashSet<EntityUid>();
+        EntityUid[] allocated = [];
         await pair.Server.WaitAssertion(() =>
         {
             var em = pair.Server.EntMan;
@@ -35,6 +38,8 @@ public sealed class ParkingSnapshotBudgetTests
             for (var i = 0; i < 150; i++)
                 em.SpawnEntity("Crowbar", new EntityCoordinates(source, new Vector2(i % 16, i / 16)));
             originals = em.GetComponent<ParkingShuttleComponent>(source).OriginalItems;
+            var baseline = em.AllEntityQueryEnumerator<MetaDataComponent>();
+            while (baseline.MoveNext(out var uid, out _)) baselineEntities.Add(uid);
             steps = ((IEnumerable)type.GetMethod("FilteredSnapshotSteps", flags)!.Invoke(parking, [source, true, true])!).GetEnumerator();
         });
         var loaded = false;
@@ -51,7 +56,8 @@ public sealed class ParkingSnapshotBudgetTests
                     maxMs = Math.Max(maxMs, clock.Elapsed.TotalMilliseconds);
                     Assert.That(em.EntityExists(source), Is.True);
                     Assert.That(em.GetComponent<ParkingShuttleComponent>(source).OriginalItems, Is.SameAs(originals));
-                    loaded = (string)phase.GetValue(parking)! == "load_clone";
+                    loaded = (string)phase.GetValue(parking)! == "load_clone" &&
+                        em.EntityQuery<ParkingShuttleComponent>(true).Count() > 1;
                 });
                 await pair.RunTicksSync(1);
             }
@@ -61,12 +67,26 @@ public sealed class ParkingSnapshotBudgetTests
             {
                 var em = pair.Server.EntMan;
                 Assert.That(em.EntityQuery<ParkingShuttleComponent>(true).Count(), Is.GreaterThan(1));
+                var created = new List<EntityUid>();
+                var query = em.AllEntityQueryEnumerator<MetaDataComponent>();
+                while (query.MoveNext(out var uid, out _))
+                    if (!baselineEntities.Contains(uid)) created.Add(uid);
+                allocated = created.ToArray();
+                Assert.That(allocated, Is.Not.Empty);
                 ((IDisposable)steps).Dispose();
+                Assert.That(em.GetComponent<ParkingShuttleComponent>(source).OriginalItems, Is.SameAs(originals));
+            });
+            await PoolManager.WaitUntil(pair.Server, () =>
+                allocated.All(uid => !pair.Server.EntMan.EntityExists(uid)), maxTicks: 12000);
+            await pair.Server.WaitAssertion(() =>
+            {
+                var em = pair.Server.EntMan;
                 Assert.That(em.EntityQuery<ParkingShuttleComponent>(true).Select(comp => comp.Owner), Is.EquivalentTo(new[] { source }));
+                Assert.That(allocated.Any(em.EntityExists), Is.False, "Cancellation must also remove raw, not-yet-initialized allocations.");
                 Assert.That(em.GetComponent<ParkingShuttleComponent>(source).OriginalItems, Is.SameAs(originals));
                 em.DeleteEntity(map.MapUid);
             });
-            TestContext.Out.WriteLine($"Parking staged preparation: {count} advances, maximum measured advance {maxMs:F3} ms (includes atomic grid serialization/load and GC; not a hard timing assertion).");
+            TestContext.Out.WriteLine($"Parking staged preparation: {count} advances, maximum measured advance {maxMs:F3} ms (includes atomic entity callbacks and GC; not a hard timing assertion).");
         }
         finally { await pair.Server.WaitPost(() => ((IDisposable)steps).Dispose()); }
         await pair.CleanReturnAsync();

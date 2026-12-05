@@ -10,6 +10,21 @@ public sealed partial class OrbitalDebrisSystem
 {
     public const float ReactionSeconds = 8f;
     public const float OpenSpaceInterval = 62.5f; // 75 / 1.2: another relative 20% increase in opportunities.
+
+    /// <summary>Ordinary scrap belongs to debris fields; specialized encounters retain their own habitats.</summary>
+    public static bool CanSpawnPile(SectorDefinition sector, Vector2 position, uint seed)
+    {
+        foreach (var region in sector.Regions)
+            if (region.Kind == SpaceRegionKind.Debris && SpaceRegionGeometry.Contains(region, position))
+                return true;
+
+        var habitat = Habitat(sector, position);
+        return habitat.Kind == SpaceJunkHabitatKind.PlasmaStream || IsBlueWreck(habitat, seed);
+    }
+
+    private static bool IsBlueWreck(SpaceJunkHabitat habitat, uint seed) =>
+        habitat.Kind == SpaceJunkHabitatKind.AsteroidField && SectorRandom.Derive(seed, "blue-wreck") % 3 == 0;
+
     public static SpaceJunkHabitat Habitat(SectorDefinition sector, Vector2 position)
     {
         SpaceJunkHabitatKind? field = null;

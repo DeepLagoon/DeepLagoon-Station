@@ -68,7 +68,10 @@ public sealed partial class ToggleableClothingSystem : EntitySystem
         if (!args.CanAccess || !args.CanInteract || args.Hands == null || comp.ClothingUids.Count == 0 || comp.Container == null)
             return;
 
-        var text = comp.VerbText ?? (comp.ActionEntity == null ? null : Name(comp.ActionEntity.Value));
+        var text = comp.VerbText;
+        if (text == null && TryComp<MetaDataComponent>(comp.ActionEntity, out var actionMeta) &&
+            actionMeta.EntityLifeStage < EntityLifeStage.Terminating)
+            text = actionMeta.EntityName;
         if (text == null)
             return;
 
@@ -478,7 +481,7 @@ public sealed partial class ToggleableClothingSystem : EntitySystem
     {
         var comp = toggleable.Comp;
 
-        if (comp.ClothingUids.Count == 0 || comp.ActionEntity == null || args.SlotFlags != comp.RequiredFlags)
+        if (comp.ClothingUids.Count == 0 || !Exists(comp.ActionEntity) || args.SlotFlags != comp.RequiredFlags)
             return;
 
         args.AddAction(comp.ActionEntity.Value);
@@ -509,11 +512,15 @@ public sealed partial class ToggleableClothingSystem : EntitySystem
         if (comp.Container!.Count != 0)
         {
             DebugTools.Assert(comp.ClothingUids.Count != 0, "Unexpected entity present inside of a toggleable clothing container.");
+            RestoreRuntimeState(toggleable);
             return;
         }
 
-        if (comp.ClothingUids.Count != 0 && comp.ActionEntity != null)
+        if (comp.ClothingUids.Count != 0)
+        {
+            RestoreRuntimeState(toggleable);
             return;
+        }
 
         // Add prototype from ClothingPrototype and Slot field to ClothingPrototypes dictionary
         if (comp.ClothingPrototype != null && !string.IsNullOrEmpty(comp.Slot) && !comp.ClothingPrototypes.ContainsKey(comp.Slot))
@@ -543,15 +550,38 @@ public sealed partial class ToggleableClothingSystem : EntitySystem
 
         Dirty(toggleable, comp);
 
+        RestoreRuntimeState(toggleable);
+    }
+
+    /// <summary>Rebind existing saved parts and regenerate runtime actions without spawning replacement clothing.</summary>
+    public void RestoreRuntimeState(Entity<ToggleableClothingComponent> toggleable)
+    {
+        var comp = toggleable.Comp;
+        comp.Container = _containerSystem.EnsureContainer<Container>(toggleable, comp.ContainerId);
+        foreach (var part in comp.ClothingUids.Keys)
+        {
+            if (TerminatingOrDeleted(part))
+                continue;
+            var attached = EnsureComp<AttachedClothingComponent>(part);
+            // A valid competing control must never lose its part during a repair.
+            if (attached.AttachedUid != toggleable.Owner && Exists(attached.AttachedUid))
+                continue;
+            attached.AttachedUid = toggleable;
+            attached.ClothingContainer = _containerSystem.EnsureContainer<ContainerSlot>(part, attached.ClothingContainerId);
+            Dirty(part, attached);
+        }
+
         if (comp.Action is {} prototypeId &&
             _actionContainer.EnsureAction(toggleable, ref comp.ActionEntity, out var action, prototypeId))
             _actionsSystem.SetEntityIcon(comp.ActionEntity.Value, toggleable, action);
+        Dirty(toggleable);
     }
 
     // Checks status of all attached clothings toggle status
     public ToggleableClothingAttachedStatus GetAttachedToggleStatus(EntityUid toggleable, ToggleableClothingComponent? component = null)
     {
-        if (!Resolve(toggleable, ref component))
+        // Inventory callers also query ordinary clothing and parts whose controller was removed.
+        if (!Resolve(toggleable, ref component, logMissing: false))
             return ToggleableClothingAttachedStatus.NoneToggled;
 
         var container = component.Container;
@@ -582,7 +612,7 @@ public sealed partial class ToggleableClothingSystem : EntitySystem
 
     public List<EntityUid>? GetAttachedClothingsList(EntityUid toggleable, ToggleableClothingComponent? component = null)
     {
-        if (!Resolve(toggleable, ref component) || component.ClothingUids.Count == 0)
+        if (!Resolve(toggleable, ref component, logMissing: false) || component.ClothingUids.Count == 0)
             return null;
 
         var newList = new List<EntityUid>();

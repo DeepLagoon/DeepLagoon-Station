@@ -31,7 +31,7 @@ public sealed partial class AhelpSystem
     private sealed record RelayRequest(string Action, Guid Ticket = default, long Event = 0, string Discord = "",
         string Request = "", bool AdminRole = false, bool Staff = false, string Text = "", string File = "",
         byte[]? Data = null, bool Drain = false, bool Wait = false, string Media = "", bool Active = true,
-        int Part = 0);
+        int Part = 0, long Start = 0, long End = 0);
 
     private void RegisterRelay() => _status.AddHandler(HandleRelay);
 
@@ -201,6 +201,15 @@ public sealed partial class AhelpSystem
             return new { error = "round_changed" };
         switch (request.Action)
         {
+            case "work-statistics":
+                if (request.Start < 0 || request.End <= request.Start || request.End > 253402300800 || request.End - request.Start > 370L * 86400)
+                    return new { error = "invalid_request" };
+                var work = await Task.Run(() => Store.ReadWorkStatistics(request.Start, request.End));
+                var workRows = work.Counts.Select(row => new { discord = _identity.AhelpDiscordId(row.Author), row.Resolved, row.Rejected }).ToArray();
+                return new { version = 1, work.TrackingSince, start = request.Start, end = request.End,
+                    counts = workRows.Where(row => row.discord != null).GroupBy(row => row.discord)
+                        .Select(group => new { discord = group.Key, resolved = group.Sum(row => row.Resolved), rejected = group.Sum(row => row.Rejected) }).ToArray(),
+                    unlinked = workRows.Where(row => row.discord == null).Sum(row => row.Resolved + row.Rejected) };
             case "typing-state":
                 PruneTyping();
                 return new { round = _roundEpoch, typing = _typing.Values.Where(entry => !entry.Discord)

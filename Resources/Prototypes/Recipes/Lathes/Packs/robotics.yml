@@ -27,6 +27,11 @@
 - type: latheRecipePack
   id: SMCybernetics
   recipes:
+  - BasicCyberneticHeart
+  - BasicCyberneticLiver
+  - BasicCyberneticLungs
+  - UpgradedCyberneticHeart
+  - UpgradedCyberneticLungs
   - JawsOfLifeLeftArm
   - JawsOfLifeRightArm
   - SpeedLeftLeg

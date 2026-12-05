@@ -133,7 +133,8 @@ public sealed class SpaceStreamEncounterTests
             var debris = entities.System<OrbitalDebrisSystem>();
             for (uint seed = 1; seed <= 24; seed++)
             {
-                var uid = debris.SpawnPile(map, new Vector2(4200 + seed * 50, 0), new Vector2(5000, 1000), seed)!.Value;
+                var spawned = debris.SpawnPile(map, new Vector2(4200 + seed * 50, 0), new Vector2(5000, 1000), seed);
+                if (spawned is not { } uid) continue;
                 if (!entities.HasComponent<SpaceBlueWreckComponent>(uid)) continue;
                 blue = uid;
                 var iff = entities.GetComponent<IFFComponent>(uid);

@@ -5,9 +5,12 @@ using System.Reflection;
 using Content.Server._DeepLagoon.Apartments;
 using Content.Server._NF.CryoSleep;
 using Content.Server.Mind;
+using Content.Server.GameTicking;
+using Content.Server.GameTicking.Presets;
 using Content.Shared._DeepLagoon.Apartments;
 using Content.Shared.Access.Systems;
 using Content.Shared.Access.Components;
+using Content.Shared.Body.Organ;
 using Content.Shared.Light.Components;
 using Content.Shared.Doors.Components;
 using Content.Shared.Inventory;
@@ -20,6 +23,7 @@ using Content.Shared.Roles;
 using Content.Shared.Roles.Jobs;
 using Content.Shared.Station.Components;
 using Robust.Shared.EntitySerialization.Systems;
+using Robust.Shared.Containers;
 using Robust.Shared.Enums;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
@@ -27,6 +31,7 @@ using Robust.Shared.Map.Components;
 using Robust.Shared.Maths;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
+using Robust.Shared.Prototypes;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
 
@@ -34,6 +39,44 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 public sealed class ApartmentHubTests
 {
     private const string HubPath = "/Maps/_DeepLagoon/Apartments/apartment_hub.yml";
+
+    [TestCase("MonoRogueTSFHyperwar", false)]
+    [TestCase("MonoCrocus", false)]
+    [TestCase("MonoStandard", true)]
+    public async Task ResidentialHubIsUnavailableInCombatModes(string preset, bool enabled)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true, Connected = false });
+        await pair.Server.WaitAssertion(() =>
+        {
+            var e = pair.Server.EntMan;
+            var ticker = e.System<GameTicker>();
+            var current = typeof(GameTicker).GetProperty(nameof(GameTicker.CurrentPreset))!;
+            var runLevel = typeof(GameTicker).GetField("_runLevel", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var oldPreset = current.GetValue(ticker);
+            var oldLevel = runLevel.GetValue(ticker);
+            try
+            {
+                current.SetValue(ticker, pair.Server.ResolveDependency<IPrototypeManager>().Index<GamePresetPrototype>(preset));
+                runLevel.SetValue(ticker, GameRunLevel.InRound);
+                pair.Server.CfgMan.SetCVar(ApartmentCVars.Enabled, true);
+                var hub = e.System<ApartmentHubSystem>();
+                Assert.That(hub.EnabledForRound, Is.EqualTo(enabled));
+                if (!enabled)
+                {
+                    e.System<ApartmentStopLoaderSystem>().Update(0);
+                    Assert.That(e.EntityQuery<ApartmentHubComponent>(includePaused: true), Is.Empty);
+                    Assert.That(hub.HasStationGate(default, default), Is.False);
+                    Assert.That(hub.Travel(default, default), Is.EqualTo("Жилой хаб недоступен в этом режиме."));
+                }
+            }
+            finally
+            {
+                current.SetValue(ticker, oldPreset);
+                runLevel.SetValue(ticker, oldLevel);
+            }
+        });
+        await pair.CleanReturnAsync();
+    }
 
     [Test]
     public async Task HubLightsAreFilledAndDoorsFollowTheCurrentCharactersFaction()
@@ -173,8 +216,10 @@ public sealed class ApartmentHubTests
         await pair.CleanReturnAsync();
     }
 
-    [Test]
-    public async Task GateRoundTripUsesCurrentJobAndOriginalStationAndKeepsOrdinaryTeleportsBlocked()
+    [TestCase("MobHuman")]
+    [TestCase("MobIPC")]
+    [TestCase("MobSynth")]
+    public async Task GateRoundTripUsesCurrentJobAndOriginalStationAndKeepsOrdinaryTeleportsBlocked(string prototype)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
         var stationMap = await pair.CreateTestMap();
@@ -206,7 +251,7 @@ public sealed class ApartmentHubTests
                 .Single(p => p.Item2.GridUid == hub && p.Item1.Route == "camelot").Item2.Owner;
             var session = pair.Server.PlayerMan.Sessions.Single();
             pair.Server.PlayerMan.SetStatus(session, SessionStatus.InGame);
-            var body = e.SpawnEntity("MobHuman", stationMap.GridCoords);
+            var body = e.SpawnEntity(prototype, stationMap.GridCoords);
             var mind = e.System<MindSystem>().GetOrCreateMind(session.UserId);
             e.System<MindSystem>().TransferTo(mind.Owner, body);
             pair.Server.PlayerMan.SetAttachedEntity(session, body);
@@ -217,6 +262,33 @@ public sealed class ApartmentHubTests
             Assert.That(transport.ValidGate(stationGate), Is.True, "Mapped gate must be anchored on a live grid.");
             Assert.That(transport.HasStationGate(body, station), Is.True);
             Assert.That(transport.Group(body), Is.EqualTo("industrial"));
+            if (prototype != "MobHuman")
+                Assert.That(e.EntityQuery<OrganComponent, MobStateComponent>().Any(x => x.Item1.Body == body), Is.True,
+                    "The synthetic fixture must contain its real installed positronic brain.");
+
+            void AssertCarriedCreaturesBlocked(EntityUid source)
+            {
+                var containers = e.System<SharedContainerSystem>();
+                var carried = containers.EnsureContainer<ContainerSlot>(body, "hub-test-carried");
+                var crate = e.SpawnEntity("CrateGeneric", e.GetComponent<TransformComponent>(body).Coordinates);
+                var passenger = e.SpawnEntity("MobMouse", e.GetComponent<TransformComponent>(body).Coordinates);
+                var hidden = containers.EnsureContainer<ContainerSlot>(crate, "hub-test-passenger");
+                Assert.That(containers.Insert(passenger, hidden), Is.True);
+                Assert.That(containers.Insert(crate, carried), Is.True);
+                var before = e.GetComponent<TransformComponent>(body).Coordinates;
+                Assert.That(transport.Travel(body, source), Does.Contain("освободите переносимых существ"),
+                    "A creature inside carried cargo must still block travel.");
+                Assert.That(e.GetComponent<TransformComponent>(body).Coordinates, Is.EqualTo(before));
+                e.DeleteEntity(crate);
+
+                var looseBrain = e.SpawnEntity("PositronicBrain", before);
+                Assert.That(containers.Insert(looseBrain, carried), Is.True);
+                Assert.That(transport.Travel(body, source), Does.Contain("освободите переносимых существ"),
+                    "Only an installed organ belonging to this body is exempt; a loose brain is a passenger.");
+                e.DeleteEntity(looseBrain);
+            }
+
+            AssertCarriedCreaturesBlocked(stationGate);
             Assert.That(transport.Travel(body, stationGate), Is.Null);
             Assert.That(e.GetComponent<TransformComponent>(body).GridUid, Is.EqualTo(hub));
             Assert.That(Vector2.Distance(e.GetComponent<TransformComponent>(body).LocalPosition,
@@ -229,6 +301,7 @@ public sealed class ApartmentHubTests
             e.System<SharedTransformSystem>().SetCoordinates(body, e.GetComponent<TransformComponent>(wrongGate).Coordinates);
             Assert.That(transport.Travel(body, wrongGate), Does.Contain("фракции"));
             e.System<SharedTransformSystem>().SetCoordinates(body, e.GetComponent<TransformComponent>(hubGate).Coordinates);
+            AssertCarriedCreaturesBlocked(hubGate);
             Assert.That(transport.Travel(body, hubGate), Is.Null);
             Assert.That(e.GetComponent<TransformComponent>(body).GridUid, Is.EqualTo(grid));
             // Changing a trusted server job must invalidate the old character's station access.
@@ -244,9 +317,19 @@ public sealed class ApartmentHubTests
             store.Grant(session.UserId.UserId, "DLApartmentBasic");
             pair.Server.CfgMan.SetCVar(ApartmentCVars.DefaultTemplate, "DLApartmentBasic");
             Assert.That(e.HasComponent<ApartmentLatejoinSpawnComponent>(station), Is.False);
-            typeof(ApartmentSystem).GetMethod("OnPlayerSpawnComplete", BindingFlags.NonPublic | BindingFlags.Instance)!
-                .Invoke(apartments, new object[] { new PlayerSpawnCompleteEvent(body, session, "Contractor", true, false, 1,
-                    station, HumanoidCharacterProfile.DefaultWithSpecies()) });
+            var spawnHandler = typeof(ApartmentSystem).GetMethod("OnPlayerSpawnComplete", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var stationPosition = e.GetComponent<TransformComponent>(body).Coordinates;
+            var profile = HumanoidCharacterProfile.DefaultWithSpecies();
+            spawnHandler.Invoke(apartments, new object[] { new PlayerSpawnCompleteEvent(body, session, "Contractor", true, false, 1,
+                station, profile) });
+            Assert.That(apartments.TryGetVisit(session.UserId, out _, out _), Is.False, "An unset preference defaults to the station");
+            Assert.That(e.GetComponent<TransformComponent>(body).Coordinates, Is.EqualTo(stationPosition));
+            profile = profile.WithSpawnPriorityPreference(SpawnPriorityPreference.Apartment);
+            spawnHandler.Invoke(apartments, new object[] { new PlayerSpawnCompleteEvent(body, session, "Contractor", false, false, 1,
+                station, profile) });
+            Assert.That(apartments.TryGetVisit(session.UserId, out _, out _), Is.False, "Round-start job spawns keep their normal location");
+            spawnHandler.Invoke(apartments, new object[] { new PlayerSpawnCompleteEvent(body, session, "Contractor", true, false, 1,
+                station, profile) });
             Assert.That(apartments.TryGetVisit(session.UserId, out var home, out var resident), Is.True,
                 "A station with a character's gate must support apartment latejoin without the old Central-only marker.");
             Assert.That(resident, Is.EqualTo(body));

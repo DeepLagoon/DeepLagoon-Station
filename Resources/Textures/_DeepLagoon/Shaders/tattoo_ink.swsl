@@ -1,5 +1,7 @@
 uniform sampler2D inkTexture;
 uniform sampler2D anatomyMask;
+uniform sampler2D clothingMask;
+uniform highp float clothingMaskEnabled;
 uniform highp float anatomyMaskEnabled;
 uniform highp float inkOpacity;
 uniform highp vec2[32] directionMin;
@@ -20,4 +22,5 @@ void fragment() {
     }
     COLOR = texture2D(inkTexture, inkUV);
     COLOR.a *= max(zTexture(UV).a, texture2D(anatomyMask, inkUV).a * anatomyMaskEnabled) * visible * inkOpacity;
+    COLOR.a *= 1.0 - texture2D(clothingMask, inkUV).a * clothingMaskEnabled;
 }

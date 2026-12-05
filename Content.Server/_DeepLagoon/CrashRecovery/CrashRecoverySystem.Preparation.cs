@@ -115,8 +115,15 @@ public sealed partial class CrashRecoverySystem
             }
             if (bundle.Entities.Count != items.Length)
                 throw new InvalidDataException($"Recovery entity count mismatch: {bundle.Entities.Count}/{items.Length}.");
+            if (load.Root is { } holder)
+                foreach (var step in EntityManager.System<Content.Server._Mono.ShipRepair.ShipRepairLineageSystem>().PurgeObsoleteSteps(holder))
+                    yield return step;
+            foreach (var id in bundle.Entities.Where(pair => TerminatingOrDeleted(pair.Value)).Select(pair => pair.Key).ToArray())
+                bundle.Entities.Remove(id);
             foreach (var uid in bundle.Entities.Values)
             {
+                if (TerminatingOrDeleted(uid)) { yield return true; continue; }
+                RepairRecoveredEquipment(uid);
                 if (Transform(uid).ParentUid == load.Root)
                     _transform.SetCoordinates(uid, new EntityCoordinates(RecoveryMap(), 0, 0));
                 yield return true;

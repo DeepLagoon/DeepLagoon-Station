@@ -33,6 +33,8 @@ public sealed partial class ParkingShuttleComponent : Component
     [DataField] public string? OriginFaction;
     [DataField] public bool Parked;
     [DataField] public Dictionary<Guid, EntityUid> OriginalItems = [];
+    /// <summary>Explicit admin recovery exceptions for exact original equipment identities.</summary>
+    [DataField] public HashSet<Guid> PreservedRetiredEquipment = [];
     [DataField] public bool EquipmentBaselineRecorded;
     [DataField] public string? OriginalShieldPrototype;
     [DataField] public Dictionary<EntityUid, EntityUid?>? ResearchConnections;

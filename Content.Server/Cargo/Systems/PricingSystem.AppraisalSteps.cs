@@ -5,9 +5,10 @@ namespace Content.Server.Cargo.Systems;
 public sealed partial class PricingSystem
 {
     /// <summary>
-    /// Cooperative equivalent of AppraiseGrid for a private, immutable grid. Each step prices at most
+    /// Cooperative equivalent of AppraiseGrid. Each step prices at most
     /// one entity. Container subtotals keep the same floating-point addition order as GetPriceConditional.
     /// Disposing the iterator abandons appraisal without publishing a partial result.
+    /// A structural change across steps aborts with AppraisalInvalidatedException; retry from the start.
     /// </summary>
     public IEnumerable<bool> AppraiseGridSteps(EntityUid grid, Action<double> completed,
         Func<EntityUid, bool>? predicate = null)
@@ -22,7 +23,7 @@ public sealed partial class PricingSystem
             {
                 if (frames.TryPeek(out var frame))
                 {
-                    if (frame.Children.MoveNext())
+                    if (AdvanceAppraisal(frame.Children))
                     {
                         var child = frame.Children.Current;
                         if (visited.Add(child) && (predicate == null || predicate(child)))
@@ -36,7 +37,7 @@ public sealed partial class PricingSystem
                         else total += frame.Total;
                     }
                 }
-                else if (roots.MoveNext())
+                else if (AdvanceAppraisal(roots))
                 {
                     var child = roots.Current;
                     if (visited.Add(child) && (predicate == null || predicate(child)))
@@ -72,4 +73,21 @@ public sealed partial class PricingSystem
         public double Total = total;
         public readonly IEnumerator<EntityUid> Children = children;
     }
+
+    private static bool AdvanceAppraisal(IEnumerator<EntityUid> entries)
+    {
+        try
+        {
+            return entries.MoveNext();
+        }
+        catch (InvalidOperationException error)
+        {
+            // Only collection traversal is caught here, never price-calculation handlers.
+            throw new AppraisalInvalidatedException(error);
+        }
+    }
 }
+
+/// <summary>A cooperative appraisal lost its collection snapshot and must not publish its partial price.</summary>
+public sealed class AppraisalInvalidatedException(Exception inner)
+    : InvalidOperationException("The grid or its contents changed during appraisal; retry from the start.", inner);

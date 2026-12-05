@@ -26,48 +26,160 @@
   parent: [ PartFeroxiBase, BaseTorso ]
   id: TorsoFeroxi
   name: feroxi torso
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 600
+    integrityCap: 600
+    thresholds:
+      Minor: 180
+      Moderate: 120
+      Severe: 60
+      Critical: 30
+      Mangled: 0
+    canRemove: false
 
 - type: entity
   parent: [ PartFeroxiBase, BaseHead ]
   id: HeadFeroxi
   name: feroxi head
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    boneEntity: BoneNeck
+    integrity: 225
+    integrityCap: 225
+    thresholds:
+      Minor: 195
+      Moderate: 125
+      Severe: 90
+      Critical: 35
+      Mangled: 0
 
 - type: entity
   parent: [ PartFeroxiBase, BaseLeftArm ]
   id: LeftArmFeroxi
   name: left feroxi arm
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   parent: [ PartFeroxiBase, BaseRightArm ]
   id: RightArmFeroxi
   name: right feroxi arm
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   parent: [ PartFeroxiBase, BaseLeftHand ]
   id: LeftHandFeroxi
   name: left feroxi hand
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 50
+    integrityCap: 50
+    thresholds:
+      Minor: 42
+      Moderate: 36
+      Severe: 26
+      Critical: 15
+      Mangled: 0
 
 - type: entity
   parent: [ PartFeroxiBase, BaseRightHand ]
   id: RightHandFeroxi
   name: right feroxi hand
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
 
 - type: entity
   parent: [ PartFeroxiBase, BaseLeftLeg ]
   id: LeftLegFeroxi
   name: left feroxi leg
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   parent: [ PartFeroxiBase, BaseRightLeg ]
   id: RightLegFeroxi
   name: right feroxi leg
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   parent: [ PartFeroxiBase, BaseLeftFoot ]
   id: LeftFootFeroxi
   name: left feroxi foot
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
 
 - type: entity
   parent: [ PartFeroxiBase, BaseRightFoot ]
   id: RightFootFeroxi
   name: right feroxi foot
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0

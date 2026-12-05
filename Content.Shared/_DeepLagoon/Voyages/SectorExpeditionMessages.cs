@@ -37,7 +37,7 @@ public sealed class SectorExpeditionSnapshot : EntityEventArgs
     public SectorCrewServiceView[] Crews = [];
     public SectorCrewHireView[] Hires = [];
     public Dictionary<string, int> Progress = new();
-    public bool Home = true, InFlight, OnPlanet, CanDepart, CanReturn, WithoutFtlDrive, FocusSelected;
+    public bool Home = true, InFlight, OnPlanet, CanDepart, CanReturn, WithoutFtlDrive, FocusSelected, CanRevisit;
     public float FlightSeconds, ShipX, ShipY;
     public long SuggestedPool;
     public int MissionDone, MissionTotal, ActivePlanet = -1;

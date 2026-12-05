@@ -3,6 +3,13 @@
   parent: OrganAnimalStomach
   categories: [ HideSpawnMenu ]
   components:
+  - type: Organ
+    intCap: 140
+    integrity: 140
+    integrityThresholds:
+      Normal: 140
+      Damaged: 70
+      Destroyed: 0
   - type: Stomach
 #    specialDigestible: # WWDP-Remove
 #      tags:

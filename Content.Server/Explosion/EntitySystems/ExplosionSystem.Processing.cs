@@ -647,7 +647,7 @@ public sealed partial class ExplosionSystem
     {
         using var measurement = MeasureConsequence(ConsequencePhase.FloorDamage, tileRef.GridUid);
         if (_tileDefinitionManager[tileRef.Tile.TypeId] is not ContentTileDefinition tileDef
-            || tileDef.Indestructible)
+            || tileDef.Indestructible || _turf.IsFixedDrillFloor(tileRef))
             return;
 
         // Mono

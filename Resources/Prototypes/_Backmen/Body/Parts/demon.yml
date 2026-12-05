@@ -32,6 +32,17 @@
   name: "demon chest"
   parent: [BaseTorso, PartDemon]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 600
+    integrityCap: 600
+    thresholds:
+      Minor: 180
+      Moderate: 120
+      Severe: 60
+      Critical: 30
+      Mangled: 0
+    canRemove: false
   - type: Sprite
     sprite: _ADT/Mobs/Demon/parts.rsi
     state: "torso_m"
@@ -48,6 +59,17 @@
   name: "demon head"
   parent: [BaseHead, PartDemon]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    boneEntity: BoneNeck
+    integrity: 225
+    integrityCap: 225
+    thresholds:
+      Minor: 195
+      Moderate: 125
+      Severe: 90
+      Critical: 35
+      Mangled: 0
   - type: Input #Backmen-Edit
     context: "ghost"
   - type: Tag #Backmen-Edit
@@ -69,6 +91,16 @@
   name: "left demon arm"
   parent: [BaseLeftArm, PartDemon]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     sprite: _ADT/Mobs/Demon/parts.rsi
     state: "l_arm"
@@ -78,6 +110,16 @@
   name: "right demon arm"
   parent: [BaseRightArm, PartDemon]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     sprite: _ADT/Mobs/Demon/parts.rsi
     state: "r_arm"
@@ -87,6 +129,16 @@
   name: "left demon hand"
   parent: [BaseLeftHand, PartDemon]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 50
+    integrityCap: 50
+    thresholds:
+      Minor: 42
+      Moderate: 36
+      Severe: 26
+      Critical: 15
+      Mangled: 0
   - type: Sprite
     sprite: _ADT/Mobs/Demon/parts.rsi
     state: "l_hand"
@@ -96,6 +148,16 @@
   name: "right demon hand"
   parent: [BaseRightHand, PartDemon]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     sprite: _ADT/Mobs/Demon/parts.rsi
     state: "r_hand"
@@ -105,6 +167,16 @@
   name: "left demon leg"
   parent: [BaseLeftLeg, PartDemon]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     sprite: _ADT/Mobs/Demon/parts.rsi
     state: "l_leg"
@@ -114,6 +186,16 @@
   name: "right demon leg"
   parent: [BaseRightLeg, PartDemon]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     sprite: _ADT/Mobs/Demon/parts.rsi
     state: "r_leg"
@@ -123,6 +205,16 @@
   name: "left demon foot"
   parent: [BaseLeftFoot, PartDemon]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     sprite: _ADT/Mobs/Demon/parts.rsi
     state: "l_foot"
@@ -132,6 +224,16 @@
   name: "right demon foot"
   parent: [BaseRightFoot, PartDemon]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     sprite: _ADT/Mobs/Demon/parts.rsi
     state: "r_foot"

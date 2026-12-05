@@ -35,6 +35,7 @@ public sealed partial class SectorExpeditionSystem
             var occupied = _planetMaps.TryGetValue((HomePlanetKey(home), i), out var map);
             var canLand = (trip == null || trip.LocalPlanet && trip.Phase == Phase.Orbit) && SolidPlanet(p) &&
                 !HasComp<FTLComponent>(ship) && !_planetLaunching.Contains((HomePlanetKey(home), i)) && (!occupied || CanJoinPlanet(map)) &&
+                (!_createdPlanets.Contains((HomePlanetKey(home), i)) || SavedPlanetAvailable((HomePlanetKey(home), i))) &&
                 distance <= _config.GetCVar(SectorExpeditionCVars.LandRange);
             return new SectorPlanetView(i, p.Name, p.Template, p.X * HomePlanetMapScale, p.Y * HomePlanetMapScale,
                 SectorResearchDefinition.Difficulty(VoyageRouteModel.Home, i, _voyages.WorldSnapshot.Seed), false, occupied, distance, canLand, SolidPlanet(p));

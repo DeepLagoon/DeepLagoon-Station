@@ -708,6 +708,7 @@ namespace Content.Shared.Preferences
                 SpawnPriorityPreference.None => SpawnPriorityPreference.None,
                 SpawnPriorityPreference.Arrivals => SpawnPriorityPreference.Arrivals,
                 SpawnPriorityPreference.Cryosleep => SpawnPriorityPreference.Cryosleep,
+                SpawnPriorityPreference.Apartment => SpawnPriorityPreference.Apartment,
                 _ => SpawnPriorityPreference.None // Invalid enum values.
             };
 
@@ -820,16 +821,14 @@ namespace Content.Shared.Preferences
 
         public override bool Equals(object? obj)
         {
-            return ReferenceEquals(this, obj) || obj is HumanoidCharacterProfile other && Equals(other);
+            return ReferenceEquals(this, obj) || obj is HumanoidCharacterProfile other && MemberwiseEquals(other);
         }
 
         public override int GetHashCode()
         {
             var hashCode = new HashCode();
-            hashCode.Add(_jobPriorities);
-            hashCode.Add(_antagPreferences);
-            hashCode.Add(_traitPreferences);
-            hashCode.Add(_loadouts);
+            // Copies own different collection/appearance instances, while MemberwiseEquals compares their contents.
+            // Hash stable value fields rather than collection identities so equal profiles have equal hashes.
             hashCode.Add(Name);
             hashCode.Add(FlavorText);
             hashCode.Add(OocNotes);
@@ -837,10 +836,10 @@ namespace Content.Shared.Preferences
             hashCode.Add(BloodColor);
             hashCode.Add(Species);
             hashCode.Add(CustomSpeciesName);
+            hashCode.Add(Company);
             hashCode.Add(Age);
             hashCode.Add((int)Sex);
             hashCode.Add((int)Gender);
-            hashCode.Add(Appearance);
             hashCode.Add(BankBalance); // Frontier
             // Mono start
             foreach (var flag in Flags)

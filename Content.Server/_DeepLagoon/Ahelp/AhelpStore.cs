@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Content.Server._DeepLagoon.Ahelp;
 
-public sealed class AhelpStore : IDisposable
+public sealed partial class AhelpStore : IDisposable
 {
     public sealed record Entry(long Id, AhelpTicket Ticket, string Kind, AhelpLine Line, string Origin);
     public sealed record Attachment(string Name, string Mime, byte[] Bytes);
@@ -49,6 +49,7 @@ public sealed class AhelpStore : IDisposable
         schema.ExecuteNonQuery();
         Write(() =>
         {
+            InitializeWorkStatistics();
             using var column = Command("SELECT 1 FROM pragma_table_info('tickets') WHERE name='round_closed'");
             if (column.ExecuteScalar() == null)
                 Execute("ALTER TABLE tickets ADD COLUMN round_closed INTEGER NOT NULL DEFAULT 0");
@@ -308,6 +309,9 @@ public sealed class AhelpStore : IDisposable
     private Result Close(AhelpTicket ticket, AhelpStatus outcome, Guid actor, string name, string reason, string origin,
         long now, bool roundClosed = false)
     {
+        if (actor == ticket.Assignee && actor != ticket.Player && actor != Guid.Empty &&
+            outcome is AhelpStatus.Resolved or AhelpStatus.Rejected && now >= WorkStatisticsStart)
+            InsertWork(new(ticket.Id, actor, (int) outcome, now));
         Execute("""
             UPDATE tickets SET status=CASE WHEN relay=1 THEN 2 ELSE $outcome END,round_closed=$roundClosed,
             outcome=$outcome,reason=$reason,terminal=CASE WHEN relay=0 THEN $now ELSE NULL END WHERE id=$id

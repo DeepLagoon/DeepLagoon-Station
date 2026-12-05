@@ -225,9 +225,8 @@ public sealed partial class SectorExpeditionSystem
                 _trips.Values.Any(t => !t.LocalPlanet && t.Sector == orbit.Sector &&
                     (t.Phase is Phase.Departing or Phase.Orbit or Phase.GeneratingPlanet or Phase.Planet or Phase.LeavingPlanet ||
                      Exists(t.Ship) && Transform(t.Ship).MapUid is { } current && maps.Contains(current)))) continue;
-            // Pause immediately, then remove every branch within the existing per-tick deletion budget.
+            // Surfaces are independent map roots and survive idle orbit cleanup for this round.
             var deletion = EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>();
-            foreach (var surface in surfaces) { _retainedPlanets.Remove(surface.Value); deletion.Queue(surface.Value); _planetMaps.Remove(surface.Key); }
             deletion.Queue(orbit.Map); _orbits.Remove(orbit.Sector);
         }
     }

@@ -58,7 +58,8 @@ public sealed partial class PersonalLoadoutEquipSystem : EntitySystem
 
         // Attached helmets, hoods and MOD parts are separate entities, even when deployed.
         // Follow the clothing links rather than containers, which may hold unrelated items.
-        if (_toggleable.GetAttachedClothingsList(item) is { } parts)
+        if (TryComp<ToggleableClothingComponent>(item, out var toggleable) &&
+            _toggleable.GetAttachedClothingsList(item, toggleable) is { } parts)
         {
             foreach (var part in parts)
                 PaintOutfit(part, color, painted);

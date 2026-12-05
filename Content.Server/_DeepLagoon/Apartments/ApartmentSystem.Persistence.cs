@@ -385,10 +385,11 @@ public sealed partial class ApartmentSystem
     {
         using var reader = new StringReader(snapshot.Grid);
         if (!_mapLoader.TryLoadGrid(Comp<MapComponent>(_activeMap).MapId, reader, $"apartment {owner}/{template.ID}", out var grid,
-                new DeserializationOptions { StoreYamlUids = true }))
+                new DeserializationOptions { StoreYamlUids = true, LogInvalidEntities = false }))
             throw new InvalidDataException("Cannot restore apartment snapshot.");
         try
         {
+            EntityManager.System<Content.Server._Mono.ShipRepair.ShipRepairLineageSystem>().PurgeObsolete(grid.Value.Owner);
             var layout = snapshot.Layout;
             if (selected != null)
             {

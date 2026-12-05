@@ -75,6 +75,9 @@ public sealed partial class ShipRepairEntitySpecifier
     [DataField]
     public NetEntity? OriginalEntity;
 
+    /// <summary>Survives parking, storage and process restarts; a NetEntity is only a live-world hint.</summary>
+    [DataField] public Guid RepairLineage;
+
     [DataField] public Guid ParkingOriginalIdentity;
     [DataField] public string? ParkingBaseline;
     [DataField] public int PaidCapital;

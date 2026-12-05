@@ -182,6 +182,8 @@ public sealed class SectorCooperativeLandingTests
         {
             if (localPlanet)
             {
+                Assert.That(e.EntityExists(surface), Is.True, "The home-sector surface must survive the departure of both crews.");
+                Assert.That(e.GetComponent<MetaDataComponent>(surface).EntityPaused, Is.True);
                 for (var i = 0; i < 2; i++) Assert.That(Complete(tasks, db.ReadEconomyAccountAsync(players[i].UserId.UserId, accounts[i].Slot)).Bank, Is.EqualTo(accounts[i].Bank));
                 Assert.That(Complete(tasks, db.ReadVoyageWorldAsync(false, [], DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())).Research.ContainsKey(VoyageRouteModel.Home), Is.False);
                 return;
@@ -223,8 +225,15 @@ public sealed class SectorCooperativeLandingTests
             await server.WaitAssertion(() => Assert.That(e.EntityExists(orbit), Is.True, "The second crew still occupies this sector."));
             await Request(1, SectorExpeditionAction.ReturnHome);
             await Wait(() => ships.All(s => e.GetComponent<TransformComponent>(s).MapUid == home.MapUid && !e.HasComponent<FTLComponent>(s)));
-            await Wait(() => !e.EntityExists(orbit) && !e.EntityExists(surface));
-            await server.WaitAssertion(() => { Assert.That(e.EntityExists(loot), Is.False); Assert.That(e.EntityExists(debris), Is.False); });
+            await Wait(() => !e.EntityExists(orbit));
+            await server.WaitAssertion(() =>
+            {
+                Assert.That(e.EntityExists(surface), Is.True, "Idle orbit cleanup must preserve the shared surface until round end.");
+                Assert.That(e.GetComponent<MetaDataComponent>(surface).EntityPaused, Is.True);
+                Assert.That(e.EntityExists(loot), Is.True);
+                Assert.That(e.GetComponent<TransformComponent>(loot).MapUid, Is.EqualTo(surface));
+                Assert.That(e.EntityExists(debris), Is.False);
+            });
         }
         await pair.CleanReturnAsync();
     }

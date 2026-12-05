@@ -173,13 +173,33 @@ public abstract partial class SharedGravitySystem : EntitySystem
 
     private void OnGravityChange(ref GravityChangedEvent args)
     {
-        var gravity = AllEntityQuery<GravityAffectedComponent, TransformComponent>();
-        while(gravity.MoveNext(out var uid, out var weightless, out var xform))
+        if (!TryComp<TransformComponent>(args.ChangedGridIndex, out var root))
+            return;
+
+        // A generator only affects its own grid. Walking the hierarchy includes items
+        // inside containers without scanning gravity-affected entities across the world.
+        // Collect first: weightlessness callbacks may reparent or delete other entities.
+        var pending = new Stack<TransformComponent>();
+        var affected = new List<EntityUid>();
+        pending.Push(root);
+        while (pending.TryPop(out var xform))
         {
             if (xform.GridUid != args.ChangedGridIndex)
                 continue;
 
-            RefreshWeightless((uid, weightless), !args.HasGravity);
+            if (_weightlessQuery.HasComp(xform.Owner))
+                affected.Add(xform.Owner);
+            var children = xform.ChildEnumerator;
+            while (children.MoveNext(out var child))
+                if (TryComp<TransformComponent>(child, out var transform))
+                    pending.Push(transform);
+        }
+
+        foreach (var uid in affected)
+        {
+            if (!TerminatingOrDeleted(uid) && TryComp<TransformComponent>(uid, out var xform)
+                && xform.GridUid == args.ChangedGridIndex)
+                RefreshWeightless(uid, !args.HasGravity);
         }
     }
 

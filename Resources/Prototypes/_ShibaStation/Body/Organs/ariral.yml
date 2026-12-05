@@ -159,6 +159,7 @@
   description: "Stronger than a human's; perfect for meowing loudly."
   components:
   - type: Organ # Shitmed Change
+    slotId: lungs
   - type: Sprite
     layers:
       - state: lung-l
@@ -236,6 +237,13 @@
   description: "Putting this stomach inside your stomach would be a very bad idea."
   components:
   - type: Organ # Shitmed Change
+    slotId: stomach
+    intCap: 140
+    integrity: 140
+    integrityThresholds:
+      Normal: 140
+      Damaged: 70
+      Destroyed: 0
   - type: Sprite
     state: stomach
   - type: Item
@@ -304,6 +312,7 @@
   description: "Filters toxins from the bloodstream, and probably puts them back into the bloodstream."
   components:
   - type: Organ # Shitmed
+    slotId: kidneys
   - type: Sprite
     layers:
       - state: kidney-l

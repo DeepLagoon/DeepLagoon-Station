@@ -1,6 +1,12 @@
 - type: vendingMachineInventory
   id: NFPTechInventory
   startingInventory:
+    PaymentTerminal: 4294967295
+    PaymentTerminalFrontier: 4294967295
+    PaymentTerminalNfsd: 4294967295
+    PaymentTerminalMedical: 4294967295
+    PaymentTerminalMieyo: 4294967295
+    PaymentTerminalBlackMarket: 4294967295
     ContractorPDA: 4294967295 #infinite
     ClearNFPDA: 4294967295 #infinite
     ContractorIDCard: 4294967295 #infinite
@@ -33,6 +39,7 @@
 - type: vendingMachineInventory
   id: NFPTechNfsdInventory
   startingInventory:
+    PaymentTerminalNfsd: 4294967295
     CadetPDA: 10
     DeputyPDA: 10
     BrigmedicNFPDA: 10
@@ -69,6 +76,7 @@
 - type: vendingMachineInventory
   id: MonoPTechMieyoInventory
   startingInventory:
+    PaymentTerminalMieyo: 4294967295
     MieyoEmployeePDA: 10
     MieyoSecurityPDA: 10
     ClearNFPDA: 4294967295 #infinite

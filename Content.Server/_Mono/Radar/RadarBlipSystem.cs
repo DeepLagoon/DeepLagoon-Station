@@ -39,12 +39,15 @@ public sealed partial class RadarBlipSystem : EntitySystem
     private readonly List<MissileVectorNetData> _tempMissileCache = new();
     private readonly List<HitscanNetData> _tempHitscansCache = new();
     private readonly List<EntityUid> _tempSourcesCache = new();
+    private readonly List<Vector2> _tempSourcePositions = new();
+    private readonly Dictionary<EntityUid, (Matrix3x2 Inverse, Angle Rotation)> _reportGridPoses = new();
     private readonly List<BlipConfig> _tempPaletteCache = new();
     private readonly Dictionary<BlipConfig, ushort> _paletteIndex = new();
 
     public override void Initialize()
     {
         base.Initialize();
+        InitializeBlipIndex();
         SubscribeNetworkEvent<RequestBlipsEvent>(OnBlipsRequested);
         _net.RegisterNetMessage<MsgRadarPoll>(message =>
         {
@@ -60,6 +63,8 @@ public sealed partial class RadarBlipSystem : EntitySystem
     {
         _players.PlayerStatusChanged -= OnPlayerStatusChanged;
         _nextRequest.Clear();
+        _blipsByMap.Clear();
+        _blipMaps.Clear();
         base.Shutdown();
     }
 
@@ -102,32 +107,41 @@ public sealed partial class RadarBlipSystem : EntitySystem
         var sourcesEv = new GetRadarSourcesEvent();
         RaiseLocalEvent(radarUid.Value, ref sourcesEv);
 
-        // Reuse pooled sources list
-        _tempSourcesCache.Clear();
-        if (sourcesEv.Sources != null)
-            _tempSourcesCache.AddRange(sourcesEv.Sources);
-        else
-            _tempSourcesCache.Add(radarUid.Value);
+        try
+        {
+            // Reuse pooled sources list.
+            _tempSourcesCache.Clear();
+            if (sourcesEv.Sources != null)
+                _tempSourcesCache.AddRange(sourcesEv.Sources);
+            else
+                _tempSourcesCache.Add(radarUid.Value);
 
-        AssembleBlipsReport((EntityUid)radarUid, _tempSourcesCache, radar);
-        AssembleHitscanReport((EntityUid)radarUid, _tempSourcesCache, radar);
+            AssembleBlipsReport((EntityUid)radarUid, _tempSourcesCache, radar);
+            AssembleHitscanReport((EntityUid)radarUid, _tempSourcesCache, radar);
 
-        // Combine the blips and hitscan lines
-        var giveEv = new GiveBlipsEvent(_tempPaletteCache, _tempBlipsCache, _tempMissileCache, _tempHitscansCache,
-            GetNetEntity(radarUid.Value), GetNetEntity(reportMap), _timing.CurTime);
-        if (telemetry) _net.ServerSendMessage(new MsgRadarSnapshot { Snapshot = giveEv }, session.Channel);
-        else RaiseNetworkEvent(giveEv, session);
-
-        _tempBlipsCache.Clear();
-        _tempMissileCache.Clear();
-        _tempHitscansCache.Clear();
-        _tempSourcesCache.Clear();
-        _tempPaletteCache.Clear();
-        _paletteIndex.Clear();
+            var giveEv = new GiveBlipsEvent(_tempPaletteCache, _tempBlipsCache, _tempMissileCache, _tempHitscansCache,
+                GetNetEntity(radarUid.Value), GetNetEntity(reportMap), _timing.CurTime);
+            if (telemetry) _net.ServerSendMessage(new MsgRadarSnapshot { Snapshot = giveEv }, session.Channel);
+            else RaiseNetworkEvent(giveEv, session);
+        }
+        finally
+        {
+            // A failed build/send must not retain an old report for another
+            // console or recipient that reuses these buffers next.
+            _tempBlipsCache.Clear();
+            _tempMissileCache.Clear();
+            _tempHitscansCache.Clear();
+            _tempSourcesCache.Clear();
+            _tempSourcePositions.Clear();
+            _reportGridPoses.Clear();
+            _tempPaletteCache.Clear();
+            _paletteIndex.Clear();
+        }
     }
 
     private void OnBlipShutdown(EntityUid blipUid, RadarBlipComponent component, ComponentShutdown args)
     {
+        RemoveIndexedBlip(blipUid);
         var netBlipUid = GetNetEntity(blipUid);
         var removalEv = new BlipRemovalEvent(netBlipUid, _timing.CurTime);
         RaiseNetworkEvent(removalEv);
@@ -141,15 +155,20 @@ public sealed partial class RadarBlipSystem : EntitySystem
         var radarXform = Transform(uid);
         var radarGrid = radarXform.GridUid;
         var radarMapId = radarXform.MapID;
+        ReadSourcePositions(sources);
+        _reportGridPoses.Clear();
 
-        var blipQuery = EntityQueryEnumerator<RadarBlipComponent, TransformComponent, PhysicsComponent>();
+        var blipQuery = GetBlipCandidates(radarMapId);
 
         while (blipQuery.MoveNext(out var blipUid, out var blip, out var blipXform, out var blipPhysics))
         {
             if (!blip.Enabled
                 || blipXform.MapID != radarMapId
-                || !NearAnySources(_xform.GetWorldPosition(blipXform), sources, blip.MaxDistance)
             )
+                continue;
+
+            var (position, rotation) = _xform.GetWorldPositionRotation(blipXform);
+            if (!NearAnySources(position, _tempSourcePositions, blip.MaxDistance))
                 continue;
 
             var blipGrid = blipXform.GridUid;
@@ -166,10 +185,9 @@ public sealed partial class RadarBlipSystem : EntitySystem
             // due to PVS being a thing, things will break if we try to parent to not the map or a grid
             // Position, velocity and heading use the same map frame. A grid's movement must
             // not be applied twice to a projectile sample between reports.
-            var coord = new EntityCoordinates(blipXform.MapUid!.Value, _xform.GetWorldPosition(blipXform));
+            var coord = new EntityCoordinates(blipXform.MapUid!.Value, position);
 
             var gridCfg = (BlipConfig?)null;
-            var rotation = _xform.GetWorldRotation(blipXform);
             GridBlipAnchor? anchor = null;
 
             // we're parented to either the map or a grid and this is relative velocity so account for grid movement
@@ -179,8 +197,17 @@ public sealed partial class RadarBlipSystem : EntitySystem
                 gridCfg = blip.GridConfig;
                 if (blipXform.Anchored)
                 {
-                    var local = _xform.ToCoordinates(blipGrid.Value, _xform.ToMapCoordinates(coord));
-                    anchor = new(GetNetCoordinates(local), rotation - _xform.GetWorldRotation(blipGrid.Value));
+                    // A report executes without simulation/callbacks inside this loop.
+                    // Share the grid pose across its doors/guns, never across reports,
+                    // even when two reports are requested during the same tick.
+                    if (!_reportGridPoses.TryGetValue(blipGrid.Value, out var pose))
+                    {
+                        var (_, gridRotation, inverse) = _xform.GetWorldPositionRotationInvMatrix(blipGrid.Value);
+                        pose = (inverse, gridRotation);
+                        _reportGridPoses.Add(blipGrid.Value, pose);
+                    }
+                    var local = new EntityCoordinates(blipGrid.Value, Vector2.Transform(position, pose.Inverse));
+                    anchor = new(GetNetCoordinates(local), rotation - pose.Rotation);
                 }
             }
 
@@ -196,6 +223,7 @@ public sealed partial class RadarBlipSystem : EntitySystem
                             gridConfigIdx,
                             anchor));
         }
+        _reportGridPoses.Clear();
 
         if (_debris.ActiveCount > 0)
             _debris.AppendRadarContacts(sources, component, _tempBlipsCache, GetOrAddConfig(DebrisContact));
@@ -250,7 +278,7 @@ public sealed partial class RadarBlipSystem : EntitySystem
         if (!Resolve(uid, ref component))
             return;
 
-        var radarXform = Transform(uid);
+        ReadSourcePositions(sources);
 
         var hitscanQuery = EntityQueryEnumerator<HitscanRadarComponent>();
 
@@ -259,19 +287,29 @@ public sealed partial class RadarBlipSystem : EntitySystem
             if (!hitscan.Enabled)
                 continue;
 
-            if (!NearAnySources(hitscan.StartPosition, sources, component.MaxRange) && NearAnySources(hitscan.EndPosition, sources, component.MaxRange))
+            if (!NearAnySources(hitscan.StartPosition, _tempSourcePositions, component.MaxRange) && NearAnySources(hitscan.EndPosition, _tempSourcePositions, component.MaxRange))
                 continue;
 
             _tempHitscansCache.Add(new(hitscan.StartPosition, hitscan.EndPosition, hitscan.LineThickness, hitscan.RadarColor));
         }
     }
 
-    private bool NearAnySources(Vector2 coord, List<EntityUid> sources, float range)
+    private void ReadSourcePositions(List<EntityUid> sources)
     {
-        var rsqr = range * range;
+        // A report has no simulation steps between these reads. Do not retain coordinates across reports/ticks.
+        _tempSourcePositions.Clear();
         foreach (var source in sources)
         {
-            var pos = _xform.GetWorldPosition(source);
+            if (TryComp<TransformComponent>(source, out var transform) && !TerminatingOrDeleted(source))
+                _tempSourcePositions.Add(_xform.GetWorldPosition(transform));
+        }
+    }
+
+    private static bool NearAnySources(Vector2 coord, List<Vector2> sourcePositions, float range)
+    {
+        var rsqr = range * range;
+        foreach (var pos in sourcePositions)
+        {
             if ((pos - coord).LengthSquared() < rsqr)
                 return true;
         }

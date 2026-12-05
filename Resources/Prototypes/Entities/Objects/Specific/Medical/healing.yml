@@ -210,6 +210,8 @@
     count: 15 #Was 10, Buffed due to surgery changes (Goobstation)
   - type: StackPrice
     price: 80 # Mono - 40->80
+  - type: Stitches
+    speed: 1
 
 - type: entity
   id: BrutepackAdvanced1

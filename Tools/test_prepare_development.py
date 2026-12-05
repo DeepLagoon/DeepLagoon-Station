@@ -109,6 +109,66 @@ class DevelopmentPreparationTests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("git"), "Git required")
+class MetadataPreparationIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve() / "local game"
+        (self.root / "Tools").mkdir(parents=True)
+        shutil.copyfile(setup.ROOT / "Tools/check_engine_compatibility.py",
+                        self.root / "Tools/check_engine_compatibility.py")
+        shutil.copyfile(setup.ROOT / "ENGINE-COMPATIBILITY.json", self.root / "ENGINE-COMPATIBILITY.json")
+        self.version = setup.read_contract(self.root)["official_engine_version"]
+        engine = self.root / "RobustToolbox"
+        (engine / "MSBuild").mkdir(parents=True)
+        (engine / "MSBuild/Robust.Engine.Version.props").write_text(
+            f"<Project><PropertyGroup><Version>{self.version}</Version></PropertyGroup></Project>",
+            encoding="utf-8")
+        git = shutil.which("git")
+        for args in (("init",), ("add", "."),
+                     ("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "fixture"),
+                     ("tag", f"v{self.version}")):
+            subprocess.run([git, "-C", str(engine), *args], check=True, capture_output=True)
+        # Keep tool installation and submodule updates out of this isolated launch test.
+        for name in ("find_node", "prepare_pnpm", "prepare_engine"):
+            mock = patch.object(setup, name)
+            mock.start()
+            self.addCleanup(mock.stop)
+        self.metadata = self.root / "release/engine-compatibility.json"
+        self.expected = {"schema_version": 2, "engine_version": self.version}
+
+    def test_missing_metadata_is_created_before_requested_command(self):
+        prepare = setup.prepare
+        command = [sys.executable, "-c",
+                   "import json, pathlib, sys; "
+                   "assert json.loads(pathlib.Path(sys.argv[1]).read_text()) == "
+                   "{'schema_version': 2, 'engine_version': sys.argv[2]}",
+                   str(self.metadata), self.version]
+        with patch.object(setup, "prepare", side_effect=lambda: prepare(self.root)):
+            self.assertEqual(setup.main(command), 0)
+        self.assertEqual(json.loads(self.metadata.read_text(encoding="utf-8")), self.expected)
+
+    def test_existing_metadata_is_refreshed(self):
+        self.metadata.parent.mkdir()
+        self.metadata.write_text('{"schema_version": 1, "engine_version": "0.0.0"}', encoding="utf-8")
+        setup.prepare(self.root)
+        self.assertEqual(json.loads(self.metadata.read_text(encoding="utf-8")), self.expected)
+
+    def test_incompatible_engine_prevents_launch_even_with_existing_metadata(self):
+        self.metadata.parent.mkdir()
+        self.metadata.write_text(json.dumps(self.expected), encoding="utf-8")
+        (self.root / "RobustToolbox/unreviewed.txt").write_text("unreviewed", encoding="utf-8")
+        marker = self.root / "launched"
+        prepare = setup.prepare
+        with patch.object(setup, "prepare", side_effect=lambda: prepare(self.root)):
+            self.assertNotEqual(setup.main([sys.executable, "-c",
+                                           "import pathlib, sys; pathlib.Path(sys.argv[1]).touch()",
+                                           str(marker)]), 0)
+        self.assertFalse(marker.exists())
+        self.assertEqual(json.loads(self.metadata.read_text(encoding="utf-8")), self.expected)
+
+
+@unittest.skipUnless(shutil.which("git"), "Git required")
 class EngineReferenceIntegrationTests(unittest.TestCase):
     def test_fetches_missing_exact_tag_once_without_changing_engine_head(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,9 +1,10 @@
-dl-economy-procurement-intro = Procurement uses finite category budgets. Small deliveries can use a protected share.
+dl-economy-procurement-intro = Regular procurement uses finite category budgets. Small deliveries can use a protected share. Guaranteed loot does not spend the budget.
 dl-economy-busy = Another operation is pending. Please wait for confirmation.
 dl-economy-manifest-too-large = Split this delivery into smaller batches.
 dl-economy-processing = Confirming payment. The goods are temporarily reserved.
 dl-economy-unavailable = The database is temporarily unavailable. Try again later.
 dl-economy-procurement-exhausted = Insufficient category funding. Your goods were returned. Sell a smaller batch or post a player listing.
+dl-economy-guaranteed-only = This offer only includes guaranteed loot. Other goods cannot be paid in full and will remain with you.
 dl-economy-procurement-paid = Delivery paid.
 dl-economy-character-missing = Character no longer exists. Your goods were returned.
 dl-economy-food-description = An order for complete meals. The customer has reserved the payment in advance. Leftovers and empty dishes are not accepted.

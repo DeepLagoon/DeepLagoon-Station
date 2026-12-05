@@ -138,7 +138,8 @@ public sealed partial class PlayerPanelEui : BaseEui
                 else
                 {
                     _adminLog.Add(LogType.Action,$"{Player:actor} deleted {_entity.ToPrettyString(session.AttachedEntity):subject}");
-                    _entity.DeleteEntity(session.AttachedEntity);
+                    _entity.System<Content.Server._NF.CryoSleep.CryoSleepSystem>()
+                        .DeleteAdministratively(session.AttachedEntity.Value);
                 }
                 break;
         }

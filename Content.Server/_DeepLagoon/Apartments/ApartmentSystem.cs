@@ -24,6 +24,7 @@ using Content.Shared.Inventory;
 using Content.Shared.Light.Components;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Components;
+using Content.Shared.Preferences;
 using Content.Shared.Movement.Pulling.Components;
 using Content.Shared.Movement.Pulling.Systems;
 using Content.Shared.Silicons.Borgs.Components;
@@ -169,7 +170,8 @@ public sealed partial class ApartmentSystem : EntitySystem
         if (_lobbyEditors.Remove(args.Player.UserId))
             Result(args.Player, true, "", -1);
 
-        if (!args.LateJoin || (!HasComp<ApartmentLatejoinSpawnComponent>(args.Station) &&
+        if (args.Profile.SpawnPriority != SpawnPriorityPreference.Apartment ||
+            !args.LateJoin || (!HasComp<ApartmentLatejoinSpawnComponent>(args.Station) &&
             !EntityManager.System<ApartmentHubSystem>().HasStationGate(args.Mob, args.Station)))
             return;
 
@@ -182,6 +184,7 @@ public sealed partial class ApartmentSystem : EntitySystem
         if (!Enter(args.Player, args.Player.UserId, out var message, spawnAtBed: true))
         {
             Log.Warning($"Could not spawn player {args.Player.UserId} in their apartment: {message}");
+            _chat.DispatchServerMessage(args.Player, Loc.GetString("dl-apartment-spawn-failed", ("reason", message)));
             return;
         }
 

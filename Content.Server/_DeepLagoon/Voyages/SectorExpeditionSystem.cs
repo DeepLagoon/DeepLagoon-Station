@@ -83,7 +83,7 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
         public long Depart, Arrive;
         public EntityUid? PirateAlertMap;
         public TimeSpan PirateAttackAt;
-        public bool Busy, Wiped, LocalPlanet;
+        public bool Busy, Wiped, LocalPlanet, Revisit;
     }
     private sealed class Orbit
     {
@@ -113,6 +113,7 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
             _testEncounters.Clear(); _testPilots.Clear(); _testShips.Clear();
 #endif
             _trips.Clear(); _orbits.Clear(); _requests.Clear(); _busy.Clear(); _visits.Clear(); _completions.Clear(); _emergencyPending.Clear(); _hireSettlements.Clear(); _workProof.Clear(); _planetMaps.Clear(); _planetLaunching.Clear(); _landingOrigins.Clear(); _landingReservations.Clear(); _retainedPlanets.Clear(); _researchClaims.Clear(); _pendingAutoOrders.Clear(); _nextAutoOrders = TimeSpan.Zero;
+            _createdPlanets.Clear(); _finishedPlanets.Clear(); _planetPauseChecks.Clear();
         });
     }
     private bool CanUse(ICommonSession session, EntityUid console) => Enabled && Exists(console) &&
@@ -178,6 +179,7 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
     {
         if (!Enabled || !_voyages.Ready || _timing.RealTime < _next) return;
         _next = _timing.RealTime + TimeSpan.FromSeconds(1);
+        WakeOccupiedPlanets();
         foreach (var trip in _trips.Values.ToArray())
         {
             if (!Exists(trip.Ship)) { RescueDestroyedShip(trip); continue; }

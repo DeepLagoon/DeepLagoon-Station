@@ -8,7 +8,7 @@ public partial interface IServerDbManager
     Task AcknowledgeCrashRecoveryDelivery(string scope, Guid run, Guid source, Guid user, int profile);
     Task<RecoveryBoot> BootCrashRecovery(string scope, Guid run);
     Task WriteCrashRecovery(string scope, Guid run, RecoveryAsset[] assets, RecoveryPurchase[] purchases);
-    Task CloseCrashRecovery(string scope, Guid run);
+    Task CloseCrashRecovery(string scope, Guid run, bool endRound = false);
     Task<int?> GetRecoveryProfile(Guid user, int slot);
     Task<RecoveryIncident> ReadCrashRecovery(string scope, Guid run);
     Task<RecoveryClaim> ClaimCrashRecovery(string scope, Guid incident, Guid destination, Guid user, int profile, Guid[] assets, Guid[] refunds, int round = 0, int destinationProfile = 0, Guid[]? defaultItems = null);
@@ -26,7 +26,7 @@ public sealed partial class ServerDbManager
     public Task<RecoveryBoot> BootCrashRecovery(string scope, Guid run) => RunRecoveryCommand(() => _db.BootCrashRecovery(scope, run));
     public Task WriteCrashRecovery(string scope, Guid run, RecoveryAsset[] assets, RecoveryPurchase[] purchases)
         => RunDbCommand(() => _db.WriteCrashRecovery(scope, run, assets, purchases));
-    public Task CloseCrashRecovery(string scope, Guid run) => RunDbCommand(() => _db.CloseCrashRecovery(scope, run));
+    public Task CloseCrashRecovery(string scope, Guid run, bool endRound = false) => RunDbCommand(() => _db.CloseCrashRecovery(scope, run, endRound));
     public Task<int?> GetRecoveryProfile(Guid user, int slot) => RunRecoveryCommand(() => _db.GetRecoveryProfile(user, slot));
     public Task<RecoveryIncident> ReadCrashRecovery(string scope, Guid run) => RunRecoveryCommand(() => _db.ReadCrashRecovery(scope, run));
     public Task<RecoveryClaim> ClaimCrashRecovery(string scope, Guid incident, Guid destination, Guid user, int profile, Guid[] assets, Guid[] refunds, int round = 0, int destinationProfile = 0, Guid[]? defaultItems = null)
@@ -60,10 +60,10 @@ public abstract partial class ServerDbBase
         await using var db = await GetDb();
         await CrashRecoveryOperations.Write(db.DbContext, scope, run, assets, purchases, DateTime.UtcNow);
     }
-    public async Task CloseCrashRecovery(string scope, Guid run)
+    public async Task CloseCrashRecovery(string scope, Guid run, bool endRound = false)
     {
         await using var db = await GetDb();
-        await CrashRecoveryOperations.Close(db.DbContext, scope, run, DateTime.UtcNow);
+        await CrashRecoveryOperations.Close(db.DbContext, scope, run, DateTime.UtcNow, endRound: endRound);
     }
     public async Task<int?> GetRecoveryProfile(Guid user, int slot)
     {

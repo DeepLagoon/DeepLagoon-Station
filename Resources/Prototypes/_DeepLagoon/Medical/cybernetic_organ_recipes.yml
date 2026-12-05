@@ -1,0 +1,46 @@
+- type: latheRecipe
+  id: BasicCyberneticHeart
+  result: BasicCyberneticHeart
+  completetime: 9
+  materials:
+    Steel: 1800
+    Plastic: 800
+    Gold: 400
+
+- type: latheRecipe
+  id: UpgradedCyberneticHeart
+  result: UpgradedCyberneticHeart
+  completetime: 14
+  materials:
+    Steel: 2600
+    Plastic: 1200
+    Gold: 800
+    Plasma: 500
+
+- type: latheRecipe
+  id: BasicCyberneticLiver
+  result: BasicCyberneticLiver
+  completetime: 9
+  materials:
+    Steel: 1500
+    Plastic: 800
+    Gold: 450
+
+- type: latheRecipe
+  id: BasicCyberneticLungs
+  result: BasicCyberneticLungs
+  completetime: 9
+  materials:
+    Steel: 1900
+    Plastic: 1000
+    Gold: 400
+
+- type: latheRecipe
+  id: UpgradedCyberneticLungs
+  result: UpgradedCyberneticLungs
+  completetime: 14
+  materials:
+    Steel: 2800
+    Plastic: 1700
+    Gold: 850
+    Plasma: 650

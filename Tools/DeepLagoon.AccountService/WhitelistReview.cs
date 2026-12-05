@@ -23,7 +23,26 @@ internal sealed record WhitelistReview(
     // The bot must not infer a strong match for B from a hardware match for A.
     [JsonPropertyName("related_matches")]
     public WhitelistMatch[] Matches { get; init; } = [];
+
+    [JsonPropertyName("has_past_bans")]
+    public bool HasPastBans { get; init; }
+
+    [JsonPropertyName("ban_history")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WhitelistPastBan[]? BanHistory { get; init; }
+
+    [JsonPropertyName("ban_history_has_more")]
+    public bool BanHistoryHasMore { get; init; }
 }
+
+internal sealed record WhitelistPastBan(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("uid")] Guid? Uid,
+    [property: JsonPropertyName("username")] string? Username,
+    [property: JsonPropertyName("reason")] string Reason,
+    [property: JsonPropertyName("ban_time")] DateTime BanTime,
+    [property: JsonPropertyName("expiration_time")] DateTime? ExpirationTime,
+    [property: JsonPropertyName("unban_time")] DateTime? UnbanTime);
 
 internal sealed record WhitelistMatch(
     [property: JsonPropertyName("uid")] Guid Uid,
@@ -49,7 +68,8 @@ internal sealed class WhitelistReviewRequired(string code, WhitelistReview revie
 public sealed partial class AccountOperations
 {
     // UUIDs are returned only to the authenticated ticket bot so it can look up its own
-    // ticket/whitelist audit. The database never returns addresses, HWIDs or ban reasons.
+    // ticket/whitelist audit. Reasons are returned only with staff account details;
+    // addresses and HWIDs are never returned.
     private async Task<WhitelistReview> CheckWhitelist(ServerDbContext db, string discord, Guid uid, Guid[]? knownUids,
         bool includeAccounts, CancellationToken cancel)
     {
@@ -71,7 +91,7 @@ public sealed partial class AccountOperations
         Bind("now", DateTime.UtcNow);
         // Only generated parameter names are interpolated. All accounts are bound as UUIDs.
         var linked = string.Join(", ", relatedDiscordUsers.Select((id, index) => Bind("related" + index, id)).Prepend("@uid"));
-        command.CommandText = $$"""
+        var sources = $$"""
             WITH target AS (
                 SELECT address, hwid, hwid_type FROM connection_log WHERE user_id=@uid
             ), target_hardware AS (
@@ -88,12 +108,20 @@ public sealed partial class AccountOperations
                 SELECT b.player_user_id, b.hwid, b.hwid_type FROM server_ban b
                 WHERE (b.expiration_time IS NULL OR b.expiration_time>@now)
                 AND NOT EXISTS (SELECT 1 FROM server_unban u WHERE u.ban_id=b.server_ban_id)
+            ), past_bans AS (
+                SELECT b.server_ban_id, b.player_user_id, b.reason, b.ban_time, b.expiration_time
+                FROM server_ban b
+                WHERE (b.expiration_time<=@now OR EXISTS (SELECT 1 FROM server_unban u WHERE u.ban_id=b.server_ban_id))
+                  AND (b.player_user_id IN ({{linked}}) OR b.player_user_id IN (SELECT user_id FROM hardware_users)
+                       OR EXISTS (SELECT 1 FROM target_hardware h WHERE h.hwid=b.hwid AND h.hwid_type=b.hwid_type))
             ), historical_lookup AS (
                 SELECT user_id FROM (SELECT user_id FROM hardware_users ORDER BY user_id LIMIT 100) hw
                 UNION SELECT user_id FROM hardware_users WHERE user_id IN ({{linked}})
                 UNION SELECT user_id FROM (SELECT hw.user_id FROM hardware_users hw
                     JOIN whitelist w ON w.user_id=hw.user_id ORDER BY hw.user_id LIMIT 1) whitelisted_hw
             )
+            """;
+        command.CommandText = sources + "\n" + $$"""
             SELECT EXISTS (SELECT 1 FROM target),
                    EXISTS (SELECT 1 FROM hardware_users),
                    EXISTS (SELECT 1 FROM address_users),
@@ -105,7 +133,8 @@ public sealed partial class AccountOperations
                            AND (w.user_id IN ({{linked}}) OR w.user_id IN (SELECT user_id FROM hardware_users))),
                    h.user_id,
                    EXISTS (SELECT 1 FROM address_users ip WHERE ip.user_id=h.user_id),
-                   EXISTS (SELECT 1 FROM hardware_users hw WHERE hw.user_id=h.user_id)
+                   EXISTS (SELECT 1 FROM hardware_users hw WHERE hw.user_id=h.user_id),
+                   EXISTS (SELECT 1 FROM past_bans)
             FROM (SELECT 1) flags LEFT JOIN historical_lookup h ON TRUE
             """;
         // IP is informational only. Related accounts, whitelist history and blocking
@@ -116,7 +145,8 @@ public sealed partial class AccountOperations
         {
             await rows.ReadAsync(cancel);
             findings = new WhitelistReview(rows.GetBoolean(0), discordHistory || relatedDiscordUsers.Length > 0,
-                rows.GetBoolean(1), rows.GetBoolean(2), rows.GetBoolean(3), rows.GetBoolean(4), rows.GetBoolean(5), []);
+                rows.GetBoolean(1), rows.GetBoolean(2), rows.GetBoolean(3), rows.GetBoolean(4), rows.GetBoolean(5), [])
+                { HasPastBans = rows.GetBoolean(9) };
             do
             {
                 if (!rows.IsDBNull(6))
@@ -137,6 +167,25 @@ public sealed partial class AccountOperations
         };
         if (!includeAccounts)
             return findings;
+        // Details are fetched only for the authenticated staff-details request.
+        // The summary is unbounded; this list is bounded independently of related_accounts.
+        command.CommandText = sources + "\n" + """
+            SELECT b.server_ban_id, b.player_user_id, p.last_seen_user_name, b.reason,
+                   b.ban_time, b.expiration_time, u.unban_time
+            FROM past_bans b LEFT JOIN player p ON p.user_id=b.player_user_id
+            LEFT JOIN server_unban u ON u.ban_id=b.server_ban_id
+            ORDER BY b.ban_time DESC, b.server_ban_id DESC LIMIT 101
+            """;
+        var bans = new List<WhitelistPastBan>();
+        await using (var rows = await command.ExecuteReaderAsync(cancel))
+        {
+            while (await rows.ReadAsync(cancel))
+                bans.Add(new WhitelistPastBan(rows.GetInt32(0), rows.IsDBNull(1) ? null : rows.GetGuid(1),
+                    rows.IsDBNull(2) ? null : rows.GetString(2), rows.GetString(3), DateTime.SpecifyKind(rows.GetDateTime(4), DateTimeKind.Utc),
+                    rows.IsDBNull(5) ? null : DateTime.SpecifyKind(rows.GetDateTime(5), DateTimeKind.Utc),
+                    rows.IsDBNull(6) ? null : DateTime.SpecifyKind(rows.GetDateTime(6), DateTimeKind.Utc)));
+        }
+        findings = findings with { BanHistory = bans.Take(100).ToArray(), BanHistoryHasMore = bans.Count > 100 };
         var history = relatedDiscordUsers.ToHashSet();
         if (discordHistory)
             history.Add(uid);

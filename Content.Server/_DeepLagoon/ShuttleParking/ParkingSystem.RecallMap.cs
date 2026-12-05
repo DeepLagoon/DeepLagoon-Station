@@ -7,6 +7,7 @@ using Content.Shared.Pinpointer;
 using Content.Shared.Station.Components;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Physics;
+using System.Threading.Tasks;
 
 namespace Content.Server._DeepLagoon.ShuttleParking;
 
@@ -17,55 +18,44 @@ public sealed partial class ParkingSystem
 
     private void SelectStorageRecall(Context context, Guid slot)
     {
-        var stored = _store.Slot(context.Session.UserId.UserId, slot);
-        if (stored.Ship == null || stored.Phase is not ("stored" or "redeeming"))
+        if (!_store.CanPreview(context.Session.UserId.UserId, slot))
             throw new InvalidOperationException("Шаттл недоступен.");
         _storageRecallRequests[(context.Console, context.Actor)] = new(context.Session.UserId.UserId, context.Card, slot);
     }
 
-    private void PublishStorageRecallMap(Context context, ParkingUpdate state)
+    private async Task<bool> PublishStorageRecallMap(Context context, ParkingUpdate state)
     {
+        if (_busy.Contains(context.Session.UserId.UserId)) return true;
         var key = (context.Console, context.Actor);
-        if (!_storageRecallRequests.TryGetValue(key, out var request)) return;
+        if (!_storageRecallRequests.TryGetValue(key, out var request)) return true;
         if (request.Owner != context.Session.UserId.UserId || request.Card != context.Card
             || !state.Places.Any(place => place.Id == request.Slot && place.ShipName.Length > 0))
         {
             _storageRecallRequests.Remove(key);
-            return;
+            return true;
         }
         try
         {
-            var stored = _store.Slot(request.Owner, request.Slot).Ship!;
-            state.StorageRecallMap = BuildStoredRecallMap(context.Console, stored, request.Owner);
+            var map = await QueueStoredPreview(context, request);
+            if (!_storageRecallRequests.TryGetValue(key, out var current) || !ReferenceEquals(current, request) ||
+                GetContext(context.Console, context.Actor)?.Card != context.Card)
+                return false;
+            state.StorageRecallMap = map;
             state.StorageRecallSlot = request.Slot;
+        }
+        catch (OperationCanceledException)
+        {
+            // Closing the window or replacing the selection is not a failed save.
+            return false;
         }
         catch (Exception e)
         {
-            _storageRecallRequests.Remove(key);
+            if (_storageRecallRequests.TryGetValue(key, out var current) && ReferenceEquals(current, request))
+                _storageRecallRequests.Remove(key);
             state.Message = "Не удалось построить предпросмотр шаттла. Сохранение и оплата не изменены.";
             Log.Error($"Stored parking preview failed for {request.Owner}, slot {request.Slot}: {e}");
         }
-    }
-
-    private ParkingRecallMap? BuildStoredRecallMap(EntityUid console, StoredShuttle stored, Guid owner)
-    {
-        if (stored.Version != 1 || stored.Grid.Length > 32_000_000 || ParkingStore.Hash(stored.Grid) != stored.Checksum)
-            throw new InvalidDataException("Снимок повреждён; сохранение оставлено для восстановления.");
-        // Use the real saved hull and docking solver, including custom-built ships.
-        // The clone stays on the paused isolation map and is removed synchronously;
-        // previewing never starts redemption, binds a deed or changes payment state.
-        var grid = LoadSnapshot(stored.Grid, connectDevices: false);
-        try
-        {
-            var restored = Comp<ParkingShuttleComponent>(grid);
-            if (restored.Identity != stored.Identity || restored.OwnerAccount != owner)
-                throw new InvalidDataException("Метаданные снимка не совпадают с сохранением.");
-            return BuildRecallMap(console, grid);
-        }
-        finally
-        {
-            if (Exists(grid)) Del(grid);
-        }
+        return true;
     }
 
     private ParkingRecallMap? BuildRecallMap(EntityUid console, EntityUid ship)

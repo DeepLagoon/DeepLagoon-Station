@@ -157,6 +157,24 @@ namespace Content.Server.Preferences.Managers
                 await _db.SaveCharacterSlotAsync(userId, profile, slot);
         }
 
+        public bool TryUpdateCachedBankBalance(NetUserId userId, int slot, HumanoidCharacterProfile expectedProfile, long balance)
+        {
+            if (balance < 0 || slot < 0 ||
+                !_cachedPlayerPrefs.TryGetValue(userId, out var data) || !data.PrefsLoaded || data.Prefs is not { } prefs ||
+                !prefs.Characters.TryGetValue(slot, out var current) || !ReferenceEquals(current, expectedProfile))
+                return false;
+
+            // This profile already passed load/edit validation. Revalidating all appearance/loadout data on every
+            // financial transaction is unnecessary, and may mutate the role loadouts shared by a profile clone.
+            // Never accept a client-supplied profile or overwrite a slot replaced while the database was busy.
+            var profiles = new Dictionary<int, ICharacterProfile>(prefs.Characters)
+            {
+                [slot] = expectedProfile.WithBankBalance(balance)
+            };
+            data.Prefs = new PlayerPreferences(profiles, prefs.SelectedCharacterIndex, prefs.AdminOOCColor, prefs.ChatPanelSettings);
+            return true;
+        }
+
         private async void HandleDeleteCharacterMessage(MsgDeleteCharacter message)
         {
             var slot = message.Slot;

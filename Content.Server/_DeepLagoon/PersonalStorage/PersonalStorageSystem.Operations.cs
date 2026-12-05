@@ -157,17 +157,23 @@ public sealed partial class PersonalStorageSystem
         var capture = new PersonalStorageCapture(EntityManager, _dependencies);
         foreach (var step in capture.Discover(root, work.Graph)) yield return step;
         if (work.Graph.Count != snapshot.Item.Entities) throw new InvalidOperationException("storage_graph_changed");
-        RecoveryExternal? delivery = null;
-        foreach (var step in _recovery.CaptureExternalDeliverySteps(work.Context.User, work.Context.Profile, work.Graph, value => delivery = value))
+        foreach (var step in EntityManager.System<Content.Server._Mono.ShipRepair.ShipRepairLineageSystem>().PurgeObsoleteSteps(root))
             yield return step;
-        if (delivery == null || work.CancelRequested || !StillValid(work.Context)) throw new InvalidOperationException("storage_graph_changed");
+        work.Graph.RemoveAll(uid => TerminatingOrDeleted(uid));
+        work.InvalidatedEntities = snapshot.Item.Entities - work.Graph.Count;
+        RecoveryExternal? delivery = null;
+        if (work.Graph.Count > 0)
+            foreach (var step in _recovery.CaptureExternalDeliverySteps(work.Context.User, work.Context.Profile, work.Graph, value => delivery = value))
+                yield return step;
+        if (delivery == null && work.Graph.Count > 0 || work.CancelRequested || !StillValid(work.Context))
+            throw new InvalidOperationException("storage_graph_changed");
         work.Delivery = delivery;
         while (!work.Committed)
         {
             if (work.CancelRequested || !Available || _recovery.RunIdentity != work.Context.Run)
                 throw new InvalidOperationException("storage_run_closed");
             var commit = _db.CompletePersonalStorageWithdrawalAsync(work.Context.Scope, work.Context.Run, work.Context.User,
-                item, work.Request, work.Context.Profile, delivery);
+                item, work.Request, work.Context.Profile, delivery, invalidatedEntities: work.InvalidatedEntities);
             work.Waiting = commit; yield return true;
             Exception? failure = null;
             try { commit.GetAwaiter().GetResult(); work.Committed = true; }
@@ -181,9 +187,10 @@ public sealed partial class PersonalStorageSystem
             }
         }
         if (work.CancelRequested) yield break;
-        _recovery.AcceptExternalDelivery(delivery, work.Graph);
+        if (delivery != null) _recovery.AcceptExternalDelivery(delivery, work.Graph);
         work.BridgeAccepted = true;
-        ReleaseWithdrawal(work);
+        if (work.Graph.Count == 0) work.Released = true;
+        else ReleaseWithdrawal(work);
         foreach (var uid in work.Graph)
         { RemComp<PersonalStorageMechStateComponent>(uid); _recovery.ExternalDeliveryPublished(uid); yield return true; }
 #else

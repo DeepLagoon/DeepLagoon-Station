@@ -48,11 +48,19 @@ public sealed partial class SalvageSystem
 
     private bool RetainSectorSurface(EntityUid map, SalvageExpeditionComponent expedition)
     {
-        if (!EntityManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().RetainSectorPlanet(map)) return false;
+        var sectors = EntityManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>();
+        if (!sectors.RetainSectorPlanet(map)) return false;
         if (expedition.Completed && SectorSurfaceCanReward(map) &&
             TryComp<SalvageExpeditionDataComponent>(expedition.Station, out var data) && _settledSectorSurfaces.Add(map))
-            FinishExpedition(data, map, expedition, expedition.Station);
-        _mapSystem.SetPaused(Comp<MapComponent>(map).MapId, true);
+            FinishExpedition(data, map, expedition, expedition.Station, updateSource: false);
+        // Explicit evacuation ends this visit, not the physical planet or its remaining loot.
+        if (expedition.Stream != null || expedition.Stage != ExpeditionStage.Running)
+        {
+            expedition.Stream = _audio.Stop(expedition.Stream);
+            expedition.Stage = ExpeditionStage.Running;
+            Dirty(map, expedition);
+        }
+        sectors.PauseEmptySectorPlanet(map);
         return true;
     }
     private bool SectorSurfaceCanReward(EntityUid map) => EntityManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().SectorRewardAllowed(map);
@@ -222,7 +230,7 @@ public sealed partial class SalvageSystem
         }
     }
 
-    private void FinishExpedition(SalvageExpeditionDataComponent component, EntityUid uid, SalvageExpeditionComponent expedition, EntityUid? shuttle)
+    private void FinishExpedition(SalvageExpeditionDataComponent component, EntityUid uid, SalvageExpeditionComponent expedition, EntityUid? shuttle, bool updateSource = true)
     {
         // Finish mission cleanup.
         switch (expedition.MissionParams.MissionType)
@@ -259,23 +267,25 @@ public sealed partial class SalvageSystem
         if (expedition.Completed)
         {
             Log.Debug($"Completed mission {expedition.MissionParams.MissionType} with seed {expedition.MissionParams.Seed}");
-            component.NextOffer = _timing.CurTime + TimeSpan.FromSeconds(_cooldown);
+            if (updateSource) component.NextOffer = _timing.CurTime + TimeSpan.FromSeconds(_cooldown);
             Announce(uid, Loc.GetString("salvage-expedition-mission-completed"));
             GiveRewards(uid, expedition);
         }
         else
         {
             Log.Debug($"Failed mission {expedition.MissionParams.MissionType} with seed {expedition.MissionParams.Seed}");
-            component.NextOffer = _timing.CurTime + TimeSpan.FromSeconds(_failedCooldown);
+            if (updateSource) component.NextOffer = _timing.CurTime + TimeSpan.FromSeconds(_failedCooldown);
             Announce(uid, Loc.GetString("salvage-expedition-mission-failed"));
         }
 
 
-        component.ActiveMission = 0;
-        component.CanFinish = false;
-        component.Cooldown = true;
-        if (shuttle != null) // Frontier
-            UpdateConsoles(shuttle.Value, component); // Frontier
+        if (updateSource)
+        {
+            component.ActiveMission = 0;
+            component.CanFinish = false;
+            component.Cooldown = true;
+            if (shuttle != null) UpdateConsoles(shuttle.Value, component);
+        }
     }
 
     /// <summary>

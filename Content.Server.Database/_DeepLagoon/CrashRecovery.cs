@@ -20,7 +20,7 @@ public sealed record RecoveryPurchase(Guid Identity, Guid User, int Profile, lon
     Guid[] Products, string State = "paid", Guid BankTransaction = default);
 
 public sealed record RecoveryRun(Guid Identity, string State, DateTime Heartbeat, int Round = 0, bool HasPersonalStorage = false,
-    bool HasPendingDeliveries = false, bool HasManualReview = false);
+    bool HasPendingDeliveries = false, bool HasManualReview = false, bool RoundCompleted = false);
 public sealed record RecoveryDelivery(Guid User, int Profile, Guid[] Assets, bool Published = false);
 public sealed record RecoveryIncident(RecoveryRun Run, RecoveryAsset[] Assets, RecoveryPurchase[] Purchases);
 public sealed record RecoveryProfileOwner(Guid User, int Profile);
@@ -276,10 +276,29 @@ public static class CrashRecoveryOperations
         await tx.CommitAsync(cancel);
     }
 
-    public static async Task Close(ServerDbContext db, string scope, Guid run, DateTime now, CancellationToken cancel = default)
+    public static async Task Close(ServerDbContext db, string scope, Guid run, DateTime now, CancellationToken cancel = default,
+        bool endRound = false)
     {
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
         var key = RunKey(scope, run);
+        var rounds = new List<LagoonEconomyRecord>();
+        if (endRound)
+        {
+            // Match Boot's lease and run-key ordering; claims also lock their run keys in this order.
+            var leaseKey = Prefix(scope) + "lease";
+            await db.LagoonEconomyRecords.Where(r => r.Id == leaseKey)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.UserId, r => r.UserId), cancel);
+            var prefix = Prefix(scope) + "run:";
+            var keys = await db.LagoonEconomyRecords.Where(r => r.Id.StartsWith(prefix)).Select(r => r.Id).ToListAsync(cancel);
+            foreach (var roundKey in keys.OrderBy(k => k, StringComparer.Ordinal))
+            {
+                await db.LagoonEconomyRecords.Where(r => r.Id == roundKey)
+                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.UserId, r => r.UserId), cancel);
+                var round = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == roundKey, cancel);
+                await db.Entry(round).ReloadAsync(cancel);
+                rounds.Add(round);
+            }
+        }
         await db.LagoonEconomyRecords.Where(r => r.Id == key)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.UserId, r => r.UserId), cancel);
         var row = await db.LagoonEconomyRecords.SingleOrDefaultAsync(r => r.Id == key, cancel);
@@ -287,9 +306,29 @@ public static class CrashRecoveryOperations
         await db.Entry(row).ReloadAsync(cancel);
         var state = Read<RecoveryRun>(row);
         // A stale process whose lease was taken over cannot close the replacement process's epoch.
-        if (state.State != "open") return;
-        await PersonalStorageOperations.EndNormalRound(db, scope, cancel);
-        row.Data = JsonSerializer.Serialize(state with { State = "closed", Heartbeat = now });
+        if (endRound)
+        {
+            if (state.RoundCompleted || state.State is not ("open" or "closed") ||
+                rounds.Any(round => round.Id != key && Read<RecoveryRun>(round).State == "open")) return;
+            // A completed round expires every outstanding incident, including offline owners and
+            // unpublished deliveries. Keep snapshots for the usual retention period, not for reissue.
+            foreach (var round in rounds)
+            {
+                var previous = Read<RecoveryRun>(round);
+                if (previous.RoundCompleted) continue; // Do not renew historical snapshots' retention every round.
+                round.Data = JsonSerializer.Serialize(previous with
+                {
+                    State = "closed", Heartbeat = now, HasPendingDeliveries = false,
+                    HasManualReview = false, RoundCompleted = true,
+                });
+            }
+        }
+        else
+        {
+            if (state.State != "open") return;
+            row.Data = JsonSerializer.Serialize(state with { State = "closed", Heartbeat = now });
+        }
+        if (state.State == "open") await PersonalStorageOperations.EndNormalRound(db, scope, cancel);
         await db.SaveChangesAsync(cancel);
         await tx.CommitAsync(cancel);
     }

@@ -303,8 +303,13 @@ public sealed partial class PricingSystem : EntitySystem
     }
 
     internal double GetPalletPrice(EntityUid uid, EntityUid currentGrid, double multiplier, out double basePrice, bool includeContents = true,
-        Action<EntityUid, double, double>? observeOwnPrice = null)
+        Action<EntityUid, double, double>? observeOwnPrice = null, Func<EntityUid, bool>? include = null)
     {
+        if (include != null && !include(uid))
+        {
+            basePrice = 0;
+            return 0;
+        }
         if (HasComp<Content.Server.Salvage.ExpeditionSalvageComponent>(uid))
         {
             basePrice = 0;
@@ -357,7 +362,7 @@ public sealed partial class PricingSystem : EntitySystem
             {
                 foreach (var ent in container.ContainedEntities)
                 {
-                    price += GetPalletPrice(ent, currentGrid, multiplier, out var childBasePrice, observeOwnPrice: observeOwnPrice);
+                    price += GetPalletPrice(ent, currentGrid, multiplier, out var childBasePrice, observeOwnPrice: observeOwnPrice, include: include);
                     basePrice += childBasePrice;
                 }
             }

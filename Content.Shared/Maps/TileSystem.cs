@@ -202,6 +202,8 @@ public sealed partial class TileSystem : EntitySystem
     /// </summary>
     public bool CanDeconstructTile(TileRef tileRef)
     {
+        if (_turf.IsFixedDrillFloor(tileRef))
+            return false;
         var tileDef = (ContentTileDefinition) _tileDefinitionManager[tileRef.Tile.TypeId];
         if (tileRef.Tile.IsEmpty || string.IsNullOrEmpty(tileDef.BaseTurf))
             return false;

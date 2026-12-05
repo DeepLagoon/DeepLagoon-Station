@@ -169,10 +169,17 @@ public abstract partial class SharedSealableClothingSystem : EntitySystem
     /// Ensure actionEntity on map init
     /// </summary>
     private void OnControlMapInit(Entity<SealableClothingControlComponent> control, ref MapInitEvent args)
+        => RestoreRuntimeState(control);
+
+    /// <summary>Saved actions/wearer IDs are process-local. Keep the saved seal and rebuild its action only.</summary>
+    public void RestoreRuntimeState(Entity<SealableClothingControlComponent> control)
     {
         var (uid, comp) = control;
+        if (!Exists(comp.WearerEntity))
+            comp.WearerEntity = null;
         if (comp.SealAction is {} action)
             _actionContainerSystem.EnsureAction(uid, ref comp.SealActionEntity, action);
+        Dirty(control);
     }
 
     /* This should make as do after to start unsealing of suit with verb, but, for some reason i couldn't figure out, it ends with doAfter enumerator change exception

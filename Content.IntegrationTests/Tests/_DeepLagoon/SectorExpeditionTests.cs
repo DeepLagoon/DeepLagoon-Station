@@ -50,8 +50,9 @@ public sealed class SectorExpeditionTests
         await PoolManager.WaitUntil(server, () => prefs.TryGetCachedPreferences(player.UserId, out _));
         var db = server.ResolveDependency<IServerDbManager>(); var tasks = server.ResolveDependency<ITaskManager>();
         var voyages = e.System<VoyageSystem>(); var sectors = e.System<SectorExpeditionSystem>();
-        EntityUid actor = default, console = default, planetMap = default, orbit = default;
+        EntityUid actor = default, console = default, planetMap = default, orbit = default, keptLoot = default, removedLoot = default;
         EconomyAccount before = null!; var published = Guid.NewGuid();
+        long researchReward = 0;
         await server.WaitAssertion(() =>
         {
             server.CfgMan.SetCVar(SectorEconomyCVars.Enabled, true); server.CfgMan.SetCVar(SectorExpeditionCVars.Enabled, true);
@@ -182,6 +183,10 @@ public sealed class SectorExpeditionTests
         await server.WaitAssertion(() =>
         {
             planetMap = e.GetComponent<TransformComponent>(map.Grid).MapUid!.Value;
+            keptLoot = e.SpawnEntity("Crowbar", new EntityCoordinates(planetMap, 500, 500));
+            e.System<MetaDataSystem>().SetEntityName(keptLoot, "T36 preserved loot");
+            removedLoot = e.SpawnEntity("Screwdriver", new EntityCoordinates(planetMap, 501, 500));
+            e.DeleteEntity(removedLoot);
             Assert.That(e.GetComponent<FTLDestinationComponent>(planetMap).Enabled, Is.True);
             Assert.That(e.HasComponent<ExpeditionRtgSupplyComponent>(planetMap), Is.True,
                 "The native RTG policy must finish before publishing and flying to the surface.");
@@ -189,6 +194,10 @@ public sealed class SectorExpeditionTests
             Assert.That(mission.Station, Is.EqualTo(map.Grid.Owner));
             Assert.That(mission.ReturnLocations[map.Grid.Owner].Coordinates.EntityId, Is.EqualTo(orbit));
             // Emulate the native objective system's completion signal, never a client-controlled flag.
+            // Debug builds can also publish their own funded order after discovering this sector.
+            researchReward = Complete(tasks, db.ReadSectorResearchAsync(voyages.WorldSnapshot.Cycle, Guid.Empty, 0)).Orders
+                .Where(o => o.Sector == "echo" && !o.Paid.Contains(0))
+                .Sum(o => (o.Remaining + o.Planets - o.Paid.Count - 1) / (o.Planets - o.Paid.Count));
             mission.Completed = true; mission.ObjectivesCompleted = mission.ObjectivesTotal;
         });
         await Request(SectorExpeditionAction.LeavePlanet);
@@ -197,8 +206,7 @@ public sealed class SectorExpeditionTests
         await Wait(() => Complete(tasks, db.ReadVoyageWorldAsync(false, [], DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())).Research.GetValueOrDefault("echo")?.Completed.Contains(0) == true);
         await server.WaitAssertion(() =>
         {
-            var count = SectorResearchDefinition.Count("echo", voyages.WorldSnapshot.Seed);
-            var expected = before.Bank - 6000 + (6000 + count - 1) / count + (SectorResearchDefinition.Pool("echo", voyages.WorldSnapshot.Seed) + count - 1) / count;
+            var expected = before.Bank - 6000 + researchReward;
             Assert.That(Complete(tasks, db.ReadEconomyAccountAsync(player.UserId.UserId, before.Slot)).Bank, Is.EqualTo(expected));
         });
         if (hasDrive)
@@ -333,7 +341,65 @@ public sealed class SectorExpeditionTests
             await pair.RunSeconds(5);
             await server.WaitAssertion(() => Assert.That(e.GetComponent<TransformComponent>(actor).MapUid, Is.EqualTo(map.MapUid), "The body must remain home after FTL/cooldown completes."));
         }
-        if (!hasDrive) await Request(SectorExpeditionAction.AcceptResearch, sector: "frontier", order: other);
+        if (!hasDrive)
+        {
+            await Wait(() => !e.HasComponent<FTLComponent>(map.Grid));
+            var balance = 0L;
+            string[] rewardIds = [];
+            EntityUid[] rewardEntities = [];
+            await server.WaitAssertion(() =>
+            {
+                Assert.That(e.Deleted(planetMap), Is.False, "A surface must survive the return of every crew and idle orbit cleanup");
+                Assert.That(e.GetComponent<MetaDataComponent>(planetMap).EntityPaused, Is.True);
+                Assert.That(e.Deleted(keptLoot), Is.False);
+                balance = Complete(tasks, db.ReadEconomyAccountAsync(player.UserId.UserId, before.Slot)).Bank;
+                rewardIds = e.GetComponent<SalvageExpeditionComponent>(planetMap).Rewards.Select(p => p.Id).ToArray();
+                rewardEntities = e.EntityQuery<MetaDataComponent>().Where(m => rewardIds.Contains(m.EntityPrototype?.ID ?? "")).Select(m => m.Owner).ToArray();
+            });
+            await Request(SectorExpeditionAction.Depart, order: Guid.Empty);
+            await Wait(() => e.GetComponent<TransformComponent>(map.Grid).MapUid is { } current && e.HasComponent<SectorExpeditionMapComponent>(current));
+            await Wait(() => !e.HasComponent<FTLComponent>(map.Grid) && !Field<HashSet<string>>(sectors, "_encounterBusy").Contains("echo"));
+            await server.WaitAssertion(() =>
+            {
+                orbit = e.GetComponent<TransformComponent>(map.Grid).MapUid!.Value;
+                var orbits = (System.Collections.IDictionary)typeof(SectorExpeditionSystem).GetField("_orbits", Private)!.GetValue(sectors)!;
+                var current = orbits["echo"]!;
+                var pirates = (System.Collections.IList)current.GetType().GetField("Pirates")!.GetValue(current)!;
+                foreach (var pirate in pirates.Cast<object>())
+                {
+                    pirate.GetType().GetField("Counted")!.SetValue(pirate, true);
+                    var hull = (EntityUid)pirate.GetType().GetField("Grid")!.GetValue(pirate)!;
+                    if (e.EntityExists(hull)) e.DeleteEntity(hull);
+                }
+                var position = (Vector2)typeof(SectorExpeditionSystem).GetMethod("PlanetPosition", Private)!.Invoke(sectors, ["echo", 0])!;
+                e.System<SharedTransformSystem>().SetCoordinates(map.Grid, new EntityCoordinates(orbit, position));
+            });
+            await Request(SectorExpeditionAction.Land, 0, order: Guid.Empty);
+            await Wait(() => e.GetComponent<TransformComponent>(map.Grid).MapUid == planetMap);
+            await Wait(() => !e.HasComponent<FTLComponent>(map.Grid));
+            await server.WaitAssertion(() =>
+            {
+                Assert.That(e.Deleted(removedLoot), Is.True);
+                Assert.That(e.GetComponent<MetaDataComponent>(keptLoot).EntityName, Is.EqualTo("T36 preserved loot"));
+                Assert.That(e.GetComponent<TransformComponent>(keptLoot).MapUid, Is.EqualTo(planetMap));
+                Assert.That(e.EntityQuery<SalvageExpeditionComponent>().Count(), Is.EqualTo(1), "Revisiting must reuse the native map rather than generate another surface");
+            });
+            await Request(SectorExpeditionAction.LeavePlanet, order: Guid.Empty);
+            await Wait(() => e.GetComponent<TransformComponent>(map.Grid).MapUid == orbit);
+            await Wait(() => !e.HasComponent<FTLComponent>(map.Grid));
+            await Request(SectorExpeditionAction.ReturnHome, order: Guid.Empty);
+            await Wait(() => e.GetComponent<TransformComponent>(map.Grid).MapUid == map.MapUid);
+            await Wait(() => !e.HasComponent<FTLComponent>(map.Grid));
+            await server.WaitAssertion(() =>
+            {
+                Assert.That(Complete(tasks, db.ReadEconomyAccountAsync(player.UserId.UserId, before.Slot)).Bank, Is.EqualTo(balance));
+                Assert.That(e.GetComponent<SalvageExpeditionDataComponent>(map.Grid).Claimed, Is.False);
+                Assert.That(e.EntityQuery<MetaDataComponent>().Where(m => rewardIds.Contains(m.EntityPrototype?.ID ?? "")).Select(m => m.Owner),
+                    Is.EquivalentTo(rewardEntities), "Revisiting cannot issue another native cash/loot reward");
+            });
+            await Request(SectorExpeditionAction.AcceptResearch, sector: "frontier", order: other);
+            await Wait(() => e.HasComponent<FTLComponent>(map.Grid));
+        }
         await pair.CleanReturnAsync();
     }
 }

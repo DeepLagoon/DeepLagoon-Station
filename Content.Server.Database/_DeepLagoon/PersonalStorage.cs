@@ -285,20 +285,23 @@ public static partial class PersonalStorageOperations
 
     /// <summary>Storage claim and crash-safe delivery ledger form one commit; release ECS only afterwards.</summary>
     public static async Task CompleteWithdrawal(ServerDbContext db, string scope, Guid run, Guid user, Guid item,
-        Guid claim, int profile, RecoveryExternal delivery, CancellationToken cancel = default)
+        Guid claim, int profile, RecoveryExternal? delivery, CancellationToken cancel = default, int invalidatedEntities = 0)
     {
-        if (delivery.Scope != scope || delivery.Run != run) throw new InvalidOperationException("storage_invalid_recovery");
+        if (invalidatedEntities < 0 || delivery != null && (delivery.Scope != scope || delivery.Run != run))
+            throw new InvalidOperationException("storage_invalid_recovery");
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
         await LockRun(db, scope, run, cancel);
         await AccountCurrencyOperations.LockAccount(db, user, cancel);
         var (row, account) = await Account(db, scope, run, user, cancel);
         var fingerprint = Hash(JsonSerializer.Serialize(delivery));
+        if (invalidatedEntities != 0) fingerprint = "srd:" + invalidatedEntities + ":" + fingerprint;
         if (!await Receipt(db, scope, user, new(claim, "withdraw:" + item.ToString("N") + ":" + fingerprint, account.Generation, profile), cancel))
         {
             var metadata = account.Catalog.SingleOrDefault(i => i.Id == item);
-            if (metadata == null || metadata.State != "withdrawing" || metadata.Claim != claim || metadata.ClaimRun != run || metadata.Entities != delivery.Assets.Length)
+            if (metadata == null || metadata.State != "withdrawing" || metadata.Claim != claim || metadata.ClaimRun != run ||
+                metadata.Entities != (delivery?.Assets.Length ?? 0) + invalidatedEntities)
                 throw new InvalidOperationException("storage_claim_mismatch");
-            await CrashRecoveryOperations.ImportExternal(db, delivery, user, profile, cancel);
+            if (delivery != null) await CrashRecoveryOperations.ImportExternal(db, delivery, user, profile, cancel);
             var key = SnapshotKey(scope, account.Generation, item);
             var snapshot = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == key, cancel);
             db.LagoonEconomyRecords.Remove(snapshot);

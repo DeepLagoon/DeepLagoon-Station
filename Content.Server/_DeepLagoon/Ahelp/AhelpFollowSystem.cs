@@ -47,7 +47,7 @@ public sealed class AhelpFollowSystem : EntitySystem
         if (!_players.TryGetSessionById(viewer, out var admin) || admin.AttachedEntity is not { } observer)
             return false;
         EntityUid? entity = _players.TryGetSessionById(target, out var session) ? session.AttachedEntity : null;
-        if (entity == null && EntityManager.System<SharedMindSystem>().TryGetMind(target, out _, out var mind))
+        if (entity == null && _players.HasPlayerData(target) && EntityManager.System<SharedMindSystem>().TryGetMind(target, out _, out var mind))
             entity = mind.CurrentEntity;
         if (entity == null || Deleted(entity) || Terminating(entity.Value))
             return false;

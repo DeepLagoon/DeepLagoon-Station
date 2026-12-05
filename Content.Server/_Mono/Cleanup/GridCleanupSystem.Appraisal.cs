@@ -1,5 +1,6 @@
 using Content.Server._DeepLagoon.Cleanup;
 using Content.Server._DeepLagoon.Performance;
+using Content.Server.Cargo.Systems;
 using Content.Shared.GameTicking;
 using Robust.Shared.Timing;
 using Stopwatch = System.Diagnostics.Stopwatch;
@@ -105,6 +106,17 @@ public sealed partial class GridCleanupSystem
             try
             {
                 if (work.Steps.MoveNext()) continue;
+            }
+            catch (AppraisalInvalidatedException)
+            {
+                EndAppraisal();
+                if (TryComp<MetaDataComponent>(work.Grid, out var retryMetadata) &&
+                    retryMetadata.EntityLifeStage < EntityLifeStage.Terminating &&
+                    !EntityManager.IsQueuedForDeletion(work.Grid))
+                    ProcessCleanupCandidate(work.Grid);
+
+                // Retry on a later update; ordinary movement must not create errors or a hot retry loop.
+                break;
             }
             catch (Exception error)
             {

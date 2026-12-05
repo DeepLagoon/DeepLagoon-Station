@@ -518,6 +518,7 @@ public sealed partial class ParkingSystem
         try
         {
             RestoreSnapshotEquipment(restored, connectDevices);
+            EntityManager.System<Content.Server._Mono.ShipRepair.ShipRepairLineageSystem>().PurgeObsolete(restored);
             return restored;
         }
         catch
@@ -534,7 +535,8 @@ public sealed partial class ParkingSystem
 
     private IEnumerable<bool> RestoreSnapshotEquipmentSteps(EntityUid grid, bool connectDevices)
     {
-        if (connectDevices) RemoveRetiredEquipment(grid);
+        if (connectDevices)
+            foreach (var _ in RemoveRetiredEquipmentSteps(grid)) yield return true;
         var ship = Comp<ParkingShuttleComponent>(grid);
         _salvage.RestoreGridExpeditions(grid, ship.ExpeditionsEnabled,
             ship.ExpeditionsEnabled.HasValue ? ship.ExpeditionCooldown : null,
@@ -715,7 +717,10 @@ public sealed partial class ParkingSystem
             else initial = step;
         }
         _savePhase = "load_clone";
-        var clone = LoadSnapshot(initial.Data, connectDevices: false, trackEntities: true);
+        EntityUid clone = default;
+        foreach (var loaded in LoadSnapshotCloneSteps(initial.Data, backgroundEncode))
+            if (loaded is { } entity) clone = entity;
+            else yield return null;
         try
         {
             yield return null;
@@ -739,7 +744,10 @@ public sealed partial class ParkingSystem
                 }
                 _savePhase = "validate_load";
                 // Validate the actual load path before committing and removing anything from the live ship.
-                var check = LoadSnapshot(snapshot.Data, connectDevices: false, trackEntities: true);
+                EntityUid check = default;
+                foreach (var loaded in LoadSnapshotCloneSteps(snapshot.Data, backgroundEncode))
+                    if (loaded is { } entity) check = entity;
+                    else yield return null;
                 try
                 {
                     yield return null;
@@ -779,11 +787,11 @@ public sealed partial class ParkingSystem
                     // Re-save the loaded copy so items returned at the console cannot also reappear on redemption.
                     (clone, check) = (check, clone);
                 }
-                finally { if (Exists(check)) Del(check); }
+                finally { RetireSnapshotClone(check); }
             }
             throw new InvalidDataException("Проверка снимка не стабилизировалась после четырёх попыток; исходный шаттл сохранён.");
         }
-        finally { if (Exists(clone)) Del(clone); }
+        finally { RetireSnapshotClone(clone); }
     }
     private Task<string> Save(Context context, Guid slot, Guid token)
     {

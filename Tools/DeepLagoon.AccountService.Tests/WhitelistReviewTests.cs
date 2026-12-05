@@ -147,6 +147,100 @@ public sealed partial class AccountServiceTests
         Assert.That(await db.Whitelist.AnyAsync(w => w.UserId == _user), Is.False);
     }
 
+    [Test]
+    public async Task WhitelistPastBanWarnsWithoutBlockingAndKeepsReasonsOutOfSummary()
+    {
+        await using var db = _settings.OpenDatabase();
+        var start = DateTime.UtcNow.AddDays(-19);
+        var ban = new ServerBan { PlayerUserId = _user, Reason = "Previous shuttle theft", BanTime = start,
+            ExpirationTime = start.AddDays(7) };
+        db.Ban.Add(ban);
+        await db.SaveChangesAsync();
+
+        var summary = await Call("whitelist_check", new { discord_id = Target });
+        var review = summary.Body.GetProperty("review");
+        Assert.That(review.GetProperty("has_past_bans").GetBoolean(), Is.True);
+        Assert.That(review.GetProperty("active_ban").GetBoolean(), Is.False);
+        Assert.That(review.TryGetProperty("ban_history", out _), Is.False);
+        Assert.That(summary.Body.ToString(), Does.Not.Contain(ban.Reason));
+
+        var details = await Call("whitelist_check", new { discord_id = Target, include_accounts = true });
+        Assert.That(details.Status, Is.EqualTo(HttpStatusCode.OK), details.Body.ToString());
+        var entry = details.Body.GetProperty("review").GetProperty("ban_history")[0];
+        Assert.That(entry.GetProperty("id").GetInt32(), Is.EqualTo(ban.Id));
+        Assert.That(entry.GetProperty("uid").GetGuid(), Is.EqualTo(_user));
+        Assert.That(entry.GetProperty("reason").GetString(), Is.EqualTo(ban.Reason));
+        Assert.That(entry.GetProperty("expiration_time").GetDateTime() - entry.GetProperty("ban_time").GetDateTime(),
+            Is.EqualTo(TimeSpan.FromDays(7)));
+        Assert.That(entry.GetProperty("ban_time").GetString(), Does.EndWith("Z"));
+        Assert.That(entry.GetProperty("unban_time").ValueKind, Is.EqualTo(System.Text.Json.JsonValueKind.Null));
+        var granted = await Call("whitelist", new { discord_id = Target });
+        Assert.That(granted.Status, Is.EqualTo(HttpStatusCode.OK), granted.Body.ToString());
+        Assert.That(granted.Body.GetProperty("review").GetProperty("has_past_bans").GetBoolean(), Is.True);
+        Assert.That(granted.Body.ToString(), Does.Not.Contain(ban.Reason));
+        Assert.That(await db.Whitelist.AnyAsync(w => w.UserId == _user), Is.True);
+    }
+
+    [Test]
+    public async Task WhitelistPastBanIncludesManuallyUnbannedAndDiscordHistory()
+    {
+        await using var db = _settings.OpenDatabase();
+        var start = DateTime.UtcNow.AddDays(-2);
+        var ban = new ServerBan { PlayerUserId = _other, Reason = "Manually repealed", BanTime = start };
+        db.Ban.Add(ban);
+        db.Unban.Add(new ServerUnban { Ban = ban, UnbanTime = start.AddDays(1) });
+        await db.SaveChangesAsync();
+        // A prior ticket's UUID is a source of Discord history even without connection logs.
+        var result = await Call("whitelist_check", new { discord_id = Target, known_uids = new[] { _other }, include_accounts = true });
+        var review = result.Body.GetProperty("review");
+        Assert.That(review.GetProperty("has_past_bans").GetBoolean(), Is.True);
+        Assert.That(review.GetProperty("active_ban").GetBoolean(), Is.False);
+        var entry = review.GetProperty("ban_history")[0];
+        Assert.That(entry.GetProperty("unban_time").GetDateTime(), Is.EqualTo(start.AddDays(1)).Within(TimeSpan.FromMilliseconds(1)));
+        Assert.That(entry.GetProperty("expiration_time").ValueKind, Is.EqualTo(System.Text.Json.JsonValueKind.Null));
+        Links("INSERT INTO discord_link_history VALUES($id,$uid)", ("$id", Target), ("$uid", _other.ToString()));
+        var granted = await Call("whitelist", new { discord_id = Target });
+        Assert.That(granted.Status, Is.EqualTo(HttpStatusCode.OK), granted.Body.ToString());
+        Assert.That(granted.Body.GetProperty("review").GetProperty("has_past_bans").GetBoolean(), Is.True);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task WhitelistPastBanUsesHardwareButNeverAddressOnly(bool matchingHardwareType)
+    {
+        await using var db = _settings.OpenDatabase();
+        var ban = await RecordRelatedBan(db, sharedAddress: true, matchingHardwareType: matchingHardwareType);
+        ban.ExpirationTime = DateTime.UtcNow.AddDays(-1);
+        await db.SaveChangesAsync();
+        var result = await Call("whitelist_check", new { discord_id = Target, include_accounts = true });
+        var review = result.Body.GetProperty("review");
+        Assert.That(review.GetProperty("has_past_bans").GetBoolean(), Is.EqualTo(matchingHardwareType));
+        Assert.That(review.GetProperty("ban_history").GetArrayLength(), Is.EqualTo(matchingHardwareType ? 1 : 0));
+        Assert.That(review.GetProperty("active_ban").GetBoolean(), Is.False);
+        Assert.That((await Call("whitelist", new { discord_id = Target })).Status, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    [Test]
+    public async Task WhitelistPastBanHistoryIsBoundedAndDoesNotMaskActiveBan()
+    {
+        await using var db = _settings.OpenDatabase();
+        var start = DateTime.UtcNow.AddDays(-2);
+        db.Ban.AddRange(Enumerable.Range(0, 101).Select(i => new ServerBan { PlayerUserId = _user,
+            Reason = "Past " + i, BanTime = start.AddSeconds(i), ExpirationTime = start.AddDays(1) }));
+        db.Ban.Add(new ServerBan { PlayerUserId = _user, Reason = "Still active", BanTime = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        var details = await Call("whitelist_check", new { discord_id = Target, include_accounts = true });
+        var review = details.Body.GetProperty("review");
+        Assert.That(review.GetProperty("ban_history").GetArrayLength(), Is.EqualTo(100));
+        Assert.That(review.GetProperty("ban_history_has_more").GetBoolean(), Is.True);
+        Assert.That(review.GetProperty("ban_history")[0].GetProperty("reason").GetString(), Is.EqualTo("Past 100"));
+        Assert.That(review.GetProperty("active_ban").GetBoolean(), Is.True);
+        var blocked = await Call("whitelist", new { discord_id = Target });
+        Assert.That(blocked.Status, Is.EqualTo(HttpStatusCode.Conflict));
+        Assert.That(blocked.Body.GetProperty("error").GetString(), Is.EqualTo("whitelist_active_ban"));
+        Assert.That(await db.Whitelist.AnyAsync(w => w.UserId == _user), Is.False);
+    }
+
     private async Task<ServerBan> RecordRelatedBan(ServerDbContext db, bool sharedAddress, bool matchingHardwareType)
     {
         var current = await db.ConnectionLog.SingleAsync(c => c.UserId == _user);
