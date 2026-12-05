@@ -68,7 +68,10 @@ public sealed partial class ToggleableClothingSystem : EntitySystem
         if (!args.CanAccess || !args.CanInteract || args.Hands == null || comp.ClothingUids.Count == 0 || comp.Container == null)
             return;
 
-        var text = comp.VerbText ?? (comp.ActionEntity == null ? null : Name(comp.ActionEntity.Value));
+        var text = comp.VerbText;
+        if (text == null && TryComp<MetaDataComponent>(comp.ActionEntity, out var actionMeta) &&
+            actionMeta.EntityLifeStage < EntityLifeStage.Terminating)
+            text = actionMeta.EntityName;
         if (text == null)
             return;
 
@@ -478,7 +481,7 @@ public sealed partial class ToggleableClothingSystem : EntitySystem
     {
         var comp = toggleable.Comp;
 
-        if (comp.ClothingUids.Count == 0 || comp.ActionEntity == null || args.SlotFlags != comp.RequiredFlags)
+        if (comp.ClothingUids.Count == 0 || !Exists(comp.ActionEntity) || args.SlotFlags != comp.RequiredFlags)
             return;
 
         args.AddAction(comp.ActionEntity.Value);
@@ -577,7 +580,8 @@ public sealed partial class ToggleableClothingSystem : EntitySystem
     // Checks status of all attached clothings toggle status
     public ToggleableClothingAttachedStatus GetAttachedToggleStatus(EntityUid toggleable, ToggleableClothingComponent? component = null)
     {
-        if (!Resolve(toggleable, ref component))
+        // Inventory callers also query ordinary clothing and parts whose controller was removed.
+        if (!Resolve(toggleable, ref component, logMissing: false))
             return ToggleableClothingAttachedStatus.NoneToggled;
 
         var container = component.Container;
@@ -608,7 +612,7 @@ public sealed partial class ToggleableClothingSystem : EntitySystem
 
     public List<EntityUid>? GetAttachedClothingsList(EntityUid toggleable, ToggleableClothingComponent? component = null)
     {
-        if (!Resolve(toggleable, ref component) || component.ClothingUids.Count == 0)
+        if (!Resolve(toggleable, ref component, logMissing: false) || component.ClothingUids.Count == 0)
             return null;
 
         var newList = new List<EntityUid>();

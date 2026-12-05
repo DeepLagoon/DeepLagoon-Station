@@ -25,6 +25,79 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 public sealed class ShuttleWeaponInputTests
 {
     [Test]
+    public async Task PredictedReopeningRestoresSavedWeaponKeysWithoutAssigningThemAgain()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
+        var map = await pair.CreateTestMap();
+        var server = pair.Server.EntMan;
+        var client = pair.Client.EntMan;
+        EntityUid console = default;
+        NetEntity[] guns = [];
+        await pair.Client.WaitPost(() =>
+        {
+            pair.Client.CfgMan.SetCVar(WebUiCVars.InterfaceStyle, 1);
+            pair.Client.CfgMan.SetCVar(WebUiCVars.WindowStyles, "");
+        });
+        await pair.Server.WaitAssertion(() =>
+        {
+            var maps = server.System<SharedMapSystem>();
+            for (var x = 0; x < 3; x++)
+                for (var y = 0; y < 2; y++)
+                    maps.SetTile(map.Grid, new Robust.Shared.Maths.Vector2i(x, y), map.Tile.Tile);
+            var actor = server.SpawnEntity("MobHuman", map.GridCoords);
+            var session = pair.Server.PlayerMan.Sessions.Single();
+            pair.Server.PlayerMan.SetAttachedEntity(session, actor);
+            server.EnsureComponent<Content.Server.Shuttles.Components.ShuttleComponent>(map.Grid.Owner);
+            console = server.SpawnEntity("ComputerShuttle", map.GridCoords.Offset(new Vector2(.5f)));
+            server.RemoveComponent<Content.Server.Power.Components.ApcPowerReceiverComponent>(console);
+            var control = server.SpawnEntity(null, map.GridCoords.Offset(new Vector2(1.5f, .5f)));
+            server.System<SharedTransformSystem>().AnchorEntity(control);
+            server.AddComponent<Content.Server._Mono.FireControl.FireControlServerComponent>(control).ProcessingPower = 100;
+            var saved = server.EnsureComponent<Content.Server._DeepLagoon.Shuttles.ShuttleWeaponBindingsComponent>(map.Grid.Owner);
+            var bindings = new Dictionary<Guid, string>();
+            saved.Players[session.UserId.UserId] = bindings;
+            guns = Enumerable.Range(0, 2).Select(index =>
+            {
+                var gun = server.SpawnEntity(null, map.GridCoords.Offset(new Vector2(index + .5f, 1.5f)));
+                server.System<SharedTransformSystem>().AnchorEntity(gun);
+                server.System<MetaDataSystem>().SetEntityName(gun, "Gun " + index);
+                server.AddComponent<Content.Server._Mono.FireControl.FireControllableComponent>(gun);
+                server.AddComponent<ShipGunTypeComponent>(gun).Type = ShipGunType.Ballistic;
+                var identity = Guid.NewGuid();
+                server.AddComponent<Content.Server._DeepLagoon.Shuttles.ShuttleWeaponIdentityComponent>(gun).Identity = identity;
+                bindings[identity] = "Num7";
+                return server.GetNetEntity(gun);
+            }).ToArray();
+            server.System<SharedUserInterfaceSystem>().OpenUi(console, Content.Shared.Shuttles.Components.ShuttleConsoleUiKey.Key, actor);
+        });
+        var netConsole = server.GetNetEntity(console);
+        await pair.RunTicksSync(30);
+        for (var opening = 0; opening < 3; opening++)
+        {
+            await pair.Client.WaitAssertion(() =>
+            {
+                Assert.That(client.System<Robust.Client.GameObjects.UserInterfaceSystem>().TryGetOpenUi(
+                    client.GetEntity(netConsole), Content.Shared.Shuttles.Components.ShuttleConsoleUiKey.Key, out var bui), Is.True);
+                var window = (ShuttleConsoleWindow) typeof(Content.Client.Shuttles.BUI.ShuttleConsoleBoundUserInterface)
+                    .GetField("_window", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(bui)!;
+                Assert.That(window.CombatPanel.WeaponsList.Keys, Is.EquivalentTo(guns));
+                Assert.That(guns.Select(window.CombatPanel.WeaponKey), Is.All.EqualTo("Num7"),
+                    $"Opening {opening}: saved bindings must arrive without opening the assignment dialog.");
+                using var state = System.Text.Json.JsonDocument.Parse(window.CombatPanel.TguiState().ToString());
+                Assert.That(state.RootElement.GetProperty("entries").EnumerateArray().Select(entry => entry.GetProperty("keyLabel").GetString()),
+                    Is.All.EqualTo("7"), "The browser must receive the key labels immediately after reopening.");
+                bui!.Close();
+            });
+            await pair.RunTicksSync(20);
+            if (opening == 2) break;
+            await pair.Client.WaitPost(() => client.System<Robust.Client.GameObjects.UserInterfaceSystem>().OpenUi(
+                client.GetEntity(netConsole), Content.Shared.Shuttles.Components.ShuttleConsoleUiKey.Key, predicted: true));
+            await pair.RunTicksSync(30);
+        }
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
     public async Task RawKeysAndMouseChordsSelectWeaponsAndCaptureBindingsWithDecorativeOverlays()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });

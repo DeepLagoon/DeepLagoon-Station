@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Content.Server._DeepLagoon.Mantis;
+using Content.Server.Power.Components;
 using Content.Shared._DeepLagoon.Mantis;
 using Content.Shared.Abilities.Psionics;
 using Content.Shared.Access;
@@ -106,6 +108,39 @@ public sealed class MantisTests
         return system.TryReadSignature((device, component), subject, out var signature)
             ? signature.Type
             : null;
+    }
+
+    [Test]
+    public async Task SpectrometerConsoleUsesRegisteredPowerReceiver()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var entities = pair.Server.EntMan;
+            var system = entities.System<PsiSpectrometerSystem>();
+            var device = entities.SpawnEntity("PsiSpectrometerConsole", map.GridCoords);
+            var user = entities.SpawnEntity("MobHuman", map.GridCoords);
+            var component = entities.GetComponent<PsiSpectrometerComponent>(device);
+            var receiver = entities.GetComponent<ApcPowerReceiverComponent>(device);
+            var spectrometer = new Entity<PsiSpectrometerComponent>(device, component);
+            var readiness = typeof(PsiSpectrometerSystem).GetMethod("CanAffordScan", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var scan = typeof(PsiSpectrometerSystem).GetMethod("CanScan", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            Assert.That(component.RequiresPower, Is.True);
+            Assert.That(component.ChargePerScan, Is.Zero);
+            // These are the two checks used by opening the UI and by its scan button.
+            receiver.Powered = false;
+            Assert.That(readiness.Invoke(system, [spectrometer]), Is.EqualTo(false));
+            Assert.That(scan.Invoke(system, [spectrometer, user]), Is.EqualTo(false));
+            receiver.Powered = true;
+            Assert.That(readiness.Invoke(system, [spectrometer]), Is.EqualTo(true));
+            Assert.That(scan.Invoke(system, [spectrometer, user]), Is.EqualTo(true));
+            entities.RemoveComponent<ApcPowerReceiverComponent>(device);
+            Assert.That(readiness.Invoke(system, [spectrometer]), Is.EqualTo(false));
+            Assert.That(scan.Invoke(system, [spectrometer, user]), Is.EqualTo(false));
+        });
+        await pair.CleanReturnAsync();
     }
 
     [Test]

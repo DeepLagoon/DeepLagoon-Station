@@ -41,7 +41,17 @@ public sealed partial class ShuttleConsoleBoundUserInterface : BoundUserInterfac
         _window.ToggleFTLLockRequest += OnToggleFTLLockRequest;
         _window.CombatPanel.OnServerRefresh += () => SendMessage(new FireControlConsoleRefreshServerMessage());
         _window.CombatPanel.OnWeaponSelectionChanged += UpdateSelectedWeapons;
-        _window.WeaponBindingRequested += (weapon, key) => SendMessage(new ShuttleWeaponBindingMessage(weapon, key));
+        _window.WeaponBindingRequested += (weapon, key) =>
+        {
+            var message = new ShuttleWeaponBindingMessage(weapon, key);
+            // Reopening can immediately apply cached UI state, before the server
+            // processes the predicted open. Queue the read after that open;
+            // an ordinary network message can arrive first and be rejected.
+            if (weapon == null)
+                SendPredictedMessage(message);
+            else
+                SendMessage(message);
+        };
         _window.CombatRadar.OnRadarClick += coordinates =>
         {
             var position = EntMan.GetNetCoordinates(coordinates);

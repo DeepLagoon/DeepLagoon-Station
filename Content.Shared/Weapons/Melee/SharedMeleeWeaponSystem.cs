@@ -361,6 +361,9 @@ public abstract partial class SharedMeleeWeaponSystem : EntitySystem
     public void AttemptLightAttackMiss(EntityUid user, EntityUid weaponUid, MeleeWeaponComponent weapon, EntityCoordinates coordinates,
         EntityUid? attackerOverride = null) // Mono
     {
+        if (!coordinates.IsValid(EntityManager) || TerminatingOrDeleted(coordinates.EntityId))
+            return;
+
         AttemptAttack(user, weaponUid, weapon, new LightAttackEvent(null, GetNetEntity(weaponUid), GetNetCoordinates(coordinates)), null, attackerOverride);
     }
 
@@ -376,6 +379,9 @@ public abstract partial class SharedMeleeWeaponSystem : EntitySystem
     // Goobstation
     public bool AttemptHeavyAttack(EntityUid user, EntityUid weaponUid, MeleeWeaponComponent weapon, List<EntityUid> targets, EntityCoordinates coordinates)
     {
+        if (!coordinates.IsValid(EntityManager) || TerminatingOrDeleted(coordinates.EntityId))
+            return false;
+
         return AttemptAttack(user,
             weaponUid,
             weapon,
@@ -408,6 +414,17 @@ public abstract partial class SharedMeleeWeaponSystem : EntitySystem
             return false;
 
         var attacker = attackerOverride ?? user; // Mono
+        var attackCoordinates = GetCoordinates(attack.Coordinates);
+        if (!attackCoordinates.IsValid(EntityManager) ||
+            !TryComp<TransformComponent>(attacker, out var attackerXform) ||
+            TerminatingOrDeleted(attacker) ||
+            TerminatingOrDeleted(attackCoordinates.EntityId))
+            return false;
+
+        var attackMap = TransformSystem.ToMapCoordinates(attackCoordinates, logError: false);
+        if (attackMap.MapId != attackerXform.MapID)
+            return false;
+
         EntityUid? target = null;
         switch (attack)
         {
@@ -502,7 +519,7 @@ public abstract partial class SharedMeleeWeaponSystem : EntitySystem
             }
 
             // Mono - except specifically user
-            DoLungeAnimation(attacker, user, weaponUid, weapon.Angle, TransformSystem.ToMapCoordinates(GetCoordinates(attack.Coordinates)), weapon.Range, animation);
+            DoLungeAnimation(attacker, user, weaponUid, weapon.Angle, attackMap, weapon.Range, animation);
         }
 
         var attackEv = new MeleeAttackEvent(weaponUid);
@@ -631,7 +648,11 @@ public abstract partial class SharedMeleeWeaponSystem : EntitySystem
         if (!TryComp(user, out TransformComponent? userXform))
             return false;
 
-        var targetMap = TransformSystem.ToMapCoordinates(GetCoordinates(ev.Coordinates));
+        var coordinates = GetCoordinates(ev.Coordinates);
+        if (!coordinates.IsValid(EntityManager) || TerminatingOrDeleted(coordinates.EntityId))
+            return false;
+
+        var targetMap = TransformSystem.ToMapCoordinates(coordinates, logError: false);
 
         if (targetMap.MapId != userXform.MapID)
             return false;

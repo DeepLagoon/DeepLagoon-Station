@@ -1,11 +1,11 @@
 using System.Numerics;
+using Content.Server.Power.Components;
 using Content.Server.PowerCell;
 using Content.Shared._DeepLagoon.Mantis;
 using Content.Shared.Abilities.Psionics;
 using Content.Shared.Anomaly.Components;
 using Content.Shared.Hands;
 using Content.Shared.NPC.Systems;
-using Content.Shared.Power.Components;
 using Content.Shared.Popups;
 using Content.Shared.PowerCell;
 using Content.Shared.PowerCell.Components;
@@ -117,7 +117,7 @@ public sealed partial class PsiSpectrometerSystem : EntitySystem
         }
 
         if (ent.Comp.RequiresPower &&
-            (!TryComp<SharedApcPowerReceiverComponent>(ent, out var power) || !power.Powered))
+            (!TryComp<ApcPowerReceiverComponent>(ent, out var power) || !power.Powered))
         {
             _popups.PopupEntity(Loc.GetString("psi-spectrometer-unpowered"), ent, user, PopupType.SmallCaution);
             return false;
@@ -321,7 +321,7 @@ public sealed partial class PsiSpectrometerSystem : EntitySystem
     private bool CanAffordScan(Entity<PsiSpectrometerComponent> ent)
     {
         if (ent.Comp.RequiresPower &&
-            (!TryComp<SharedApcPowerReceiverComponent>(ent, out var power) || !power.Powered))
+            (!TryComp<ApcPowerReceiverComponent>(ent, out var power) || !power.Powered))
         {
             return false;
         }
