@@ -291,7 +291,7 @@ public sealed partial class CrashRecoverySystem : EntitySystem
 
     private bool Protectable(EntityUid uid) => !HasComp<ApartmentChameleonGearComponent>(uid)
         && !HasComp<BitrunVirtualEntityComponent>(uid) && !HasComp<BitrunAvatarComponent>(uid)
-        && (HasComp<SubdermalImplantComponent>(uid) || HasComp<ItemComponent>(uid) && !HasComp<BodyPartComponent>(uid) && !HasComp<OrganComponent>(uid)
+        && (HasComp<RecoveryPreservedAnatomyComponent>(uid) || HasComp<SubdermalImplantComponent>(uid) || HasComp<ItemComponent>(uid) && !HasComp<BodyPartComponent>(uid) && !HasComp<OrganComponent>(uid)
             || HasComp<OrganComponent>(uid) && HasComponentNamed(uid, "Cybernetics")
             || HasComp<BodyPartComponent>(uid) && HasComponentNamed(uid, "Cybernetics"));
 

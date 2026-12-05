@@ -78,6 +78,19 @@ public sealed partial class ModSystem : EntitySystem
         suit.Comp.Modules = _containers.EnsureContainer<Container>(suit, ModSuitContainers.Modules);
     }
 
+    /// <summary>Container restore skips insertion events for existing modules. Rebind the saved modules, not replacements.</summary>
+    public void RestoreRuntimeState(Entity<ModControlComponent> suit)
+    {
+        suit.Comp.Modules = _containers.EnsureContainer<Container>(suit, ModSuitContainers.Modules);
+        foreach (var uid in suit.Comp.Modules.ContainedEntities)
+            if (TryComp<ModModuleComponent>(uid, out var module)) module.Host = suit;
+        if (TryComp<ModLinkComponent>(suit, out var link) && link.Number.Length == 0)
+        {
+            var init = new MapInitEvent();
+            OnLinkInit((suit.Owner, link), ref init);
+        }
+    }
+
     private void OnControlMapInit(Entity<ModControlComponent> suit, ref MapInitEvent args)
     {
         if (suit.Comp.Modules.Count > 0 || !TryComp<ModStartingModulesComponent>(suit, out var starting))

@@ -17,6 +17,7 @@ using Content.Shared.Mobs.Components;
 using Content.Shared.Physics;
 using Content.Shared.Popups;
 using Content.Shared.Roles.Jobs;
+using Content.Shared.Body.Organ;
 using Robust.Shared.Audio;
 using Robust.Shared.Audio.Systems;
 using Robust.Shared.Containers;
@@ -195,7 +196,10 @@ public sealed class ApartmentHubSystem : EntitySystem
             var enumerator = Transform(parent).ChildEnumerator;
             while (enumerator.MoveNext(out var child))
             {
-                if (HasComp<MobStateComponent>(child)) return "Для перехода освободите переносимых существ.";
+                // A synthetic's installed positronic brain has MobState too. It is not a carried passenger.
+                if (HasComp<MobStateComponent>(child) &&
+                    (!TryComp<OrganComponent>(child, out var organ) || organ.Body != body || HasComp<ActorComponent>(child)))
+                    return "Для перехода освободите переносимых существ.";
                 children.Push(child);
             }
         }
