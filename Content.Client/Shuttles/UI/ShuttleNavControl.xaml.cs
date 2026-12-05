@@ -24,6 +24,8 @@ using Robust.Shared.Physics.Collision.Shapes;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Timing;
+using Content.Shared.Mech.Components;
+using Content.Shared.Weapons.Ranged.Components;
 
 namespace Content.Client.Shuttles.UI;
 
@@ -110,6 +112,9 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
 
     protected bool _isMouseDown;
     protected bool _isMouseInside;
+    private bool _mechFireHeld;
+    private double _nextMechFireAttempt;
+    private const float MechFireInterval = 0.05f;
     protected Vector2 _lastMousePos;
     protected float _lastFireTime;
     protected const float FireRateLimit = 0.1f; // 100ms between shots
@@ -151,6 +156,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
     private void HandleMouseExited(GUIMouseHoverEventArgs args)
     {
         _isMouseInside = false;
+        _mechFireHeld = false;
     }
 
     public void SetMatrix(EntityCoordinates? coordinates, Angle? angle)
@@ -497,6 +503,11 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
         if (args.Function == EngineKeyFunctions.UIClick && OnMechRadarFire != null &&
             OnMechRadarFire(GetMouseEntityCoordinates(args.RelativePosition)))
         {
+            _mechFireHeld = true;
+            _nextMechFireAttempt =
+                IoCManager.Resolve<IGameTiming>().CurTime.TotalSeconds
+                + MechFireInterval;
+
             args.Handle();
             return;
         }
@@ -516,6 +527,12 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
 
     protected override void KeyBindUp(GUIBoundKeyEventArgs args)
     {
+        if (args.Function == EngineKeyFunctions.UIClick && _mechFireHeld)
+        {
+            _mechFireHeld = false;
+            args.Handle();
+            return;
+        }
         if (TryReleaseSignatureGroup(args))
             return;
 
@@ -533,6 +550,25 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
     protected override void FrameUpdate(FrameEventArgs args)
     {
         base.FrameUpdate(args);
+        if (_mechFireHeld && _isMouseInside &&
+           OnMechRadarFire != null &&
+           EntManager.TryGetComponent<MechComponent>(_consoleEntity, out var firingMech) &&
+           EntManager.TryGetComponent<GunComponent>(
+               firingMech.CurrentSelectedEquipment, out var selectedGun) &&
+           selectedGun.SelectedMode == SelectiveFire.FullAuto)
+        {
+            var now = IoCManager.Resolve<IGameTiming>().CurTime.TotalSeconds;
+
+            if (now >= _nextMechFireAttempt)
+            {
+                _nextMechFireAttempt = now + MechFireInterval;
+
+                var target = GetMouseCoordinatesFromCenter();
+
+                if (target.IsValid(EntManager))
+                    OnMechRadarFire(target);
+            }
+        }
         if (_mechAimRefresh > 0f)
             _mechAimRefresh -= args.DeltaSeconds;
 
@@ -844,6 +880,9 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
 
         DrawSignatures(handle);
         DrawDockLabels(handle);
+
+        if (OnMechRadarFire != null && _consoleEntity is { } radarMech)
+            DrawMechVectors(handle, radarMech, worldToView);
     }
 
     private void DrawGrids(List<Entity<MapGridComponent>> _grids, DrawingHandleScreen handle, Entity<MapGridComponent>? ourGrid, bool renderFill)

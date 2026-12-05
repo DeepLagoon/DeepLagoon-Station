@@ -17,7 +17,24 @@ public abstract partial class SharedMechSystem
 
     private void OnMechPreventCollide(EntityUid uid, MechComponent mech, ref PreventCollideEvent args)
     {
-        if (HasComp<MobMoverComponent>(args.OtherEntity) && !HasComp<MechComponent>(args.OtherEntity))
+        if (HasComp<MechComponent>(args.OtherEntity))
+        {
+            var ourFlight =
+                TryComp<MechSpaceFlightComponent>(uid, out var flight)
+                && flight.Active;
+
+            var otherFlight =
+                TryComp<MechSpaceFlightComponent>(
+                    args.OtherEntity, out var other)
+                && other.Active;
+
+            if (!ourFlight && !otherFlight)
+                args.Cancelled = true;
+
+            return;
+        }
+
+        if (HasComp<MobMoverComponent>(args.OtherEntity))
             args.Cancelled = true;
     }
 
@@ -61,7 +78,7 @@ public abstract partial class SharedMechSystem
         if (!_net.IsServer)
             return;
 
-        flight.PendingEnergyUse += flight.EnergyPerSecond * frameTime;
+        flight.PendingEnergyUse += flight.EnergyPerSecond * frameTime * 0.1f;
         if (flight.PendingEnergyUse < MathF.Min(5f, mech.Energy.Float()))
             return;
 

@@ -32,6 +32,28 @@ public partial class ShuttleNavControl
             DrawArrowLine(handle, origin, origin + step, Color.Cyan, 6f * UIScale);
         }
 
+        var angularVelocity = EntManager
+            .System<SharedPhysicsSystem>()
+            .GetMapAngularVelocity(mech);
+
+        var angularDegrees = angularVelocity * 180f / MathF.PI;
+        var telemetryScale = 0.72f * UIScale;
+        var telemetryPosition = origin + new Vector2(12f, -18f) * UIScale;
+
+        handle.DrawString(
+            Font,
+            telemetryPosition,
+            $"VEL: {velocity.Length():F1} m/s",
+            telemetryScale,
+            Color.Cyan.WithAlpha(0.78f));
+
+        handle.DrawString(
+            Font,
+            telemetryPosition + new Vector2(0f, 11f) * UIScale,
+            $"ROT: {angularDegrees:F1}°/s",
+            telemetryScale,
+            Color.Orange.WithAlpha(0.78f));
+
         if (!_isMouseInside)
             return;
 
@@ -48,7 +70,9 @@ public partial class ShuttleNavControl
         if (_mechAimRefresh <= 0f)
         {
             _mechAimRefresh = RadarUpdateInterval;
-            _mechAimLabel = Loc.GetString("mech-radar-aim", ("x", MathF.Round(target.X, 1)), ("y", MathF.Round(target.Y, 1)));
+            _mechAimLabel = Loc.GetString("mech-radar-aim",
+                ("x", target.X.ToString("F0")),
+                ("y", target.Y.ToString("F0")));
         }
         handle.DrawString(Font, aim + new Vector2(cross + 3f, cross), _mechAimLabel, UIScale, Color.White);
     }

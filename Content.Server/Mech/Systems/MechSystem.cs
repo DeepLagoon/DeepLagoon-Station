@@ -113,7 +113,7 @@ public sealed partial class MechSystem : SharedMechSystem
         if (_toolSystem.HasQuality(args.Used, "Prying") && component.BatterySlot.ContainedEntity != null)
         {
             var doAfterEventArgs = new DoAfterArgs(EntityManager, args.User, component.BatteryRemovalDelay,
-                new RemoveBatteryEvent(), uid, target: uid, used: args.Target)
+                  new RemoveBatteryEvent(), uid, target: uid, used: args.Used)
             {
                 BreakOnMove = true,
                 MultiplyDelay = false, // Goobstation
@@ -343,24 +343,35 @@ public sealed partial class MechSystem : SharedMechSystem
         TryEject(component.Mech, pilot: uid);
     }
 
-    private void OnEmpAttempt(EntityUid uid, MechComponent comp, EmpAttemptEvent args) // Monolith
+    private void OnEmpAttempt(EntityUid uid, MechComponent comp, ref EmpAttemptEvent args)
     {
-        // Mono: Removed EMP damage
-        //if (comp.Broken != true)
-        //    _damageable.TryChangeDamage(uid, comp.EMPdamage);
-        // End mono
+        if (args.Cancelled)
+            return;
 
-        if (TryComp<BatteryComponent>(comp.BatterySlot.ContainedEntity, out var battery))
-        {
-            var maxCharge = battery.MaxCharge;
-            var currentCharge = battery.CurrentCharge;
-            var chargeDelta = maxCharge / 2;
+        if (comp.BatterySlot.ContainedEntity is not { } batteryUid ||
+            !TryComp<BatteryComponent>(batteryUid, out var battery))
+            return;
 
-            if (chargeDelta > currentCharge)
-                chargeDelta = currentCharge;
+        var protectedCell =
+            MetaData(batteryUid).EntityPrototype?.ID == "PowerCageMech";
 
-            TryChangeEnergy(uid, -chargeDelta, comp);
-        }
+        var chargeDelta = MathF.Min(
+            battery.CurrentCharge,
+            battery.MaxCharge * (protectedCell ? 0.2f : 0.5f));
+
+        if (chargeDelta <= 0f)
+            return;
+
+        _battery.SetCharge(
+            batteryUid,
+            battery.CurrentCharge - chargeDelta,
+            battery);
+
+        comp.Energy = battery.CurrentCharge;
+        Dirty(uid, comp);
+
+        if (protectedCell)
+            args.Cancelled = true;
     }
 
     private void ToggleMechUi(EntityUid uid, MechComponent? component = null, EntityUid? user = null)

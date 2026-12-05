@@ -12,15 +12,15 @@ public sealed partial class MechSpaceFlightComponent : Component
     [DataField, AutoNetworkedField] public bool Active;
     [AutoNetworkedField] public ShuttleButtons HeldButtons;
 
-    [DataField] public float MaxSpeed = 68f;
-    [DataField] public float ForwardAcceleration = 28f;
-    [DataField] public float ReverseAcceleration = 24f;
-    [DataField] public float StrafeAcceleration = 26f;
-    [DataField] public float BrakeAcceleration = 45f;
-    [DataField] public float MaxAngularSpeed = 3f;
-    [DataField] public float AngularAcceleration = 10f;
-    [DataField] public float AngularBrakeAcceleration = 16f;
-    [DataField] public float EnergyPerSecond = 30f;
+    [DataField] public float MaxSpeed = 78f;
+    [DataField] public float ForwardAcceleration = 45f;
+    [DataField] public float ReverseAcceleration = 40f;
+    [DataField] public float StrafeAcceleration = 45f;
+    [DataField] public float BrakeAcceleration = 80f;
+    [DataField] public float MaxAngularSpeed = 4f;
+    [DataField] public float AngularAcceleration = 20f;
+    [DataField] public float AngularBrakeAcceleration = 30f;
+    [DataField] public float EnergyPerSecond = 3f;
     [DataField] public bool LockCamera = true;
     [DataField] public Vector2 CameraZoom = new(1.35f, 1.35f);
     [DataField] public float CameraRotationSpeed = 14f;
@@ -28,8 +28,8 @@ public sealed partial class MechSpaceFlightComponent : Component
     [DataField] public EntProtoId CameraAction = "ActionMechToggleFlightCamera";
     [AutoNetworkedField] public bool CameraUnlocked;
 
-    [DataField] public float SafeImpactSpeed = 6f;
-    [DataField] public float CriticalImpactSpeed = 58f;
+    [DataField] public float SafeImpactSpeed = 18f;
+    [DataField] public float CriticalImpactSpeed = 78f;
     [DataField] public float CriticalImpactDamage = 8500f;
     [DataField] public float RadarFireRange = 24f;
     [DataField] public float RadarFireArc = 360f;

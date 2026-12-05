@@ -273,7 +273,19 @@
   parent: BaseAFInterceptor
   components:
   - type: MechSpaceFlight
+    maxSpeed: 78
+    forwardAcceleration: 43
+    reverseAcceleration: 38
+    strafeAcceleration: 43
+    brakeAcceleration: 75
+    maxAngularSpeed: 3.8
+    angularAcceleration: 19
+    angularBrakeAcceleration: 28
+    energyPerSecond: 3
     cameraZoom: 3, 3
+    safeImpactSpeed: 18
+    criticalImpactSpeed: 78
+    criticalImpactDamage: 8750
   - type: Physics
     bodyType: Dynamic
     fixedRotation: false
@@ -417,16 +429,18 @@
   components:
   # Frontier light T3 shuttle (50–300 mass): cap 65 units/s.
   - type: MechSpaceFlight
-    maxSpeed: 68
-    forwardAcceleration: 27
-    reverseAcceleration: 22
-    strafeAcceleration: 24
-    brakeAcceleration: 44
-    maxAngularSpeed: 2.8
-    angularAcceleration: 9
-    angularBrakeAcceleration: 15
-    energyPerSecond: 30
+    maxSpeed: 78
+    forwardAcceleration: 43
+    reverseAcceleration: 38
+    strafeAcceleration: 43
+    brakeAcceleration: 75
+    maxAngularSpeed: 3.8
+    angularAcceleration: 19
+    angularBrakeAcceleration: 28
+    energyPerSecond: 3
     cameraZoom: 3, 3
+    safeImpactSpeed: 18
+    criticalImpactSpeed: 78
     criticalImpactDamage: 8750
   - type: Physics
     bodyType: Dynamic
@@ -586,14 +600,18 @@
   description: An extremely specialized mech based off the Flail Chassis. Uses sophisticated radar systems to provide command and control capabilities, in addition to employing advanced EWAR weaponry.
   components:
   - type: MechSpaceFlight
-    maxSpeed: 66
-    forwardAcceleration: 25
-    reverseAcceleration: 21
-    strafeAcceleration: 23
-    brakeAcceleration: 42
-    maxAngularSpeed: 2.6
-    energyPerSecond: 34
+    maxSpeed: 76
+    forwardAcceleration: 40
+    reverseAcceleration: 35
+    strafeAcceleration: 40
+    brakeAcceleration: 72
+    maxAngularSpeed: 3.6
+    angularAcceleration: 18
+    angularBrakeAcceleration: 26
+    energyPerSecond: 3.4
     cameraZoom: 3, 3
+    safeImpactSpeed: 18
+    criticalImpactSpeed: 76
     criticalImpactDamage: 12500
   - type: Mech
     baseState: flail
@@ -677,16 +695,18 @@
   description: A haphazard refit, armor plating is stripped off to add oversized boosters to the machine. Due to the power constraints, it can only equip a single weapon, limiting versatilty. Fits Heavy Mounts.
   components:
   - type: MechSpaceFlight
-    maxSpeed: 71
-    forwardAcceleration: 34
-    reverseAcceleration: 29
-    strafeAcceleration: 30
-    brakeAcceleration: 52
-    maxAngularSpeed: 3.4
-    angularAcceleration: 12
-    angularBrakeAcceleration: 19
-    energyPerSecond: 36
+    maxSpeed: 82
+    forwardAcceleration: 55
+    reverseAcceleration: 48
+    strafeAcceleration: 52
+    brakeAcceleration: 95
+    maxAngularSpeed: 4.6
+    angularAcceleration: 24
+    angularBrakeAcceleration: 36
+    energyPerSecond: 3.6
     cameraZoom: 3, 3
+    safeImpactSpeed: 18
+    criticalImpactSpeed: 82
     criticalImpactDamage: 7000
   - type: Mech
     baseState: flail

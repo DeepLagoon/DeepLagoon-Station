@@ -44,9 +44,10 @@ public sealed class MechFlightTests
             {
                 var flight = (MechSpaceFlightComponent) prototypes.Index<EntityPrototype>(id).Components["MechSpaceFlight"].Component;
                 Assert.That(flight.Active, Is.False, id);
-                Assert.That(flight.MaxSpeed, Is.InRange(referenceSpeed, referenceSpeed * 1.1f), id);
-                Assert.That(flight.MaxSpeed / flight.ForwardAcceleration, Is.InRange(2f, 3f), id);
-                Assert.That(flight.MaxSpeed / flight.BrakeAcceleration, Is.InRange(1f, 2f), id);
+                Assert.That(flight.MaxSpeed, Is.InRange(referenceSpeed, referenceSpeed * 1.35f), id);
+                Assert.That(flight.MaxSpeed / flight.ForwardAcceleration, Is.InRange(1.3f, 2f), id);
+                Assert.That(flight.MaxSpeed / flight.BrakeAcceleration, Is.InRange(0.75f, 1.25f), id);
+                Assert.That(flight.EnergyPerSecond, Is.InRange(3f, 3.6f), id);
             }
         });
 

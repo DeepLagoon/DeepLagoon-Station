@@ -67,7 +67,14 @@ public sealed partial class MechSystem
         var excessSpeed = closingSpeed - flight.SafeImpactSpeed;
         var impulse = excessSpeed / inverseMass;
         var severity = excessSpeed / MathF.Max(1f, flight.CriticalImpactSpeed - flight.SafeImpactSpeed);
-        var damage = flight.CriticalImpactDamage * severity * impulse * args.OurBody.InvMass /
+        if (!TryComp<MechComponent>(uid, out var impactMech))
+            return;
+
+        var criticalDamage = MathF.Min(
+            flight.CriticalImpactDamage,
+            impactMech.MaxIntegrity.Float() * 1.25f);
+
+        var damage = criticalDamage * severity * impulse * args.OurBody.InvMass /
             MathF.Max(1f, flight.CriticalImpactSpeed - flight.SafeImpactSpeed);
         _mechImpacts[pair] = MathF.Max(_mechImpacts.GetValueOrDefault(pair), damage);
     }

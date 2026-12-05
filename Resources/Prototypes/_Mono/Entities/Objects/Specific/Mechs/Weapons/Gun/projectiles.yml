@@ -162,7 +162,7 @@
     scale: 4
     shape: triangle
   - type: TimedDespawn
-    lifetime: 3
+    lifetime: 18.9
   - type: PointLight
     radius: 5
     color: orange
@@ -177,11 +177,11 @@
   - type: MiningGatheringSoft
   - type: MiningGatheringHard
   - type: TargetSeeking
-    acceleration: 60
+    acceleration: 72
     detectionRange: 100
     scanArc: 5
-    launchSpeed: 10
-    maxSpeed: 120
+    launchSpeed: 12
+    maxSpeed: 144
 
 - type: entity
   id: BlanketFlare
@@ -347,3 +347,19 @@
     intensitySlope: 12
     maxIntensity: 15
     maxTileBreak: 1
+
+- type: entity
+  id: MechMetronomeProjectile
+  parent: 120mmBulletHE
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: TimedDespawn
+    lifetime: 12.38
+
+- type: entity
+  id: MechRavagerProjectile
+  parent: MechMediumPlasmaProjectile
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: TimedDespawn
+    lifetime: 20.83

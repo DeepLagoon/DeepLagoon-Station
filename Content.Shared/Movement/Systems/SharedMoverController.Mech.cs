@@ -44,7 +44,7 @@ public abstract partial class SharedMoverController
         if (!TryComp<MechSpaceFlightComponent>(uid, out var flight) || !flight.Active)
         {
             if (MechHasDrivePower(mech))
-                ApplyMechAngularDrive(uid, body, 0f, 8f * frameTime);
+                ApplyMechAngularDrive(uid, body, 0f, 80f * frameTime);
 
             return false;
         }
@@ -85,8 +85,15 @@ public abstract partial class SharedMoverController
         }
 
         var turn = braking ? 0 : ButtonAxis(buttons, ShuttleButtons.RotateLeft, ShuttleButtons.RotateRight);
-        var angularDrive = ApplyMechAngularDrive(uid, body, turn * flight.MaxAngularSpeed * power,
-            (turn == 0 ? flight.AngularBrakeAcceleration : flight.AngularAcceleration) * power * frameTime);
+        var angularAcceleration = turn == 0
+            ? MathF.Max(flight.AngularBrakeAcceleration, 80f)
+            : flight.AngularAcceleration;
+
+        var angularDrive = ApplyMechAngularDrive(
+            uid,
+            body,
+            turn * flight.MaxAngularSpeed * power,
+            angularAcceleration * power * frameTime);
         if (delta != Vector2.Zero)
             PhysicsSystem.ApplyLinearImpulse(uid, delta * body.Mass, body: body);
 

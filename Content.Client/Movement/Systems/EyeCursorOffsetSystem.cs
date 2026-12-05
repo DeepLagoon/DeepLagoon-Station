@@ -7,6 +7,7 @@ using Robust.Shared.Map;
 using Robust.Client.Player;
 using Robust.Client.UserInterface; // Goob - grabbed wizden PR #35087; if proper version of that gets merged remove these comments and code
 using Content.Client.UserInterface.Controls; // Goob - grabbed wizden PR #35087
+using Content.Shared.Mech.Components;
 
 namespace Content.Client.Movement.Systems;
 
@@ -41,6 +42,19 @@ public sealed partial class EyeCursorOffsetSystem : EntitySystem
 
     public Vector2? OffsetAfterMouse(EntityUid uid, EyeCursorOffsetComponent? component)
     {
+        // DeepLagoon: Disable cursor camera offset
+        // while piloting a mech.
+        if (_player.LocalEntity is { } pilot &&
+            HasComp<MechPilotComponent>(pilot))
+        {
+            if (TryComp<EyeCursorOffsetComponent>(uid, out var offset))
+            {
+                offset.CurrentPosition = Vector2.Zero;
+                offset.TargetPosition = Vector2.Zero;
+            }
+
+            return null;
+        }
         // <Goob - wizden PR #35087>
         // We need the main viewport where the game content is displayed, as certain UI layouts (e.g. Separated Chat)
         // can make it a different size to the game window.
