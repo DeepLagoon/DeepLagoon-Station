@@ -518,6 +518,7 @@ public sealed partial class ParkingSystem
         try
         {
             RestoreSnapshotEquipment(restored, connectDevices);
+            EntityManager.System<Content.Server._Mono.ShipRepair.ShipRepairLineageSystem>().PurgeObsolete(restored);
             return restored;
         }
         catch

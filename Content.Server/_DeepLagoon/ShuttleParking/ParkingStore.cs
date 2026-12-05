@@ -83,6 +83,8 @@ public sealed partial class ParkingStore : IDisposable
         }
         // World entities from an interrupted process no longer exist. Finish committed saves.
         Execute("UPDATE parking_slots SET phase='stored' WHERE phase='saving'");
+        // Older binaries retain this durable hold. Publish only once exact legacy-equipment exceptions are supported.
+        Execute("UPDATE parking_slots SET phase='stored' WHERE phase='legacy-restoration-pending'");
         InitializeFreeParking(path);
         InitializeCrashWitness();
         InitializeStoredOrigins();

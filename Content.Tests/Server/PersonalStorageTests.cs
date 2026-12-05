@@ -239,6 +239,31 @@ public sealed class PersonalStorageTests
     }
 
     [Test]
+    public async Task InvalidatedWithdrawalChecksTheExactCountAndNeverRestoresConsumedSnapshots()
+    {
+        await Purchase();
+        var item = Item();
+        await Deposit(item);
+        var claim = Guid.NewGuid();
+        await using (var db = Db()) await PersonalStorageOperations.BeginWithdrawal(db, "test", _run, _user, item.Item.Id, claim);
+        await using (var db = Db()) Assert.ThrowsAsync<InvalidOperationException>(() =>
+            PersonalStorageOperations.CompleteWithdrawal(db, "test", _run, _user, item.Item.Id, claim, _profile, null, invalidatedEntities: 2));
+        Assert.That((await Account()).Catalog, Has.Length.EqualTo(1));
+        for (var i = 0; i < 2; i++)
+        {
+            await using var db = Db();
+            await PersonalStorageOperations.CompleteWithdrawal(db, "test", _run, _user, item.Item.Id, claim, _profile, null, invalidatedEntities: 1);
+        }
+        await Deposit(item);
+        Assert.That((await Account()).Catalog, Is.Empty);
+        var originalRun = _run;
+        await Crash();
+        await using var read = Db();
+        Assert.That((await CrashRecoveryOperations.ReadIncident(read, "test", originalRun)).Assets, Is.Empty);
+        Assert.That((await Account()).Catalog, Is.Empty);
+    }
+
+    [Test]
     public async Task ClaimConflictAndBadSnapshotDoNotConsumeGoodSnapshot()
     {
         await Purchase(); var item = Item(); await Deposit(item); var claim = Guid.NewGuid();

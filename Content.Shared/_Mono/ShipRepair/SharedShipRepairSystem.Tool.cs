@@ -80,6 +80,7 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
         }
 
         var alreadyExists = false;
+        var unknownOrigin = false;
         var notEnoughCharges = false;
         var mostCharges = 0;
         // try entity repair if we haven't done tile repair
@@ -103,14 +104,15 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
                 if ((spec.LocalPosition - gridClick.Position).Length() > ent.Comp.EntitySearchRadius)
                     continue;
 
+                if (!CanReconstruct(spec)) { unknownOrigin = true; continue; }
+
                 var needsRepair = true;
                 if (TryGetOriginal(spec, out var origUid))
                 {
                     var ev = new ShipRepairReinstateQueryEvent(true);
                     RaiseLocalEvent(origUid, ref ev);
 
-                    if (!ev.Handled && !CanRestoreFragment(Transform(origUid), targetGrid)
-                        && !IsLooseDebris(Transform(origUid)))
+                    if (!ev.Handled && IsAtRepairLocation(origUid, targetGrid, spec))
                     {
                         alreadyExists = true;
                         continue;
@@ -152,6 +154,8 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
         }
         if (notEnoughCharges)
             _popup.PopupClient(Loc.GetString("ship-repair-tool-insufficient-ammo", ("cost", mostCharges)), ent, args.User);
+        else if (unknownOrigin && _net.IsServer)
+            _popup.PopupEntity(Loc.GetString("ship-repair-lineage-unknown"), ent, args.User);
         else if (alreadyExists && _net.IsServer && ent.Comp.CheckPreExistingEntities) // else we show it once or twice depending on whether it's in PVS
             _popup.PopupEntity(Loc.GetString("ship-repair-tool-entity-exists"), ent, args.User, PopupType.SmallCaution);
     }
@@ -220,7 +224,6 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
             if (!TryComp<MapGridComponent>(targetGrid, out var grid))
                 return;
 
-            EntityUid? looseDebris = null;
             if (TryGetOriginal(spec, out var origUid))
             {
                 var ev = new ShipRepairReinstateQueryEvent(true);
@@ -228,6 +231,7 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
                 if (!ev.Handled)
                 {
                     var original = Transform(origUid);
+                    if (IsAtRepairLocation(origUid, targetGrid, spec)) return;
                     if (CanRestoreFragment(original, targetGrid))
                     {
                         if (TryRestoreFragment(origUid, original, (targetGrid, grid), args.TargetGridIndices, spec))
@@ -239,24 +243,20 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
                         return;
                     }
 
-                    if (IsLooseDebris(original))
-                        looseDebris = origUid;
-                    else if (ent.Comp.CheckPreExistingEntities)
-                        return;
                 }
-                else if (!ev.Repairable && ent.Comp.CheckPreExistingEntities)
+                else if (!ev.Repairable)
                     return;
             }
 
             var protoId = repairData.EntityPalette[spec.ProtoIndex];
-            var coords = new EntityCoordinates(targetGrid, spec.LocalPosition);
-
-            var spawned = Spawn(protoId, coords);
-            _transform.SetLocalRotation(spawned, spec.Rotation);
-            if (looseDebris is { } debris)
-                QueueDel(debris);
+            if (!TryReconstructEntity(targetGrid, spec, protoId, out var spawned, out var error))
+            {
+                _popup.PopupEntity(Loc.GetString(error), ent, args.User);
+                return;
+            }
 
             spec.OriginalEntity = GetNetEntity(spawned);
+            Dirty(targetGrid, repairData);
 
             var dirtMsg = new RepairEntityMessage(GetNetEntity(targetGrid), args.TargetGridIndices, args.RepairId.Value, spec);
             RaiseNetworkEvent(dirtMsg);
@@ -270,7 +270,24 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
         args.Handled = true;
     }
 
-    private bool TryGetOriginal(ShipRepairEntitySpecifier spec, out EntityUid original)
+    protected virtual bool CanReconstruct(ShipRepairEntitySpecifier spec)
+        => spec.RepairLineage != Guid.Empty || spec.ParkingOriginalIdentity != Guid.Empty || spec.OriginalEntity != null;
+
+    protected virtual bool TryReconstructEntity(EntityUid grid, ShipRepairEntitySpecifier spec,
+        Robust.Shared.Prototypes.EntProtoId prototype, out EntityUid entity, out string error)
+    {
+        entity = default; error = "ship-repair-lineage-unavailable";
+        return false;
+    }
+
+    private bool IsAtRepairLocation(EntityUid original, EntityUid grid, ShipRepairEntitySpecifier spec)
+    {
+        var transform = Transform(original);
+        return transform.Anchored && transform.ParentUid == grid &&
+            Vector2.DistanceSquared(transform.LocalPosition, spec.LocalPosition) < .01f;
+    }
+
+    protected virtual bool TryGetOriginal(ShipRepairEntitySpecifier spec, out EntityUid original)
     {
         original = default;
         if (spec.OriginalEntity is not { } netEntity || !TryGetEntity(netEntity, out var uid)

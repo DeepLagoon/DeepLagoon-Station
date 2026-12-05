@@ -41,6 +41,9 @@ public sealed partial class ParkingSystem
         var ship = Comp<ParkingShuttleComponent>(grid);
         var view = new ParkingRepairView { Ship = ship.Identity.ToString(), Parked = ship.Parked,
             Parts = ShipyardParts(grid), Current = RepairVisuals(grid) };
+        if (TryComp<ShipRepairDataComponent>(grid, out var blueprint) && blueprint.Chunks.Values
+                .SelectMany(chunk => chunk.Entities.Values).Any(spec => !EntityManager.System<ShipRepairLineageSystem>().Bind(spec)))
+            view.Message = Loc.GetString("ship-repair-lineage-unknown");
         if (_repairJobs.TryGetValue(grid, out var job))
         {
             view.Working = true;
@@ -316,6 +319,7 @@ public sealed partial class ParkingSystem
         var spawned = new List<EntityUid>();
         var moved = new List<(EntityUid Entity, EntityCoordinates Coordinates, Angle Rotation, bool Anchored)>();
         var oldOriginals = new Dictionary<Guid, EntityUid>(Comp<ParkingShuttleComponent>(grid).OriginalItems);
+        using var reconstruction = EntityManager.System<ShipRepairLineageSystem>().BeginBatch();
         try
         {
             foreach (var part in parts)
@@ -331,6 +335,7 @@ public sealed partial class ParkingSystem
                 var spec = data.Chunks[new Vector2i(int.Parse(fields[1]), int.Parse(fields[2]))].Entities[int.Parse(fields[3])];
                 RestoreRepairProvenance(grid, entity, spec);
             }
+            reconstruction.Commit();
         }
         catch
         {
@@ -378,6 +383,7 @@ public sealed partial class ParkingSystem
             if (TryComp<PurchasedCapitalComponent>(entity, out var capital)) spec.PaidCapital = capital.Paid;
             yield return true;
         }
+        EntityManager.System<ShipRepairLineageSystem>().BindBlueprint(grid);
         Dirty(grid, repair);
     }
 

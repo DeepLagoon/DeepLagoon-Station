@@ -141,6 +141,7 @@ public sealed partial class ParkingSystem
         }
         if (origins.Remove(old, out var source))
             origins[replacement] = source;
+        EntityManager.System<Content.Server._Mono.ShipRepair.ShipRepairLineageSystem>().TransferOrigin(old, replacement);
         if (TryComp<Content.Shared._Mono.ShipRepair.Components.ShipRepairDataComponent>(grid, out var repair))
             foreach (var spec in repair.Chunks.Values.SelectMany(c => c.Entities.Values))
                 if (spec.OriginalEntity == GetNetEntity(old)) spec.OriginalEntity = GetNetEntity(replacement);

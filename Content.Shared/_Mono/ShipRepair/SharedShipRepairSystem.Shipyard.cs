@@ -39,6 +39,7 @@ public abstract partial class SharedShipRepairSystem
                     !_proto.TryIndex(data.EntityPalette[spec.ProtoIndex], out var proto) ||
                     Content.Shared._DeepLagoon.Mining.LaserDrillAvailability.IsRetiredPrototype(_proto, proto.ID) ||
                     !proto.TryComp<ShipRepairableComponent>(out var repairable, Factory)) continue;
+                if (!CanReconstruct(spec)) continue;
                 EntityUid? originalEntity = null;
                 EntityUid? sourceGrid = null;
                 if (TryGetOriginal(spec, out var original))
@@ -47,9 +48,12 @@ public abstract partial class SharedShipRepairSystem
                     var fragment = transform.GridUid;
                     var ownFragment = transform.Anchored && fragment is { } source && source != uid && transform.ParentUid == source &&
                         TryComp<ShipRepairFragmentComponent>(source, out var marker) && marker.SourceGrids.Contains(GetNetEntity(uid));
-                    if (!ownFragment && !IsLooseDebris(transform)) continue;
-                    originalEntity = original;
-                    sourceGrid = fragment;
+                    if (IsAtRepairLocation(original, uid, spec)) continue;
+                    if (ownFragment || IsLooseDebris(transform))
+                    {
+                        originalEntity = original;
+                        sourceGrid = fragment;
+                    }
                 }
                 var position = _map.LocalToTile(uid, grid, new EntityCoordinates(uid, spec.LocalPosition));
                 if (_map.GetAnchoredEntities((uid, grid), position).Any(e => MetaData(e).EntityPrototype == proto &&
@@ -79,7 +83,7 @@ public abstract partial class SharedShipRepairSystem
         if (Content.Shared._DeepLagoon.Mining.LaserDrillAvailability.IsRetiredPrototype(_proto, data.EntityPalette[spec.ProtoIndex]))
             throw new InvalidOperationException("This equipment is no longer available for restoration.");
         EntityUid entity;
-        if (TryGetOriginal(spec, out var original))
+        if (part.Original != null && TryGetOriginal(spec, out var original))
         {
             if (part.Original != GetNetEntity(original) || !GetShipyardRepairs(uid).Any(p => p.Id == part.Id && p.Original == part.Original))
                 throw new InvalidOperationException("Repair target already exists.");
@@ -92,7 +96,8 @@ public abstract partial class SharedShipRepairSystem
         else
         {
             if (part.Original != null) throw new InvalidOperationException("Repair fragment disappeared.");
-            entity = Spawn(data.EntityPalette[spec.ProtoIndex], new EntityCoordinates(uid, spec.LocalPosition));
+            if (!TryReconstructEntity(uid, spec, data.EntityPalette[spec.ProtoIndex], out entity, out var error))
+                throw new InvalidOperationException(Loc.GetString(error));
         }
         _transform.SetLocalRotation(entity, spec.Rotation);
         spec.OriginalEntity = GetNetEntity(entity);

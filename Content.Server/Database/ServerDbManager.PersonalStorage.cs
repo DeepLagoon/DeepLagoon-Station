@@ -10,7 +10,7 @@ public partial interface IServerDbManager
     Task<PersonalStorageAccount> ExpandPersonalStorageAsync(string scope, Guid run, Guid user, Guid request, CancellationToken cancel = default);
     Task<PersonalStorageAccount> DepositPersonalStorageAsync(string scope, Guid run, Guid user, PersonalStorageSnapshot snapshot, RecoveryRemoval removal, CancellationToken cancel = default);
     Task<PersonalStorageSnapshot> BeginPersonalStorageWithdrawalAsync(string scope, Guid run, Guid user, Guid item, Guid claim, CancellationToken cancel = default);
-    Task CompletePersonalStorageWithdrawalAsync(string scope, Guid run, Guid user, Guid item, Guid claim, int profile, RecoveryExternal delivery, CancellationToken cancel = default);
+    Task CompletePersonalStorageWithdrawalAsync(string scope, Guid run, Guid user, Guid item, Guid claim, int profile, RecoveryExternal? delivery, CancellationToken cancel = default, int invalidatedEntities = 0);
     Task CancelPersonalStorageWithdrawalAsync(string scope, Guid run, Guid user, Guid item, Guid claim, CancellationToken cancel = default);
     Task<bool> ClaimPersonalStorageBoxAsync(string scope, Guid run, Guid user, Guid claim, RecoveryRemoval? voucher = null, Guid delivery = default, CancellationToken cancel = default);
     Task<PersonalStorageAccount> RecordPaidPersonalStorageBoxAsync(string scope, Guid run, Guid user, Guid product, CancellationToken cancel = default);
@@ -33,8 +33,8 @@ public sealed partial class ServerDbManager
         => RunPersonalStorage(() => _db.DepositPersonalStorageAsync(scope, run, user, snapshot, removal, cancel));
     public Task<PersonalStorageSnapshot> BeginPersonalStorageWithdrawalAsync(string scope, Guid run, Guid user, Guid item, Guid claim, CancellationToken cancel = default)
         => RunPersonalStorage(() => _db.BeginPersonalStorageWithdrawalAsync(scope, run, user, item, claim, cancel));
-    public Task CompletePersonalStorageWithdrawalAsync(string scope, Guid run, Guid user, Guid item, Guid claim, int profile, RecoveryExternal delivery, CancellationToken cancel = default)
-        => RunPersonalStorage(() => _db.CompletePersonalStorageWithdrawalAsync(scope, run, user, item, claim, profile, delivery, cancel));
+    public Task CompletePersonalStorageWithdrawalAsync(string scope, Guid run, Guid user, Guid item, Guid claim, int profile, RecoveryExternal? delivery, CancellationToken cancel = default, int invalidatedEntities = 0)
+        => RunPersonalStorage(() => _db.CompletePersonalStorageWithdrawalAsync(scope, run, user, item, claim, profile, delivery, cancel, invalidatedEntities));
     public Task CancelPersonalStorageWithdrawalAsync(string scope, Guid run, Guid user, Guid item, Guid claim, CancellationToken cancel = default)
         => RunPersonalStorage(() => _db.CancelPersonalStorageWithdrawalAsync(scope, run, user, item, claim, cancel));
     public Task<bool> ClaimPersonalStorageBoxAsync(string scope, Guid run, Guid user, Guid claim, RecoveryRemoval? voucher = null, Guid delivery = default, CancellationToken cancel = default)
@@ -57,8 +57,8 @@ public abstract partial class ServerDbBase
     { await using var db = await GetDb(cancel); return await PersonalStorageOperations.Deposit(db.DbContext, scope, run, user, snapshot, removal, cancel); }
     public async Task<PersonalStorageSnapshot> BeginPersonalStorageWithdrawalAsync(string scope, Guid run, Guid user, Guid item, Guid claim, CancellationToken cancel = default)
     { await using var db = await GetDb(cancel); return await PersonalStorageOperations.BeginWithdrawal(db.DbContext, scope, run, user, item, claim, cancel); }
-    public async Task CompletePersonalStorageWithdrawalAsync(string scope, Guid run, Guid user, Guid item, Guid claim, int profile, RecoveryExternal delivery, CancellationToken cancel = default)
-    { await using var db = await GetDb(cancel); await PersonalStorageOperations.CompleteWithdrawal(db.DbContext, scope, run, user, item, claim, profile, delivery, cancel); }
+    public async Task CompletePersonalStorageWithdrawalAsync(string scope, Guid run, Guid user, Guid item, Guid claim, int profile, RecoveryExternal? delivery, CancellationToken cancel = default, int invalidatedEntities = 0)
+    { await using var db = await GetDb(cancel); await PersonalStorageOperations.CompleteWithdrawal(db.DbContext, scope, run, user, item, claim, profile, delivery, cancel, invalidatedEntities); }
     public async Task CancelPersonalStorageWithdrawalAsync(string scope, Guid run, Guid user, Guid item, Guid claim, CancellationToken cancel = default)
     { await using var db = await GetDb(cancel); await PersonalStorageOperations.CancelWithdrawal(db.DbContext, scope, run, user, item, claim, cancel); }
     public async Task<bool> ClaimPersonalStorageBoxAsync(string scope, Guid run, Guid user, Guid claim, RecoveryRemoval? voucher = null, Guid delivery = default, CancellationToken cancel = default)

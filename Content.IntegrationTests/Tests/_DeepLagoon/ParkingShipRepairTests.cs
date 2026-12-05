@@ -118,6 +118,8 @@ public sealed class ParkingShipRepairTests : InteractionTest
             Assert.That(repairs.ApplyShipyardRepair(MapData.Grid, part), Is.EqualTo(wall));
             Assert.That(SEntMan.GetComponent<TransformComponent>(wall).GridUid, Is.EqualTo(MapData.Grid.Owner));
             Assert.That(SEntMan.GetComponent<TransformComponent>(child).ParentUid, Is.EqualTo(wall));
+            Assert.That(SEntMan.GetComponent<ShipRepairOriginComponent>(wall).Restored, Is.False,
+                "Moving an existing original fragment back must not mark it as newly manufactured");
             Assert.That(repairs.GetShipyardRepairs(MapData.Grid), Is.Empty);
         });
     }

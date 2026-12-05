@@ -84,8 +84,14 @@ public sealed partial class CrashRecoverySystem
         _recoveryReadPrototypes = assets.Select(a => a.Prototype).Where(p => p.Length > 0).ToHashSet();
         try
         {
-            return _loader.TryLoadGeneric(reader, "crash-recovery", out loaded,
-                new MapLoadOptions { DeserializationOptions = new DeserializationOptions { StoreYamlUids = true, LogInvalidEntities = false } });
+            if (!_loader.TryLoadGeneric(reader, "crash-recovery", out loaded,
+                new MapLoadOptions { DeserializationOptions = new DeserializationOptions { StoreYamlUids = true, LogInvalidEntities = false } })) return false;
+            var all = loaded.Entities.ToHashSet();
+            foreach (var root in all.Where(uid => !TerminatingOrDeleted(uid) && !all.Contains(Transform(uid).ParentUid)).ToArray())
+                EntityManager.System<Content.Server._Mono.ShipRepair.ShipRepairLineageSystem>().PurgeObsolete(root);
+            foreach (var uid in loaded.Entities)
+                if (!TerminatingOrDeleted(uid)) RepairRecoveredEquipment(uid);
+            return true;
         }
         finally { _recoveryReadPrototypes = null; }
     }
