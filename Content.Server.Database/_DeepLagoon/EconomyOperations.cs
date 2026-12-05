@@ -80,6 +80,7 @@ public static partial class EconomyOperations
     {
         if (request.Operation == Guid.Empty || request.User == Guid.Empty || request.Profile <= 0 ||
             request.Payout is < 0 or > int.MaxValue || request.Principal < 0 || request.Principal > request.Payout ||
+            request.GuaranteedPayout is < 0 or > int.MaxValue || request.GuaranteedPayout > 0 && !request.FlexibleSale ||
             request.Costs.Count > 5 || request.Costs.Values.Any(v => v < 0) ||
             request.Costs.Values.Sum(v => (decimal)v) < request.Payout - request.Principal || request.QuotaPayout < -1 ||
             request.QuotaPayout >= 0 && (request.QuotaPayout < request.Payout - request.Principal || request.QuotaPayout > request.Costs.Values.Sum(v => (decimal)v)))

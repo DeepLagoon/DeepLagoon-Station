@@ -46,6 +46,12 @@
 - type: latheRecipePack
   id: Equipment
   recipes:
+  - PaymentTerminal
+  - PaymentTerminalFrontier
+  - PaymentTerminalNfsd
+  - PaymentTerminalMedical
+  - PaymentTerminalMieyo
+  - PaymentTerminalBlackMarket
   - HandHeldMassScanner
   - ClothingMaskWeldingGas
   - SignallerAdvanced

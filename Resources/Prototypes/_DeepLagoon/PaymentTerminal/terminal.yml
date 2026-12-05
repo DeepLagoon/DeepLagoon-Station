@@ -1,0 +1,159 @@
+- type: entity
+  parent: BaseItem
+  id: PaymentTerminal
+  name: personal payment terminal
+  description: Swipe an ID to bind it to your character. Accepts bank, crypto and LC payments.
+  components:
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Devices/payment_terminal.rsi
+    state: icon
+  - type: Item
+    size: Small
+  - type: PaymentTerminal
+  - type: UserInterface
+    interfaces:
+      enum.PaymentTerminalUiKey.Key:
+        type: PaymentTerminalBoundUserInterface
+  - type: ActivatableUI
+    key: enum.PaymentTerminalUiKey.Key
+  - type: ContainerContainer
+    containers:
+      terminal_paper: !type:Container
+  - type: LanguageSpeaker
+    spokenLanguages: [TauCetiBasic]
+    understoodLanguages: [TauCetiBasic]
+
+- type: entity
+  parent: PaymentTerminal
+  id: PaymentTerminalFrontier
+  name: Colossus Central payment terminal
+  components:
+  - type: PaymentTerminal
+    account: Frontier
+    radioChannel: Service
+  - type: AccessReader
+    access: [[HeadOfPersonnel], [Service], [Command]]
+
+- type: entity
+  parent: PaymentTerminal
+  id: PaymentTerminalNfsd
+  name: TSF payment terminal
+  components:
+  - type: PaymentTerminal
+    account: Nfsd
+    radioChannel: Nfsd
+  - type: AccessReader
+    access: [[Security]]
+
+- type: entity
+  parent: PaymentTerminal
+  id: PaymentTerminalMedical
+  name: hospital payment terminal
+  components:
+  - type: PaymentTerminal
+    account: Medical
+    radioChannel: Medical
+  - type: AccessReader
+    access: [[Medical]]
+
+- type: entity
+  parent: PaymentTerminal
+  id: PaymentTerminalMieyo
+  name: MMC payment terminal
+  components:
+  - type: PaymentTerminal
+    account: Mieyo
+    radioChannel: Mieyo
+  - type: AccessReader
+    access: [[Mieyo]]
+
+- type: entity
+  parent: PaymentTerminal
+  id: PaymentTerminalBlackMarket
+  name: Phaethon Dynasty payment terminal
+  components:
+  - type: PaymentTerminal
+    account: BlackMarket
+    radioChannel: Freelance
+  - type: AccessReader
+    access: [[Pirate], [PDVCommand]]
+
+- type: latheRecipe
+  abstract: true
+  id: BasePaymentTerminalRecipe
+  completetime: 3
+  categories: [Tools]
+  materials:
+    Steel: 100
+    Glass: 100
+    Plastic: 200
+
+- type: latheRecipe
+  parent: BasePaymentTerminalRecipe
+  id: PaymentTerminal
+  result: PaymentTerminal
+
+- type: latheRecipe
+  parent: BasePaymentTerminalRecipe
+  id: PaymentTerminalFrontier
+  result: PaymentTerminalFrontier
+
+- type: latheRecipe
+  parent: BasePaymentTerminalRecipe
+  id: PaymentTerminalNfsd
+  result: PaymentTerminalNfsd
+
+- type: latheRecipe
+  parent: BasePaymentTerminalRecipe
+  id: PaymentTerminalMedical
+  result: PaymentTerminalMedical
+
+- type: latheRecipe
+  parent: BasePaymentTerminalRecipe
+  id: PaymentTerminalMieyo
+  result: PaymentTerminalMieyo
+
+- type: latheRecipe
+  parent: BasePaymentTerminalRecipe
+  id: PaymentTerminalBlackMarket
+  result: PaymentTerminalBlackMarket
+
+- type: technology
+  id: DLPaymentTerminalCivilian
+  name: dl-terminal-research
+  entityIcon: PaymentTerminal
+  discipline: CivilianServices
+  tier: 1
+  cost: 1000
+  position: 3, -5
+  recipeUnlocks: [PaymentTerminal, PaymentTerminalFrontier, PaymentTerminalMedical]
+
+- type: technology
+  id: DLPaymentTerminalNfsd
+  name: dl-terminal-research
+  entityIcon: PaymentTerminalNfsd
+  discipline: TsfmcGear
+  tier: 1
+  cost: 1000
+  position: 6, -11
+  recipeUnlocks: [PaymentTerminalNfsd]
+
+- type: technology
+  id: DLPaymentTerminalMieyo
+  name: dl-terminal-research
+  entityIcon: PaymentTerminalMieyo
+  discipline: Mieyo
+  tier: 1
+  cost: 1000
+  position: -8, -8
+  recipeUnlocks: [PaymentTerminalMieyo]
+
+- type: technology
+  id: DLPaymentTerminalBlackMarket
+  name: dl-terminal-research
+  entityIcon: PaymentTerminalBlackMarket
+  discipline: RogueGear
+  tier: 1
+  cost: 1000
+  position: -6, -11
+  recipeUnlocks: [PaymentTerminalBlackMarket]
