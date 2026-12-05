@@ -14,6 +14,22 @@ namespace Content.Tests.Server;
 [TestFixture]
 public sealed class OrbitalDebrisTests
 {
+    [Test]
+    public void OrdinaryScrapUsesDebrisBoundaryAndOverlappingAsteroidsDoNotHideTheField()
+    {
+        var sector = new SectorDefinition { Regions = new()
+        {
+            new SpaceRegion { X = 1000, Radius = 100, Kind = SpaceRegionKind.Debris },
+            new SpaceRegion { X = 1000, Radius = 200, Kind = SpaceRegionKind.Asteroids },
+        } };
+        var ordinarySeed = Enumerable.Range(1, 100).Select(i => (uint)i)
+            .First(seed => SectorRandom.Derive(seed, "blue-wreck") % 3 != 0);
+        Assert.That(OrbitalDebrisSystem.CanSpawnPile(sector, new Vector2(1000, 0), ordinarySeed), Is.True);
+        Assert.That(OrbitalDebrisSystem.CanSpawnPile(sector, new Vector2(1100, 0), ordinarySeed), Is.True);
+        Assert.That(OrbitalDebrisSystem.CanSpawnPile(sector, new Vector2(1100.1f, 0), ordinarySeed), Is.False);
+        Assert.That(OrbitalDebrisSystem.CanSpawnPile(sector, Vector2.Zero, ordinarySeed), Is.False);
+    }
+
     [TestCase(0f, 2)]
     [TestCase(8000f, 4)]
     [TestCase(32000f, 10)]

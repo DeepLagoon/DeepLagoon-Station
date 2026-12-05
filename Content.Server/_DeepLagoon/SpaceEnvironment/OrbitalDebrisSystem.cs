@@ -260,12 +260,12 @@ public sealed partial class OrbitalDebrisSystem : EntitySystem
         var speed = random.Range(2f, 6f);
         var direction = random.Index(2) == 0 ? -1f : 1f;
         if (encounter is { } plan) direction = plan.Direction;
-        var habitat = TryComp<SpaceEnvironmentComponent>(map, out var environment)
-            ? Habitat(environment.Definition, position) : new SpaceJunkHabitat(SpaceJunkHabitatKind.OpenSpace, 1, 4, 16, OpenSpaceInterval, false);
+        if (!TryComp<SpaceEnvironmentComponent>(map, out var environment)) return null;
+        var habitat = Habitat(environment.Definition, position);
         if (TryFindDerelict(map, position, out var region, out var slot))
             return SpawnDerelict(map, position, anchor, seed, region, slot, direction);
-        var blue = habitat.Kind == SpaceJunkHabitatKind.AsteroidField
-            && SectorRandom.Derive(seed, "blue-wreck") % 3 == 0;
+        if (!CanSpawnPile(environment.Definition, position, seed)) return null;
+        var blue = IsBlueWreck(habitat, seed);
         var chromite = habitat.Kind == SpaceJunkHabitatKind.PlasmaStream;
         var width = 1 + random.Index(habitat.MaxExtent);
         var height = 1 + random.Index(habitat.MaxExtent);

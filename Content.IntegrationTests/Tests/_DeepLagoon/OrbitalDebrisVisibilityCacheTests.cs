@@ -6,6 +6,7 @@ using System.Linq;
 using System.Numerics;
 using System.Reflection;
 using Content.Server._DeepLagoon.SpaceEnvironment;
+using Content.Shared._DeepLagoon.SpaceEnvironment;
 using Moq;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
@@ -24,6 +25,8 @@ public sealed class OrbitalDebrisVisibilityCacheTests
         {
             var em = pair.Server.EntMan;
             var map = em.System<SharedMapSystem>().CreateMap();
+            em.EnsureComponent<SpaceEnvironmentComponent>(map).Definition = new SectorDefinition { Regions = new()
+                { new SpaceRegion { Radius = 20000, Kind = SpaceRegionKind.Debris } } };
             var debris = em.System<OrbitalDebrisSystem>();
             var transforms = em.System<SharedTransformSystem>();
             var piles = new List<EntityUid>();

@@ -23,7 +23,7 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 public sealed class OrbitalDebrisIntegrationTests
 {
     [Test]
-    public async Task PilesMoveStaySmallRespectLimitsAndPreservePlayerChanges()
+    public async Task FieldPilesMoveRespectLimitsAndPreservePlayerChanges()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = false });
         EntityUid map = default;
@@ -36,13 +36,15 @@ public sealed class OrbitalDebrisIntegrationTests
             var entities = pair.Server.EntMan;
             var maps = entities.System<SharedMapSystem>();
             map = maps.CreateMap(out _);
+            entities.EnsureComponent<SpaceEnvironmentComponent>(map).Definition = new SectorDefinition { Regions = new()
+                { new SpaceRegion { Radius = 20000, Kind = SpaceRegionKind.Debris } } };
             var debris = entities.System<OrbitalDebrisSystem>();
             for (uint i = 0; i < OrbitalDebrisSystem.MapLimit; i++)
             {
                 var uid = debris.SpawnPile(map, new Vector2(100 + i * 100, 50), Vector2.Zero, i + 1)!.Value;
                 var grid = entities.GetComponent<MapGridComponent>(uid);
-                Assert.That(grid.LocalAABB.Size.X, Is.InRange(1, 4));
-                Assert.That(grid.LocalAABB.Size.Y, Is.InRange(1, 4));
+                Assert.That(grid.LocalAABB.Size.X, Is.InRange(1, 10));
+                Assert.That(grid.LocalAABB.Size.Y, Is.InRange(1, 10));
                 var physics = entities.GetComponent<PhysicsComponent>(uid);
                 Assert.That(physics.BodyType, Is.EqualTo(BodyType.Dynamic));
                 var tiles = maps.GetAllTiles(uid, grid);
@@ -68,7 +70,7 @@ public sealed class OrbitalDebrisIntegrationTests
             entities.SpawnEntity(null, new EntityCoordinates(cargo, new Vector2(0.5f, 0.5f)));
             var rebuiltGrid = entities.GetComponent<MapGridComponent>(rebuilt);
             var firstTile = maps.GetTileRef(rebuilt, rebuiltGrid, Vector2i.Zero).Tile;
-            maps.SetTile(rebuilt, rebuiltGrid, new Vector2i(4, 0), firstTile);
+            maps.SetTile(rebuilt, rebuiltGrid, new Vector2i(20, 0), firstTile);
         });
         await pair.RunTicksSync(90);
         await pair.Server.WaitAssertion(() =>
@@ -119,6 +121,8 @@ public sealed class OrbitalDebrisIntegrationTests
             entities.DeleteEntity(poiMap);
 
             junkMap = maps.CreateMap(out var junkMapId);
+            entities.EnsureComponent<SpaceEnvironmentComponent>(junkMap).Definition = new SectorDefinition { Regions = new()
+                { new SpaceRegion { Radius = 20000, Kind = SpaceRegionKind.Debris } } };
             var ids = new List<EntityUid>();
             for (uint i = 0; i < 20; i++)
                 ids.Add(debris.SpawnPile(junkMap, new Vector2(1000 + i * 10, 1000), new Vector2(5000, 0), i + 713)!.Value);
@@ -197,7 +201,16 @@ public sealed class OrbitalDebrisIntegrationTests
             var fragments = 0;
             for (uint seed = 1; seed <= 24; seed++)
             {
-                var uid = debris.SpawnPile(map, new Vector2(4200 + seed * 50, 0), new Vector2(5000, 1000), seed)!.Value;
+                var spawned = debris.SpawnPile(map, new Vector2(4200 + seed * 50, 0), new Vector2(5000, 1000), seed);
+                if (kind == SpaceRegionKind.Asteroids && !overlapping && SectorRandom.Derive(seed, "blue-wreck") % 3 != 0)
+                {
+                    Assert.That(spawned, Is.Null, "Ordinary scrap must not be generated in an asteroid-only field");
+                    continue;
+                }
+                Assert.That(spawned, Is.Not.Null);
+                var uid = spawned.Value;
+                if (kind == SpaceRegionKind.Asteroids && !overlapping)
+                    Assert.That(entities.HasComponent<SpaceBlueWreckComponent>(uid), Is.True);
                 var grid = entities.GetComponent<MapGridComponent>(uid);
                 Assert.That(grid.LocalAABB.Size.X, Is.InRange(1, 10));
                 Assert.That(grid.LocalAABB.Size.Y, Is.InRange(1, 10));
@@ -216,8 +229,11 @@ public sealed class OrbitalDebrisIntegrationTests
                 }
             }
             Assert.That(large, Is.True);
-            Assert.That(ores.Count, Is.GreaterThan(3));
-            Assert.That(fauna, Is.InRange(1, 24));
+            if (kind == SpaceRegionKind.Asteroids && !overlapping)
+                Assert.That(ores, Is.Empty, "Asteroid-only fields retain blue wrecks rather than ordinary scrap ore piles");
+            else
+                Assert.That(ores.Count, Is.GreaterThan(3));
+            Assert.That(fauna, Is.InRange(kind == SpaceRegionKind.Asteroids && !overlapping ? 0 : 1, 24));
             if (kind == SpaceRegionKind.Asteroids)
                 Assert.That(fragments, Is.GreaterThan(0), "Asteroid-stream piles must materialize artifact fragments, including in overlapping fields");
             entities.DeleteEntity(map);
@@ -236,6 +252,8 @@ public sealed class OrbitalDebrisIntegrationTests
             var entities = pair.Server.EntMan;
             var maps = entities.System<SharedMapSystem>();
             map = maps.CreateMap(out _);
+            entities.EnsureComponent<SpaceEnvironmentComponent>(map).Definition = new SectorDefinition { Regions = new()
+                { new SpaceRegion { Radius = 20000, Kind = SpaceRegionKind.Debris } } };
             pile = entities.System<OrbitalDebrisSystem>().SpawnPile(map, new Vector2(100, 0), Vector2.Zero, 34)!.Value;
         });
         await pair.RunTicksSync(720);

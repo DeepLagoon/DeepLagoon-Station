@@ -31,6 +31,10 @@ public sealed class JunkSpawnVisibilityRegressionTests
             pair.Server.CfgMan.SetCVar(Robust.Shared.CVars.NetPVS, true);
             var entities = pair.Server.EntMan;
             map = entities.System<SharedMapSystem>().CreateMap(out _);
+            entities.EnsureComponent<Content.Shared._DeepLagoon.SpaceEnvironment.SpaceEnvironmentComponent>(map).Definition =
+                new Content.Shared._DeepLagoon.SpaceEnvironment.SectorDefinition { Regions = new()
+                    { new Content.Shared._DeepLagoon.SpaceEnvironment.SpaceRegion { X = 5000, Radius = 1000,
+                        Kind = Content.Shared._DeepLagoon.SpaceEnvironment.SpaceRegionKind.Debris } } };
             actor = entities.SpawnEntity("MobObserver", new EntityCoordinates(map, Vector2.Zero));
             pair.Server.PlayerMan.SetAttachedEntity(pair.Player!, actor);
             pile = entities.System<OrbitalDebrisSystem>().SpawnPile(map, new Vector2(5000, 0), Vector2.Zero, 713)!.Value;
