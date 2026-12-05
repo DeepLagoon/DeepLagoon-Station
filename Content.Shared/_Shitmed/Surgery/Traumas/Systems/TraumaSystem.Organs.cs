@@ -21,7 +21,6 @@ public partial class TraumaSystem
     private const string OrganDamagePainIdentifier = "OrganDamage";
 
     private static readonly FixedPoint2 OrganDamagePainBudget = 30;
-    public static readonly EntProtoId OrgansDamagedSlowdown = "OrgansDamagedSlowdownEffect";
 
     private void InitOrgans()
     {
