@@ -5,7 +5,7 @@ using Robust.Shared.Map.Components;
 namespace Content.Server.Gravity
 {
     [UsedImplicitly]
-    public sealed class GravitySystem : SharedGravitySystem
+    public sealed partial class GravitySystem : SharedGravitySystem
     {
         public override void Initialize()
         {
@@ -24,17 +24,22 @@ namespace Content.Server.Gravity
             if (gravity.Inherent)
                 return;
 
-            var enabled = false;
+            // Explicit refresh remains an authoritative scan (including admin edits).
+            // Ordinary generator transitions use the indexed path instead.
+            ClearActiveGrid(uid);
 
             foreach (var (comp, xform) in EntityQuery<GravityGeneratorComponent, TransformComponent>(true))
             {
                 if (!comp.GravityActive || xform.ParentUid != uid)
                     continue;
 
-                enabled = true;
-                break;
+                TrackGenerator(comp.Owner, uid, true);
             }
+            ApplyGravity(uid, gravity, HasActiveGenerator(uid));
+        }
 
+        private void ApplyGravity(EntityUid uid, GravityComponent gravity, bool enabled)
+        {
             if (enabled != gravity.Enabled)
             {
                 gravity.Enabled = enabled;

@@ -1,4 +1,4 @@
-﻿using Content.Server.Administration.Logs;
+using Content.Server.Administration.Logs;
 using Content.Server.Audio;
 using Content.Server.Power.Components;
 using Content.Shared.Database;
@@ -104,80 +104,118 @@ public sealed partial class PowerChargeSystem : EntitySystem
     public override void Update(float frameTime)
     {
         base.Update(frameTime);
-
-        var query = EntityQueryEnumerator<PowerChargeComponent, ApcPowerReceiverComponent>();
-        while (query.MoveNext(out var uid, out var chargingMachine, out var powerReceiver))
+        var capture = _configuration.GetCVar(Robust.Shared.CVars.PerformanceLogLevel) > 0;
+        var diagnostics = capture ? new PowerChargeDiagnostics() : null;
+        try
         {
-            var ent = (uid, gravGen: chargingMachine, powerReceiver);
-            if (!chargingMachine.Intact)
-                continue;
-
-            // Calculate charge rate based on power state and such.
-            // Negative charge rate means discharging.
-            float chargeRate;
-            if (chargingMachine.SwitchedOn)
+            var query = EntityQueryEnumerator<PowerChargeComponent, ApcPowerReceiverComponent>();
+            while (query.MoveNext(out var uid, out var chargingMachine, out var powerReceiver))
             {
-                if (powerReceiver.Powered)
+                if (!chargingMachine.Intact)
+                    continue;
+                var trace = new PowerChargeTrace(capture);
+                try
                 {
-                    chargeRate = chargingMachine.ChargeRate;
+                    UpdateMachine((uid, chargingMachine, powerReceiver), frameTime, ref trace);
                 }
-                else
+                finally
                 {
-                    // Scale discharge rate such that if we're at 25% active power we discharge at 75% rate.
-                    var receiving = powerReceiver.PowerReceived;
-                    var mainSystemPower = Math.Max(0, receiving - chargingMachine.IdlePowerUse);
-                    var ratio = 1 - mainSystemPower / (chargingMachine.ActivePowerUse - chargingMachine.IdlePowerUse);
-                    chargeRate = -(ratio * chargingMachine.ChargeRate);
+                    if (diagnostics != null)
+                        diagnostics.Add(uid, trace.Finish());
                 }
+            }
+        }
+        finally
+        {
+            diagnostics?.Complete();
+            LastDiagnostics = diagnostics;
+            if (diagnostics is { TotalMs: >= 50 })
+            {
+                var slow = diagnostics.Slowest;
+                Log.Info($"PowerCharge slow update: total_ms={diagnostics.TotalMs:F2}; " +
+                    $"devices={diagnostics.Devices}; gc_pause_ms={diagnostics.GcPauseMs:F2}; " +
+                    $"unattributed_ms={diagnostics.UnattributedMs:F2}; " +
+                    $"all_calculation_ms={diagnostics.Totals.CalculationMs:F2}; all_appearance_ms={diagnostics.Totals.AppearanceMs:F2}; " +
+                    $"all_ui_ms={diagnostics.Totals.UserInterfaceMs:F2}; all_transition_ms={diagnostics.Totals.TransitionMs:F2}; " +
+                    $"device={ToPrettyString(diagnostics.SlowestEntity)}; phase={slow.SlowestPhase}; " +
+                    $"device_ms={slow.TotalMs:F2}; calculation_ms={slow.CalculationMs:F2}; " +
+                    $"appearance_ms={slow.AppearanceMs:F2}; ui_ms={slow.UserInterfaceMs:F2}; transition_ms={slow.TransitionMs:F2}");
+            }
+        }
+    }
+
+    private void UpdateMachine(Entity<PowerChargeComponent, ApcPowerReceiverComponent> ent,
+        float frameTime, ref PowerChargeTrace trace)
+    {
+        var (uid, chargingMachine, powerReceiver) = ent;
+        // Calculate charge rate based on power state and such.
+        // Negative charge rate means discharging.
+        float chargeRate;
+        if (chargingMachine.SwitchedOn)
+        {
+            if (powerReceiver.Powered)
+            {
+                chargeRate = chargingMachine.ChargeRate;
             }
             else
             {
-                chargeRate = -chargingMachine.ChargeRate;
+                // Scale discharge rate such that if we're at 25% active power we discharge at 75% rate.
+                var receiving = powerReceiver.PowerReceived;
+                var mainSystemPower = Math.Max(0, receiving - chargingMachine.IdlePowerUse);
+                var ratio = 1 - mainSystemPower / (chargingMachine.ActivePowerUse - chargingMachine.IdlePowerUse);
+                chargeRate = -(ratio * chargingMachine.ChargeRate);
             }
+        }
+        else
+        {
+            chargeRate = -chargingMachine.ChargeRate;
+        }
 
-            var active = chargingMachine.Active;
-            var lastCharge = chargingMachine.Charge;
-            chargingMachine.Charge = Math.Clamp(chargingMachine.Charge + frameTime * chargeRate, 0, chargingMachine.MaxCharge);
-            if (chargeRate > 0)
+        var active = chargingMachine.Active;
+        var lastCharge = chargingMachine.Charge;
+        chargingMachine.Charge = Math.Clamp(chargingMachine.Charge + frameTime * chargeRate, 0, chargingMachine.MaxCharge);
+        if (chargeRate > 0)
+        {
+            // Charging.
+            if (MathHelper.CloseTo(chargingMachine.Charge, chargingMachine.MaxCharge) && !chargingMachine.Active)
             {
-                // Charging.
-                if (MathHelper.CloseTo(chargingMachine.Charge, chargingMachine.MaxCharge) && !chargingMachine.Active)
-                {
-                    chargingMachine.Active = true;
-                }
+                chargingMachine.Active = true;
             }
-            else
+        }
+        else
+        {
+            // Discharging
+            if (MathHelper.CloseTo(chargingMachine.Charge, 0) && chargingMachine.Active)
             {
-                // Discharging
-                if (MathHelper.CloseTo(chargingMachine.Charge, 0) && chargingMachine.Active)
-                {
-                    chargingMachine.Active = false;
-                }
+                chargingMachine.Active = false;
             }
+        }
 
-            var updateUI = chargingMachine.NeedUIUpdate;
-            if (!MathHelper.CloseTo(lastCharge, chargingMachine.Charge))
-            {
-                UpdateState(ent);
-                updateUI = true;
-            }
+        trace.Next(PowerChargePhase.Appearance);
+        var updateUI = chargingMachine.NeedUIUpdate;
+        if (!MathHelper.CloseTo(lastCharge, chargingMachine.Charge))
+        {
+            UpdateState(ent);
+            updateUI = true;
+        }
 
-            if (updateUI)
-                UpdateUI(ent, chargeRate);
+        trace.Next(PowerChargePhase.UserInterface);
+        if (updateUI)
+            UpdateUI(ent, chargeRate);
+        trace.Next(PowerChargePhase.Transition);
 
-            if (active == chargingMachine.Active)
-                continue;
+        if (active == chargingMachine.Active)
+            return;
 
-            if (chargingMachine.Active)
-            {
-                var eventArgs = new ChargedMachineActivatedEvent();
-                RaiseLocalEvent(uid, ref eventArgs);
-            }
-            else
-            {
-                var eventArgs = new ChargedMachineDeactivatedEvent();
-                RaiseLocalEvent(uid, ref eventArgs);
-            }
+        if (chargingMachine.Active)
+        {
+            var eventArgs = new ChargedMachineActivatedEvent();
+            RaiseLocalEvent(uid, ref eventArgs);
+        }
+        else
+        {
+            var eventArgs = new ChargedMachineDeactivatedEvent();
+            RaiseLocalEvent(uid, ref eventArgs);
         }
     }
 

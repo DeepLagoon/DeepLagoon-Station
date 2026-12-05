@@ -18,6 +18,7 @@ public sealed partial class GravityGeneratorSystem : EntitySystem
         base.Initialize();
 
         SubscribeLocalEvent<GravityGeneratorComponent, ComponentStartup>(OnStartup);
+        SubscribeLocalEvent<GravityGeneratorComponent, ComponentShutdown>(OnShutdown);
         SubscribeLocalEvent<GravityGeneratorComponent, EntParentChangedMessage>(OnParentChanged);
         SubscribeLocalEvent<GravityGeneratorComponent, ChargedMachineActivatedEvent>(OnActivated);
         SubscribeLocalEvent<GravityGeneratorComponent, ChargedMachineDeactivatedEvent>(OnDeactivated);
@@ -34,7 +35,14 @@ public sealed partial class GravityGeneratorSystem : EntitySystem
             return;
 
         ent.Comp.GravityActive = charge.Active;
-        _gravitySystem.RefreshGravity(Transform(ent).ParentUid);
+        _gravitySystem.GeneratorChanged(ent.Owner, Transform(ent).ParentUid, ent.Comp.GravityActive);
+    }
+
+    private void OnShutdown(Entity<GravityGeneratorComponent> ent, ref ComponentShutdown args)
+    {
+        ent.Comp.GravityActive = false;
+        var parent = TryComp<TransformComponent>(ent, out var transform) ? transform.ParentUid : default;
+        _gravitySystem.GeneratorRemoved(ent.Owner, parent);
     }
 
     // pzn: state the rated mass capacity so people know why their brick fell out of the sky
@@ -113,10 +121,7 @@ public sealed partial class GravityGeneratorSystem : EntitySystem
 
         var xform = Transform(ent);
 
-        if (TryComp(xform.ParentUid, out GravityComponent? gravity))
-        {
-            _gravitySystem.EnableGravity(xform.ParentUid, gravity);
-        }
+        _gravitySystem.GeneratorChanged(ent.Owner, xform.ParentUid, true);
     }
 
     private void OnDeactivated(Entity<GravityGeneratorComponent> ent, ref ChargedMachineDeactivatedEvent args)
@@ -125,17 +130,12 @@ public sealed partial class GravityGeneratorSystem : EntitySystem
 
         var xform = Transform(ent);
 
-        if (TryComp(xform.ParentUid, out GravityComponent? gravity))
-        {
-            _gravitySystem.RefreshGravity(xform.ParentUid, gravity);
-        }
+        _gravitySystem.GeneratorChanged(ent.Owner, xform.ParentUid, false);
     }
 
     private void OnParentChanged(EntityUid uid, GravityGeneratorComponent component, ref EntParentChangedMessage args)
     {
-        if (component.GravityActive && TryComp(args.OldParent, out GravityComponent? gravity))
-        {
-            _gravitySystem.RefreshGravity(args.OldParent.Value, gravity);
-        }
+        if (component.GravityActive)
+            _gravitySystem.GeneratorMoved(uid, args.Transform.ParentUid, args.OldParent);
     }
 }
