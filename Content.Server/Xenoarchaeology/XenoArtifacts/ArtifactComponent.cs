@@ -158,7 +158,7 @@ public sealed partial class ArtifactNode : ICloneable
     /// <summary>
     /// Used for storing cumulative information about nodes
     /// </summary>
-    [DataField("nodeData"), ViewVariables]
+    [DataField("nodeData", customTypeSerializer: typeof(ArtifactNodeDataSerializer)), ViewVariables]
     public Dictionary<string, object> NodeData = new();
 
     public object Clone()
@@ -167,12 +167,12 @@ public sealed partial class ArtifactNode : ICloneable
         {
             Id = Id,
             Depth = Depth,
-            Edges = Edges,
+            Edges = new HashSet<int>(Edges),
             Discovered = Discovered,
             Trigger = Trigger,
             Triggered = Triggered,
             Effect = Effect,
-            NodeData = NodeData
+            NodeData = ArtifactNodeDataSerializer.CopyData(NodeData)
         };
     }
 }
