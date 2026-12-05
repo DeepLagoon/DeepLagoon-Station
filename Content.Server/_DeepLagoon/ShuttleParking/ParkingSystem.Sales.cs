@@ -10,10 +10,19 @@ public sealed partial class ParkingSystem
 {
     [Dependency] private PricingSystem _pricing = default!;
     private TimeSpan _nextPayoutRetry;
+    private bool _summaryBackfillWarning;
 
     public override void Update(float frameTime)
     {
         base.Update(frameTime);
+        UpdateSnapshotCloneWorkers();
+        if (!_summaryBackfillWarning && _store.SummaryBackfillError is { } summaryError)
+        {
+            _summaryBackfillWarning = true;
+            Log.Warning($"Parking metadata backfill failed; snapshot reads remain available: {summaryError}");
+        }
+        UpdateStoredRestoration();
+        UpdateStoredPreviews();
         UpdateSaveWork();
         UpdateFreeParking();
         UpdateStoredVoucherSales();

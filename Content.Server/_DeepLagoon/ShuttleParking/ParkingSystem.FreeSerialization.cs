@@ -67,7 +67,7 @@ public sealed partial class ParkingSystem
                 var specifier = new ShipRepairEntitySpecifier
                 {
                     ProtoIndex = source.ProtoIndex, LocalPosition = source.LocalPosition, Rotation = source.Rotation,
-                    OriginalEntity = original, ParkingOriginalIdentity = source.ParkingOriginalIdentity,
+                    OriginalEntity = original, RepairLineage = source.RepairLineage, ParkingOriginalIdentity = source.ParkingOriginalIdentity,
                     ParkingBaseline = source.ParkingBaseline, PaidCapital = source.PaidCapital,
                 };
                 entities.Add(new ValueDataNode(id.ToString(System.Globalization.CultureInfo.InvariantCulture)),

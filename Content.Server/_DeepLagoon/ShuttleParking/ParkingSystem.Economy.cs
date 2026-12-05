@@ -58,9 +58,15 @@ public sealed partial class ParkingSystem
     /// <summary>Only mutates a disposable clone, never the live ship or the durable snapshot.</summary>
     private void NormalizeStoredEquipment(EntityUid grid, Dictionary<EntityUid, EntityUid> origins)
     {
+        foreach (var _ in NormalizeStoredEquipmentSteps(grid, origins)) { }
+    }
+
+    private IEnumerable<bool> NormalizeStoredEquipmentSteps(EntityUid grid, Dictionary<EntityUid, EntityUid> origins)
+    {
         var ship = Comp<ParkingShuttleComponent>(grid);
         foreach (var entity in Descendants(grid).ToArray())
         {
+            yield return true;
             if (TerminatingOrDeleted(entity))
                 continue;
             if (TryComp<ShipShieldEmitterComponent>(entity, out _) && Prototype(entity) is { } current)
@@ -83,6 +89,7 @@ public sealed partial class ParkingSystem
 
         foreach (var entity in Descendants(grid).ToArray())
         {
+            yield return true;
             if (TryComp<LatheComponent>(entity, out var lathe) && Prototype(entity) is { } lathePrototype &&
                 lathePrototype.TryComp<LatheComponent>(out var baseLathe, _components))
                 EntityManager.System<Content.Server.Lathe.LatheSystem>().SetLatheMultipliers((entity, lathe),
@@ -91,6 +98,7 @@ public sealed partial class ParkingSystem
                 continue;
             foreach (var part in machine.PartContainer.ContainedEntities.ToArray())
             {
+                yield return true;
                 if (!TryComp<MachinePartComponent>(part, out var component))
                     continue;
                 var baseline = TryComp<ParkingOriginalComponent>(part, out var original)

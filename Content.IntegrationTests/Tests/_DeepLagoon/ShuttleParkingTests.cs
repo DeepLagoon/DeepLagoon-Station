@@ -1,4 +1,4 @@
-#nullable enable annotations
+﻿#nullable enable annotations
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -568,7 +568,16 @@ public sealed class ShuttleParkingTests
     [Test]
     public async Task StoredRecallPreviewUsesSavedHullWithoutRedeemingOrLeavingAClone()
     {
-        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
+        Task<ParkingRecallMap?> pending = null!;
+        Action<bool> begin = null!;
+        Action verifyBoundedPreviewReads = null!;
+        Action verifyRedemptionDoesNotReloadPreview = null!;
+        Func<bool> cleaned = null!;
+        ParkingSlot before = null!;
+        ParkingStore store = null!;
+        Guid owner = default, slot = default;
+        var expectedGrids = 0;
         await pair.Server.WaitAssertion(() =>
         {
             var entities = pair.Server.EntMan;
@@ -595,46 +604,145 @@ public sealed class ShuttleParkingTests
             transforms.SetLocalRotation(stationPort, Angle.FromDegrees(90));
             transforms.SetLocalRotation(shipPort, Angle.FromDegrees(270));
             var parking = entities.System<ParkingSystem>();
-            var owner = Guid.NewGuid();
+            var session = pair.Server.PlayerMan.Sessions.Single();
+            owner = session.UserId.UserId;
             parking.RegisterPurchasedShip(ship.Owner, owner, 100, "", "Капитан");
             var identity = entities.GetComponent<ParkingShuttleComponent>(ship.Owner).Identity;
             var snapshot = parking.SerializeSnapshot(ship.Owner);
             var stored = new StoredShuttle(identity, "Сохранённый шаттл", "Капитан", 0, 100, snapshot, ParkingStore.Hash(snapshot));
             var flags = BindingFlags.Instance | BindingFlags.NonPublic;
-            var store = (ParkingStore) typeof(ParkingSystem).GetField("_store", flags)!.GetValue(parking)!;
+            store = (ParkingStore)typeof(ParkingSystem).GetField("_store", flags)!.GetValue(parking)!;
             var purchase = store.BeginPurchase(owner, Guid.NewGuid(), 0);
+            slot = purchase.Id;
             store.GrantPurchase(owner, purchase);
-            store.Save(owner, purchase.Id, stored);
-            store.FinishSave(owner, purchase.Id);
-            var before = store.Slot(owner, purchase.Id);
-            var preview = typeof(ParkingSystem).GetMethod("BuildStoredRecallMap", flags)!;
-            var grids = entities.EntityQuery<MapGridComponent>().Count();
-            var recall = (ParkingRecallMap) preview.Invoke(parking, [console, stored, owner])!;
-            Assert.That(recall.StationHull, Is.Not.Empty);
+            store.Save(owner, slot, stored);
+            store.FinishSave(owner, slot);
+            before = store.Slot(owner, slot);
+            var actor = entities.SpawnEntity("MobHuman", new EntityCoordinates(stationGrid.Owner, new Vector2(.5f, 1.5f)));
+            pair.Server.PlayerMan.SetAttachedEntity(session, actor);
+            var card = entities.SpawnEntity("PassengerIDCard", new EntityCoordinates(stationGrid.Owner, Vector2.One));
+            Assert.That(entities.System<SharedContainerSystem>().Insert(card,
+                entities.GetComponent<ParkingConsoleComponent>(console).Card.ContainerSlot!), Is.True);
+            entities.GetComponent<ApcPowerReceiverComponent>(console).Powered = true;
+            var ui = entities.System<Robust.Server.GameObjects.UserInterfaceSystem>();
+            ui.OpenUi(console, ParkingUiKey.Key, actor);
+            var context = typeof(ParkingSystem).GetMethod("GetContext", flags)!.Invoke(parking, [console, actor]);
+            Assert.That(context, Is.Not.Null);
+            verifyRedemptionDoesNotReloadPreview = () =>
+            {
+                var busy = (HashSet<Guid>)typeof(ParkingSystem).GetField("_busy", flags)!.GetValue(parking)!;
+                busy.Add(owner);
+                try
+                {
+                    var state = new ParkingUpdate
+                    {
+                        Places = [new ParkingPlace(slot, 0, "Сохранённый шаттл", "Капитан", 0, 100, false, false, 0)]
+                    };
+                    var publish = (Task<bool>)typeof(ParkingSystem).GetMethod("PublishStorageRecallMap", flags)!
+                        .Invoke(parking, [context, state])!;
+                    Assert.That(publish.IsCompletedSuccessfully, Is.True,
+                        "Refresh during redemption must not start another stored-grid preview.");
+                    Assert.That(state.StorageRecallMap, Is.Null);
+                    Assert.That(((IEnumerable)typeof(ParkingSystem).GetField("_storedPreviews", flags)!
+                        .GetValue(parking)!).Cast<object>(), Is.Empty);
+                }
+                finally { busy.Remove(owner); }
+                var rejected = (Task)typeof(ParkingSystem).GetMethod("RedeemStored", flags)!
+                    .Invoke(parking, [context, slot, null, false, Guid.Empty])!;
+                Assert.That(rejected.IsFaulted, Is.True, "A missing berth must fail before any DB read or grid load.");
+                Assert.That(rejected.Exception!.GetBaseException().Message, Is.EqualTo("Выберите свободный шлюз."));
+                Assert.That(store.Slot(owner, slot), Is.EqualTo(before));
+            };
+            expectedGrids = entities.EntityQuery<MapGridComponent>(true).Count();
+            cleaned = () => entities.EntityQuery<MapGridComponent>(true).Count() == expectedGrids &&
+                entities.EntityQuery<ParkingShuttleComponent>(true).Count(value => value.Identity == identity) == 1;
+            begin = blocked =>
+            {
+                if (blocked)
+                {
+                    var blocker = maps.CreateGridEntity(mapId);
+                    maps.SetTile(blocker, Vector2i.Zero, floor);
+                    transforms.SetCoordinates(blocker.Owner, new EntityCoordinates(map, new Vector2(3, 1)));
+                    expectedGrids++;
+                }
+                typeof(ParkingSystem).GetMethod("SelectStorageRecall", flags)!.Invoke(parking, [context, slot]);
+                var requests = (IDictionary)typeof(ParkingSystem).GetField("_storageRecallRequests", flags)!.GetValue(parking)!;
+                pending = (Task<ParkingRecallMap?>)typeof(ParkingSystem).GetMethod("QueueStoredPreview", flags)!
+                    .Invoke(parking, [context, requests[(console, actor)]])!;
+            };
+            verifyBoundedPreviewReads = () =>
+            {
+                begin(false);
+                var previous = pending;
+                var queueField = typeof(ParkingSystem).GetField("_storedPreviews", flags)!;
+                var activeField = typeof(ParkingSystem).GetField("_storedPreview", flags)!;
+                var queued = ((IEnumerable)queueField.GetValue(parking)!).Cast<object>().Single();
+                var readField = queued.GetType().GetField("Read")!;
+                var gate = new TaskCompletionSource<ParkingSlot>();
+                var obsolete = new List<Task<ParkingRecallMap?>>();
+                readField.SetValue(queued, gate.Task);
+                var update = typeof(ParkingSystem).GetMethod("UpdateStoredPreviews", flags)!;
+                update.Invoke(parking, null);
+                try
+                {
+                    for (var i = 0; i < 32; i++)
+                    {
+                        if (i > 0) obsolete.Add(pending);
+                        begin(false);
+                        update.Invoke(parking, null);
+                        Assert.That(activeField.GetValue(parking), Is.SameAs(queued),
+                            "A cancelled read must retain the one worker slot until completion.");
+                        var waiting = ((IEnumerable)queueField.GetValue(parking)!).Cast<object>().ToArray();
+                        Assert.That(waiting, Has.Length.EqualTo(1), "Obsolete requests must be drained while a read is pending.");
+                        Assert.That(waiting.All(work => readField.GetValue(work) == null), Is.True,
+                            "Reopening must not start another large snapshot read.");
+                    }
+                }
+                finally { gate.TrySetResult(before); }
+                update.Invoke(parking, null);
+                foreach (var cancelled in obsolete) Assert.That(cancelled.Exception!.GetBaseException(), Is.TypeOf<OperationCanceledException>());
+                Assert.That(previous.IsFaulted, Is.True);
+                Assert.That(previous.Exception!.GetBaseException(), Is.TypeOf<OperationCanceledException>());
+                Assert.That(store.Slot(owner, slot), Is.EqualTo(before));
+            };
+            begin(false);
+            Assert.That(pending.IsCompleted, Is.False, "Preview preparation must yield instead of loading the complete grid in the network callback.");
+        });
+        await PoolManager.WaitUntil(pair.Server, () => pending.IsCompleted, maxTicks: 12000);
+        var recall = await pending;
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(recall, Is.Not.Null);
+            Assert.That(recall!.StationHull, Is.Not.Empty);
             Assert.That(recall.ShuttleHull, Is.Not.Empty);
             Assert.That(recall.Ports.Single().Status, Is.EqualTo(ParkingPortStatus.Fits));
             Assert.That(recall.Ports.Single().ShipOrigin, Is.Not.Null);
-            Assert.That(store.Slot(owner, purchase.Id), Is.EqualTo(before), "Preview must not start a redemption or payment operation.");
-            Assert.That(entities.EntityQuery<MapGridComponent>().Count(), Is.EqualTo(grids), "The temporary snapshot grid must be deleted before returning.");
-            Assert.That(entities.EntityQuery<ParkingShuttleComponent>().Count(ship => ship.Identity == identity), Is.EqualTo(1));
-
-            var blocker = maps.CreateGridEntity(mapId);
-            maps.SetTile(blocker, Vector2i.Zero, floor);
-            transforms.SetCoordinates(blocker.Owner, new EntityCoordinates(map, new Vector2(3, 1)));
-            var blocked = (ParkingRecallMap) preview.Invoke(parking, [console, stored, owner])!;
-            Assert.That(blocked.Ports.Single().Status, Is.EqualTo(ParkingPortStatus.Blocked), "Refreshing the preview must use current berth obstructions.");
-            Assert.That(blocked.Ports.Single().ShipOrigin, Is.Not.Null, "A rejected port still shows the attempted shuttle placement.");
-            var wrongOwner = Assert.Throws<TargetInvocationException>(() => preview.Invoke(parking, [console, stored, Guid.NewGuid()]));
-            Assert.That(wrongOwner!.InnerException, Is.InstanceOf<InvalidDataException>());
-            Assert.That(entities.EntityQuery<MapGridComponent>().Count(), Is.EqualTo(grids + 1), "Failed previews must also remove their clone.");
+            Assert.That(store.Slot(owner, slot), Is.EqualTo(before), "Preview must not redeem or pay for the saved ship.");
+        });
+        await PoolManager.WaitUntil(pair.Server, () => cleaned(), maxTicks: 12000);
+        await pair.Server.WaitAssertion(() => begin(true));
+        await PoolManager.WaitUntil(pair.Server, () => pending.IsCompleted, maxTicks: 12000);
+        var blockedRecall = await pending;
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(blockedRecall!.Ports.Single().Status, Is.EqualTo(ParkingPortStatus.Blocked), "A fresh preview must see newly placed station obstructions.");
+            Assert.That(blockedRecall.Ports.Single().ShipOrigin, Is.Not.Null);
+            Assert.That(store.CanPreview(Guid.NewGuid(), slot), Is.False);
+            Assert.That(store.Slot(owner, slot), Is.EqualTo(before));
             using var stream = new MemoryStream();
             var serializer = pair.Server.ResolveDependency<IRobustSerializer>();
-            serializer.SerializeDirect(stream, new ParkingUpdate { StorageRecallSlot = purchase.Id, StorageRecallMap = recall });
+            serializer.SerializeDirect(stream, new ParkingUpdate { StorageRecallSlot = slot, StorageRecallMap = recall });
             stream.Position = 0;
             serializer.DeserializeDirect<ParkingUpdate>(stream, out var decoded);
-            Assert.That(decoded.StorageRecallSlot, Is.EqualTo(purchase.Id));
-            Assert.That(decoded.StorageRecallMap!.Ports, Is.EqualTo(recall.Ports));
+            Assert.That(decoded.StorageRecallSlot, Is.EqualTo(slot));
+            Assert.That(decoded.StorageRecallMap!.Ports, Is.EqualTo(recall!.Ports));
         });
+        await PoolManager.WaitUntil(pair.Server, () => cleaned(), maxTicks: 12000);
+        await pair.Server.WaitAssertion(verifyBoundedPreviewReads);
+        await PoolManager.WaitUntil(pair.Server, () => pending.IsCompleted, maxTicks: 12000);
+        Assert.That(await pending, Is.Not.Null);
+        await PoolManager.WaitUntil(pair.Server, () => cleaned(), maxTicks: 12000);
+        await pair.Server.WaitAssertion(verifyRedemptionDoesNotReloadPreview);
         await pair.CleanReturnAsync();
     }
 
@@ -737,7 +845,11 @@ public sealed class ShuttleParkingTests
             entities.GetComponent<Content.Shared.Access.Components.IdCardComponent>(card).FullName = entities.GetComponent<MetaDataComponent>(actor).EntityName;
             entities.System<ShipyardSystem>().BindParkingDeed(ship.Owner,card,"Тестовый шаттл","Капитан");
             Assert.That(containers.Insert(card,entities.GetComponent<ParkingConsoleComponent>(console).Card.ContainerSlot!),Is.True);
-            entities.GetComponent<Content.Server.Power.Components.ApcPowerReceiverComponent>(console).Powered=true;
+            // The fixture has no APC network. Keep it powered across cooperative saves,
+            // which deliberately advance many simulation ticks before the next action.
+            var receiver = entities.GetComponent<ApcPowerReceiverComponent>(console);
+            receiver.NeedsPower = false;
+            receiver.Powered = true;
             Assert.That(typeof(ParkingSystem).GetMethod("GetContext",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(parking,[console,actor]),Is.Not.Null,"Fixture must authenticate an inserted ID and active character");
             ParkingOriginTests.BindFixtureOrigin(entities, actor, ship.Owner);
             entities.EventBus.RaiseLocalEvent(console,new Content.Shared._DeepLagoon.ShuttleParking.ParkingAction("recall",dock:entities.GetNetEntity(first))
@@ -884,6 +996,15 @@ public sealed class ShuttleParkingTests
                 Assert.That(entities.HasComponent<AttachedClothingComponent>(hood), Is.True);
             }
 
+            void AssertActionReady(string action)
+            {
+                Assert.That(busy.Contains(owner), Is.False, action + ": prior operation is still busy");
+                Assert.That(entities.GetComponent<ApcPowerReceiverComponent>(console).Powered, Is.True, action + ": fixture power");
+                Assert.That(typeof(ParkingSystem).GetMethod("GetContext", flags)!.Invoke(parking, [console, actor]), Is.Not.Null,
+                    action + ": context; actor=" + entities.GetComponent<TransformComponent>(actor).Coordinates +
+                    "; console=" + entities.GetComponent<TransformComponent>(console).Coordinates);
+            }
+
             async Task WaitOperation() => await PoolManager.WaitUntil(pair.Server,
                 () => !busy.Contains(owner) && saveField.GetValue(parking) == null, pair.SecondsToTicks(60));
 
@@ -891,6 +1012,7 @@ public sealed class ShuttleParkingTests
             {
                 await pair.Server.WaitAssertion(() =>
                 {
+                    AssertActionReady("save");
                     migration.DeletedPrototype = "ChairWood";
                     migration.LoadsBeforeDeletion = 1;
                     entities.EventBus.RaiseLocalEvent(console, new ParkingAction("save", slot.Id, token: token) { Actor = actor, UiKey = ParkingUiKey.Key });
@@ -924,8 +1046,12 @@ public sealed class ShuttleParkingTests
                                 AssertCargoAboard();
                             });
                         }
-                        await pair.Server.WaitAssertion(() => entities.EventBus.RaiseLocalEvent(console,
-                            new ParkingAction("recall", dock: entities.GetNetEntity(dock)) { Actor = actor, UiKey = ParkingUiKey.Key }));
+                        await pair.Server.WaitAssertion(() =>
+                        {
+                            AssertActionReady("recall after failed writes");
+                            entities.EventBus.RaiseLocalEvent(console,
+                                new ParkingAction("recall", dock: entities.GetNetEntity(dock)) { Actor = actor, UiKey = ParkingUiKey.Key });
+                        });
                         await WaitOperation();
                         await pair.Server.WaitAssertion(() =>
                         {
@@ -988,6 +1114,8 @@ public sealed class ShuttleParkingTests
 
 
                     entities.AddComponent<IronmanComponent>(actor);
+                    AssertActionReady("first redemption");
+                    Assert.That(typeof(ParkingSystem).GetMethod("GetContext", flags)!.Invoke(parking, [console, actor]), Is.Not.Null);
                     entities.EventBus.RaiseLocalEvent(console, new ParkingAction("redeem", slot.Id, dock: entities.GetNetEntity(dock))
                         { Actor = actor, UiKey = ParkingUiKey.Key });
                 });
@@ -1004,7 +1132,8 @@ public sealed class ShuttleParkingTests
                     deadline.Parameters.AddWithValue("$owner", owner.ToString());
                     Assert.That(deadline.ExecuteNonQuery(), Is.EqualTo(1));
 
-
+                    AssertActionReady("final redemption");
+                    Assert.That(typeof(ParkingSystem).GetMethod("GetContext", flags)!.Invoke(parking, [console, actor]), Is.Not.Null);
                     entities.EventBus.RaiseLocalEvent(console, new ParkingAction("redeem", slot.Id, dock: entities.GetNetEntity(dock))
                         { Actor = actor, UiKey = ParkingUiKey.Key });
                 });
