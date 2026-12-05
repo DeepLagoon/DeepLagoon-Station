@@ -13,8 +13,12 @@ namespace Content.Shared.Medical;
 /// Uses <c>ItemToggleComponent</c>
 /// </summary>
 [RegisterComponent, NetworkedComponent]
-public sealed partial class DefibrillatorComponent : Component
+public sealed partial class DefibrillatorComponent : Component, Content.Shared._Shitmed.Medical.Surgery.Tools.ISurgeryToolComponent
 {
+    public string ToolName => "a defibrillator";
+    public bool? Used { get; set; }
+    [DataField] public float Speed { get; set; } = 1f;
+
     /// <summary>
     /// How much damage is healed from getting zapped.
     /// </summary>

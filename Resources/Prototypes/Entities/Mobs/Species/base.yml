@@ -254,6 +254,7 @@
   id: BaseMobSpeciesOrganic
   abstract: true
   components:
+  - type: DeepLagoonOrganicPhysiology
   - type: Barotrauma
     damage:
       types:

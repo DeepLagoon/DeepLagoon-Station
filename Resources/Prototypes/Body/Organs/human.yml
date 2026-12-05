@@ -65,7 +65,16 @@
   - type: Sprite
     state: brain
   - type: Organ
-    slotId: brain # Shitmed Change
+    slotId: brain
+    intCap: 200
+    integrity: 200
+    integrityThresholds:
+      Normal: 200
+      Damaged: 100
+      Destroyed: 0
+    indestructible: true
+  - type: OrganDeathTrauma
+    trauma: Braindeath
   - type: Input
     context: "ghost"
   - type: Brain
@@ -97,6 +106,10 @@
   - type: Item
     size: Small
     heldPrefix: brain
+  - type: NerveSystem
+  - type: ConsciousnessRequired
+    identifier: "nerveSystem"
+    causesDeath: true
 
 - type: entity
   id: OrganHumanEyes
@@ -104,8 +117,14 @@
   name: eyes
   description: "I see you!"
   components:
-  - type: Organ # Shitmed Change
-    slotId: eyes # Shitmed Change
+  - type: Organ
+    slotId: eyes
+    intCap: 60
+    integrity: 60
+    integrityThresholds:
+      Normal: 60
+      Damaged: 30
+      Destroyed: 0
   - type: Eyes # Shitmed Change
   - type: Sprite
     layers:
@@ -216,8 +235,14 @@
   name: stomach
   description: "Gross. This is hard to stomach."
   components:
-  - type: Organ # Shitmed Change
-    slotId: stomach # Shitmed Change
+  - type: Organ
+    slotId: stomach
+    intCap: 140
+    integrity: 140
+    integrityThresholds:
+      Normal: 140
+      Damaged: 70
+      Destroyed: 0
   - type: Sprite
     state: stomach
   - type: Item

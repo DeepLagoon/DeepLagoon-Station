@@ -21,6 +21,17 @@
   name: "goblin torso"
   parent: [PartGoblin, BaseTorso]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 600
+    integrityCap: 600
+    thresholds:
+      Minor: 180
+      Moderate: 120
+      Severe: 60
+      Critical: 30
+      Mangled: 0
+    canRemove: false
   - type: Sprite
     sprite: _NF/Mobs/Species/Goblin/parts.rsi
     state: "torso_m"
@@ -37,6 +48,17 @@
   name: "goblin head"
   parent: [PartGoblin, BaseHead]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    boneEntity: BoneNeck
+    integrity: 225
+    integrityCap: 225
+    thresholds:
+      Minor: 195
+      Moderate: 125
+      Severe: 90
+      Critical: 35
+      Mangled: 0
   - type: Sprite
     sprite: _NF/Mobs/Species/Goblin/parts.rsi
     state: "head_m"
@@ -53,6 +75,16 @@
   name: "left goblin arm"
   parent: [PartGoblin, BaseLeftArm]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     sprite: _NF/Mobs/Species/Goblin/parts.rsi
     state: "l_arm"
@@ -62,6 +94,16 @@
   name: "right goblin arm"
   parent: [PartGoblin, BaseRightArm]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     sprite: _NF/Mobs/Species/Goblin/parts.rsi
     state: "r_arm"
@@ -71,6 +113,16 @@
   name: "left goblin hand"
   parent: [PartGoblin, BaseLeftHand]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 50
+    integrityCap: 50
+    thresholds:
+      Minor: 42
+      Moderate: 36
+      Severe: 26
+      Critical: 15
+      Mangled: 0
   - type: Sprite
     sprite: _NF/Mobs/Species/Goblin/parts.rsi
     state: "l_hand"
@@ -80,6 +132,16 @@
   name: "right goblin hand"
   parent: [PartGoblin, BaseRightHand]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     sprite: _NF/Mobs/Species/Goblin/parts.rsi
     state: "r_hand"
@@ -89,6 +151,16 @@
   name: "left goblin leg"
   parent: [PartGoblin, BaseLeftLeg]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     sprite: _NF/Mobs/Species/Goblin/parts.rsi
     state: "l_leg"
@@ -98,6 +170,16 @@
   name: "right goblin leg"
   parent: [PartGoblin, BaseRightLeg]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     sprite: _NF/Mobs/Species/Goblin/parts.rsi
     state: "r_leg"
@@ -107,6 +189,16 @@
   name: "left goblin foot"
   parent: [PartGoblin, BaseLeftFoot]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     sprite: _NF/Mobs/Species/Goblin/parts.rsi
     state: "l_foot"
@@ -116,6 +208,16 @@
   name: "right goblin foot"
   parent: [PartGoblin, BaseRightFoot]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     sprite: _NF/Mobs/Species/Goblin/parts.rsi
     state: "r_foot"

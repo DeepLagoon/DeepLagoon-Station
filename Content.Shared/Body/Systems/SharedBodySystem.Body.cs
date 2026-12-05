@@ -81,6 +81,8 @@ public partial class SharedBodySystem
         {
             AddPart((ent, ent), (insertedUid, part), slotId);
             RecursiveBodyUpdate((insertedUid, part), ent);
+            EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>()
+                .RefreshAnatomy(ent.Owner);
         }
 
         if (TryComp(insertedUid, out OrganComponent? organ))
@@ -105,6 +107,8 @@ public partial class SharedBodySystem
         {
             RemovePart((ent, ent), (removedUid, part), slotId);
             RecursiveBodyUpdate((removedUid, part), null);
+            EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>()
+                .RefreshAnatomy(ent.Owner);
         }
 
         if (TryComp(removedUid, out OrganComponent? organ))
@@ -272,6 +276,42 @@ public partial class SharedBodySystem
         {
             yield return child;
         }
+    }
+
+    /// <summary>Checks the vital organs required by the body's own anatomy for surgical resuscitation.</summary>
+    public bool HasFunctionalResuscitationOrgans(EntityUid uid)
+    {
+        if (!TryComp<BodyComponent>(uid, out var body) || body.Prototype is not { } bodyPrototype)
+            return false;
+
+        var prototype = Prototypes.Index(bodyPrototype);
+        var heartRequired = false;
+        var brainRequired = false;
+        var coreRequired = false;
+        foreach (var slot in prototype.Slots.Values)
+        {
+            heartRequired |= slot.Organs.ContainsKey("heart");
+            brainRequired |= slot.Organs.ContainsKey("brain");
+            coreRequired |= slot.Organs.ContainsKey("core");
+        }
+
+        if (!brainRequired && !coreRequired)
+            return false;
+
+        var heart = false;
+        var brain = false;
+        var core = false;
+        foreach (var (id, organ) in GetBodyOrgans(uid, body))
+        {
+            if (organ.Body != uid || !organ.Enabled || organ.OrganIntegrity <= 0
+                || TerminatingOrDeleted(id) || EntityManager.IsQueuedForDeletion(id))
+                continue;
+            heart |= organ.SlotId == "heart";
+            brain |= organ.SlotId == "brain";
+            core |= organ.SlotId == "core";
+        }
+
+        return (!heartRequired || heart) && (!brainRequired || brain) && (!coreRequired || core);
     }
 
     public IEnumerable<(EntityUid Id, OrganComponent Component)> GetBodyOrgans(

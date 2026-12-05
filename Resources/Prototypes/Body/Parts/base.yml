@@ -24,6 +24,10 @@
     containers:
       bodypart: !type:Container
         ents: []
+      Wounds: !type:Container
+        ents: []
+      Bone: !type:Container
+        ents: []
   - type: StaticPrice
     price: 100
   - type: Tag
@@ -106,19 +110,19 @@
     - trigger:
         !type:DamageTypeTrigger
         damageType: Blunt
-        damage: 500 # 110->500
+        damage: 1000 # DeepLagoon: head gib resistance
       behaviors:
       - !type:GibPartBehavior { }
     - trigger:
         !type:DamageTypeTrigger
         damageType: Slash
-        damage: 600 # 150->600
+        damage: 1200 # DeepLagoon: head gib resistance
       behaviors:
       - !type:GibPartBehavior { }
     - trigger:
         !type:DamageTypeTrigger
         damageType: Heat
-        damage: 700 # 200->700
+        damage: 1400 # DeepLagoon: head burn resistance
       behaviors:
       - !type:SpawnEntitiesBehavior
         spawnInContainer: true
@@ -281,19 +285,19 @@
     - trigger:
         !type:DamageTypeTrigger
         damageType: Blunt
-        damage: 190 # 110->190
+        damage: 330 # DeepLagoon: major limb
       behaviors:
       - !type:GibPartBehavior { }
     - trigger:
         !type:DamageTypeTrigger
         damageType: Slash
-        damage: 210 # 150->210
+        damage: 370 # DeepLagoon: major limb
       behaviors:
       - !type:GibPartBehavior { }
     - trigger:
         !type:DamageTypeTrigger
         damageType: Heat
-        damage: 250 # 200->250
+        damage: 425 # DeepLagoon: major limb
       behaviors:
       - !type:SpawnEntitiesBehavior
         spawnInContainer: true
@@ -316,19 +320,19 @@
     - trigger:
         !type:DamageTypeTrigger
         damageType: Blunt
-        damage: 150 # 110->150
+        damage: 205 # DeepLagoon: minor limb
       behaviors:
       - !type:GibPartBehavior { }
     - trigger:
         !type:DamageTypeTrigger
         damageType: Slash
-        damage: 180 # 150->180
+        damage: 245 # DeepLagoon: minor limb
       behaviors:
       - !type:GibPartBehavior { }
     - trigger:
         !type:DamageTypeTrigger
         damageType: Heat
-        damage: 230 # 200->230
+        damage: 310 # DeepLagoon: minor limb
       behaviors:
       - !type:SpawnEntitiesBehavior
         spawnInContainer: true

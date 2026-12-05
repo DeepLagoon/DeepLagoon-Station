@@ -1,0 +1,161 @@
+# Designed for DeepLagoon physiology. Sprite attribution is in the RSI metadata.
+- type: entity
+  id: DLBaseCyberneticOrgan
+  parent: BaseItem
+  abstract: true
+  components:
+  - type: Organ
+  - type: Cybernetics
+  - type: DeepLagoonCyberneticOrgan
+  - type: Sprite
+    sprite: _DeepLagoon/Medical/cybernetic-organs.rsi
+  - type: Item
+    size: Small
+  - type: Gibbable
+  - type: Tag
+    tags: [Organ]
+
+- type: entity
+  id: BasicCyberneticHeart
+  parent: DLBaseCyberneticOrgan
+  name: cybernetic heart
+  description: A reinforced circulatory pump with tuned medicine and toxin metabolism.
+  components:
+  - type: Organ
+    slotId: heart
+    intCap: 125
+    integrity: 125
+    integrityThresholds:
+      Normal: 125
+      Damaged: 75
+      Destroyed: 0
+  - type: Sprite
+    state: heart-on
+  - type: Heart
+  - type: Metabolizer
+    maxReagents: 2
+    metabolizerTypes: [Human]
+    groups:
+    - id: Medicine
+      rateModifier: 0.9
+    - id: Cryogenic
+    - id: Poison
+      rateModifier: 1.2
+    - id: Narcotic
+      rateModifier: 1.1
+
+- type: entity
+  id: UpgradedCyberneticHeart
+  parent: BasicCyberneticHeart
+  name: upgraded cybernetic heart
+  description: An efficient circulatory pump that improves stamina recovery.
+  components:
+  - type: Organ
+    intCap: 155
+    integrity: 155
+    integrityThresholds:
+      Normal: 155
+      Damaged: 93
+      Destroyed: 0
+  - type: Sprite
+    state: heart-u-on
+  - type: DeepLagoonCyberneticOrgan
+    staminaRecoveryBonus: 0.15
+  - type: Metabolizer
+    maxReagents: 2
+    metabolizerTypes: [Human]
+    groups:
+    - id: Medicine
+      rateModifier: 0.8
+    - id: Cryogenic
+    - id: Poison
+      rateModifier: 1.4
+    - id: Narcotic
+      rateModifier: 1.2
+
+- type: entity
+  id: BasicCyberneticLiver
+  parent: DLBaseCyberneticOrgan
+  name: cybernetic liver
+  description: A reinforced blood filter that reduces the effects of alcohol processed by the liver.
+  components:
+  - type: Organ
+    slotId: liver
+    intCap: 145
+    integrity: 145
+    integrityThresholds:
+      Normal: 145
+      Damaged: 87
+      Destroyed: 0
+  - type: Sprite
+    state: liver
+  - type: Liver
+  - type: DeepLagoonCyberneticOrgan
+    alcoholEffectReduction: 0.5
+  - type: Metabolizer
+    maxReagents: 1
+    metabolizerTypes: [Human]
+    groups:
+    - id: Alcohol
+      rateModifier: 1.25
+
+- type: entity
+  id: BasicCyberneticLungs
+  parent: DLBaseCyberneticOrgan
+  name: cybernetic lungs
+  description: Reinforced lungs with a gas filter and a small oxygen reserve.
+  components:
+  - type: Organ
+    slotId: lungs
+    intCap: 125
+    integrity: 125
+    integrityThresholds:
+      Normal: 125
+      Damaged: 75
+      Destroyed: 0
+  - type: Sprite
+    layers:
+    - state: lung-l
+    - state: lung-r
+  - type: Lung
+  - type: DeepLagoonCyberneticOrgan
+    fullFunctionIntegrity: 1.0
+    oxygenReserve: 0.2
+    gasDamageReduction: 0.4
+  - type: Metabolizer
+    removeEmpty: true
+    solutionOnBody: false
+    solution: Lung
+    metabolizerTypes: [Human]
+    groups:
+    - id: Gas
+      rateModifier: 100
+  - type: SolutionContainerManager
+    solutions:
+      Lung:
+        maxVol: 100
+        canReact: false
+
+- type: entity
+  id: UpgradedCyberneticLungs
+  parent: BasicCyberneticLungs
+  name: upgraded cybernetic lungs
+  description: A self-contained breathing system that switches to ordinary respiration if damaged.
+  components:
+  - type: Organ
+    intCap: 155
+    integrity: 155
+    integrityThresholds:
+      Normal: 155
+      Damaged: 93
+      Destroyed: 0
+  - type: Sprite
+    layers:
+    - state: lung-u-l
+    - state: lung-u-r
+  - type: DeepLagoonCyberneticOrgan
+    fullFunctionIntegrity: 1.0
+    oxygenReserve: 0.25
+    gasDamageReduction: 0.55
+    independentLifeSupport: true
+    lifeSupportIntegrity: 0.8

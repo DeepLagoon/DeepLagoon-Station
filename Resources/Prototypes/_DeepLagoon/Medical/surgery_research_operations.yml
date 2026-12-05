@@ -1,0 +1,163 @@
+- type: entity
+  parent: SurgeryBase
+  id: DeepLagoonSurgeryTendWoundsAdvanced
+  name: Advanced tissue repair
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryWoundedCondition
+  - type: Surgery
+    steps:
+    - SurgeryStepCarefulIncisionScalpel
+    - DeepLagoonSurgeryStepRepairTissuesAdvanced
+    - SurgeryStepSealTendWound
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonAdvancedSurgery
+    inverse: false
+    replacedBy: DeepLagoonExpertSurgery
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DeepLagoonSurgeryStepRepairTissuesAdvanced
+  name: Advanced tissue repair
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Tending
+    duration: 0.9
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/hemostat.rsi
+    state: hemostat
+  - type: SurgeryTendWoundsEffect
+    mainGroup: Both
+    damage:
+      types:
+        Piercing: -10
+        Blunt: -10
+        Slash: -10
+        Heat: -10
+        Cold: -10
+        Caustic: -10
+        Shock: -10
+  - type: SurgeryRepeatableStep
+
+- type: entity
+  parent: SurgeryBase
+  id: DeepLagoonSurgeryTendWoundsBurnAdvanced
+  name: Advanced physical damage repair
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryWoundedCondition
+  - type: Surgery
+    steps:
+    - SurgeryStepCarefulIncisionScalpel
+    - DeepLagoonSurgeryStepRepairTissuesBurnAdvanced
+    - SurgeryStepSealTendWound
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonAdvancedSurgery
+    inverse: false
+    replacedBy: DeepLagoonExpertSurgery
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DeepLagoonSurgeryStepRepairTissuesBurnAdvanced
+  name: Advanced physical damage repair
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Tending
+    duration: 0.9
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/hemostat.rsi
+    state: hemostat
+  - type: SurgeryTendWoundsEffect
+    mainGroup: Burn
+    damage:
+      types:
+        Heat: -10
+        Cold: -10
+        Caustic: -10
+        Shock: -10
+  - type: SurgeryRepeatableStep
+
+- type: entity
+  parent: SurgeryBase
+  id: DeepLagoonSurgeryTendWoundsExperimental
+  name: Experimental tissue repair
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryWoundedCondition
+  - type: Surgery
+    steps:
+    - SurgeryStepCarefulIncisionScalpel
+    - DeepLagoonSurgeryStepRepairTissuesExperimental
+    - SurgeryStepSealTendWound
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonExpertSurgery
+    inverse: false
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DeepLagoonSurgeryStepRepairTissuesExperimental
+  name: Experimental tissue repair
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Tending
+    duration: 0.75
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/hemostat.rsi
+    state: hemostat
+  - type: SurgeryTendWoundsEffect
+    mainGroup: Both
+    damage:
+      types:
+        Piercing: -15
+        Blunt: -15
+        Slash: -15
+        Heat: -15
+        Cold: -15
+        Caustic: -15
+        Shock: -15
+  - type: SurgeryRepeatableStep
+
+- type: entity
+  parent: SurgeryBase
+  id: DeepLagoonSurgeryTendWoundsBurnExperimental
+  name: Experimental physical damage repair
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryWoundedCondition
+  - type: Surgery
+    steps:
+    - SurgeryStepCarefulIncisionScalpel
+    - DeepLagoonSurgeryStepRepairTissuesBurnExperimental
+    - SurgeryStepSealTendWound
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonExpertSurgery
+    inverse: false
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DeepLagoonSurgeryStepRepairTissuesBurnExperimental
+  name: Experimental physical damage repair
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Tending
+    duration: 0.75
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/hemostat.rsi
+    state: hemostat
+  - type: SurgeryTendWoundsEffect
+    mainGroup: Burn
+    damage:
+      types:
+        Heat: -15
+        Cold: -15
+        Caustic: -15
+        Shock: -15
+  - type: SurgeryRepeatableStep

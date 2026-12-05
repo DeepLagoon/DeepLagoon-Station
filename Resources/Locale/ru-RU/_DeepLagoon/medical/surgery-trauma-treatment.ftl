@@ -1,0 +1,10 @@
+ent-DLSurgeryStopInternalBleeding = Остановка внутреннего кровотечения
+ent-DLSurgeryExtractForeignBody = Извлечение инородного тела
+ent-DLSurgeryStepRepairVessels = Ушить повреждённые сосуды
+ent-DLSurgeryStepExtractForeignBody = Извлечь застрявшую шрапнель
+ent-DLSurgeryMendBones = Сращивание костей
+ent-DLSurgeryStepMendBones = Восстановить повреждённую кость
+ent-DLSurgeryHealOrgans = Восстановление органов
+ent-DLSurgeryStepHealOrgans = Восстановить повреждённые органы
+ent-DLSurgeryRepairNerves = Восстановление нервов
+ent-DLSurgeryStepRepairNerves = Восстановить повреждённые нервы

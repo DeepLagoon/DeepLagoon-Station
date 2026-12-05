@@ -25,6 +25,7 @@ using Content.Shared.Toggleable;
 using Robust.Shared.Audio.Systems;
 using Robust.Shared.Player;
 using Content.Server._DeepLagoon.BodyInsurance;
+using Content.Shared._DeepLagoon.Medical;
 
 namespace Content.Server.Medical;
 
@@ -155,12 +156,38 @@ public sealed partial class DefibrillatorSystem : EntitySystem
     /// </summary>
     public void Zap(EntityUid uid, EntityUid target, EntityUid user, DefibrillatorComponent? component = null)
     {
+        ZapInternal(uid, target, user, component, false);
+    }
+
+    public bool CanBrainResuscitate(EntityUid target)
+    {
+        if (!HasComp<DeepLagoonOrganicPhysiologyComponent>(target) || !_mobState.IsDead(target)
+            || !_rotting.IsRotten(target) || _rotting.RotStage(target) >= 2
+            || HasComp<UnrevivableComponent>(target) || TerminatingOrDeleted(target)
+            || EntityManager.IsQueuedForDeletion(target)
+            || EntityManager.System<DeepLagoonOrganExposureSystem>().HasFatalOrganFailure(target))
+            return false;
+
+        // Require the organs defined by the original anatomy, not a universal human heart.
+        return EntityManager.System<Content.Shared.Body.Systems.SharedBodySystem>()
+            .HasFunctionalResuscitationOrgans(target);
+    }
+
+    public void BrainResuscitate(EntityUid uid, EntityUid target, EntityUid user)
+    {
+        if (CanBrainResuscitate(target) && CanZap(uid, target, user))
+            ZapInternal(uid, target, user, null, true);
+    }
+
+    private void ZapInternal(EntityUid uid, EntityUid target, EntityUid user, DefibrillatorComponent? component, bool brainResuscitation)
+    {
         if (!Resolve(uid, ref component))
             return;
 
         if (!_powerCell.TryUseActivatableCharge(uid, user: user))
             return;
 
+        var originalTarget = target;
         var selfEvent = new SelfBeforeDefibrillatorZapsEvent(user, uid, target);
         RaiseLocalEvent(user, selfEvent);
 
@@ -176,6 +203,10 @@ public sealed partial class DefibrillatorSystem : EntitySystem
         target = targetEvent.DefibTarget;
 
         if (targetEvent.Cancelled || !CanZap(uid, target, user, component, true))
+            return;
+
+        // Surgery cannot be redirected to a different body by a defibrillator event.
+        if (brainResuscitation && (target != originalTarget || !CanBrainResuscitate(target)))
             return;
 
         if (!TryComp<MobStateComponent>(target, out var mob) ||
@@ -194,9 +225,14 @@ public sealed partial class DefibrillatorSystem : EntitySystem
         ICommonSession? session = null;
 
         var dead = true;
-        if (_rotting.IsRotten(target))
+        if (_rotting.IsRotten(target) && (!brainResuscitation || !CanBrainResuscitate(target)))
         {
             _chatManager.TrySendInGameICMessage(uid, Loc.GetString("defibrillator-rotten"),
+                InGameICChatType.Speak, true);
+        }
+        else if (EntityManager.System<DeepLagoonOrganExposureSystem>().HasFatalOrganFailure(target))
+        {
+            _chatManager.TrySendInGameICMessage(uid, Loc.GetString("dl-organ-failure-defib"),
                 InGameICChatType.Speak, true);
         }
         else if (TryComp<UnrevivableComponent>(target, out var unrevivable))
@@ -211,10 +247,18 @@ public sealed partial class DefibrillatorSystem : EntitySystem
 
             if (_mobThreshold.TryGetThresholdForState(target, MobState.Dead, out var threshold) &&
                 TryComp<DamageableComponent>(target, out var damageableComponent) &&
-                damageableComponent.TotalDamage < threshold)
+                damageableComponent.TotalDamage + (brainResuscitation ? 20 : 0) < threshold)
             {
+                if (brainResuscitation)
+                {
+                    var geneticDamage = new DamageSpecifier();
+                    geneticDamage.DamageDict["Cellular"] = 20;
+                    _damageable.TryChangeDamage(target, geneticDamage, ignoreResistances: true,
+                        ignoreGlobalModifiers: true, interruptsDoAfters: false, canSever: false);
+                }
+
                 _mobState.ChangeMobState(target, MobState.Critical, mob, uid);
-                dead = false;
+                dead = _mobState.IsDead(target, mob);
             }
 
             if (_mind.TryGetMind(target, out _, out var mind) &&

@@ -33,6 +33,12 @@
     state: stomach
   - type: Stomach
   - type: Organ
+    intCap: 140
+    integrity: 140
+    integrityThresholds:
+      Normal: 140
+      Damaged: 70
+      Destroyed: 0
     slotId: stomach
   - type: Metabolizer
     maxReagents: 3

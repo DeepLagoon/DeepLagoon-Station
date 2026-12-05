@@ -76,6 +76,7 @@ public abstract partial class SharedSurgerySystem : EntitySystem
         //SubscribeLocalEvent<SurgeryRemoveLarvaComponent, SurgeryCompletedEvent>(OnRemoveLarva);
 
         InitializeSteps();
+        InitializeTraumaTreatment();
     }
 
     private void OnRoundRestartCleanup(RoundRestartCleanupEvent ev)
@@ -119,6 +120,30 @@ public abstract partial class SharedSurgerySystem : EntitySystem
 
     private void OnWoundedValid(Entity<SurgeryWoundedConditionComponent> ent, ref SurgeryValidEvent args)
     {
+        var prototype = MetaData(ent.Owner).EntityPrototype?.ID;
+        if (prototype is "SurgeryTendWoundsBrute" or "SurgeryTendWoundsBurn")
+        {
+            args.Cancelled = true;
+            return;
+        }
+        if (prototype is "DeepLagoonSurgeryTendWoundsBurnAdvanced" or "DeepLagoonSurgeryTendWoundsBurnExperimental")
+        {
+            args.Cancelled = true;
+            return;
+        }
+        var group = prototype switch
+        {
+            "DeepLagoonSurgeryTendWounds" => BruteDamageTypes,
+            "DeepLagoonSurgeryTendWoundsAdvanced" or "DeepLagoonSurgeryTendWoundsExperimental" => CombinedDamageTypes,
+            "DeepLagoonSurgeryTendWoundsBurn" => BurnDamageTypes,
+            _ => null,
+        };
+        if (group != null)
+        {
+            args.Cancelled |= GetTendDamageTotal(args.Body, args.Part, group) <= 0
+                && !HasComp<IncisionOpenComponent>(args.Part);
+            return;
+        }
         if (!TryComp(args.Body, out DamageableComponent? damageable)
             || !TryComp(args.Part, out DamageableComponent? partDamageable)
             || damageable.TotalDamage <= 0
@@ -365,6 +390,9 @@ public abstract partial class SharedSurgerySystem : EntitySystem
 
     private List<EntityUid> GetTools(EntityUid surgeon)
     {
+        // Autodocs have integrated surgical instruments rather than player hands.
+        if (HasComp<global::Content.Shared._DeepLagoon.Medical.DeepLagoonAutodocComponent>(surgeon))
+            return new List<EntityUid> { surgeon };
         return _hands.EnumerateHeld(surgeon).ToList();
     }
 

@@ -1,0 +1,81 @@
+- type: traumaType
+  id: NerveDamage
+  severityGate: 5
+  blocksHealing: true
+  target: Woundable
+  traumaEntity: NerveDamage
+  causes:
+  - !type:WoundSeverityCause
+    damageTypes: [ Blunt, Piercing, Slash, Heat, Cold, Holy, Shock, Cellular, Caustic, Radiation, Poison ]
+    chance: !type:NerveTraumaChance
+
+- type: traumaType
+  id: BoneDamage
+  severityGate: 10
+  blocksHealing: true
+  target: Bone
+  traumaEntity: BoneDamage
+  causes:
+  - !type:WoundSeverityCause
+    damageTypes: [ Blunt, Piercing, Slash, Heat, Cellular ]
+    chance: !type:BoneFractureChance
+  - !type:ExplosionCause
+    minDamage: 30
+    chance: 0.60
+    scaleWithDamage: true
+
+- type: traumaType
+  id: Dismemberment
+  severityGate: 10
+  blocksHealing: true
+  target: ParentWoundable
+  traumaEntity: Dismemberment
+  causes:
+  - !type:WoundSeverityCause
+    damageTypes: [ Blunt, Piercing, Slash ]
+    chance: !type:DismembermentChance
+      damageTypeMultipliers:
+        Piercing: 0.05
+
+- type: traumaType
+  id: OrganDamage
+  severityGate: 9
+  blocksHealing: true
+  target: Organ
+  traumaEntity: OrganDamage
+  causes:
+  - !type:WoundSeverityCause
+    damageTypes: [ Blunt, Piercing, Slash, Heat, Shock, Cellular, Radiation, Poison ]
+    chance: !type:OrganTraumaChance
+
+- type: traumaType
+  id: VeinsDamage
+  severityGate: 10
+  blocksHealing: true
+  target: Woundable
+  traumaEntity: VeinsDamage
+  causes:
+  - !type:WoundSeverityCause
+    damageTypes: [ Blunt, Piercing ]
+    chance: !type:FlatTraumaChance
+      chance: 0.12
+  - !type:WoundSeverityCause
+    damageTypes: [ Slash, Heat, Cold, Shock, Cellular, Caustic, Radiation, Poison ]
+
+- type: traumaType
+  id: Shrapnel
+  target: Woundable
+  blocksHealing: true
+  traumaEntity: TraumaShrapnel
+  causes:
+  - !type:ExplosionCause
+    minDamage: 40
+    chance: 0.35
+    scaleWithDamage: true
+  treatment: !type:SurgicalTreatment
+
+- type: traumaType
+  id: Braindeath
+  target: Organ
+  blocksHealing: true
+  traumaEntity: TraumaBraindeath

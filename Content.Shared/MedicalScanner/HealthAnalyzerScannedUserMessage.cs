@@ -18,6 +18,17 @@ public sealed class HealthAnalyzerScannedUserMessage : BoundUserInterfaceMessage
     public NetEntity? Part; // Shitmed Change
     public bool? Unrevivable;
     public bool? Uncloneable; // Frontier
+    public List<string> TraumaDiagnostics = new();
+    public List<string> OrganDiagnostics = new();
+    // Fractions belong to the corresponding diagnostic row. Negative means detail text.
+    public List<float> TraumaDiagnosticFractions = new();
+    public List<float> OrganDiagnosticFractions = new();
+    public bool HasWoundableDiagnostics;
+    public float PainFraction;
+    public float ConsciousnessFraction;
+    public List<string> ChemicalDiagnostics = new();
+    public string? PainDiagnostic;
+    public string? ConsciousnessDiagnostic;
 
     public HealthAnalyzerScannedUserMessage(NetEntity? targetEntity, float temperature, float bloodLevel, bool? scanMode, bool? bleeding, bool? unrevivable, bool? uncloneable, Dictionary<TargetBodyPart, TargetIntegrity>? body, NetEntity? part = null) // Shitmed Change
     {

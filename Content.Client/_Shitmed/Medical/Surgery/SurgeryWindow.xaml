@@ -2,22 +2,39 @@
     xmlns="https://spacestation14.io"
     xmlns:controls="clr-namespace:Content.Client._Shitmed.Medical.Surgery"
     xmlns:cc="clr-namespace:Content.Client.Administration.UI.CustomControls"
-    xmlns:graphics="clr-namespace:Robust.Client.Graphics;assembly=Robust.Client"
-    MinSize="400 400">
-    <BoxContainer Orientation="Vertical" HorizontalExpand="True" VerticalExpand="True">
-        <BoxContainer Orientation="Horizontal" HorizontalExpand="True" Margin="0 0 0 10">
-            <Button Name="PartsButton" Access="Public" Text="{Loc 'surgery-ui-window-parts'}"
-                    HorizontalExpand="True" StyleClasses="OpenBoth" />
-            <Button Name="SurgeriesButton" Access="Public" Text="{Loc 'surgery-ui-window-surgeries'}"
-                    HorizontalExpand="True" StyleClasses="OpenBoth" />
-            <Button Name="StepsButton" Access="Public" Text="{Loc 'surgery-ui-window-steps'}"
-                    HorizontalExpand="True" StyleClasses="OpenBoth" />
-        </BoxContainer>
-        <cc:HSeparator />
-        <ScrollContainer VScrollEnabled="True" HorizontalExpand="True" VerticalExpand="True">
-            <BoxContainer Name="Parts" Access="Public" Orientation="Vertical" Visible="False" />
-            <BoxContainer Name="Surgeries" Access="Public" Orientation="Vertical" Visible="False" />
-            <BoxContainer Name="Steps" Access="Public" Orientation="Vertical" Visible="False" />
+    MinSize="780 460"
+    SetSize="840 520">
+    <BoxContainer Orientation="Horizontal" HorizontalExpand="True" VerticalExpand="True">
+        <ScrollContainer HScrollEnabled="False" MinWidth="300" VerticalExpand="True" Margin="5">
+            <BoxContainer Orientation="Vertical" SeparationOverride="4">
+                <controls:SurgeryDollControl Name="Doll" Access="Public" HorizontalAlignment="Center" />
+                <Label Text="{Loc 'dl-surgery-select-part'}" HorizontalAlignment="Center" FontColorOverride="#aab4bf" />
+                <BoxContainer Name="Parts" Access="Public" Orientation="Vertical" />
+                <cc:HSeparator />
+                <Label Name="PartTitle" Access="Public" FontColorOverride="#8ecfff" ClipText="True" />
+                <Label Name="PartIntegrity" Access="Public" />
+                <Label Name="PartBleeding" Access="Public" />
+                <Label Name="PartBone" Access="Public" />
+            </BoxContainer>
         </ScrollContainer>
+        <cc:VSeparator VerticalExpand="True" />
+        <BoxContainer Orientation="Vertical" HorizontalExpand="True" VerticalExpand="True" Margin="12 8" SeparationOverride="4">
+            <Label Text="{Loc 'dl-surgery-operations-title'}" FontColorOverride="#8ecfff" />
+            <Label Text="{Loc 'dl-surgery-tools-hint'}" FontColorOverride="#aab4bf" />
+            <BoxContainer Orientation="Horizontal" SeparationOverride="4">
+                <Button Name="PartsButton" Access="Public" Text="{Loc 'surgery-ui-window-parts'}" HorizontalExpand="True" />
+                <Button Name="SurgeriesButton" Access="Public" Text="{Loc 'surgery-ui-window-surgeries'}" HorizontalExpand="True" />
+                <Button Name="StepsButton" Access="Public" Text="{Loc 'surgery-ui-window-steps'}" HorizontalExpand="True" />
+            </BoxContainer>
+            <cc:HSeparator />
+            <Label Name="OperationsHint" Access="Public" Text="{Loc 'dl-surgery-select-part'}" FontColorOverride="#aab4bf" />
+            <Label Name="StepsHint" Access="Public" Text="{Loc 'dl-surgery-select-operation'}" FontColorOverride="#aab4bf" />
+            <ScrollContainer HScrollEnabled="False" VerticalExpand="True" HorizontalExpand="True">
+                <BoxContainer Orientation="Vertical" SeparationOverride="4">
+                    <BoxContainer Name="Surgeries" Access="Public" Orientation="Vertical" SeparationOverride="3" />
+                    <BoxContainer Name="Steps" Access="Public" Orientation="Vertical" SeparationOverride="2" />
+                </BoxContainer>
+            </ScrollContainer>
+        </BoxContainer>
     </BoxContainer>
 </controls:SurgeryWindow>

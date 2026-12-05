@@ -1,3 +1,10 @@
+using Content.Shared._Shitmed.Targeting;
+using Content.Shared._Shitmed.Medical.Surgery.Wounds;
+using Content.Shared._Shitmed.Medical.Surgery.Wounds.Components;
+using Content.Shared._Shitmed.Medical.Surgery.Traumas.Components;
+using Robust.Client.Graphics;
+using Robust.Client.ResourceManagement;
+using Robust.Client.UserInterface.Controls;
 using Content.Client._Shitmed.Xenonids.UI;
 using Content.Client.Administration.UI.CustomControls;
 using Content.Shared._Shitmed.Medical.Surgery;
@@ -24,7 +31,16 @@ public sealed partial class SurgeryBui : BoundUserInterface
     private bool _isBody;
     private (EntityUid Ent, EntProtoId Proto)? _surgery;
     private readonly List<EntProtoId> _previousSurgeries = new();
-    public SurgeryBui(EntityUid owner, Enum uiKey) : base(owner, uiKey) => _system = _entities.System<SurgerySystem>();
+    private readonly Dictionary<TargetBodyPart, (EntityUid Entity, Action Select)> _dollChoices = new();
+    private readonly Dictionary<EntProtoId, BoxContainer> _operationSteps = new();
+    private BoxContainer? _activeSteps;
+    private readonly SpriteSystem _sprite;
+    [Dependency] private IResourceCache _cache = default!;
+    public SurgeryBui(EntityUid owner, Enum uiKey) : base(owner, uiKey)
+    {
+        _system = _entities.System<SurgerySystem>();
+        _sprite = _entities.System<SpriteSystem>();
+    }
 
     protected override void ReceiveMessage(BoundUserInterfaceMessage message)
     {
@@ -68,6 +84,7 @@ public sealed partial class SurgeryBui : BoundUserInterface
                 _isBody = false;
                 _surgery = null;
                 _previousSurgeries.Clear();
+                ClearOperationRows();
                 View(ViewType.Parts);
             };
 
@@ -101,15 +118,14 @@ public sealed partial class SurgeryBui : BoundUserInterface
             };
         }
 
-        _window.Surgeries.DisposeAllChildren();
-        _window.Steps.DisposeAllChildren();
+        ClearOperationRows();
+        _dollChoices.Clear();
         _window.Parts.DisposeAllChildren();
-        View(ViewType.Parts);
-
         var oldSurgery = _surgery;
         var oldPart = _part;
         _part = null;
         _surgery = null;
+        View(ViewType.Parts);
 
         var options = new List<(NetEntity netEntity, EntityUid entity, string Name, BodyPartType? PartType)>();
         foreach (var choice in state.Choices.Keys)
@@ -146,30 +162,34 @@ public sealed partial class SurgeryBui : BoundUserInterface
         {
             //var netPart = _entities.GetNetEntity(part.Owner);
             var surgeries = state.Choices[netEntity];
-            var partButton = new XenoChoiceControl();
-
-            partButton.Set(partName, null);
-            partButton.Button.OnPressed += _ => OnPartPressed(netEntity, surgeries);
-
-            _window.Parts.AddChild(partButton);
-
-            foreach (var surgeryId in surgeries)
+            if (_entities.TryGetComponent(entity, out BodyPartComponent? bodyPart)
+                && GetDollSlot(bodyPart) is { } slot && !_dollChoices.ContainsKey(slot))
             {
-                if (_system.GetSingleton(surgeryId) is not { } surgery ||
-                    !_entities.TryGetComponent(surgery, out SurgeryComponent? surgeryComp))
-                    continue;
-
-                if (oldPart == entity && oldSurgery?.Proto == surgeryId)
-                    OnSurgeryPressed((surgery, surgeryComp), netEntity, surgeryId);
+                _dollChoices[slot] = (entity, () => OnPartPressed(netEntity, surgeries));
+            }
+            else
+            {
+                var partButton = new XenoChoiceControl();
+                partButton.Set(partName, null);
+                partButton.Button.OnPressed += _ => OnPartPressed(netEntity, surgeries);
+                _window.Parts.AddChild(partButton);
             }
 
-            if (oldPart == entity && oldSurgery == null)
-                OnPartPressed(netEntity, surgeries);
+            if (oldPart != entity)
+                continue;
+
+            OnPartPressed(netEntity, surgeries);
+            if (oldSurgery is { } previous && surgeries.Contains(previous.Proto)
+                && _system.GetSingleton(previous.Proto) is { } surgery
+                && _entities.TryGetComponent(surgery, out SurgeryComponent? surgeryComp))
+                OnSurgeryPressed((surgery, surgeryComp), netEntity, previous.Proto);
         }
 
 
         if (!_window.IsOpen)
             _window.OpenCentered();
+
+        RefreshUI();
     }
 
     private void AddStep(EntProtoId stepId, NetEntity netPart, EntProtoId surgeryId)
@@ -183,7 +203,7 @@ public sealed partial class SurgeryBui : BoundUserInterface
         var stepButton = new SurgeryStepButton { Step = step };
         stepButton.Button.OnPressed += _ => SendMessage(new SurgeryStepChosenBuiMsg(netPart, surgeryId, stepId, _isBody));
 
-        _window.Steps.AddChild(stepButton);
+        (_activeSteps ?? _window.Steps).AddChild(stepButton);
     }
 
     private void OnSurgeryPressed(Entity<SurgeryComponent> surgery, NetEntity netPart, EntProtoId surgeryId)
@@ -195,7 +215,12 @@ public sealed partial class SurgeryBui : BoundUserInterface
         _isBody = _entities.HasComponent<BodyComponent>(_part);
         _surgery = (surgery, surgeryId);
 
-        _window.Steps.DisposeAllChildren();
+        _activeSteps?.DisposeAllChildren();
+        if (_operationSteps.TryGetValue(surgeryId, out var inlineSteps))
+            _activeSteps = inlineSteps;
+        else
+            _activeSteps ??= _window.Steps;
+        _activeSteps.DisposeAllChildren();
 
         // This apparently does not consider if theres multiple surgery requirements in one surgery. Maybe thats fine.
         if (surgery.Comp.Requirement is { } requirementId && _system.GetSingleton(requirementId) is { } requirement)
@@ -214,8 +239,8 @@ public sealed partial class SurgeryBui : BoundUserInterface
             msg.AddMarkup($"[bold]{Loc.GetString("surgery-ui-window-require")}: {surgeryName}[/bold]");
             label.Set(msg, null);
 
-            _window.Steps.AddChild(label);
-            _window.Steps.AddChild(new HSeparator { Margin = new Thickness(0, 0, 0, 1) });
+            _activeSteps.AddChild(label);
+            _activeSteps.AddChild(new HSeparator { Margin = new Thickness(0, 0, 0, 1) });
         }
         foreach (var stepId in surgery.Comp.Steps)
             AddStep(stepId, netPart, surgeryId);
@@ -231,7 +256,9 @@ public sealed partial class SurgeryBui : BoundUserInterface
 
         _part = _entities.GetEntity(netPart);
         _isBody = _entities.HasComponent<BodyComponent>(_part);
-        _window.Surgeries.DisposeAllChildren();
+        _surgery = null;
+        _previousSurgeries.Clear();
+        ClearOperationRows();
 
         var surgeries = new List<(Entity<SurgeryComponent> Ent, EntProtoId Id, string Name)>();
         foreach (var surgeryId in surgeryIds)
@@ -261,7 +288,16 @@ public sealed partial class SurgeryBui : BoundUserInterface
             surgeryButton.Set(surgery.Name, null);
 
             surgeryButton.Button.OnPressed += _ => OnSurgeryPressed(surgery.Ent, netPart, surgery.Id);
-            _window.Surgeries.AddChild(surgeryButton);
+            var row = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical };
+            var steps = new BoxContainer
+            {
+                Orientation = BoxContainer.LayoutOrientation.Vertical,
+                Margin = new Thickness(12, 0, 0, 4),
+            };
+            row.AddChild(surgeryButton);
+            row.AddChild(steps);
+            _operationSteps[surgery.Id] = steps;
+            _window.Surgeries.AddChild(row);
         }
 
         RefreshUI();
@@ -270,6 +306,7 @@ public sealed partial class SurgeryBui : BoundUserInterface
 
     private void RefreshUI()
     {
+        RefreshDollAndPart();
         if (_window == null
             || !_window.IsOpen
             || _part == null
@@ -280,7 +317,7 @@ public sealed partial class SurgeryBui : BoundUserInterface
 
         var next = _system.GetNextStep(Owner, _part.Value, _surgery.Value.Ent);
         var i = 0;
-        foreach (var child in _window.Steps.Children)
+        foreach (var child in (_activeSteps ?? _window.Steps).Children)
         {
             if (child is not SurgeryStepButton stepButton)
                 continue;
@@ -296,6 +333,7 @@ public sealed partial class SurgeryBui : BoundUserInterface
                 status = StepStatus.Complete;
 
             stepButton.Button.Disabled = status != StepStatus.Next;
+            stepButton.ToolTip = null;
 
             var stepName = new FormattedMessage();
             stepName.AddText(_entities.GetComponent<MetaDataComponent>(stepButton.Step).EntityName);
@@ -304,7 +342,7 @@ public sealed partial class SurgeryBui : BoundUserInterface
                 stepButton.Button.Modulate = Color.Green;
             else
             {
-                stepButton.Button.Modulate = Color.White;
+                stepButton.Button.Modulate = status == StepStatus.Next ? Color.Yellow : Color.White;
                 if (_player.LocalEntity is { } player
                     && status == StepStatus.Next
                     && !_system.CanPerformStep(player, Owner, _part.Value, stepButton.Step, false, out var popup, out var reason, out _))
@@ -322,24 +360,129 @@ public sealed partial class SurgeryBui : BoundUserInterface
         if (_window == null)
             return;
 
-        _window.PartsButton.Parent!.Margin = new Thickness(0, 0, 0, 10);
-
-        _window.Parts.Visible = type == ViewType.Parts;
+        _window.Parts.Visible = true;
+        RefreshDollAndPart();
         _window.PartsButton.Disabled = type == ViewType.Parts;
 
-        _window.Surgeries.Visible = type == ViewType.Surgeries;
+        _window.Surgeries.Visible = true;
+        _window.OperationsHint.Visible = _part == null;
         _window.SurgeriesButton.Disabled = type != ViewType.Steps;
 
-        _window.Steps.Visible = type == ViewType.Steps;
+        _window.Steps.Visible = true;
+        _window.StepsHint.Visible = _surgery == null;
         _window.StepsButton.Disabled = type != ViewType.Steps || _previousSurgeries.Count == 0;
 
         if (_entities.TryGetComponent(_part, out MetaDataComponent? partMeta) &&
             _entities.TryGetComponent(_surgery?.Ent, out MetaDataComponent? surgeryMeta))
-            _window.Title = $"Surgery - {partMeta.EntityName}, {surgeryMeta.EntityName}";
+            _window.Title = $"{Loc.GetString("surgery-ui-window-title")} — {partMeta.EntityName}, {surgeryMeta.EntityName}";
         else if (partMeta != null)
-            _window.Title = $"Surgery - {partMeta.EntityName}";
+            _window.Title = $"{Loc.GetString("surgery-ui-window-title")} — {partMeta.EntityName}";
         else
-            _window.Title = "Surgery";
+            _window.Title = Loc.GetString("surgery-ui-window-title");
+    }
+
+    private void ClearOperationRows()
+    {
+        if (_window == null)
+            return;
+        _activeSteps = null;
+        _operationSteps.Clear();
+        _window.Steps.DisposeAllChildren();
+        _window.Surgeries.DisposeAllChildren();
+    }
+
+    private static TargetBodyPart? GetDollSlot(BodyPartComponent part)
+    {
+        return (part.PartType, part.Symmetry) switch
+        {
+            (BodyPartType.Head, _) => TargetBodyPart.Head,
+            (BodyPartType.Torso, _) => TargetBodyPart.Torso,
+            (BodyPartType.Arm, BodyPartSymmetry.Left) => TargetBodyPart.LeftArm,
+            (BodyPartType.Arm, BodyPartSymmetry.Right) => TargetBodyPart.RightArm,
+            (BodyPartType.Hand, BodyPartSymmetry.Left) => TargetBodyPart.LeftHand,
+            (BodyPartType.Hand, BodyPartSymmetry.Right) => TargetBodyPart.RightHand,
+            (BodyPartType.Leg, BodyPartSymmetry.Left) => TargetBodyPart.LeftLeg,
+            (BodyPartType.Leg, BodyPartSymmetry.Right) => TargetBodyPart.RightLeg,
+            (BodyPartType.Foot, BodyPartSymmetry.Left) => TargetBodyPart.LeftFoot,
+            (BodyPartType.Foot, BodyPartSymmetry.Right) => TargetBodyPart.RightFoot,
+            _ => null,
+        };
+    }
+
+    private Texture? GetDollTexture(TargetBodyPart slot, TargetIntegrity integrity)
+    {
+        var name = slot.ToString().ToLowerInvariant();
+        var spec = new SpriteSpecifier.Rsi(new ResPath($"/Textures/_Shitmed/Interface/Targeting/Status/{name}.rsi"),
+            $"{name}_{(int) integrity}");
+        return _cache.TryGetResource<RSIResource>(spec.RsiPath, out var resource)
+            && resource.RSI.TryGetState(spec.RsiState, out _) ? _sprite.Frame0(spec) : null;
+    }
+
+    private void RefreshDollAndPart()
+    {
+        if (_window == null)
+            return;
+
+        var parts = new Dictionary<TargetBodyPart, SurgeryDollControl.Part>();
+        foreach (var (slot, choice) in _dollChoices)
+        {
+            if (!_entities.TryGetComponent(choice.Entity, out MetaDataComponent? meta))
+                continue;
+            _entities.TryGetComponent(choice.Entity, out WoundableComponent? wound);
+            var severity = wound?.WoundableSeverity ?? WoundableSeverity.Healthy;
+            var integrity = severity switch
+            {
+                WoundableSeverity.Minor => TargetIntegrity.LightlyWounded,
+                WoundableSeverity.Moderate => TargetIntegrity.ModeratelyWounded,
+                WoundableSeverity.Severe => TargetIntegrity.HeavilyWounded,
+                WoundableSeverity.Critical or WoundableSeverity.Mangled => TargetIntegrity.CriticallyWounded,
+                WoundableSeverity.Severed => TargetIntegrity.Severed,
+                _ => TargetIntegrity.Healthy,
+            };
+            var color = severity switch
+            {
+                WoundableSeverity.Healthy => Color.FromHex("#71bf8b"),
+                WoundableSeverity.Minor => Color.FromHex("#d4c454"),
+                WoundableSeverity.Moderate => Color.FromHex("#e8ad54"),
+                _ => Color.FromHex("#eb7777"),
+            };
+            var part = new SurgeryDollControl.Part(GetDollTexture(slot, integrity), color,
+                wound != null && wound.Bleeds > 0, _part == choice.Entity, meta.EntityName, choice.Select);
+            parts[slot] = part;
+            // In this fork the chest and lower torso are one entity.
+            if (slot == TargetBodyPart.Torso)
+                parts[TargetBodyPart.Groin] = part with { Texture = GetDollTexture(TargetBodyPart.Groin, integrity) };
+        }
+        _window.Doll.SetParts(parts);
+        _window.PartTitle.Text = Loc.GetString("dl-surgery-select-part");
+        _window.PartIntegrity.Visible = false;
+        _window.PartBleeding.Visible = false;
+        _window.PartBone.Visible = false;
+        if (_part is not { } selected || !_entities.TryGetComponent(selected, out MetaDataComponent? partMeta))
+            return;
+
+        _window.PartTitle.Text = partMeta.EntityName;
+        if (!_entities.TryGetComponent(selected, out WoundableComponent? woundable))
+            return;
+
+        _window.PartIntegrity.Visible = true;
+        _window.PartIntegrity.Text = Loc.GetString("dl-surgery-part-integrity", ("current", woundable.WoundableIntegrity.ToString()), ("max", woundable.IntegrityCap.ToString()));
+        _window.PartIntegrity.FontColorOverride = woundable.WoundableIntegrity >= woundable.IntegrityCap ? Color.FromHex("#71bf8b") : Color.FromHex("#e8ad54");
+        _window.PartBleeding.Visible = true;
+        _window.PartBleeding.Text = Loc.GetString(woundable.Bleeds > 0 ? "dl-surgery-part-bleeding-yes" : "dl-surgery-part-bleeding-no");
+        _window.PartBleeding.FontColorOverride = woundable.Bleeds > 0 ? Color.FromHex("#eb7777") : Color.FromHex("#71bf8b");
+        if (woundable.Bone == null)
+            return;
+        foreach (var bone in woundable.Bone.ContainedEntities)
+        {
+            if (!_entities.TryGetComponent(bone, out BoneComponent? boneComp))
+                continue;
+            var status = boneComp.BoneSeverity.ToString();
+            _window.PartBone.Visible = true;
+            _window.PartBone.Text = Loc.GetString("dl-surgery-part-bone", ("status", Loc.GetString($"dl-surgery-bone-{status}")));
+            _window.PartBone.FontColorOverride = status == "Normal" ? Color.FromHex("#71bf8b") : Color.FromHex("#eb7777");
+            break;
+        }
     }
 
     private enum ViewType

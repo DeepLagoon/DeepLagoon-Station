@@ -1,0 +1,46 @@
+- type: entity
+  parent: BaseComputerAiAccess
+  id: DeepLagoonSurgeryConsole
+  name: surgical procedures console
+  description: Loads researched surgical protocols from the connected R&D server.
+  components:
+  - type: Sprite
+    layers:
+    - map: ["computerLayerBody"]
+      state: computer
+    - map: ["computerLayerKeyboard"]
+      state: generic_keyboard
+    - map: ["computerLayerScreen"]
+      state: rdcomp
+    - map: ["computerLayerKeys"]
+      state: rd_key
+    - map: ["enum.WiresVisualLayers.MaintenancePanel"]
+      state: generic_panel_open
+  - type: DeepLagoonSurgeryConsole
+  - type: ResearchClient
+  - type: TechnologyDatabase
+  - type: ActivatableUI
+    key: enum.ResearchClientUiKey.Key
+  - type: UserInterface
+    interfaces:
+      enum.ResearchClientUiKey.Key:
+        type: ResearchClientBoundUserInterface
+      enum.WiresUiKey.Key:
+        type: WiresBoundUserInterface
+  - type: ApcPowerReceiver
+    powerLoad: 500
+  - type: Computer
+    board: DeepLagoonSurgeryConsoleCircuitboard
+  - type: PointLight
+    radius: 1.5
+    energy: 1.6
+    color: "#73cbbb"
+
+- type: entity
+  parent: ResearchComputerCircuitboard
+  id: DeepLagoonSurgeryConsoleCircuitboard
+  name: surgical procedures console board
+  description: A computer circuit board for a surgical procedures console.
+  components:
+  - type: ComputerBoard
+    prototype: DeepLagoonSurgeryConsole
