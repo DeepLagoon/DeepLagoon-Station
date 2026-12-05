@@ -21,6 +21,13 @@ public sealed partial class WoundSystem
     private const string WoundContainerId = "Wounds";
     private const string BoneContainerId = "Bone";
 
+    // Scoped to the synchronous wound application, never stored on the patient.
+    // Existing wounds can still be healed and can suffer later physical trauma.
+    private EntityUid? _chemicalWoundTarget;
+
+    public bool IsApplyingChemicalWoundDamage(EntityUid woundable)
+        => _chemicalWoundTarget == woundable;
+
     private void InitWounding()
     {
         SubscribeLocalEvent<WoundableComponent, ComponentInit>(OnWoundableInit);
@@ -241,12 +248,22 @@ public sealed partial class WoundSystem
                     }
                 }
 
-                TryInduceWound(woundTarget,
-                    damageType,
-                    damageValue *
-                    args.UncappedDamage.WoundSeverityMultipliers.GetValueOrDefault(damageType, 1),
-                    out _,
-                    woundTargetComp);
+                var previousChemicalTarget = _chemicalWoundTarget;
+                _chemicalWoundTarget = args.OriginFlag == DamageableSystem.DamageOriginFlag.Chemical
+                    ? woundTarget : null;
+                try
+                {
+                    TryInduceWound(woundTarget,
+                        damageType,
+                        damageValue *
+                        args.UncappedDamage.WoundSeverityMultipliers.GetValueOrDefault(damageType, 1),
+                        out _,
+                        woundTargetComp);
+                }
+                finally
+                {
+                    _chemicalWoundTarget = previousChemicalTarget;
+                }
             }
         }
 

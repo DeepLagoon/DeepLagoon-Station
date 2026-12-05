@@ -245,7 +245,21 @@ public sealed partial class BloodstreamSystem : EntitySystem
         if (!_prototypeManager.TryIndex<DamageModifierSetPrototype>(ent.Comp.DamageBleedModifiers, out var modifiers))
             return;
 
-        var bloodloss = DamageSpecifier.ApplyModifierSet(args.DamageDelta, modifiers);
+        var bleedDamage = args.DamageDelta;
+        if (args.OriginFlag == DamageableSystem.DamageOriginFlag.Chemical)
+        {
+            // Brute side effects of reagents are not physical impacts or cuts.
+            // Keep negative changes and other damage types for normal cauterization.
+            bleedDamage = new DamageSpecifier(bleedDamage);
+            if (bleedDamage.DamageDict.GetValueOrDefault("Blunt") > 0)
+                bleedDamage.DamageDict.Remove("Blunt");
+            if (bleedDamage.DamageDict.GetValueOrDefault("Piercing") > 0)
+                bleedDamage.DamageDict.Remove("Piercing");
+            if (bleedDamage.DamageDict.GetValueOrDefault("Slash") > 0)
+                bleedDamage.DamageDict.Remove("Slash");
+        }
+
+        var bloodloss = DamageSpecifier.ApplyModifierSet(bleedDamage, modifiers);
 
         if (bloodloss.Empty)
             return;

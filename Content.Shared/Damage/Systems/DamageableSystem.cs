@@ -194,7 +194,8 @@ namespace Content.Shared.Damage
         {
             Explosion,
             Barotrauma,
-            BodyInsurance
+            BodyInsurance,
+            Chemical
         }
 
         /// <summary>
