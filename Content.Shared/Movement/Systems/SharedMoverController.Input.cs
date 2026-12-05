@@ -170,7 +170,10 @@ namespace Content.Shared.Movement.Systems
 
         public bool DiagonalMovementEnabled { get; private set; }
 
-        protected virtual void HandleShuttleInput(EntityUid uid, ShuttleButtons button, ushort subTick, bool state) {}
+        protected virtual void HandleShuttleInput(EntityUid uid, ShuttleButtons button, ushort subTick, bool state)
+        {
+            TryHandleMechFlightInput(uid, button, state);
+        }
 
         public void RotateCamera(EntityUid uid, Angle angle)
         {

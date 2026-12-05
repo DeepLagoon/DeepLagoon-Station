@@ -37,6 +37,30 @@
     event: !type:MechEjectPilotEvent
 
 - type: entity
+  id: ActionMechToggleFlight
+  name: Flight mode
+  description: Switches between infantry controls and body-relative flight.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: Interface/Actions/actions_mecha.rsi
+      state: mech_view_stats
+    event: !type:MechToggleFlightEvent
+
+- type: entity
+  id: ActionMechToggleFlightCamera
+  name: Flight camera lock
+  description: Toggles whether the flight camera follows the heading of the mech.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: Objects/Tools/handheld_mass_scanner.rsi
+      state: icon
+    event: !type:MechToggleFlightCameraEvent
+
+- type: entity
   id: ActionRadarUiButton
   name: Mass Scanner
   description: Scans the surrounding area for mass signatures

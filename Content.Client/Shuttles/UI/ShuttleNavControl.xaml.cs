@@ -86,6 +86,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
     /// Raised if the user left-clicks on the radar control with the relevant entitycoordinates.
     /// </summary>
     public Action<EntityCoordinates>? OnRadarClick;
+    public Func<EntityCoordinates, bool>? OnMechRadarFire;
 
     private List<Entity<MapGridComponent>> _grids = new();
 
@@ -186,7 +187,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
     {
         if (!_angleFollow || _coordinates is not { } cord)
             return;
-        var coordEntRot = _transform.GetWorldRotation(cord.EntityId);
+        var coordEntRot = GetRadarHeading(cord.EntityId);
         Offset = coordEntRot.RotateVec(Offset);
     }
 
@@ -196,7 +197,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
     {
         if (!_angleFollow || _coordinates is not { } cord)
             return;
-        var coordEntRot = _transform.GetWorldRotation(cord.EntityId);
+        var coordEntRot = GetRadarHeading(cord.EntityId);
         Offset = (-coordEntRot).RotateVec(Offset);
     }
 
@@ -493,6 +494,13 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
 
     protected override void KeyBindDown(GUIBoundKeyEventArgs args)
     {
+        if (args.Function == EngineKeyFunctions.UIClick && OnMechRadarFire != null &&
+            OnMechRadarFire(GetMouseEntityCoordinates(args.RelativePosition)))
+        {
+            args.Handle();
+            return;
+        }
+
         if (TryPressSignatureGroup(args))
             return;
 
@@ -525,6 +533,8 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
     protected override void FrameUpdate(FrameEventArgs args)
     {
         base.FrameUpdate(args);
+        if (_mechAimRefresh > 0f)
+            _mechAimRefresh -= args.DeltaSeconds;
 
         if (ShowIFF)
             UpdateSignaturePopup();
@@ -638,11 +648,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
 
         // Mono - TODO: remove _rotation and make it a method instead
         var coordEnt = _coordinates.Value.EntityId;
-        var coordEntRot = _transform.GetWorldRotation(coordEnt);
-        if (_angleFollow && EntManager.TryGetComponent<TransformComponent>(coordEnt, out var coordXform))
-            _rotation = coordEntRot;
-        else
-            _rotation = Angle.Zero;
+        _rotation = _angleFollow ? GetRadarHeading(coordEnt) : Angle.Zero;
 
         var worldRot = _rotation.Value;
         var mapPos = _transform.ToMapCoordinates(_coordinates.Value).Offset(_rotation.Value.RotateVec(Offset));
@@ -653,6 +659,8 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
         var worldToView = worldToShuttle * shuttleToView;
 
         DrawStarSystem(handle, worldToShuttle, shuttleToView, xform.MapUid); // Far Horizons
+        if (OnMechRadarFire != null && _consoleEntity is { } mech)
+            DrawMechVectors(handle, mech, worldToView);
 
         foreach (var zone in _greenZones)
         {
@@ -702,7 +710,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
 
         if (worldRot != Angle.Zero || PilotReadouts)
         {
-            DrawCompassOverlay(handle, coordEntRot);
+            DrawCompassOverlay(handle, _transform.GetWorldRotation(coordEnt));
         }
 
         // Draw our grid in detail

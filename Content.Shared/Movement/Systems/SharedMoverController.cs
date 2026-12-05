@@ -1,6 +1,7 @@
 using Content.Shared.Traits.Assorted.Components;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
+using Content.Shared.Mech.Components;
 using Content.Shared.ActionBlocker;
 using Content.Shared.CCVar;
 using Content.Shared.Friction;
@@ -252,6 +253,15 @@ public abstract partial class SharedMoverController : VirtualController
             return;
         }
 
+        if (TryComp<MechComponent>(uid, out var mech) &&
+            HandleMechFlight(uid, mech, physicsComponent, xform, frameTime))
+        {
+            UsedMobMovement[uid] = false;
+            SetWishDir(entity, Vector2.Zero);
+            SetGridVelocityRotation(entity, null);
+            return;
+        }
+
         // Keep relative-frame/rotation maintenance above, but do not prepare gravity,
         // tile friction and a velocity job for a stationary sleeping server mover.
         if (ShouldSkipSleepingMovement(entity, physicsComponent, relaySource))
@@ -418,7 +428,8 @@ public abstract partial class SharedMoverController : VirtualController
         PhysicsSystem.SetLinearVelocity(uid, velocity, body: physicsComponent);
 
         // Ensures that players do not spiiiiiiin
-        PhysicsSystem.SetAngularVelocity(uid, 0, body: physicsComponent);
+        if (!HasComp<MechComponent>(uid))
+            PhysicsSystem.SetAngularVelocity(uid, 0, body: physicsComponent);
 
         // Handle footsteps at the end
         if (wishDir != Vector2.Zero)

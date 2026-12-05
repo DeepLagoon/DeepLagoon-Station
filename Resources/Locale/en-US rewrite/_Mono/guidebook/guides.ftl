@@ -34,5 +34,5 @@ guide-entry-xenoborgs = Xenoborgs
 # Mechs
 guide-entry-mechs = Mechs
 guide-entry-s1mechs = Series 1 Mechs
-guide-entry-s2mechs = Series 2 Mechs
+guide-entry-s2mechs = Series 3 Mechs
 guide-entry-s4mechs = Series 4 Mechs

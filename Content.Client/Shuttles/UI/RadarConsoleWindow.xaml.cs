@@ -13,19 +13,31 @@ using System.Numerics;
 namespace Content.Client.Shuttles.UI;
 
 [GenerateTypedNameReferences]
-public sealed partial class RadarConsoleWindow : FancyWindow,
+[Virtual]
+public partial class RadarConsoleWindow : FancyWindow,
     IComputerWindow<NavInterfaceState>
 {
     public ShipRadarConsoleHost? ConsoleHost { get; }
     private bool _online;
     private bool _handheld;
-    public RadarConsoleWindow()
+    public RadarConsoleWindow() : this(false)
+    {
+    }
+
+    protected RadarConsoleWindow(bool mechScanner)
     {
         RobustXamlLoader.Load(this);
 
     // Mono
         IFFToggle.OnToggled += OnIFFTogglePressed;
         IFFDetailedToggle.OnToggled += OnIFFDetailedTogglePressed;
+        if (mechScanner)
+        {
+            Title = Loc.GetString("mech-radar-title");
+            SetSize = new Vector2(490, 490);
+            return;
+        }
+
         {
             var nativeMinimum = MinSize;
             var native = new List<Control>();
@@ -63,6 +75,11 @@ public sealed partial class RadarConsoleWindow : FancyWindow,
         RadarScreen.SetConsole(consoleEntity);
     }
 
+    public void SetMechFireHandler(Func<EntityCoordinates, bool> handler)
+    {
+        RadarScreen.OnMechRadarFire = handler;
+    }
+
     public void SetHandheld(bool handheld)
     {
         _handheld = handheld;
@@ -92,6 +109,13 @@ public sealed partial class RadarConsoleWindow : FancyWindow,
     {
         RadarScreen.ShowIFFDetailed ^= true;
         args.Button.Pressed = RadarScreen.ShowIFFDetailed;
+    }
+}
+
+public sealed class MechRadarConsoleWindow : RadarConsoleWindow
+{
+    public MechRadarConsoleWindow() : base(true)
+    {
     }
 }
 

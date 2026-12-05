@@ -382,6 +382,9 @@ public sealed partial class MoverController : SharedMoverController
 
     protected override void HandleShuttleInput(EntityUid uid, ShuttleButtons button, ushort subTick, bool state)
     {
+        if (TryHandleMechFlightInput(uid, button, state))
+            return;
+
         if (!PilotQuery.TryComp(uid, out var pilot) || pilot.Console == null)
             return;
 

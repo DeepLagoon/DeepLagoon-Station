@@ -17,7 +17,7 @@
 
   Each Mech requires its own set of limbs and parts to create. These are fabricated at the [color=lightblue]Exosuit Fabricator[/color], except for the circuit boards which are made at a [color=tan]Circuit Board Imprinter[/color].
 
-  Mechs within the same Series may share limbs but use a different chassis. For example, an S2 Mech can be constructed with either a Broadsword or Sabre harness, but both use the Broadsword's limbs. The same is true for their circuit boards.
+  Mechs within the same Series may share limbs but use a different chassis. For example, an S3 Mech can be constructed with either a Broadsword or Sabre harness, but both use the Broadsword's limbs. The same is true for their circuit boards.
 
   Once you have printed the harness, begin adding the limbs and follow the instructions by examining the under-construction Mech.
 
@@ -60,7 +60,7 @@ The Clarke has its own construction process, but it is equipped with space insul
 
 ##Camera Controls and Other Tricks
 - Mechs currently lock their rotation to the ship/station you enter them on, which will cause you to uncontrollably rotate in space. Press your Camera Reset keybind (Default: Numpad 8) to both reset your camera to point towards true North and unanchor it from the ship.
-- Camera Zoom controls can be used in S2/S4 Mechs to scale how far you can see down to normal zoom, when needed.
+- Camera Zoom controls can be used in S3/S4 Mechs to scale how far you can see down to normal zoom, when needed.
 - Mechs standing on a ship's lattice/tiles will survive an FTL jump even while exposed to space.
 - Power Cages can be inserted into Mechs instead of standard Power Cells. These are printable at a Mercenary Techfab or Military-Multipurpose Assembler with the applicable researched technology.
 </Document>

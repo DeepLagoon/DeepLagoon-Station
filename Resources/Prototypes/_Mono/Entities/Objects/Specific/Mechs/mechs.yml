@@ -167,7 +167,7 @@
     shape: square
 
 
-# S2 Mechas
+# S3 Mechas
 - type: entity
   id: BaseAFInterceptor
   parent: [ BaseMech, LightMechMount ]
@@ -244,7 +244,7 @@
   - type: MovementSpeedModifier
     baseWalkSpeed: 0.75
     baseSprintSpeed: 1.33
-    baseWeightlessModifier: 30 # DeepLagoon: scale S2/S4 to the shuttle flight limits.
+    baseWeightlessModifier: 30 # DeepLagoon: scale S3/S4 to the shuttle flight limits.
   - type: RadarBlip
     radarColor: "#E3E3E3"
     scale: 3
@@ -272,6 +272,12 @@
   id: AFInterceptor
   parent: BaseAFInterceptor
   components:
+  - type: MechSpaceFlight
+    cameraZoom: 3, 3
+  - type: Physics
+    bodyType: Dynamic
+    fixedRotation: false
+    angularDamping: 0
   - type: CanMoveInAir
   - type: MovementAlwaysTouching
 
@@ -409,6 +415,23 @@
   name: ASF-59 "Flail"
   description: Newest mech on the market, the Armored Strike Frame is built to tackle ship-sized foes with it's oversized weapon mounts. Slow as a pig however, it tacks on generous armor plating to survive it's runs.
   components:
+  # Frontier light T3 shuttle (50–300 mass): cap 65 units/s.
+  - type: MechSpaceFlight
+    maxSpeed: 68
+    forwardAcceleration: 27
+    reverseAcceleration: 22
+    strafeAcceleration: 24
+    brakeAcceleration: 44
+    maxAngularSpeed: 2.8
+    angularAcceleration: 9
+    angularBrakeAcceleration: 15
+    energyPerSecond: 30
+    cameraZoom: 3, 3
+    criticalImpactDamage: 8750
+  - type: Physics
+    bodyType: Dynamic
+    fixedRotation: false
+    angularDamping: 0
   - type: Fixtures
     fixtures: # Custom hitbox
       fix1:
@@ -424,7 +447,7 @@
         - MachineLayer
   - type: Sprite
     drawdepth: Mobs
-    noRot: true
+    noRot: false
     sprite: _Mono/Objects/Specific/Mech/mechaS4.rsi
     layers:
     - map: [ "enum.MechVisualLayers.Base" ]
@@ -439,7 +462,7 @@
     baseState: flail
     openState: flail-open
     brokenState: flail-broken
-    mechToPilotDamageMultiplier: 0
+    mechToPilotDamageMultiplier: 0.008
     criticalPowerStateSpeedPenalty: 0.85
     maxEquipmentAmount: 3
     airtight: true
@@ -475,7 +498,7 @@
   - type: GenericVisualizer
   - type: CanMoveInAir
   - type: MovementAlwaysTouching
-  # EXTREMELY slow in gravity. Only really good to taxi, and that's about it. Even worse than S2s
+  # EXTREMELY slow in gravity. Only really good to taxi, and that's about it. Even worse than S3s
   - type: MovementSpeedModifier
     baseWalkSpeed: 0.5
     baseSprintSpeed: 1
@@ -512,7 +535,7 @@
   components:
   - type: Sprite
     drawdepth: Mobs
-    noRot: true
+    noRot: false
     sprite: _Mono/Objects/Specific/Mech/mechaS4.rsi
     layers:
     - map: [ "enum.MechVisualLayers.Base" ]
@@ -538,7 +561,7 @@
   components:
   - type: Sprite
     drawdepth: Mobs
-    noRot: true
+    noRot: false
     sprite: _Mono/Objects/Specific/Mech/mechaS4.rsi
     layers:
     - map: [ "enum.MechVisualLayers.Base" ]
@@ -562,11 +585,21 @@
   name: ASF-59-E "Spyglass"
   description: An extremely specialized mech based off the Flail Chassis. Uses sophisticated radar systems to provide command and control capabilities, in addition to employing advanced EWAR weaponry.
   components:
+  - type: MechSpaceFlight
+    maxSpeed: 66
+    forwardAcceleration: 25
+    reverseAcceleration: 21
+    strafeAcceleration: 23
+    brakeAcceleration: 42
+    maxAngularSpeed: 2.6
+    energyPerSecond: 34
+    cameraZoom: 3, 3
+    criticalImpactDamage: 12500
   - type: Mech
     baseState: flail
     openState: flail-open
     brokenState: flail-broken
-    mechToPilotDamageMultiplier: 0
+    mechToPilotDamageMultiplier: 0.008
     criticalPowerStateSpeedPenalty: 0.85
     maxEquipmentAmount: 3
     airtight: true
@@ -593,7 +626,7 @@
   - type: DetectionRangeMultiplier #In exchange for its otherwise completely ass stats and the tradeoff of needing someone *in* the mech to use it, this is an overwatch computer.
     infraredMultiplier: 2
     visualMultiplier: 4
-  # EXTREMELY slow in gravity. Only really good to taxi, and that's about it. Even worse than S2s
+  # EXTREMELY slow in gravity. Only really good to taxi, and that's about it. Even worse than S3s
   - type: MovementSpeedModifier
     baseWalkSpeed: 0.4
     baseSprintSpeed: 0.8
@@ -643,11 +676,23 @@
   name: ASF-59-B "Mace"
   description: A haphazard refit, armor plating is stripped off to add oversized boosters to the machine. Due to the power constraints, it can only equip a single weapon, limiting versatilty. Fits Heavy Mounts.
   components:
+  - type: MechSpaceFlight
+    maxSpeed: 71
+    forwardAcceleration: 34
+    reverseAcceleration: 29
+    strafeAcceleration: 30
+    brakeAcceleration: 52
+    maxAngularSpeed: 3.4
+    angularAcceleration: 12
+    angularBrakeAcceleration: 19
+    energyPerSecond: 36
+    cameraZoom: 3, 3
+    criticalImpactDamage: 7000
   - type: Mech
     baseState: flail
     openState: flail-open
     brokenState: flail-broken
-    mechToPilotDamageMultiplier: 0
+    mechToPilotDamageMultiplier: 0.008
     criticalPowerStateSpeedPenalty: 0.95
     maxEquipmentAmount: 1
     airtight: true

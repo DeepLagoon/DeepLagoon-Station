@@ -201,8 +201,8 @@
 - type: entity
   parent: TechDiskBase
   id: TechDiskMechS2Base
-  name: base S2 mech tech disk
-  description: A disk capable of adding basic S2 mechs to a server's recipes.
+  name: base S3 mech tech disk
+  description: A disk capable of adding basic S3 mechs to a server's recipes.
   components:
   - type: Sprite
     layers:
@@ -228,8 +228,8 @@
 - type: entity
   parent: TechDiskBase
   id: TechDiskMechS2Spec
-  name: specialized S2 mech tech disk
-  description: A disk capable of adding specialized S2 mech frames to a server's recipes.
+  name: specialized S3 mech tech disk
+  description: A disk capable of adding specialized S3 mech frames to a server's recipes.
   components:
   - type: Sprite
     layers:

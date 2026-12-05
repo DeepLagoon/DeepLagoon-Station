@@ -15,6 +15,7 @@ public sealed partial class MechSystem : SharedMechSystem
     public override void Initialize()
     {
         base.Initialize();
+        InitializeFlightControls();
 
         SubscribeLocalEvent<MechComponent, AppearanceChangeEvent>(OnAppearanceChanged);
     }

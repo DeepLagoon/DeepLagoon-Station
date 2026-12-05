@@ -1,9 +1,14 @@
 using Content.Client.Shuttles.UI;
 using Content.Shared.Shuttles.BUIStates;
 using Content.Shared.Item;
+using Content.Shared.CombatMode;
+using Content.Shared.Weapons.Ranged.Components;
+using Content.Shared.Mech;
+using Content.Shared.Mech.Components;
 using JetBrains.Annotations;
 using Robust.Client.GameObjects;
 using Robust.Client.UserInterface;
+using Robust.Shared.Map;
 using RadarConsoleWindow = Content.Client.Shuttles.UI.RadarConsoleWindow;
 
 namespace Content.Client.Shuttles.BUI;
@@ -23,7 +28,15 @@ public sealed class RadarConsoleBoundUserInterface : BoundUserInterface
         base.Open();
 
         // Apply the handheld size before the window is positioned on screen.
-        _window = this.CreateDisposableControl<RadarConsoleWindow>();
+        if (EntMan.HasComponent<MechSpaceFlightComponent>(Owner))
+        {
+            _window = this.CreateDisposableControl<MechRadarConsoleWindow>();
+            _window.SetMechFireHandler(FireMechWeapon);
+        }
+        else
+        {
+            _window = this.CreateDisposableControl<RadarConsoleWindow>();
+        }
         _window.SetHandheld(EntMan.HasComponent<ItemComponent>(Owner));
         _window.SetConsole(Owner);
         _window.OnClose += Close;
@@ -33,6 +46,21 @@ public sealed class RadarConsoleBoundUserInterface : BoundUserInterface
             _window.Open(position);
         else
             _window.OpenCentered();
+    }
+
+    private bool FireMechWeapon(EntityCoordinates coordinates)
+    {
+        if (!EntMan.TryGetComponent<MechComponent>(Owner, out var mech) ||
+            mech.CurrentSelectedEquipment is not { } equipment || !EntMan.HasComponent<GunComponent>(equipment) ||
+            !coordinates.IsValid(EntMan) ||
+            mech.PilotSlot.ContainedEntity is not { } pilot ||
+            !EntMan.System<SharedCombatModeSystem>().IsInCombatMode(pilot))
+            return false;
+
+        var transform = EntMan.System<SharedTransformSystem>();
+        var target = transform.ToCoordinates(transform.ToMapCoordinates(coordinates));
+        SendMessage(new MechRadarFireMessage(EntMan.GetNetCoordinates(target), EntMan.GetNetEntity(equipment)));
+        return true;
     }
 
     protected override void UpdateState(BoundUserInterfaceState state)

@@ -1,5 +1,6 @@
 using System.Linq;
 using Content.Server.Atmos.EntitySystems;
+using Content.Server.Destructible;
 using Content.Server.Mech.Components;
 using Content.Server.Power.EntitySystems;
 using Content.Shared.ActionBlocker;
@@ -53,9 +54,11 @@ public sealed partial class MechSystem : SharedMechSystem
     public override void Initialize()
     {
         base.Initialize();
+        InitializeImpacts();
 
         SubscribeLocalEvent<MechComponent, InteractUsingEvent>(OnInteractUsing);
         SubscribeLocalEvent<MechComponent, EntInsertedIntoContainerMessage>(OnInsertBattery);
+        SubscribeLocalEvent<MechComponent, EntRemovedFromContainerMessage>(OnBatteryRemoved);
         SubscribeLocalEvent<MechComponent, MapInitEvent>(OnMapInit);
         SubscribeLocalEvent<MechComponent, GetVerbsEvent<AlternativeVerb>>(OnAlternativeVerb);
         SubscribeLocalEvent<MechComponent, MechOpenUiEvent>(OnOpenUi);
@@ -65,9 +68,11 @@ public sealed partial class MechSystem : SharedMechSystem
         SubscribeLocalEvent<MechComponent, MechEntryEvent>(OnMechEntry);
         SubscribeLocalEvent<MechComponent, MechExitEvent>(OnMechExit);
 
-        SubscribeLocalEvent<MechComponent, DamageChangedEvent>(OnDamageChanged);
+        SubscribeLocalEvent<MechComponent, DamageChangedEvent>(OnDamageChanged, before: [typeof(DestructibleSystem)]);
         SubscribeLocalEvent<MechComponent, EmpAttemptEvent>(OnEmpAttempt);
         SubscribeLocalEvent<MechComponent, MechEquipmentRemoveMessage>(OnRemoveEquipmentMessage);
+        SubscribeLocalEvent<MechComponent, MechEquipmentSelectMessage>(OnSelectEquipmentMessage);
+        SubscribeLocalEvent<MechSpaceFlightComponent, MechRadarFireMessage>(OnMechRadarFire);
         SubscribeLocalEvent<MechComponent, RefreshMovementSpeedModifiersEvent>(OnMechRefreshMovementSpeed); // Mono
 
 
@@ -77,6 +82,7 @@ public sealed partial class MechSystem : SharedMechSystem
         SubscribeLocalEvent<MechPilotComponent, AtmosExposedGetAirEvent>(OnExpose);
         SubscribeLocalEvent<MechPilotComponent, MobStateChangedEvent>(OnPilotMobStateChanged);
         SubscribeLocalEvent<MechPilotComponent, ComponentShutdown>(OnPilotShutdown);
+        SubscribeLocalEvent<MechPilotComponent, PlayerDetachedEvent>(OnPilotDetached);
 
         SubscribeLocalEvent<MechAirComponent, GetFilterAirEvent>(OnGetFilterAir);
 
@@ -191,6 +197,17 @@ public sealed partial class MechSystem : SharedMechSystem
         RemoveEquipment(uid, equip, component);
     }
 
+    private void OnSelectEquipmentMessage(EntityUid uid, MechComponent mech, MechEquipmentSelectMessage args)
+    {
+        if (mech.Broken || mech.PilotSlot.ContainedEntity != args.Actor ||
+            !TryGetEntity(args.Equipment, out var equipment) ||
+            !mech.EquipmentContainer.Contains(equipment.Value) || mech.CurrentSelectedEquipment == equipment)
+            return;
+
+        mech.CurrentSelectedEquipment = equipment;
+        Dirty(uid, mech);
+    }
+
     private void OnOpenUi(EntityUid uid, MechComponent component, MechOpenUiEvent args)
     {
         args.Handled = true;
@@ -295,14 +312,15 @@ public sealed partial class MechSystem : SharedMechSystem
     private void OnDamageChanged(EntityUid uid, MechComponent component, DamageChangedEvent args)
     {
         var integrity = component.MaxIntegrity - args.Damageable.TotalDamage;
+        var pilot = component.PilotSlot.ContainedEntity;
         SetIntegrity(uid, integrity, component);
 
         if (args.DamageIncreased &&
             args.DamageDelta != null &&
-            component.PilotSlot.ContainedEntity != null)
+            pilot != null)
         {
             var damage = args.DamageDelta * component.MechToPilotDamageMultiplier;
-            _damageable.TryChangeDamage(component.PilotSlot.ContainedEntity, damage);
+            _damageable.TryChangeDamage(pilot, damage);
         }
     }
 
@@ -318,6 +336,11 @@ public sealed partial class MechSystem : SharedMechSystem
     private void OnPilotShutdown(EntityUid uid, MechPilotComponent component, ComponentShutdown args)
     {
         _ui.CloseUis(component.Mech, uid);
+    }
+
+    private void OnPilotDetached(EntityUid uid, MechPilotComponent component, PlayerDetachedEvent args)
+    {
+        TryEject(component.Mech, pilot: uid);
     }
 
     private void OnEmpAttempt(EntityUid uid, MechComponent comp, EmpAttemptEvent args) // Monolith
@@ -415,10 +438,8 @@ public sealed partial class MechSystem : SharedMechSystem
         _battery.SetCharge(battery!.Value, batteryComp.CurrentCharge + delta.Float(), batteryComp);
         if (batteryComp.CurrentCharge != component.Energy) //if there's a discrepency, we have to resync them
         {
-            Log.Debug($"Battery charge was not equal to mech charge. Battery {batteryComp.CurrentCharge}. Mech {component.Energy}");
             component.Energy = batteryComp.CurrentCharge;
             Dirty(uid, component);
-            UpdateUserInterface(uid, component);
         }
         return true;
     }
@@ -445,12 +466,21 @@ public sealed partial class MechSystem : SharedMechSystem
             return;
 
         _container.EmptyContainer(component.BatterySlot);
+    }
+
+    private void OnBatteryRemoved(EntityUid uid, MechComponent component, EntRemovedFromContainerMessage args)
+    {
+        if (args.Container != component.BatterySlot)
+            return;
+
         component.Energy = 0;
         component.MaxEnergy = 0;
         component.CriticalPowerState = true; // Mono
+        if (TryComp<MechSpaceFlightComponent>(uid, out var flight))
+            flight.PendingEnergyUse = 0;
 
         Dirty(uid, component);
-        UpdateUserInterface(uid, component);
+        _movementSpeed.RefreshMovementSpeedModifiers(uid);
     }
 
     #region Atmos Handling
