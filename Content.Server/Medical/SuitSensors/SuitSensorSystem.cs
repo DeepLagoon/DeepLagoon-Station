@@ -98,12 +98,17 @@ public sealed partial class SuitSensorSystem : EntitySystem
             if (status == null)
                 continue;
 
+            // Reconnect in the same update when a former primary loses power or is removed.
+            if (sensor.ConnectedServer != null && !_deviceNetworkSystem.IsAddressPresent(device.DeviceNetId, sensor.ConnectedServer))
+                sensor.ConnectedServer = null;
+
             //Retrieve active server address if the sensor isn't connected to a server
             if (sensor.ConnectedServer == null)
             {
                 // Frontier - PR 1053 QoL changes to coordinates display
                 // if (!_singletonServerSystem.TryGetActiveServerAddress<CrewMonitoringServerComponent>(sensor.StationId!.Value, out var address))
-                if (!_singletonServerSystem.TryGetActiveServerAddress<CrewMonitoringServerComponent>(xform.MapID, out var address))
+                if (!_singletonServerSystem.TryGetActiveServerAddress<CrewMonitoringServerComponent>(xform.MapID, out var address,
+                    device.DeviceNetId, device.TransmitFrequency))
                     continue;
 
 

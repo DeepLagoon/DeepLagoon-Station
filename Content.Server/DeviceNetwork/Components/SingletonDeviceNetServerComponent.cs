@@ -16,5 +16,5 @@ public sealed partial class SingletonDeviceNetServerComponent : Component
     /// Whether the server is the currently active server for the station it's on
     /// </summary>
     [DataField, ViewVariables(VVAccess.ReadWrite)]
-    public bool Active = true;
+    public bool Active;
 }

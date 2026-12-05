@@ -175,26 +175,19 @@ public sealed partial class AtmosAlertsComputerSystem : SharedAtmosAlertsCompute
                 if (entXform?.GridUid == null)
                     continue;
 
-                // Make a list of alarm state data for all the air and fire alarms on the grid
+                // Scan devices once per grid and update, then share the grouped
+                // results across its consoles. Sensor/alert semantics are unchanged.
                 if (!airAlarmEntriesForEachGrid.TryGetValue(entXform.GridUid.Value, out var airAlarmEntries))
                 {
-                    airAlarmEntries = GetAlarmStateData(entXform.GridUid.Value, AtmosAlertsComputerGroup.AirAlarm).ToArray();
+                    var entries = GetAlarmStateData(entXform.GridUid.Value);
+                    airAlarmEntries = entries.Where(entry => entry.Group == AtmosAlertsComputerGroup.AirAlarm).ToArray();
                     airAlarmEntriesForEachGrid[entXform.GridUid.Value] = airAlarmEntries;
+                    fireAlarmEntriesForEachGrid[entXform.GridUid.Value] = entries.Where(entry => entry.Group == AtmosAlertsComputerGroup.FireAlarm).ToArray();
+                    gaslockEntriesForEachGrid[entXform.GridUid.Value] = entries.Where(entry => entry.Group == AtmosAlertsComputerGroup.Gaslock).ToArray();
                 }
 
-                if (!fireAlarmEntriesForEachGrid.TryGetValue(entXform.GridUid.Value, out var fireAlarmEntries))
-                {
-                    fireAlarmEntries = GetAlarmStateData(entXform.GridUid.Value, AtmosAlertsComputerGroup.FireAlarm).ToArray();
-                    fireAlarmEntriesForEachGrid[entXform.GridUid.Value] = fireAlarmEntries;
-                }
-
-                // Frontier: gaslocks (note: no alarm state)
-                if (!gaslockEntriesForEachGrid.TryGetValue(entXform.GridUid.Value, out var gaslockEntries))
-                {
-                    gaslockEntries = GetAlarmStateData(entXform.GridUid.Value, AtmosAlertsComputerGroup.Gaslock).ToArray();
-                    gaslockEntriesForEachGrid[entXform.GridUid.Value] = gaslockEntries;
-                }
-                // End Frontier
+                var fireAlarmEntries = fireAlarmEntriesForEachGrid[entXform.GridUid.Value];
+                var gaslockEntries = gaslockEntriesForEachGrid[entXform.GridUid.Value];
 
                 // Determine the highest level of alert for the console (based on non-silenced alarms)
                 var highestAlert = AtmosAlarmType.Invalid;
@@ -250,7 +243,7 @@ public sealed partial class AtmosAlertsComputerSystem : SharedAtmosAlertsCompute
             new AtmosAlertsComputerBoundInterfaceState(airAlarmStateData, fireAlarmStateData, focusAlarmData, gaslockStateData, focusGaslockData)); // Frontier: add gaslockStateData, focusGaslockData
     }
 
-    private List<AtmosAlertsComputerEntry> GetAlarmStateData(EntityUid gridUid, AtmosAlertsComputerGroup group)
+    private List<AtmosAlertsComputerEntry> GetAlarmStateData(EntityUid gridUid, AtmosAlertsComputerGroup? group = null)
     {
         var alarmStateData = new List<AtmosAlertsComputerEntry>();
 
@@ -263,7 +256,10 @@ public sealed partial class AtmosAlertsComputerSystem : SharedAtmosAlertsCompute
             if (!entXform.Anchored)
                 continue;
 
-            if (entDevice.Group != group)
+            if (group.HasValue && entDevice.Group != group.Value)
+                continue;
+            if (!group.HasValue && entDevice.Group is not (AtmosAlertsComputerGroup.AirAlarm or
+                    AtmosAlertsComputerGroup.FireAlarm or AtmosAlertsComputerGroup.Gaslock))
                 continue;
 
             if (!TryComp<MapGridComponent>(entXform.GridUid, out var mapGrid))

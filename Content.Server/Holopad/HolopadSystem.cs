@@ -466,7 +466,11 @@ public sealed partial class HolopadSystem : SharedHolopadSystem
             var query = AllEntityQuery<HolopadComponent, TelephoneComponent, TransformComponent>();
             while (query.MoveNext(out var uid, out var holopad, out var telephone, out var xform))
             {
-                UpdateUIState((uid, holopad), telephone);
+                // Opening still builds the catalogue in OnUIOpen. Periodic
+                // refreshes only need it for viewers, not every closed holopad.
+                var uiKey = HasComp<StationAiCoreComponent>(uid) ? HolopadUiKey.AiActionWindow : HolopadUiKey.InteractionWindow;
+                if (_userInterfaceSystem.IsUiOpen(uid, uiKey))
+                    UpdateUIState((uid, holopad), telephone);
 
                 if (holopad.User != null &&
                     !HasComp<IgnoreUIRangeComponent>(holopad.User) &&
