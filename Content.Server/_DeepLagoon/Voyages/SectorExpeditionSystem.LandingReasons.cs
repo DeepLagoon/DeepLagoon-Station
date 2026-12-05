@@ -8,6 +8,8 @@ public sealed partial class SectorExpeditionSystem
     private string PlanetBlockReason(EntityUid ship, Trip? trip, SectorPlanetView planet)
     {
         if (!planet.Landable) return "На газовый гигант нельзя высадиться";
+        var savedKey = (trip == null ? HomePlanetKey(Transform(ship).MapUid!.Value) : PlanetSessionKey(trip), planet.Index);
+        if (_createdPlanets.Contains(savedKey) && !SavedPlanetAvailable(savedKey)) return MissingSavedPlanet;
         if (trip is { Phase: Phase.Planet }) return "Шаттл уже находится на планете";
         if (trip is { Phase: Phase.GeneratingPlanet }) return "Подготовка планеты ещё не завершена";
         if (trip != null && trip.Phase != Phase.Orbit) return "Дождитесь окончания перелёта";

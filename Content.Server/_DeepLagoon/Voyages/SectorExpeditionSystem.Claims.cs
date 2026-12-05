@@ -56,9 +56,11 @@ public sealed partial class SectorExpeditionSystem
             if (!claim.Started) _researchClaims.Remove((session.UserId.UserId, account.Profile));
         }
     }
-    private bool ResearchLandingAllowed(Trip trip, int planet) => trip.LocalPlanet ||
+    private bool ResearchLandingAllowed(Trip trip, int planet) => trip.LocalPlanet || (trip.Revisit
+        ? RevisitPlanetAllowed(trip.Sector, planet)
+        :
         _researchClaims.TryGetValue((trip.User, trip.Profile), out var claim) && claim.Started && !claim.Returning &&
-        claim.Cycle == trip.Cycle && claim.Sector == trip.Sector && claim.Vessel == VesselIdentity(trip.Ship) && claim.Planets.Contains(planet);
+        claim.Cycle == trip.Cycle && claim.Sector == trip.Sector && claim.Vessel == VesselIdentity(trip.Ship) && claim.Planets.Contains(planet));
 
     private void AbandonResearch(ICommonSession session, EconomyAccount account)
     {

@@ -195,7 +195,9 @@ public sealed partial class SectorExpeditionSystem
         _researchClaims.TryGetValue((session.UserId.UserId, account.Profile), out var claim);
         var location = PlayerLocation(session.AttachedEntity);
         var departureBlock = DepartureBlockReason(session, console, ship, account, selected, path);
-        if (departureBlock.Length == 0 && !board.Orders.Any(o => o.Sector == selected)) departureBlock = "В секторе нет действующей заявки на исследование";
+        var revisit = claim == null && trip == null && CanRevisitSector(selected) &&
+            !_trips.Values.Any(t => t.User == session.UserId.UserId && t.Profile == account.Profile);
+        if (departureBlock.Length == 0 && !revisit && !board.Orders.Any(o => o.Sector == selected)) departureBlock = "В секторе нет действующей заявки на исследование";
         var flightSeconds = path.Length > 1 ? JourneySeconds(ship, path) : 0;
         var planets = new List<SectorPlanetView>();
         if (trip != null && _orbits.TryGetValue(trip.Sector, out var orbit))
@@ -233,6 +235,7 @@ public sealed partial class SectorExpeditionSystem
             Home = local, ActiveOrder = claim?.Order ?? Guid.Empty, ClaimedSector = claim?.Sector ?? "", InFlight = trip?.Phase is Phase.Departing or Phase.LeavingPlanet or Phase.ReturningHome or Phase.EmergencyHome or Phase.GeneratingPlanet,
             OnPlanet = trip?.Phase == Phase.Planet, CanReturn = claim is { Returning: false } || trip is { Phase: Phase.Orbit or Phase.Planet } && !HasComp<FTLComponent>(ship),
             CanDepart = departureBlock.Length == 0 && flightSeconds > 0, DepartureBlockReason = departureBlock,
+            CanRevisit = revisit && departureBlock.Length == 0 && flightSeconds > 0,
             WithoutFtlDrive = !_shuttles.TryGetFTLDrive(ship, out _, out _),
             FlightSeconds = flightSeconds, Planets = planets.ToArray(), SuggestedPool = SectorResearchDefinition.Pool(selected, world.Seed),
             ShipX = _transform.GetWorldPosition(ship).X * positionScale, ShipY = _transform.GetWorldPosition(ship).Y * positionScale,

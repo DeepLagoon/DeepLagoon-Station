@@ -154,6 +154,19 @@ public sealed class SectorExpeditionWindowTests
         await pair.Client.WaitAssertion(() =>
         {
             Assert.That(sent.Action, Is.EqualTo(SectorExpeditionAction.LeavePlanet));
+            state.ActiveOrder = Guid.Empty; state.ClaimedSector = ""; state.OnPlanet = false;
+            state.CanDepart = true; state.CanRevisit = true; state.InFlight = false;
+            window.Apply(state);
+        });
+        var revisit = All(window).OfType<Button>().Single(b => b.Name == "SectorRevisitButton");
+        await Click(revisit);
+        await pair.Client.WaitAssertion(() =>
+        {
+            Assert.That(sent.Action, Is.EqualTo(SectorExpeditionAction.Depart));
+            Assert.That(sent.Order, Is.EqualTo(Guid.Empty), "A revisit must not send the previously selected research order");
+            Assert.That(sent.Sector, Is.EqualTo("echo"));
+            state.CanRevisit = false; window.Apply(state);
+            Assert.That(All(window).Any(c => c.Name == "SectorRevisitButton"), Is.False);
             window.Close(); window.Dispose();
         });
         await pair.CleanReturnAsync();

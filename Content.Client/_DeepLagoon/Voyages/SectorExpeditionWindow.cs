@@ -123,8 +123,17 @@ public sealed partial class SectorExpeditionWindow : DefaultWindow
         var notice = reason.Length > 0 ? reason : warning;
         _departureReason.Visible = notice.Length > 0;
         _departureReason.SetMessage(notice);
-        var key = _selected + state.CanDepart + state.DepartureBlockReason + state.InFlight + string.Join(";", orders.Select(o => o.Id + ":" + o.Remaining)) + _order + string.Join(";", state.Map.Products.Select(p => p.Id + ":" + p.Price));
+        var key = _selected + state.CanDepart + state.CanRevisit + state.DepartureBlockReason + state.InFlight + string.Join(";", orders.Select(o => o.Id + ":" + o.Remaining)) + _order + string.Join(";", state.Map.Products.Select(p => p.Id + ":" + p.Price));
         if (_orderKey == key) return; _orderKey = key; _orders.DisposeAllChildren();
+        if (state.CanRevisit)
+        {
+            var card = Column(5);
+            card.AddChild(Text("Сохранённые исследованные планеты."));
+            card.AddChild(Text("Повторные награды не выдаются."));
+            var revisit = new Button { Text = "Повторный рейс без заказа", Name = "SectorRevisitButton", HorizontalExpand = true };
+            revisit.OnPressed += _ => { _order = Guid.Empty; Send(SectorExpeditionAction.Depart); };
+            card.AddChild(revisit); _orders.AddChild(Card(card));
+        }
         foreach (var order in orders)
         {
             var card = Column(5); card.AddChild(Text(order.Buyer)); card.AddChild(Text("Пул: " + Money(order.Remaining)));
