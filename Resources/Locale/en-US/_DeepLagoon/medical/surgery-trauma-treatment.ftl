@@ -1,0 +1,10 @@
+ent-DLSurgeryStopInternalBleeding = Stop internal bleeding
+ent-DLSurgeryExtractForeignBody = Extract foreign body
+ent-DLSurgeryStepRepairVessels = Suture damaged vessels
+ent-DLSurgeryStepExtractForeignBody = Extract embedded shrapnel
+ent-DLSurgeryMendBones = Mend bones
+ent-DLSurgeryStepMendBones = Repair damaged bone
+ent-DLSurgeryHealOrgans = Repair organs
+ent-DLSurgeryStepHealOrgans = Repair damaged organs
+ent-DLSurgeryRepairNerves = Restore nerves
+ent-DLSurgeryStepRepairNerves = Repair damaged nerves

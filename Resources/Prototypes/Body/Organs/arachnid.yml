@@ -31,6 +31,13 @@
   name: stomach
   description: "Gross. This is hard to stomach."
   components:
+  - type: Organ
+    intCap: 140
+    integrity: 140
+    integrityThresholds:
+      Normal: 140
+      Damaged: 70
+      Destroyed: 0
   - type: Sprite
     sprite: Mobs/Species/Arachnid/organs.rsi
     state: stomach
@@ -176,6 +183,12 @@
     - state: eyeball-l
     - state: eyeball-r
   - type: Organ
+    intCap: 60
+    integrity: 60
+    integrityThresholds:
+      Normal: 60
+      Damaged: 30
+      Destroyed: 0
     slotId: eyes
   - type: Eyes
   - type: Tag

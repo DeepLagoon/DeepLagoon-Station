@@ -200,6 +200,14 @@ class EngineCompatibilityTests(unittest.TestCase):
                          gate.check(self.root, development_engine=self.engine)["engine_version"])
         self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
 
+    def test_reviewed_ecs_lookup_and_deferred_removal_are_accepted(self):
+        self.changed = [
+            "Robust.Shared/GameObjects/EntityManager.Components.cs",
+            "Robust.Shared/Utility/UniqueIndexHkm.cs",
+            "Robust.Shared.IntegrationTests/GameObjects/EntityManager_Components_Tests.cs",
+        ]
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
     def test_reviewed_delta_writer_optimization_are_accepted(self):
         self.changed = [
             "Robust.Shared/Serialization/NetComponentDeltaStateSerializer.cs",

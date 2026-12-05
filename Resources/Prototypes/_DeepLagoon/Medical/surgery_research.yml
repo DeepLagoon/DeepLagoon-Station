@@ -1,0 +1,71 @@
+# Uses the existing Frontier/DeepLagoon technology schema, not Orion's pointCosts.
+- type: technology
+  id: DeepLagoonSurgeryEquipment
+  name: research-technology-dl-surgery-equipment
+  entityIcon: OperatingTableCircuitboard
+  discipline: CivilianServices
+  tier: 1
+  cost: 25000
+  position: -3, 11
+  technologyPrerequisites:
+  - IndustrialMedicine
+  recipeUnlocks:
+  - OperatingTableCircuitboard
+  - DeepLagoonSurgeryConsoleCircuitboard
+
+- type: technology
+  id: DeepLagoonAdvancedSurgery
+  name: research-technology-dl-advanced-surgery
+  entityIcon: DeepLagoonSurgeryConsoleCircuitboard
+  discipline: CivilianServices
+  tier: 2
+  cost: 50000
+  position: -3, 12
+  technologyPrerequisites:
+  - DeepLagoonSurgeryEquipment
+  genericUnlocks:
+  - unlockDescription: research-unlock-dl-advanced-surgery
+
+- type: technology
+  id: DeepLagoonExperimentalSurgery
+  name: research-technology-dl-experimental-surgery
+  entityIcon: ClothingHandsGlovesSurgical
+  discipline: CivilianServices
+  tier: 3
+  cost: 100000
+  position: -3, 13
+  technologyPrerequisites:
+  - DeepLagoonAdvancedSurgery
+  recipeUnlocks:
+  - DeepLagoonBluespaceSurgicalGloves
+  genericUnlocks:
+  - unlockDescription: research-unlock-dl-experimental-surgery
+
+- type: technology
+  id: DeepLagoonExpertSurgery
+  name: research-technology-dl-expert-surgery
+  entityIcon: DeepLagoonSurgeryConsoleCircuitboard
+  discipline: CivilianServices
+  tier: 4
+  cost: 100000
+  position: -3, 14
+  technologyPrerequisites:
+  - DeepLagoonExperimentalSurgery
+  genericUnlocks:
+  - unlockDescription: research-unlock-dl-expert-surgery
+
+- type: latheRecipe
+  parent: BaseGoldCircuitboardRecipe
+  id: DeepLagoonSurgeryConsoleCircuitboard
+  result: DeepLagoonSurgeryConsoleCircuitboard
+
+- type: latheRecipe
+  parent: BaseSurgicalRecipe
+  id: DeepLagoonBluespaceSurgicalGloves
+  result: ClothingHandsGlovesSurgical
+  completetime: 4
+  materials:
+    Plastic: 300
+    Durathread: 300
+    Cloth: 300
+    Gold: 100

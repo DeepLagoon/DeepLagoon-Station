@@ -8,7 +8,7 @@ using Content.Shared.Body.Organ;
 using Content.Shared.Body.Part;
 using Content.Shared.Body.Systems;
 using Content.Shared.Hands.EntitySystems;
-using Content.Shared.Standing;
+using Content.Shared.Buckle;
 using Robust.Shared.Containers;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Prototypes;
@@ -20,12 +20,14 @@ public sealed class AriralSurgeryTests
 {
     [TestCase("Heart", "heart")]
     [TestCase("Liver", "liver")]
-    public async Task NativeOrganCanBeRemovedAndReimplanted(string organType, string slot)
+    [TestCase("Heart", "heart", "BasicCyberneticHeart")]
+    [TestCase("Liver", "liver", "BasicCyberneticLiver")]
+    public async Task NativeOrganCanBeRemovedAndReimplanted(string organType, string slot, string replacement = null)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false });
         var map = await pair.CreateTestMap();
         var entities = pair.Server.EntMan;
-        EntityUid patient = default, surgeon = default, torso = default, organ = default;
+        EntityUid patient = default, surgeon = default, torso = default, organ = default, table = default;
         BaseContainer container = null;
         var remove = new EntProtoId("SurgeryRemove" + organType);
         var insert = new EntProtoId("SurgeryInsert" + organType);
@@ -36,7 +38,8 @@ public sealed class AriralSurgeryTests
             entities.System<SharedMapSystem>().SetTile(map.Grid, map.Grid.Comp, surgeonCoords, map.Tile.Tile);
             patient = entities.SpawnEntity("MobAriral", map.GridCoords);
             surgeon = entities.SpawnEntity("MobHuman", surgeonCoords);
-            entities.System<StandingStateSystem>().Down(patient, playSound: false);
+            table = entities.SpawnEntity("OperatingTable", map.GridCoords);
+            Assert.That(entities.System<SharedBuckleSystem>().TryBuckle(patient, patient, table), Is.True);
             entities.AddComponent<SurgerySpeedModifierComponent>(surgeon).SpeedModifier = 30;
 
             torso = entities.System<BodySystem>().GetBodyChildrenOfType(patient, BodyPartType.Torso).Single().Id;
@@ -64,6 +67,16 @@ public sealed class AriralSurgeryTests
             Assert.That(IsOffered(insert), Is.True);
         });
 
+        if (replacement != null)
+        {
+            await pair.Server.WaitAssertion(() =>
+            {
+                entities.DeleteEntity(organ);
+                organ = entities.SpawnEntity(replacement, entities.GetComponent<TransformComponent>(surgeon).Coordinates);
+                Assert.That(entities.System<SharedHandsSystem>().TryPickupAnyHand(surgeon, organ), Is.True);
+            });
+        }
+
         await PerformStep(insert, "SurgeryStepInsert" + organType);
         await PerformStep(insert, "SurgeryStepSealOrganWound", "Cautery");
 
@@ -75,6 +88,7 @@ public sealed class AriralSurgeryTests
             Assert.That(IsOffered(insert), Is.False);
             entities.DeleteEntity(surgeon);
             entities.DeleteEntity(patient);
+            entities.DeleteEntity(table);
         });
         await pair.CleanReturnAsync();
 
@@ -97,6 +111,14 @@ public sealed class AriralSurgeryTests
                     Assert.That(entities.System<SharedHandsSystem>().TryPickupAnyHand(surgeon, tool.Value), Is.True);
                 }
 
+                var system = entities.System<SurgerySystem>();
+                var operation = system.GetSingleton(procedure).Value;
+                Assert.That(system.IsLyingDown(patient, surgeon), Is.True, step.Id);
+                Assert.That(IsOffered(procedure), Is.True, step.Id);
+                Assert.That(system.PreviousStepsComplete(patient, torso,
+                    (operation, entities.GetComponent<SurgeryComponent>(operation)), step), Is.True, step.Id);
+                Assert.That(system.CanPerformStep(surgeon, patient, torso, system.GetSingleton(step).Value, false), Is.True, step.Id);
+
                 var message = new SurgeryStepChosenBuiMsg(entities.GetNetEntity(torso), procedure, step, false)
                 {
                     Actor = surgeon,
@@ -105,7 +127,7 @@ public sealed class AriralSurgeryTests
                 };
                 entities.EventBus.RaiseLocalEvent(patient, message);
             });
-            await pair.Server.WaitRunTicks(5);
+            await pair.Server.WaitRunTicks(15);
             await pair.Server.WaitAssertion(() =>
             {
                 var surgery = entities.System<SurgerySystem>();

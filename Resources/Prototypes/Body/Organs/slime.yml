@@ -9,6 +9,12 @@
     state: brain-slime
   - type: Stomach
   - type: Organ
+    intCap: 200
+    integrity: 200
+    integrityThresholds:
+      Normal: 200
+      Damaged: 100
+      Destroyed: 0
     slotId: core
   - type: Brain
   - type: Metabolizer

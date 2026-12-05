@@ -8,7 +8,6 @@
     prototype: Autodoc
     stackRequirements:
       Cable: 3
-      Manipulator: 4
       Steel: 10
     tagRequirements: # Mono
       ComponentBrickEconomy1:

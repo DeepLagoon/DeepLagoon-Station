@@ -17,6 +17,7 @@
         Quantity: 3
       - ReagentId: Blood
         Quantity: 10
+  - type: Nerve
 
 - type: entity
   id: TorsoHuman
@@ -33,6 +34,17 @@
         Quantity: 10
       - ReagentId: Blood
         Quantity: 20
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 600
+    integrityCap: 600
+    thresholds:
+      Minor: 180
+      Moderate: 120
+      Severe: 60
+      Critical: 30
+      Mangled: 0
+    canRemove: false
 
 - type: entity
   id: HeadHuman
@@ -49,6 +61,17 @@
         Quantity: 5
       - ReagentId: Blood
         Quantity: 10
+  - type: Woundable
+    damageContainer: OrganicPart
+    boneEntity: BoneNeck
+    integrity: 225
+    integrityCap: 225
+    thresholds:
+      Minor: 195
+      Moderate: 125
+      Severe: 90
+      Critical: 35
+      Mangled: 0
 
 - type: entity
   id: LeftArmHuman
@@ -58,6 +81,16 @@
   - type: Sprite
     sprite: Mobs/Species/Human/parts.rsi
     state: "l_arm"
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   id: RightArmHuman
@@ -67,6 +100,16 @@
   - type: Sprite
     sprite: Mobs/Species/Human/parts.rsi
     state: "r_arm"
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   id: LeftHandHuman
@@ -78,6 +121,16 @@
     state: "l_hand"
   - type: DoAfterDelayMultiplier # Goobstation
     multiplier: 0.9
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 50
+    integrityCap: 50
+    thresholds:
+      Minor: 42
+      Moderate: 36
+      Severe: 26
+      Critical: 15
+      Mangled: 0
 
 - type: entity
   id: RightHandHuman
@@ -89,6 +142,16 @@
     state: "r_hand"
   - type: DoAfterDelayMultiplier # Goobstation
     multiplier: 0.9
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
 
 - type: entity
   id: LeftLegHuman
@@ -98,6 +161,16 @@
   - type: Sprite
     sprite: Mobs/Species/Human/parts.rsi
     state: "l_leg"
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   id: RightLegHuman
@@ -107,6 +180,16 @@
   - type: Sprite
     sprite: Mobs/Species/Human/parts.rsi
     state: "r_leg"
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   id: LeftFootHuman
@@ -116,6 +199,16 @@
   - type: Sprite
     sprite: Mobs/Species/Human/parts.rsi
     state: "l_foot"
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
 
 - type: entity
   id: RightFootHuman
@@ -125,3 +218,13 @@
   - type: Sprite
     sprite: Mobs/Species/Human/parts.rsi
     state: "r_foot"
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0

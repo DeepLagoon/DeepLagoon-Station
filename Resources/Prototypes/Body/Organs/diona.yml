@@ -138,6 +138,13 @@
   name: brain
   description: "The source of incredible, unending intelligence. Honk."
   components:
+  - type: Organ
+    intCap: 200
+    integrity: 200
+    integrityThresholds:
+      Normal: 200
+      Damaged: 100
+      Destroyed: 0
   - type: Brain
   - type: Nymph
     entityPrototype: OrganDionaNymphBrain
@@ -150,6 +157,13 @@
   name: stomach
   description: "Gross. This is hard to stomach."
   components:
+  - type: Organ
+    intCap: 140
+    integrity: 140
+    integrityThresholds:
+      Normal: 140
+      Damaged: 70
+      Destroyed: 0
   - type: Nymph
     entityPrototype: OrganDionaNymphStomach
 

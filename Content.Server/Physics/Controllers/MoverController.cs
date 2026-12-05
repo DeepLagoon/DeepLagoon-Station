@@ -1,3 +1,4 @@
+using Content.Shared.Body.Components;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;

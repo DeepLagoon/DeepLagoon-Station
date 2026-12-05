@@ -1,0 +1,367 @@
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryExtractAllShrapnel
+  name: Remove foreign bodies from patient
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepExtractAllShrapnel
+  - type: DeepLagoonComplexSurgeryCondition
+    procedure: Shrapnel
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonAdvancedSurgery
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepExtractAllShrapnel
+  name: Remove foreign bodies from patient
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Hemostat
+    duration: 10
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/hemostat.rsi
+    state: hemostat
+  - type: DeepLagoonComplexSurgeryStep
+    procedure: Shrapnel
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryRestoreAllVessels
+  name: Restore blood vessels
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepRestoreAllVessels
+  - type: DeepLagoonComplexSurgeryCondition
+    procedure: Vessels
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonAdvancedSurgery
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepRestoreAllVessels
+  name: Restore blood vessels
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Stitches
+    duration: 9
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
+    state: stitches
+  - type: DeepLagoonComplexSurgeryStep
+    procedure: Vessels
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryCleanStomach
+  name: Stomach cleansing
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepCleanStomach
+  - type: DeepLagoonComplexSurgeryCondition
+    procedure: Stomach
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonExperimentalSurgery
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepCleanStomach
+  name: Stomach cleansing
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Tending
+    duration: 8
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/hemostat.rsi
+    state: hemostat
+  - type: DeepLagoonComplexSurgeryStep
+    procedure: Stomach
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryRestoreLiver
+  name: Liver restoration
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepRestoreLiver
+  - type: DeepLagoonComplexSurgeryCondition
+    procedure: Liver
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonExperimentalSurgery
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepRestoreLiver
+  name: Liver restoration
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Tending
+    duration: 8
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/hemostat.rsi
+    state: hemostat
+  - type: DeepLagoonComplexSurgeryStep
+    procedure: Liver
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryReinforceNerves
+  name: Reinforce nerves
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepReinforceNerves
+  - type: DeepLagoonComplexSurgeryCondition
+    procedure: ReinforceNerves
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonExpertSurgery
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepReinforceNerves
+  name: Reinforce nerves
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Stitches
+    duration: 12
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
+    state: stitches
+  - type: DeepLagoonComplexSurgeryStep
+    procedure: ReinforceNerves
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryReinforceVessels
+  name: Reinforce vessels
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepReinforceVessels
+  - type: DeepLagoonComplexSurgeryCondition
+    procedure: ReinforceVessels
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonExpertSurgery
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepReinforceVessels
+  name: Reinforce vessels
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Stitches
+    duration: 12
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
+    state: stitches
+  - type: DeepLagoonComplexSurgeryStep
+    procedure: ReinforceVessels
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryReinforceBones
+  name: Bone reinforcement
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepReinforceBones
+  - type: DeepLagoonComplexSurgeryCondition
+    procedure: ReinforceBones
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonExperimentalSurgery
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepReinforceBones
+  name: Bone reinforcement
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: BoneGel
+    duration: 14
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/bone-gel.rsi
+    state: bone-gel
+  - type: DeepLagoonComplexSurgeryStep
+    procedure: ReinforceBones
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryGroundNerves
+  name: Nerve grounding
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepGroundNerves
+  - type: DeepLagoonComplexSurgeryCondition
+    procedure: GroundNerves
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonExpertSurgery
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepGroundNerves
+  name: Nerve grounding
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Stitches
+    duration: 12
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
+    state: stitches
+  - type: DeepLagoonComplexSurgeryStep
+    procedure: GroundNerves
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryReinforceLigaments
+  name: Ligament reinforcement
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepReinforceLigaments
+  - type: DeepLagoonComplexSurgeryCondition
+    procedure: ReinforceLigaments
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonExpertSurgery
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepReinforceLigaments
+  name: Ligament reinforcement
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Stitches
+    duration: 14
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
+    state: stitches
+  - type: DeepLagoonComplexSurgeryStep
+    procedure: ReinforceLigaments
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryReinforceOrgans
+  name: Internal organ reinforcement
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepReinforceOrgans
+  - type: DeepLagoonComplexSurgeryCondition
+    procedure: ReinforceOrgans
+  - type: DeepLagoonSurgeryResearchCondition
+    technology: DeepLagoonExpertSurgery
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepReinforceOrgans
+  name: Internal organ reinforcement
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Stitches
+    duration: 15
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
+    state: stitches
+  - type: DeepLagoonComplexSurgeryStep
+    procedure: ReinforceOrgans
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryRepairJaw
+  name: Jaw fracture repair
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepRepairJaw
+  - type: DeepLagoonComplexSurgeryCondition
+    procedure: RepairJaw
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepRepairJaw
+  name: Jaw fracture repair
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: BoneGel
+    duration: 7
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/bone-gel.rsi
+    state: bone-gel
+  - type: DeepLagoonComplexSurgeryStep
+    procedure: RepairJaw
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryRepairHearing
+  name: Hearing restoration
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepRepairHearing
+  - type: DeepLagoonComplexSurgeryCondition
+    procedure: RepairHearing
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepRepairHearing
+  name: Hearing restoration
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Hemostat
+    duration: 8
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/hemostat.rsi
+    state: hemostat
+  - type: DeepLagoonComplexSurgeryStep
+    procedure: RepairHearing

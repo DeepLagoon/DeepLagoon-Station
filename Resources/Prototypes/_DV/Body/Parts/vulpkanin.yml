@@ -22,6 +22,17 @@
   id: TorsoVulpkanin
   name: "vulpkanin torso"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 600
+    integrityCap: 600
+    thresholds:
+      Minor: 180
+      Moderate: 120
+      Severe: 60
+      Critical: 30
+      Mangled: 0
+    canRemove: false
   - type: Extractable
     juiceSolution:
       reagents:
@@ -35,6 +46,17 @@
   id: HeadVulpkanin
   name: "vulpkanin head"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    boneEntity: BoneNeck
+    integrity: 225
+    integrityCap: 225
+    thresholds:
+      Minor: 195
+      Moderate: 125
+      Severe: 90
+      Critical: 35
+      Mangled: 0
   - type: Extractable
     juiceSolution:
       reagents:
@@ -47,38 +69,126 @@
   parent: [ PartVulpkaninBase, BaseLeftArm ]
   id: LeftArmVulpkanin
   name: "left vulpkanin arm"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   parent: [ PartVulpkaninBase, BaseRightArm ]
   id: RightArmVulpkanin
   name: "right vulpkanin arm"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   parent: [ PartVulpkaninBase, BaseLeftHand ]
   id: LeftHandVulpkanin
   name: "left vulpkanin hand"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 50
+    integrityCap: 50
+    thresholds:
+      Minor: 42
+      Moderate: 36
+      Severe: 26
+      Critical: 15
+      Mangled: 0
 
 - type: entity
   parent: [ PartVulpkaninBase, BaseRightHand ]
   id: RightHandVulpkanin
   name: "right vulpkanin hand"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
 
 - type: entity
   parent: [ PartVulpkaninBase, BaseLeftLeg ]
   id: LeftLegVulpkanin
   name: "left vulpkanin leg"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   parent: [ PartVulpkaninBase, BaseRightLeg ]
   id: RightLegVulpkanin
   name: "right vulpkanin leg"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
 
 - type: entity
   parent: [ PartVulpkaninBase, BaseLeftFoot ]
   id: LeftFootVulpkanin
   name: "left vulpkanin foot"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
 
 - type: entity
   parent: [ PartVulpkaninBase, BaseRightFoot ]
   id: RightFootVulpkanin
   name: "right vulpkanin foot"
+  components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0

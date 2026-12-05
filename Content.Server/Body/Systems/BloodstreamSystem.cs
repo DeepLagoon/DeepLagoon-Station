@@ -1,4 +1,5 @@
 using Content.Server.Traits;
+using Content.Server._DeepLagoon.Medical;
 using Content.Server.Body.Components;
 using Content.Server.EntityEffects.Effects;
 using Content.Server.Fluids.EntitySystems;
@@ -31,6 +32,7 @@ public sealed partial class BloodstreamSystem : EntitySystem
 {
     [Dependency] private Content.Shared.StatusEffect.StatusEffectsSystem _anticoagulantStatus = default!;
     [Dependency] private IGameTiming _gameTiming = default!;
+    [Dependency] private DeepLagoonInternalBleedingSystem _internalBleeding = default!;
     [Dependency] private IPrototypeManager _prototypeManager = default!;
     [Dependency] private IRobustRandom _robustRandom = default!;
     [Dependency] private AudioSystem _audio = default!;
@@ -123,12 +125,25 @@ public sealed partial class BloodstreamSystem : EntitySystem
             if (!_solutionContainerSystem.ResolveSolution(uid, bloodstream.BloodSolutionName, ref bloodstream.BloodSolution, out var bloodSolution))
                 continue;
 
-            if (TryComp<BloodDeficiencyComponent>(uid, out var deficiency) && !_mobStateSystem.IsDead(uid))
-                TryRemoveBloodWithoutSpill(uid, bloodstream.BloodRefreshAmount + bloodstream.BloodMaxVolume * deficiency.BloodLossPercentage, bloodstream);
-            // Adds blood to their blood level if it is below the maximum; Blood regeneration. Must be alive.
-            if (bloodSolution.Volume < bloodSolution.MaxVolume && !_mobStateSystem.IsDead(uid))
+            // DeepLagoon: persistent internal injuries use the existing blood update interval.
+            // Full natural regeneration resumes once the last internal bleed is treated.
+            var alive = !_mobStateSystem.IsDead(uid);
+            var internalBleed = alive ? _internalBleeding.GetRate(uid) : 0f;
+            var regeneration = internalBleed > 0f ? bloodstream.BloodRefreshAmount * 0.65f : bloodstream.BloodRefreshAmount;
+            if (TryComp<BloodDeficiencyComponent>(uid, out var deficiency) && alive)
+                TryRemoveBloodWithoutSpill(uid, regeneration + bloodstream.BloodMaxVolume * deficiency.BloodLossPercentage, bloodstream);
+
+            if (regeneration > 0 && bloodSolution.Volume < bloodSolution.MaxVolume && alive)
+                TryModifyBloodLevel(uid, regeneration, bloodstream);
+
+            if (internalBleed > 0f)
             {
-                TryModifyBloodLevel(uid, bloodstream.BloodRefreshAmount, bloodstream);
+                // Amount is a percentage of maximum blood volume per minute, not a per-tick value.
+                // Keep fractional losses between updates, including around a stabilized fragment.
+                var amount = bloodstream.BloodMaxVolume.Float() * internalBleed / 100f * (float) bloodstream.UpdateInterval.TotalSeconds / 60f;
+                var loss = _internalBleeding.AccumulateBloodLoss(uid, amount);
+                if (loss > 0)
+                    TryRemoveBloodWithoutSpill(uid, loss, bloodstream);
             }
 
             // Removes blood from the bloodstream based on bleed amount (bleed rate)
@@ -139,7 +154,10 @@ public sealed partial class BloodstreamSystem : EntitySystem
                 TryModifyBloodLevel(uid, (-bloodstream.BleedAmount), bloodstream);
                 // Bleed rate is reduced by the bleed reduction amount in the bloodstream component.
                 if (!_anticoagulantStatus.HasStatusEffect(uid, "Anticoagulant"))
-                    TryModifyBleedAmount(uid, -bloodstream.BleedReductionAmount, bloodstream);
+                {
+                    var recovery = HasComp<Content.Shared._DeepLagoon.Medical.DeepLagoonReinforcedVesselsComponent>(uid) ? 1.25f : 1f;
+                    TryModifyBleedAmount(uid, -bloodstream.BleedReductionAmount * recovery, bloodstream);
+                }
             }
 
             // deal bloodloss damage if their blood level is below a threshold.
@@ -235,6 +253,8 @@ public sealed partial class BloodstreamSystem : EntitySystem
         // Does the calculation of how much bleed rate should be added/removed, then applies it
         var oldBleedAmount = ent.Comp.BleedAmount;
         var total = bloodloss.GetTotal();
+        if (total > 0 && HasComp<Content.Shared._DeepLagoon.Medical.DeepLagoonReinforcedVesselsComponent>(ent.Owner))
+            total *= 0.8f;
         var totalFloat = total.Float();
         TryModifyBleedAmount(ent, totalFloat, ent);
 

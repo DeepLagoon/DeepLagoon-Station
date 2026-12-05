@@ -16,6 +16,18 @@
   name: "diona torso"
   parent: [PartDiona, BaseTorso]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 600
+    integrityCap: 600
+    thresholds:
+      Minor: 180
+      Moderate: 120
+      Severe: 60
+      Critical: 30
+      Mangled: 0
+    canRemove: false
+  - type: Boneless
   - type: Sprite
     state: "torso_m"
 
@@ -24,6 +36,18 @@
   name: "diona head"
   parent: [PartDiona, BaseHead]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    boneEntity: BoneNeck
+    integrity: 225
+    integrityCap: 225
+    thresholds:
+      Minor: 195
+      Moderate: 125
+      Severe: 90
+      Critical: 35
+      Mangled: 0
+  - type: Boneless
   - type: Sprite
     state: "head_m"
 
@@ -32,6 +56,17 @@
   name: "left diona arm"
   parent: [PartDiona, BaseLeftArm]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
+  - type: Boneless
   - type: Sprite
     state: "l_arm"
 
@@ -40,6 +75,17 @@
   name: "right diona arm"
   parent: [PartDiona, BaseRightArm]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
+  - type: Boneless
   - type: Sprite
     state: "r_arm"
 
@@ -48,6 +94,17 @@
   name: "left diona hand"
   parent: [PartDiona, BaseLeftHand]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 50
+    integrityCap: 50
+    thresholds:
+      Minor: 42
+      Moderate: 36
+      Severe: 26
+      Critical: 15
+      Mangled: 0
+  - type: Boneless
   - type: Sprite
     state: "l_hand"
 
@@ -56,6 +113,17 @@
   name: "right diona hand"
   parent: [PartDiona, BaseRightHand]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
+  - type: Boneless
   - type: Sprite
     state: "r_hand"
 
@@ -64,6 +132,17 @@
   name: "left diona leg"
   parent: [PartDiona, BaseLeftLeg]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
+  - type: Boneless
   - type: Sprite
     state: "l_leg"
 
@@ -72,6 +151,17 @@
   name: "right diona leg"
   parent: [PartDiona, BaseRightLeg]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
+  - type: Boneless
   - type: Sprite
     state: "r_leg"
 
@@ -80,6 +170,17 @@
   name: "left diona foot"
   parent: [PartDiona, BaseLeftFoot]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
+  - type: Boneless
   - type: Sprite
     state: "l_foot"
 
@@ -88,5 +189,16 @@
   name: "right diona foot"
   parent: [PartDiona, BaseRightFoot]
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
+  - type: Boneless
   - type: Sprite
     state: "r_foot"

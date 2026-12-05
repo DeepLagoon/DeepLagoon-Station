@@ -1,4 +1,6 @@
 using Content.Server.Body.Components;
+using Content.Server.EntityEffects.Effects;
+using Content.Shared._DeepLagoon.Medical;
 using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Administration.Logs;
 using Content.Shared.Body.Organ;
@@ -124,6 +126,13 @@ namespace Content.Server.Body.Systems
         private void TryMetabolize(Entity<MetabolizerComponent, OrganComponent?, SolutionContainerManagerComponent?> ent)
         {
             _organQuery.Resolve(ent, ref ent.Comp2, logMissing: false);
+            var cybernetic = CompOrNull<DeepLagoonCyberneticOrganComponent>(ent);
+            if (cybernetic != null && (ent.Comp2 is not { Body: not null, Enabled: true } || ent.Comp2.OrganIntegrity <= 0))
+                return;
+
+            var efficiency = cybernetic != null && ent.Comp2 != null ? cybernetic.Efficiency(ent.Comp2) : 1f;
+            var gasProtection = (cybernetic?.GasDamageReduction ?? 0f) * efficiency;
+            var alcoholProtection = (cybernetic?.AlcoholEffectReduction ?? 0f) * efficiency;
 
             // First step is get the solution we actually care about
             var solutionName = ent.Comp1.SolutionName;
@@ -206,18 +215,27 @@ namespace Content.Server.Body.Systems
                     // if it's possible for them to be dead, and they are,
                     // then we shouldn't process any effects, but should probably
                     // still remove reagents
-                    if (TryComp<MobStateComponent>(solutionEntityUid.Value, out var state))
+                    var actualEntity = ent.Comp2?.Body ?? solutionEntityUid.Value;
+                    var lifeStateEntity = cybernetic == null ? solutionEntityUid.Value : actualEntity;
+                    if (TryComp<MobStateComponent>(lifeStateEntity, out var state))
                     {
-                        if (!proto.WorksOnTheDead && _mobStateSystem.IsDead(solutionEntityUid.Value, state))
+                        if (!proto.WorksOnTheDead && _mobStateSystem.IsDead(lifeStateEntity, state))
                             continue;
                     }
 
-                    var actualEntity = ent.Comp2?.Body ?? solutionEntityUid.Value;
-                    var args = new EntityEffectReagentArgs(actualEntity, EntityManager, ent, solution, mostToRemove, proto, null, scale);
-
-                    // do all effects, if conditions apply
+                    var normalArgs = new EntityEffectReagentArgs(actualEntity, EntityManager, ent, solution, mostToRemove, proto, null, scale);
                     foreach (var effect in entry.Effects)
                     {
+                        var args = normalArgs;
+                        if (group.Id == "Gas" && cybernetic != null)
+                        {
+                            if (gasProtection > 0f && effect is HealthChange health && health.Damage.AnyPositive())
+                                args = normalArgs with { Scale = scale * (1f - Math.Clamp(gasProtection, 0f, 0.95f)) };
+                            else if (efficiency < 1f && effect is Oxygenate)
+                                args = normalArgs with { Quantity = mostToRemove * efficiency };
+                        }
+                        else if (alcoholProtection > 0f && group.Id == "Alcohol")
+                            args = normalArgs with { Scale = scale * (1f - Math.Clamp(alcoholProtection, 0f, 0.95f)) };
                         if (!effect.ShouldApply(args, _random))
                             continue;
 

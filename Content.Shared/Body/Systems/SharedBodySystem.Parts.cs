@@ -234,6 +234,10 @@ public partial class SharedBodySystem
             AddPart(ent.Comp.Body.Value, (insertedUid, part), slotId);
             RecursiveBodyUpdate((insertedUid, part), ent.Comp.Body.Value);
             CheckBodyPart((insertedUid, part), GetTargetBodyPart(part), false); // Shitmed Change
+            var body = ent.Comp.Body.GetValueOrDefault();
+            EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>()
+                .RefreshAnatomy(part.Body ?? body);
+            NotifyFootTopologyChanged(body, ent, (insertedUid, part));
         }
 
         if (TryComp(insertedUid, out OrganComponent? organ) && slotId.Contains(OrganSlotContainerIdPrefix + organ.SlotId)) // Shitmed Change
@@ -259,8 +263,12 @@ public partial class SharedBodySystem
             if (part.Body is not null)
             {
                 CheckBodyPart((removedUid, part), GetTargetBodyPart(part), true);
-                RemovePart(part.Body.Value, (removedUid, part), slotId);
+                var oldBody = part.Body.Value;
+                RemovePart(oldBody, (removedUid, part), slotId);
                 RecursiveBodyUpdate((removedUid, part), null);
+                EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>()
+                    .RefreshAnatomy(oldBody);
+                NotifyFootTopologyChanged(oldBody, ent, (removedUid, part));
             }
         }
 
@@ -274,6 +282,15 @@ public partial class SharedBodySystem
             RemoveOrgan((removedUid, organ), ent);
         }
         // Shitmed Change End
+    }
+
+    private void NotifyFootTopologyChanged(EntityUid body, EntityUid parent, Entity<BodyPartComponent> part)
+    {
+        if (part.Comp.PartType != BodyPartType.Foot || _timing.ApplyingState || TerminatingOrDeleted(body))
+            return;
+
+        var changed = new BodyTopologyChangedEvent(part.Owner, parent);
+        RaiseLocalEvent(body, ref changed);
     }
 
     private void RecursiveBodyUpdate(Entity<BodyPartComponent> ent, EntityUid? bodyUid)
@@ -1103,7 +1120,7 @@ public partial class SharedBodySystem
         return false;
     }
 
-    private bool TryGetPartSlotContainerName(BodyPartType partType, out HashSet<string> containerNames)
+    public bool TryGetPartSlotContainerName(BodyPartType partType, out HashSet<string> containerNames)
     {
         containerNames = partType switch
         {

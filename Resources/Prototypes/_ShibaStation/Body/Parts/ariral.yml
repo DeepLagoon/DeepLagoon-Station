@@ -15,6 +15,17 @@
   id: TorsoAriral
   name: "ariral torso"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 600
+    integrityCap: 600
+    thresholds:
+      Minor: 180
+      Moderate: 120
+      Severe: 60
+      Critical: 30
+      Mangled: 0
+    canRemove: false
   - type: Sprite
     state: "torso_m"
   - type: Icon
@@ -25,6 +36,17 @@
   id: HeadAriral
   name: "ariral head"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    boneEntity: BoneNeck
+    integrity: 225
+    integrityCap: 225
+    thresholds:
+      Minor: 195
+      Moderate: 125
+      Severe: 90
+      Critical: 35
+      Mangled: 0
   - type: Sprite
     state: "head_m"
   - type: Icon
@@ -35,6 +57,16 @@
   id: LeftArmAriral
   name: "left ariral arm"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     state: "l_arm"
   - type: Icon
@@ -45,6 +77,16 @@
   id: RightArmAriral
   name: "right ariral arm"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     state: "r_arm"
   - type: Icon
@@ -55,6 +97,16 @@
   id: LeftHandAriral
   name: "left ariral hand"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 50
+    integrityCap: 50
+    thresholds:
+      Minor: 42
+      Moderate: 36
+      Severe: 26
+      Critical: 15
+      Mangled: 0
   - type: Sprite
     state: "l_hand"
   - type: Icon
@@ -65,6 +117,16 @@
   id: RightHandAriral
   name: "right ariral hand"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     state: "r_hand"
   - type: Icon
@@ -75,6 +137,16 @@
   id: LeftLegAriral
   name: "left ariral leg"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     state: "l_leg"
   - type: Icon
@@ -85,6 +157,16 @@
   id: RightLegAriral
   name: "right ariral leg"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 80
+    integrityCap: 80
+    thresholds:
+      Minor: 70
+      Moderate: 50
+      Severe: 25
+      Critical: 10
+      Mangled: 0
   - type: Sprite
     state: "r_leg"
   - type: Icon
@@ -95,6 +177,16 @@
   id: LeftFootAriral
   name: "left ariral foot"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     state: "l_foot"
   - type: Icon
@@ -105,6 +197,16 @@
   id: RightFootAriral
   name: "right ariral foot"
   components:
+  - type: Woundable
+    damageContainer: OrganicPart
+    integrity: 60
+    integrityCap: 60
+    thresholds:
+      Minor: 50
+      Moderate: 40
+      Severe: 30
+      Critical: 18
+      Mangled: 0
   - type: Sprite
     state: "r_foot"
   - type: Icon

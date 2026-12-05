@@ -1,0 +1,14 @@
+dl-surgery-parts-title = Части тела
+dl-surgery-operations-title = Операции
+dl-surgery-steps-title = Этапы операции
+dl-surgery-select-part = Выберите часть тела.
+dl-surgery-select-operation = Выберите операцию.
+dl-surgery-tools-hint = Возьмите нужный инструмент и выберите следующий этап.
+dl-surgery-part-integrity = Целостность: { $current } / { $max }
+dl-surgery-part-bleeding-yes = Кровотечение: есть
+dl-surgery-part-bleeding-no = Кровотечение: нет
+dl-surgery-part-bone = Кость: { $status }
+dl-surgery-bone-Normal = целая
+dl-surgery-bone-Damaged = повреждена
+dl-surgery-bone-Cracked = трещина
+dl-surgery-bone-Broken = перелом

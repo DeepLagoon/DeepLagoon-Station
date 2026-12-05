@@ -1,0 +1,151 @@
+# Adapted from Arcane's trauma operations to DeepLagoon's existing incision workflow.
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryStopInternalBleeding
+  name: Stop internal bleeding
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepRepairVessels
+  - type: SurgeryPartPresentCondition
+  - type: DeepLagoonTraumaRepairCondition
+    traumaType: VeinsDamage
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryExtractForeignBody
+  name: Extract foreign body
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepExtractForeignBody
+  - type: SurgeryPartPresentCondition
+  - type: DeepLagoonTraumaRepairCondition
+    traumaType: Shrapnel
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepRepairVessels
+  name: Suture damaged vessels
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Stitches
+    duration: 5
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
+    state: stitches
+  - type: DeepLagoonTraumaRepairStep
+    traumaType: VeinsDamage
+  - type: DeepLagoonHalfBleedingStep
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepExtractForeignBody
+  name: Extract embedded shrapnel
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Hemostat
+    duration: 7
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/hemostat.rsi
+    state: hemostat
+  - type: DeepLagoonTraumaRepairStep
+    traumaType: Shrapnel
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryMendBones
+  name: Mend bones
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepMendBones
+  - type: SurgeryPartPresentCondition
+  - type: DeepLagoonTraumaRepairCondition
+    traumaType: BoneDamage
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepMendBones
+  name: Mend damaged bone
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: BoneGel
+    duration: 7
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/bone-gel.rsi
+    state: bone-gel
+  - type: DeepLagoonTraumaRepairStep
+    traumaType: BoneDamage
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryHealOrgans
+  name: Repair damaged organs
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepHealOrgans
+  - type: SurgeryPartPresentCondition
+  - type: DeepLagoonTraumaRepairCondition
+    traumaType: OrganDamage
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepHealOrgans
+  name: Repair damaged organs
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Tending
+    duration: 7
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/hemostat.rsi
+    state: hemostat
+  - type: DeepLagoonTraumaRepairStep
+    traumaType: OrganDamage
+
+- type: entity
+  parent: SurgeryBase
+  id: DLSurgeryRepairNerves
+  name: Restore nerves
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Surgery
+    requirement: SurgeryOpenIncision
+    steps:
+    - DLSurgeryStepRepairNerves
+  - type: SurgeryPartPresentCondition
+  - type: DeepLagoonTraumaRepairCondition
+    traumaType: NerveDamage
+
+- type: entity
+  parent: SurgeryStepBase
+  id: DLSurgeryStepRepairNerves
+  name: Repair damaged nerves
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Tending
+    duration: 7
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/hemostat.rsi
+    state: hemostat
+  - type: DeepLagoonTraumaRepairStep
+    traumaType: NerveDamage
