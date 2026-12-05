@@ -18,12 +18,13 @@ using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Console;
 using Robust.Shared.Network;
+using Robust.Shared.Input;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 
 namespace Content.Client._DeepLagoon.Ahelp;
 
-public sealed class AhelpWindow : FancyWindow
+public sealed partial class AhelpWindow : FancyWindow
 {
     private sealed record Upload(AhelpRequest Request, byte[] Data)
     {
@@ -514,7 +515,14 @@ public sealed class AhelpWindow : FancyWindow
                 var save = Button("Сохранить", () => RequestFile(line.Id, true), line.Mime is AhelpLimits.Loading or AhelpLimits.Failed);
                 card.AddChild(save);
             }
-            _nativeLines.AddChild(Panel("#242424", card, 3));
+            var messageCard = Panel("#242424", card, 3);
+            messageCard.OnKeyBindDown += args =>
+            {
+                if (args.Function != EngineKeyFunctions.UIRightClick) return;
+                OpenMessageContext(line.Id);
+                args.Handle();
+            };
+            _nativeLines.AddChild(messageCard);
         }
         foreach (var pending in CurrentPending())
         {
@@ -636,6 +644,7 @@ public sealed class AhelpWindow : FancyWindow
 
     private void OnTeleportState(AhelpTeleportState state)
     {
+        UpdateContextNavigation(state);
         if (state.Player != (_selected?.Player ?? _target)) return;
         _navigationState = state;
         if (state.Result.Length > 0) _status.Text = state.Result;
@@ -693,7 +702,7 @@ public sealed class AhelpWindow : FancyWindow
 
     private void OnPlayerAction(AhelpPlayerActionResult state)
     {
-        if (state.Player != (_selected?.Player ?? _target)) return;
+        if (state.Player != (_selected?.Player ?? _target) && !IsContextPlayer(state.Player)) return;
         if (state.Error.Length > 0) _status.Text = state.Error;
         else if (state.Entity is { } entity) _console.ExecuteCommand($"vv {entity}");
     }
@@ -1040,6 +1049,10 @@ public sealed class AhelpWindow : FancyWindow
             return;
         switch (action)
         {
+            case "context-menu" when args.String("round") == _round && args.String("conversation") == ConversationKey &&
+                                     long.TryParse(args.String("id"), out var contextId):
+                OpenMessageContext(contextId);
+                break;
             case "draft" when CanWrite && args.String("round") == _round && args.String("conversation") == ConversationKey:
                 if (args.String("text") is { Length: <= AhelpLimits.Text } draft) _draft.Text = draft;
                 break;
@@ -1295,6 +1308,7 @@ public sealed class AhelpWindow : FancyWindow
     {
         if (!_disposed)
         {
+            CloseMessageContext();
             StopTyping();
             _disposed = true;
             _input.FirstChanceOnKeyEvent -= OnInput;

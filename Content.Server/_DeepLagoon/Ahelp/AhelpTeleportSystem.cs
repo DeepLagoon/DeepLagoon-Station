@@ -97,7 +97,10 @@ public sealed class AhelpTeleportSystem : EntitySystem
         if (kind is not ("ship" or "body" or "ghost"))
             return (null, "Неизвестная цель телепортации.");
         var mindSystem = EntityManager.System<SharedMindSystem>();
-        mindSystem.TryGetMind(player, out _, out var mind);
+        // Archived messages can belong to someone who has never joined this server process.
+        MindComponent? mind = null;
+        if (_players.HasPlayerData(player))
+            mindSystem.TryGetMind(player, out _, out mind);
         var attached = _players.TryGetSessionById(player, out var session) ? session.AttachedEntity : null;
         var body = mind?.OwnedEntity;
         if (!Valid(body) || HasComp<GhostComponent>(body))
@@ -106,7 +109,7 @@ public sealed class AhelpTeleportSystem : EntitySystem
             .FirstOrDefault(entity => Valid(entity) && HasComp<GhostComponent>(entity));
         EntityUid? target = kind switch { "body" => body, "ghost" => ghost, _ => FindShip(player, body, attached) };
         if (Valid(target))
-            return TryCoordinates(target!.Value, kind == "ship", out _)
+            return TryCoordinates(target!.Value, kind == "ship", out _, nearestTile: false)
                 ? (target, "") : (null, "Для цели нет доступной точки телепортации.");
         if (kind == "ship")
         {
@@ -159,7 +162,7 @@ public sealed class AhelpTeleportSystem : EntitySystem
     private bool UsableShip(EntityUid uid) => Valid(uid) && HasComp<ShuttleComponent>(uid) &&
         HasComp<MapGridComponent>(uid) && (!TryComp<ParkingShuttleComponent>(uid, out var parking) || !parking.Parked);
 
-    private bool TryCoordinates(EntityUid destination, bool ship, out EntityCoordinates coordinates)
+    private bool TryCoordinates(EntityUid destination, bool ship, out EntityCoordinates coordinates, bool nearestTile = true)
     {
         coordinates = default;
         if (!Valid(destination) || Transform(destination).MapUid == null)
@@ -171,11 +174,26 @@ public sealed class AhelpTeleportSystem : EntitySystem
         }
         if (!TryComp<MapGridComponent>(destination, out var grid))
             return false;
-        var tile = _maps.GetAllTiles(destination, grid).Where(tile => !tile.Tile.IsEmpty)
-            .OrderBy(tile => tile.GridIndices.X * (long) tile.GridIndices.X + tile.GridIndices.Y * (long) tile.GridIndices.Y).FirstOrDefault();
-        if (tile.Tile.IsEmpty)
+        // Availability only needs one tile. Finding the nearest tile is reserved for an actual teleport.
+        // Keep the original first-in-enumeration tie break without allocating a LINQ ordering pipeline.
+        TileRef? closest = null;
+        var bestDistance = long.MaxValue;
+        foreach (var tile in _maps.GetAllTiles(destination, grid))
+        {
+            if (tile.Tile.IsEmpty)
+                continue;
+            var index = tile.GridIndices;
+            var distance = index.X * (long) index.X + index.Y * (long) index.Y;
+            if (closest != null && distance >= bestDistance)
+                continue;
+            closest = tile;
+            bestDistance = distance;
+            if (!nearestTile || distance == 0)
+                break;
+        }
+        if (closest is not { } selected)
             return false;
-        coordinates = new EntityCoordinates(destination, (tile.GridIndices + new Vector2(0.5f)) * grid.TileSize);
+        coordinates = new EntityCoordinates(destination, (selected.GridIndices + new Vector2(0.5f)) * grid.TileSize);
         return true;
     }
 }
