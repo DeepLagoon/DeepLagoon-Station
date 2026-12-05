@@ -46,7 +46,9 @@ public sealed partial class CrashRecoverySystem
     }
 
     /// <summary>Do not acknowledge or spawn compensation while apartment entry can sequester its gear.</summary>
-    public bool CanDeliverCompensation(EntityUid body) => !TerminatingOrDeleted(body) &&
+    public bool CanDeliverCompensation(EntityUid body) => _enabled && CanPublishDelivery(body);
+
+    public bool CanPublishDelivery(EntityUid body) => !TerminatingOrDeleted(body) &&
         !HasComp<ApartmentResidentComponent>(body) && !HasComp<ApartmentTripPendingComponent>(body);
 
     private void ResetStartup()
@@ -69,6 +71,8 @@ public sealed partial class CrashRecoverySystem
 
     private void StartIncidentPreparation(RecoveryBoot boot)
     {
+        // Manual shuttle compensation uses crash evidence independently of automatic equipment insurance.
+        EntityManager.System<ParkingSystem>().RegisterShuttleCompensationCrashes(boot.CrashedRuns ?? [], boot.CrashedShips ?? []);
         _parkingNamesRead = EntityManager.System<ParkingSystem>().ReadStoredShipNamesAsync();
         if (boot.Incidents.Length == 0) { _incidentsPrepared = true; return; }
         _preparationSource = boot;

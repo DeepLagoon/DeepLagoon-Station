@@ -120,6 +120,7 @@ public sealed partial class CrashRecoverySystem
         _console.AnyCommandExecuted -= OnConsoleCommand;
         EntityManager.EntityInitialized -= OnEntityInitialized;
         _cfg.UnsubValueChanged(RecoveryCVars.Enabled, ConfigureEnabled);
+        _cfg.UnsubValueChanged(RecoveryCVars.Scope, ConfigureScope);
         Console.CancelKeyPress -= OnCancelKey;
         _term?.Dispose(); _interrupt?.Dispose();
         // Never mark clean here: fatal engine exits can invoke EntitySystem.Shutdown as well.

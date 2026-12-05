@@ -99,6 +99,7 @@ public sealed partial class ParkingStore : IDisposable
         InitializeFreeParking(path);
         InitializeCrashWitness();
         InitializeSlotSummaries();
+        InitializeCompensationArchive(path);
         InitializeStoredOrigins();
         BeginSlotSummaryBackfill(path);
     }
@@ -297,6 +298,7 @@ public sealed partial class ParkingStore : IDisposable
             using var cmd = Command("UPDATE parking_slots SET ship=$ship,phase='saving' WHERE id=$id AND owner=$owner AND phase='empty' AND ship IS NULL",
                 ("$ship", JsonSerializer.Serialize(ship)), ("$id", slot.ToString()), ("$owner", owner.ToString()));
             if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("Место уже занято.");
+            ArchiveSnapshot(_db, null, owner, ship);
             if (payout != null)
                 QueuePayout(payout);
             Execute("DELETE FROM free_parking_assets WHERE identity=$identity; DELETE FROM free_parking_pending WHERE identity=$identity; DELETE FROM free_parking WHERE identity=$identity",

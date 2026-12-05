@@ -88,6 +88,8 @@ public sealed partial class ParkingSystem : EntitySystem
         base.Initialize();
         _store = new ParkingStore(_resources.UserData.RootDir is { } root ? Path.Combine(root, "shuttle-parking.db") : ":memory:");
         InitializeFreeParkingRecovery();
+        InitializeShuttleCompensation();
+        SubscribeLocalEvent<PrototypesReloadedEventArgs>(_ => _previewDockCatalog = null);
         SubscribeLocalEvent<ParkingConsoleComponent, ComponentInit>((uid, comp, _) => _slots.AddItemSlot(uid, ParkingConsoleComponent.IdSlot, comp.Card));
         SubscribeLocalEvent<ParkingConsoleComponent, ComponentRemove>((uid, comp, _) => _slots.RemoveItemSlot(uid, comp.Card));
         SubscribeLocalEvent<ParkingConsoleComponent, BoundUIOpenedEvent>(OnOpen);
@@ -113,6 +115,7 @@ public sealed partial class ParkingSystem : EntitySystem
         });
         SubscribeLocalEvent<RoundRestartCleanupEvent>(_ =>
         {
+            _store.ResetCompensationReservations();
             StopStoredRestoration();
             StopStoredPreviews();
             DrainSaveWork();
@@ -289,6 +292,7 @@ public sealed partial class ParkingSystem : EntitySystem
                     : slot.Phase == "redeeming" ? slot.RedemptionPrice : ParkingRules.RedemptionPrice(slot.Ship.OriginalPrice);
                 var fullPrice = slot.Ship is { UpgradesPreserved: true } ship
                     ? ParkingRules.RedemptionPrice(ship.OriginalPrice, preserveUpgrades: true) : 0;
+                if (_store.CompensationSlot(user, slot.Id) != null) fullPrice = 0;
                 var wait = freeReturn is { } deadline ? Math.Max(0, (int)Math.Ceiling((deadline - now).TotalSeconds)) : 0;
                 state.Places.Add(new(slot.Id, slot.Category, slot.Ship?.Name ?? "", slot.Ship?.OwnerName ?? "", slot.Ship?.Category ?? -1,
                     price, slot.Phase == "redeeming", slot.Paid, wait, fullPrice, slot.Ship?.UpgradesPreserved ?? false, slot.PreserveUpgrades));
@@ -557,8 +561,9 @@ public sealed partial class ParkingSystem : EntitySystem
             throw new InvalidOperationException("Доступ к парковке изменился.");
         var freeReturn = slot.Phase == "stored";
         var snapshot = slot.Ship!;
+        var compensation = _store.CompensationSlot(user, slotId);
         var restoration = await RestoreStoredGrid(context, shift, snapshot,
-            snapshot.UpgradesPreserved && (freeReturn || !slot.PreserveUpgrades));
+            compensation == null && snapshot.UpgradesPreserved && (freeReturn || !slot.PreserveUpgrades));
         var grid = restoration.Grid!.Value;
         try
         {
@@ -600,6 +605,13 @@ public sealed partial class ParkingSystem : EntitySystem
             restored.OwnerName = Name(context.Actor);
             _shipyard.BindParkingDeed(grid, context.Card, snapshot.Name, restored.OwnerName);
             Deliver(context, grid, dock, recovery.Legacy);
+            // Restore voucher restrictions in the same main-thread publication, not on a later timer tick.
+            if (compensation?.Voucher == true)
+            {
+                restored.PurchasedWithVoucher = true;
+                _shipyard.MarkParkingVoucher(grid, context.Card);
+                EntityManager.System<Content.Server._DeepLagoon.PersonalStorage.CrashShipRecoverySystem>().Register(grid, context.Actor);
+            }
             // Synchronous transition before the next game tick can expose the restored grid to clients.
             if (freeReturn)
                 _store.CompleteFreeReturn(user, slotId, snapshot, shift, _timing.RealTime);

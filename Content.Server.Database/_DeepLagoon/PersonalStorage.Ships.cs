@@ -18,6 +18,19 @@ public sealed record RecoveryShipSale(Guid Operation, Guid Ship, Guid User, int 
 
 public static partial class PersonalStorageOperations
 {
+    public static async Task<RecoveryShipModel[]> ReadCrashedShipModels(ServerDbContext db, string scope, Guid[] runs,
+        CancellationToken cancel = default)
+    {
+        if (runs.Length == 0) return [];
+        var prefix = Prefix(scope) + "ship:";
+        var rows = await db.LagoonEconomyRecords.AsNoTracking().Where(row => row.Id.StartsWith(prefix)).ToArrayAsync(cancel);
+        var crashed = runs.ToHashSet();
+        return rows.Select(row => (Row: row, Model: Read<RecoveryShipModel>(row)))
+            .Where(pair => pair.Row.UserId == pair.Model.Owner && crashed.Contains(pair.Model.Run) &&
+                pair.Model.State is "active" or "parked" or "voucher" or "redeeming")
+            .Select(pair => pair.Model).ToArray();
+    }
+
     private static string ShipOwnerKey(string scope, Guid user) => Prefix(scope) + "ships:" + user.ToString("N");
     private static string ShipKey(string scope, long epoch, Guid id) => Prefix(scope) + "ship:" + epoch + ":" + id.ToString("N");
     private static string SaleKey(string scope, Guid id) => Prefix(scope) + "ship-sale:" + id.ToString("N");

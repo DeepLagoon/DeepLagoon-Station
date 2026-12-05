@@ -68,7 +68,7 @@ public sealed partial class PersonalStorageSystem
         foreach (var (user, actor) in _spawnCandidates.Take(4).ToArray())
         {
             if (TerminatingOrDeleted(actor)) { _spawnCandidates.Remove(user); continue; }
-            if (!Available || !_recovery.CanDeliverCompensation(actor) || !TryComp<RecoveryBodyComponent>(actor, out _) || _voucherRetryAfter.GetValueOrDefault(user) > _timing.RealTime) continue;
+            if (!Available || !_recovery.CanPublishDelivery(actor) || !TryComp<RecoveryBodyComponent>(actor, out _) || _voucherRetryAfter.GetValueOrDefault(user) > _timing.RealTime) continue;
             if (_issuingVouchers.Add(user)) _ = IssueCrashVoucher(actor, user);
         }
     }
@@ -80,8 +80,8 @@ public sealed partial class PersonalStorageSystem
         {
             if (_issuedVouchers.Contains((user, run))) { _spawnCandidates.Remove(user); return; }
             var account = await _db.GetPersonalStorageAsync(_cfg.GetCVar(RecoveryCVars.Scope), run, user);
-            if (!Available || _recovery.RunIdentity != run || !_recovery.CanDeliverCompensation(actor)) return;
-            if (account.CrashVoucher && account.BoxDelivery != Guid.Empty)
+            if (!Available || _recovery.RunIdentity != run || !_recovery.CanPublishDelivery(actor)) return;
+            if (account.CrashVoucher && account.BoxDelivery != Guid.Empty && (_recovery.InsuranceEnabled || account.TransactionBoxPending))
             {
                 var voucher = Spawn("DLPersonalStorageCrashVoucher", Transform(actor).Coordinates);
                 var component = Comp<PersonalStorageVoucherComponent>(voucher);
@@ -111,6 +111,10 @@ public sealed partial class PersonalStorageSystem
 
     private IEnumerable<bool> RedeemBox(Work work, EntityUid voucher, Guid claim)
     {
+        var accountRead = _db.GetPersonalStorageAsync(work.Context.Scope, work.Context.Run, work.Context.User);
+        work.Waiting = accountRead; yield return true;
+        if (!_recovery.InsuranceEnabled && !accountRead.GetAwaiter().GetResult().TransactionBoxPending)
+            throw new InvalidOperationException("storage_invalid_voucher");
         work.Original = Transform(work.Context.Console).Coordinates;
         var staging = Stage(work);
         var bundle = Spawn("DLPersonalStoragePurchaseBundle", new EntityCoordinates(staging, 0, 0));

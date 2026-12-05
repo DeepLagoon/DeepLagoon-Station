@@ -26,6 +26,12 @@ namespace Content.Server._DeepLagoon.DiscordLink;
 
 public sealed partial class DiscordLinkSystem : SharedDiscordBoostSystem
 {
+    /// <summary>Called only by the authenticated, main-thread compensation API.</summary>
+    public Guid? CompensationLinkedAccount(string discordId)
+    {
+        var link = _store?.FindDiscord(discordId);
+        return link == null || _store!.MergePending(link.Uid) ? null : link.Uid;
+    }
     internal const int BoostStatusRefreshSeconds = 300;
     private const int MaxClientBoostStatusSeconds = 900;
 

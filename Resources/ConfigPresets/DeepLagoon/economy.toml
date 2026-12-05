@@ -18,8 +18,8 @@ nfsd_payroll_hour = 250000
 medical_payroll_hour = 65000
 payroll_buffer_hours = 2.0
 
-# Persistent item delivery also requires crash_recovery.enabled=true in the
-# server's startup configuration. Enable recovery in the lobby, before the round.
+# Personal storage keeps its transaction journal even with crash_recovery.enabled=false.
+# Enable crash_recovery.enabled in the lobby only when equipment/ship insurance is wanted.
 
 # Physical sector expeditions replace the ordinary console's mission picker.
 # Disk-dispatched underground expeditions retain their existing interface.

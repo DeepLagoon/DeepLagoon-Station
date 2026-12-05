@@ -17,6 +17,7 @@ public sealed partial class CrashRecoverySystem
     public void ExternalDeliveryPublished(EntityUid uid)
     {
         MarkExternalPublished(uid);
+        if (!_enabled) return;
         if (!_open || _closing || !_assets.TryGetValue(uid, out var previous)) return;
         var owner = FindOwner(uid);
         var current = previous with { Revision = ++_revision, Location = owner == null ? RecoveryLocation.Loose : RecoveryLocation.Carried,
@@ -48,7 +49,7 @@ public sealed partial class CrashRecoverySystem
             if (TerminatingOrDeleted(uid)) throw new InvalidOperationException("storage_graph_changed");
             var identity = EnsureComp<RecoveryIdentityComponent>(uid); identity.Identity = Guid.NewGuid();
             var state = new RecoveryAsset(identity.Identity, ++_revision, user, profile, ++_nextYaml,
-                MetaData(uid).EntityPrototype?.ID ?? "", RecoveryLocation.Carried, null, [], "");
+                MetaData(uid).EntityPrototype?.ID ?? "", RecoveryLocation.Carried, null, [], "", Insured: _enabled);
             states.Add(uid, state); byIdentity.Add(state.Identity, uid);
             serializer.YamlUidMap.Add(uid, state.YamlId); serializer.YamlIds.Add(state.YamlId);
             yield return true;

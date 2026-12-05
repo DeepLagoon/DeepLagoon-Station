@@ -608,7 +608,11 @@ public sealed class ShuttleParkingTests
             owner = session.UserId.UserId;
             parking.RegisterPurchasedShip(ship.Owner, owner, 100, "", "Капитан");
             var identity = entities.GetComponent<ParkingShuttleComponent>(ship.Owner).Identity;
+            // Legacy payload can have lost polymorphic YAML tags. It must never enter the preview loader.
+            entities.SpawnEntity("ToiletEmpty", new EntityCoordinates(ship.Owner, new Vector2(1.5f)));
             var snapshot = parking.SerializeSnapshot(ship.Owner);
+            snapshot = new System.Text.RegularExpressions.Regex(@"!type:Container(?:Slot)?\b").Replace(snapshot, "");
+            Assert.That(snapshot, Does.Contain("ToiletEmpty").And.Contain("disposals"));
             var stored = new StoredShuttle(identity, "Сохранённый шаттл", "Капитан", 0, 100, snapshot, ParkingStore.Hash(snapshot));
             var flags = BindingFlags.Instance | BindingFlags.NonPublic;
             store = (ParkingStore)typeof(ParkingSystem).GetField("_store", flags)!.GetValue(parking)!;

@@ -6,12 +6,12 @@ public partial interface IServerDbManager
 {
     Task<bool> CanReassignRecoveryProfile(Guid user, int sourceProfile, int destinationProfile);
     Task AcknowledgeCrashRecoveryDelivery(string scope, Guid run, Guid source, Guid user, int profile);
-    Task<RecoveryBoot> BootCrashRecovery(string scope, Guid run);
-    Task WriteCrashRecovery(string scope, Guid run, RecoveryAsset[] assets, RecoveryPurchase[] purchases);
+    Task<RecoveryBoot> BootCrashRecovery(string scope, Guid run, bool insurance = true);
+    Task WriteCrashRecovery(string scope, Guid run, RecoveryAsset[] assets, RecoveryPurchase[] purchases, int round = 0);
     Task CloseCrashRecovery(string scope, Guid run, bool endRound = false);
     Task<int?> GetRecoveryProfile(Guid user, int slot);
     Task<RecoveryIncident> ReadCrashRecovery(string scope, Guid run);
-    Task<RecoveryClaim> ClaimCrashRecovery(string scope, Guid incident, Guid destination, Guid user, int profile, Guid[] assets, Guid[] refunds, int round = 0, int destinationProfile = 0, Guid[]? defaultItems = null);
+    Task<RecoveryClaim> ClaimCrashRecovery(string scope, Guid incident, Guid destination, Guid user, int profile, Guid[] assets, Guid[] refunds, int round = 0, int destinationProfile = 0, Guid[]? defaultItems = null, bool external = false);
 }
 
 public sealed partial class ServerDbManager
@@ -23,14 +23,14 @@ public sealed partial class ServerDbManager
             : Task.Run(() => RunDbCommand(() => _db.AcknowledgeCrashRecoveryDelivery(scope, run, source, user, profile)));
     private Task<T> RunRecoveryCommand<T>(Func<Task<T>> command)
         => _synchronous ? RunDbCommand(command) : Task.Run(() => RunDbCommand(command));
-    public Task<RecoveryBoot> BootCrashRecovery(string scope, Guid run) => RunRecoveryCommand(() => _db.BootCrashRecovery(scope, run));
-    public Task WriteCrashRecovery(string scope, Guid run, RecoveryAsset[] assets, RecoveryPurchase[] purchases)
-        => RunDbCommand(() => _db.WriteCrashRecovery(scope, run, assets, purchases));
+    public Task<RecoveryBoot> BootCrashRecovery(string scope, Guid run, bool insurance = true) => RunRecoveryCommand(() => _db.BootCrashRecovery(scope, run, insurance));
+    public Task WriteCrashRecovery(string scope, Guid run, RecoveryAsset[] assets, RecoveryPurchase[] purchases, int round = 0)
+        => RunDbCommand(() => _db.WriteCrashRecovery(scope, run, assets, purchases, round));
     public Task CloseCrashRecovery(string scope, Guid run, bool endRound = false) => RunDbCommand(() => _db.CloseCrashRecovery(scope, run, endRound));
     public Task<int?> GetRecoveryProfile(Guid user, int slot) => RunRecoveryCommand(() => _db.GetRecoveryProfile(user, slot));
     public Task<RecoveryIncident> ReadCrashRecovery(string scope, Guid run) => RunRecoveryCommand(() => _db.ReadCrashRecovery(scope, run));
-    public Task<RecoveryClaim> ClaimCrashRecovery(string scope, Guid incident, Guid destination, Guid user, int profile, Guid[] assets, Guid[] refunds, int round = 0, int destinationProfile = 0, Guid[]? defaultItems = null)
-        => RunRecoveryCommand(() => _db.ClaimCrashRecovery(scope, incident, destination, user, profile, assets, refunds, round, destinationProfile, defaultItems));
+    public Task<RecoveryClaim> ClaimCrashRecovery(string scope, Guid incident, Guid destination, Guid user, int profile, Guid[] assets, Guid[] refunds, int round = 0, int destinationProfile = 0, Guid[]? defaultItems = null, bool external = false)
+        => RunRecoveryCommand(() => _db.ClaimCrashRecovery(scope, incident, destination, user, profile, assets, refunds, round, destinationProfile, defaultItems, external));
 }
 
 public abstract partial class ServerDbBase
@@ -50,15 +50,15 @@ public abstract partial class ServerDbBase
         await using var db = await GetDb();
         return await CrashRecoveryOperations.ReadIncident(db.DbContext, scope, run);
     }
-    public async Task<RecoveryBoot> BootCrashRecovery(string scope, Guid run)
+    public async Task<RecoveryBoot> BootCrashRecovery(string scope, Guid run, bool insurance = true)
     {
         await using var db = await GetDb();
-        return await CrashRecoveryOperations.Boot(db.DbContext, scope, run, DateTime.UtcNow);
+        return await CrashRecoveryOperations.Boot(db.DbContext, scope, run, DateTime.UtcNow, insurance: insurance);
     }
-    public async Task WriteCrashRecovery(string scope, Guid run, RecoveryAsset[] assets, RecoveryPurchase[] purchases)
+    public async Task WriteCrashRecovery(string scope, Guid run, RecoveryAsset[] assets, RecoveryPurchase[] purchases, int round = 0)
     {
         await using var db = await GetDb();
-        await CrashRecoveryOperations.Write(db.DbContext, scope, run, assets, purchases, DateTime.UtcNow);
+        await CrashRecoveryOperations.Write(db.DbContext, scope, run, assets, purchases, DateTime.UtcNow, round: round);
     }
     public async Task CloseCrashRecovery(string scope, Guid run, bool endRound = false)
     {
@@ -70,9 +70,9 @@ public abstract partial class ServerDbBase
         await using var db = await GetDb();
         return await CrashRecoveryOperations.ProfileId(db.DbContext, user, slot);
     }
-    public async Task<RecoveryClaim> ClaimCrashRecovery(string scope, Guid incident, Guid destination, Guid user, int profile, Guid[] assets, Guid[] refunds, int round = 0, int destinationProfile = 0, Guid[]? defaultItems = null)
+    public async Task<RecoveryClaim> ClaimCrashRecovery(string scope, Guid incident, Guid destination, Guid user, int profile, Guid[] assets, Guid[] refunds, int round = 0, int destinationProfile = 0, Guid[]? defaultItems = null, bool external = false)
     {
         await using var db = await GetDb();
-        return await CrashRecoveryOperations.Claim(db.DbContext, scope, incident, destination, user, profile, assets, refunds, round: round, destinationProfile: destinationProfile, defaultItems: defaultItems);
+        return await CrashRecoveryOperations.Claim(db.DbContext, scope, incident, destination, user, profile, assets, refunds, round: round, destinationProfile: destinationProfile, defaultItems: defaultItems, external: external);
     }
 }

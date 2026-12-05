@@ -14,7 +14,8 @@ public sealed record PersonalStoredItem(Guid Id, string Prototype, string Name, 
     string Checksum, string State = "stored", Guid Claim = default, Guid ClaimRun = default);
 public sealed record PersonalStorageAccount(Guid Run, Guid Generation, long Epoch, bool Purchased = false,
     int Capacity = 50, PersonalStoredItem[]? Items = null, Guid BoxDelivery = default, bool CrashVoucher = false,
-    Guid RecoveryOrigin = default, Guid[]? RecoveryItems = null, bool RecoveryBoxPending = false, Guid PendingBoxClaim = default)
+    Guid RecoveryOrigin = default, Guid[]? RecoveryItems = null, bool RecoveryBoxPending = false, Guid PendingBoxClaim = default,
+    bool TransactionBoxPending = false)
 {
     [System.Text.Json.Serialization.JsonIgnore] public PersonalStoredItem[] Catalog => Items ?? [];
 }
@@ -92,6 +93,7 @@ public static partial class PersonalStorageOperations
             if (recoveryOrigin != Guid.Empty)
                 account = account with { Run = run, BoxDelivery = account.Purchased ? Guid.NewGuid() : Guid.Empty,
                     CrashVoucher = account.Purchased, RecoveryOrigin = recoveryOrigin,
+                    TransactionBoxPending = account.TransactionBoxPending || account.BoxDelivery != Guid.Empty && !account.CrashVoucher,
                     RecoveryItems = account.RecoveryOrigin == recoveryOrigin && account.RecoveryItems != null
                         ? account.RecoveryItems : account.Catalog.Select(item => item.Id).ToArray(),
                     RecoveryBoxPending = account.Purchased,
@@ -336,8 +338,10 @@ public static partial class PersonalStorageOperations
                     throw new InvalidOperationException("storage_invalid_voucher");
                 await CrashRecoveryOperations.RemoveInTransaction(db, consumedVoucher, cancel);
             }
-            Set(row, account with { BoxDelivery = Guid.Empty, CrashVoucher = false, PendingBoxClaim = claim });
-            await CrashRecoveryOperations.RegisterPendingDelivery(db, scope, run, claim, user, 0, [], cancel);
+            Set(row, account with { BoxDelivery = Guid.Empty, CrashVoucher = false, PendingBoxClaim = claim,
+                TransactionBoxPending = consumedVoucher == null || account.TransactionBoxPending });
+            await CrashRecoveryOperations.RegisterPendingDelivery(db, scope, run, claim, user, 0, [], cancel,
+                external: consumedVoucher == null || account.TransactionBoxPending);
         }
         await db.SaveChangesAsync(cancel);
         await tx.CommitAsync(cancel);
@@ -350,7 +354,7 @@ public static partial class PersonalStorageOperations
         if (row == null) return;
         var account = Read<PersonalStorageAccount>(row);
         if (account.Run == run && account.PendingBoxClaim == claim)
-            Set(row, account with { PendingBoxClaim = Guid.Empty, RecoveryBoxPending = false });
+            Set(row, account with { PendingBoxClaim = Guid.Empty, RecoveryBoxPending = false, TransactionBoxPending = false });
     }
 
     public static async Task CancelWithdrawal(ServerDbContext db, string scope, Guid run, Guid user, Guid item,

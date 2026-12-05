@@ -70,7 +70,7 @@ public sealed partial class ParkingSystem
             _freeParkingCaptures.ContainsKey(grid) || IsVoucherPurchasedShuttle(grid)) return;
         var snapshot = new FreeParkingSnapshot(ship.Identity, ship.OwnerAccount, ship.ParkingCharacter,
             // Free recovery never consumes a paid berth; category is optional display metadata.
-            Guid.NewGuid(), Name(grid), ship.OwnerName, -1, ship.OriginalPrice, "", ship.ParkingProfile, ship.OriginFaction, ship.Vessel);
+                Guid.NewGuid(), Name(grid), ship.OwnerName, -1, ship.OriginalPrice, "", ship.ParkingProfile, ship.OriginFaction, ship.Vessel, _shift);
         var capture = new FreeParkingCapture(grid, snapshot);
         _freeParkingCaptures.Add(grid, capture);
         capture.QueueNode = _freeParkingQueue.AddLast(capture);
@@ -199,7 +199,7 @@ public sealed partial class ParkingSystem
     private FreeParkingSnapshot? RecoverableParking(Context context)
     {
         if (!TryComp<BankCharacterComponent>(context.Actor, out var character)) return null;
-        var owned = _freeParkingRecovered.Values.Where(snapshot => snapshot.Owner == context.Session.UserId.UserId &&
+        var owned = _freeParkingRecovered.Values.Where(snapshot => snapshot.SavedShift == _shift && snapshot.Owner == context.Session.UserId.UserId &&
             (snapshot.Character == context.Character || AdoptsParkingProfile(context, snapshot.Profile)) &&
             CanAccessParkingOrigin(snapshot.Owner, AdoptsParkingProfile(context, snapshot.Profile) ? character.Profile : snapshot.Profile, snapshot.OriginFaction,
                 character.User, character.Profile, GetParkingOriginFaction(context.Actor), snapshot.Vessel) && !_activeShips.ContainsKey(snapshot.Identity));
@@ -419,7 +419,7 @@ public sealed partial class ParkingSystem
             foreach (var snapshot in index.GetAwaiter().GetResult()) _freeParkingRecovered.TryAdd(snapshot.Identity, snapshot);
             _freeParkingIndex = null;
         }
-        var remaining = _freeParkingRecovered.Values.Where(s => !_activeShips.ContainsKey(s.Identity)).ToArray();
+        var remaining = _freeParkingRecovered.Values.Where(s => s.SavedShift == _shift && !_activeShips.ContainsKey(s.Identity)).ToArray();
         _store.MarkFreeParkingSalesAsync(remaining).GetAwaiter().GetResult();
         foreach (var snapshot in remaining) _freeParkingRecovered.Remove(snapshot.Identity);
         RequestRecoveredParkingSaleScan();
@@ -429,7 +429,7 @@ public sealed partial class ParkingSystem
     {
         if (_freeParkingIndex != null) return false;
         foreach (var snapshot in _freeParkingRecovered.Values)
-            if (!string.IsNullOrEmpty(snapshot.Vessel)) destination[snapshot.Identity] = snapshot.Vessel;
+            if (snapshot.SavedShift == _shift && !string.IsNullOrEmpty(snapshot.Vessel)) destination[snapshot.Identity] = snapshot.Vessel;
         foreach (var capture in _freeParkingCaptures.Values)
             if (!string.IsNullOrEmpty(capture.Snapshot.Vessel)) destination[capture.Snapshot.Identity] = capture.Snapshot.Vessel;
         return true; // Pending sales cannot be recalled and do not reserve the active fleet quota.

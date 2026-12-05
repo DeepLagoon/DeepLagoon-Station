@@ -25,6 +25,7 @@ public sealed partial class CrashRecoverySystem
     private bool _inFlightAtomic;
     private PendingState[]? _retryAtomic;
     public bool CanAcceptCriticalChange => !_enabled || _open && !_closing && _atomic.Count < 1024 && _writeFailures == 0;
+    private bool JournalReady => _open && !_closing && !_stopping && _atomic.Count < 1024 && _writeFailures == 0;
     private bool _restartRun;
     private bool _closeFailureReported;
     private bool _stopping;
@@ -76,7 +77,7 @@ public sealed partial class CrashRecoverySystem
         }
         if (!_open && !_closing && _boot == null && _timing.RealTime >= _retryAt && (_close == null || _close.IsCompletedSuccessfully))
         {
-            _boot = _db.BootCrashRecovery(_scope, _run);
+            _boot = _db.BootCrashRecovery(_scope, _run, _enabled);
             _signalTarget = new(_scope, _run, _boot);
         }
         if (_writer is not { IsCompleted: true } writer) return;
@@ -120,6 +121,7 @@ public sealed partial class CrashRecoverySystem
         var purchases = _inFlightPurchases;
         var run = _run;
         var scope = _scope;
+        var round = _runEnteredRound ? _ticker.RoundId : 0;
         // Only detached serialization trees cross this boundary. No components, entities or prototype caches.
         async Task WriteBatch()
         {
@@ -144,7 +146,7 @@ public sealed partial class CrashRecoverySystem
                         Log.Error($"Recovery entity encoding deferred: {state.Asset.Identity}: {Content.Server._DeepLagoon.Diagnostics.ExceptionDiagnostics.Describe(error)}");
                 }
             }
-            await _db.WriteCrashRecovery(scope, run, assets, purchases);
+            await _db.WriteCrashRecovery(scope, run, assets, purchases, round);
         }
         // The engine's deterministic in-memory test database explicitly forbids cross-thread
         // access. Production uses its asynchronous backend; the test-only mode stays deterministic.
@@ -156,7 +158,7 @@ public sealed partial class CrashRecoverySystem
     {
         endRound |= _closeEndedRound; // A retry must retain an already requested round completion.
         if (_close is { IsFaulted: true }) _closing = false;
-        if (!_enabled || _closing && (!endRound || _closeEndedRound)) return _close ?? Task.CompletedTask;
+        if (_run == Guid.Empty || _closing && (!endRound || _closeEndedRound)) return _close ?? Task.CompletedTask;
         var priorClose = _closing ? _close : null;
         _closeEndedRound |= endRound;
         _closeFailureReported = false;

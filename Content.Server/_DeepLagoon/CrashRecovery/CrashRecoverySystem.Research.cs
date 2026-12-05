@@ -23,7 +23,7 @@ public sealed partial class CrashRecoverySystem
 
     public void ResearchDiskUploaded(EntityUid disk, EntityUid server)
     {
-        if (!_open) return;
+        if (!_enabled || !_open) return;
         SaveResearch(server);
         if (!_assets.TryGetValue(disk, out var old)) return;
         var consumed = old with { Revision = long.MaxValue, Location = RecoveryLocation.Destroyed, Data = "" };
@@ -34,7 +34,7 @@ public sealed partial class CrashRecoverySystem
 
     public void ResearchPrintStarted(EntityUid printer, EntityUid server, int nominal)
     {
-        if (!_open || nominal <= 0) return;
+        if (!_enabled || !_open || nominal <= 0) return;
         SaveResearch(server);
         if (!_researchBalances.TryGetValue(server, out var balance)) return;
         var disk = new RecoveryAsset(Guid.NewGuid(), ++_revision, balance.User, balance.Profile, 0, "ResearchDisk",
@@ -45,7 +45,7 @@ public sealed partial class CrashRecoverySystem
 
     public void ResearchPrintCompleted(EntityUid printer, EntityUid disk)
     {
-        if (!_open || !_researchPrints.Remove(printer, out var pending)) return;
+        if (!_enabled || !_open || !_researchPrints.Remove(printer, out var pending)) return;
         EnsureComp<RecoveryIdentityComponent>(disk).Identity = pending.Identity;
         var asset = pending with { Revision = ++_revision, Kind = "item", Amount = 0, YamlId = ++_nextYaml,
             Prototype = MetaData(disk).EntityPrototype?.ID ?? "ResearchDisk", Location = RecoveryLocation.Loose };
@@ -58,7 +58,7 @@ public sealed partial class CrashRecoverySystem
 
     public void ResearchPrintCancelled(EntityUid printer)
     {
-        if (!_open || !_researchPrints.Remove(printer, out var pending)) return;
+        if (!_enabled || !_open || !_researchPrints.Remove(printer, out var pending)) return;
         Stage(pending with { Revision = ++_revision, Location = RecoveryLocation.Destroyed });
     }
 
@@ -76,7 +76,7 @@ public sealed partial class CrashRecoverySystem
     /// <summary>Called at the central balance mutation, including spending and disks.</summary>
     public void ResearchChanged(EntityUid server)
     {
-        if (!_open || _closing) return;
+        if (!_enabled || !_open || _closing) return;
         if (!_researchServers.Contains(server)) _researchServers.Add(server);
         SaveResearch(server);
     }
@@ -121,7 +121,7 @@ public sealed partial class CrashRecoverySystem
     /// <summary>Invoke only after the parking snapshot's durable commit, before source deletion.</summary>
     public void ResearchPersisted(IEnumerable<EntityUid> entities)
     {
-        if (!_open) return;
+        if (!_enabled || !_open) return;
         foreach (var uid in entities)
             if (HasComp<ResearchServerComponent>(uid))
             {
