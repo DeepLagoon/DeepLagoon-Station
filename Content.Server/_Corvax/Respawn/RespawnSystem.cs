@@ -193,6 +193,13 @@ public sealed partial class RespawnSystem : EntitySystem
         return _respawnInfo.TryGetValue(user, out var data) ? data.RespawnTime : null;
     }
 
+    /// <summary>Administrative removal of the original character must not impose a death cooldown.</summary>
+    public void ClearAdministrativeDeletionCooldown(NetUserId user)
+    {
+        var data = GetRespawnData(user);
+        SetRespawnTime(user, ref data, TimeSpan.Zero);
+    }
+
     // Frontier: return a writable reference
     private ref RespawnData GetRespawnData(NetUserId player)
     {

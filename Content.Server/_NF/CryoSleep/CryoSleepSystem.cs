@@ -94,6 +94,7 @@ public sealed partial class CryoSleepSystem : SharedCryoSleepSystem
 
         InitReturning();
         InitCharacterLifecycle();
+        InitAdministrativeDeletion();
     }
 
     private Vector2 _cryoCoords = Vector2.Zero; // Mono - Initial cryo body location in the cryo map.
