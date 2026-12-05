@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "license": "Custom",
-  "copyright": "Sprite by krikun12 for DeepLagoon. Source: https://discord.com/channels/1554134059490349066/1574899276180492318/1577425925249957950",
+  "license": "CC-BY-SA-3.0",
+  "copyright": "Sprite by krikun12 for DeepLagoon, used with the author's permission under CC-BY-SA-3.0. Source: https://discord.com/channels/1554134059490349066/1574899276180492318/1577425925249957950",
   "size": { "x": 32, "y": 32 },
   "states": [{ "name": "icon" }]
 }
