@@ -11,5 +11,7 @@ namespace Content.Shared.Preferences
         None = 0,
         Arrivals = 1,
         Cryosleep = 2,
+        // Append only: the existing numeric values are persisted in character profiles.
+        Apartment = 3,
     }
 }

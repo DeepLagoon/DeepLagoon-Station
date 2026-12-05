@@ -363,8 +363,9 @@ export const CharacterEditor = () => {
         <Select label="Эротические взаимодействия" value={data.erp} options={consentOptions} onChange={change('erp')} />
         <Select label="Взаимодействия без согласия" value={data.noncon} options={consentOptions} onChange={change('noncon')} />
         <Select label="Vore" value={data.vore} options={consentOptions} onChange={change('vore')} />
-        <Select label="Приоритет появления" value={data.spawn} options={data.spawnOptions} onChange={change('spawn')} />
+        <Select label={data.spawnLabel} value={data.spawn} options={data.spawnOptions} onChange={change('spawn')} />
       </div>
+      <small className="CharacterEditor__warning">{data.spawnHint}</small>
         <details className="CharacterEditor__physiology"><summary>Возбуждение, жидкости и физиология</summary>
           <BlueMoonPreferences options={data.physiology} act={act} />
         </details>

@@ -48,6 +48,14 @@ public sealed partial class ContainerSpawnPointSystem : EntitySystem
         {
             if (args.Station != null && _station.GetOwningStation(uid, xform) != args.Station)
                 continue;
+            if (spawnPoint.Job != null && spawnPoint.Job != args.Job)
+                continue;
+            if (args.DesiredSpawnPointType == SpawnPointType.Job)
+            {
+                if (spawnPoint.SpawnType is SpawnPointType.Job or SpawnPointType.Unset)
+                    possibleContainers.Add((uid, spawnPoint, container, xform));
+                continue;
+            }
 
             // If it's unset, then we allow it to be used for both roundstart and midround joins
             if (spawnPoint.SpawnType == SpawnPointType.Unset)

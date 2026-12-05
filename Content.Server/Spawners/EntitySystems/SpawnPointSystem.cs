@@ -25,72 +25,45 @@ public sealed partial class SpawnPointSystem : EntitySystem
 
         // TODO: Cache all this if it ends up important.
         var points = EntityQueryEnumerator<SpawnPointComponent, TransformComponent>();
-        var possiblePositions = new List<EntityCoordinates>();
+        var rolePositions = new List<EntityCoordinates>();
+        var arrivalPositions = new List<EntityCoordinates>();
+        var observerPositions = new List<EntityCoordinates>();
 
         while ( points.MoveNext(out var uid, out var spawnPoint, out var xform))
         {
             if (args.Station != null && _stationSystem.GetOwningStation(uid, xform) != args.Station)
                 continue;
 
-            // Delta-V: Allow setting a desired SpawnPointType
-            if (args.DesiredSpawnPointType != SpawnPointType.Unset)
+            if (spawnPoint.Job != null && spawnPoint.Job != args.Job)
+                continue;
+            switch (spawnPoint.SpawnType)
             {
-                var isMatchingJob = spawnPoint.SpawnType == SpawnPointType.Job &&
-                    (args.Job == null || spawnPoint.Job == args.Job);
-
-                switch (args.DesiredSpawnPointType)
-                {
-                    case SpawnPointType.Job when isMatchingJob:
-                    case SpawnPointType.LateJoin when spawnPoint.SpawnType == SpawnPointType.LateJoin:
-                    case SpawnPointType.Observer when spawnPoint.SpawnType == SpawnPointType.Observer:
-                        possiblePositions.Add(xform.Coordinates);
-                        break;
-                    default:
-                        continue;
-                }
-            }
-
-            if (_gameTicker.RunLevel == GameRunLevel.InRound && spawnPoint.SpawnType == SpawnPointType.LateJoin)
-            {
-                possiblePositions.Add(xform.Coordinates);
-            }
-
-            if (_gameTicker.RunLevel != GameRunLevel.InRound &&
-                spawnPoint.SpawnType == SpawnPointType.Job &&
-                (args.Job == null || spawnPoint.Job == args.Job))
-            {
-                possiblePositions.Add(xform.Coordinates);
+                case SpawnPointType.Job:
+                    rolePositions.Add(xform.Coordinates);
+                    break;
+                case SpawnPointType.LateJoin:
+                    arrivalPositions.Add(xform.Coordinates);
+                    break;
+                case SpawnPointType.Observer:
+                    observerPositions.Add(xform.Coordinates);
+                    break;
             }
         }
 
+        var possiblePositions = args.DesiredSpawnPointType switch
+        {
+            SpawnPointType.Job => rolePositions,
+            SpawnPointType.LateJoin => arrivalPositions,
+            SpawnPointType.Observer => observerPositions,
+            _ => _gameTicker.RunLevel == GameRunLevel.InRound ? arrivalPositions : rolePositions,
+        };
+        // A station without common arrivals may use this role's own points, never another role's room.
+        if (possiblePositions.Count == 0 && args.DesiredSpawnPointType != SpawnPointType.Observer)
+            possiblePositions = rolePositions.Count > 0 ? rolePositions : arrivalPositions;
         if (possiblePositions.Count == 0)
         {
-            // Ok we've still not returned, but we need to put them /somewhere/.
-            // However, we should only use spawn points from the same station to prevent cross-faction spawning.
-            var points2 = EntityQueryEnumerator<SpawnPointComponent, TransformComponent>();
-            var stationFallbackPositions = new List<EntityCoordinates>();
-
-            while (points2.MoveNext(out var uid, out var spawnPoint, out var xform))
-            {
-                // Only use spawn points from the same station to prevent cross-faction spawning
-                if (args.Station != null && _stationSystem.GetOwningStation(uid, xform) != args.Station)
-                    continue;
-
-                stationFallbackPositions.Add(xform.Coordinates);
-            }
-
-            if (stationFallbackPositions.Count > 0)
-            {
-                possiblePositions.AddRange(stationFallbackPositions);
-            }
-            else
-            {
-                if (TryComp<MetaDataComponent>(args.Station, out var data) && data.EntityPrototype != null)
-                    Log.Error($"No spawn points were available for station {data.EntityPrototype}! (uid: {args.Station}, name: {data.EntityName})");
-                else
-                    Log.Error($"No spawn points were available for station {args.Station}!, station prototype is null.");
-                return;
-            }
+            Log.Warning($"No suitable spawn point for job {args.Job} on station {args.Station}; leaving the spawn request unfulfilled.");
+            return;
         }
 
         var spawnLoc = _random.Pick(possiblePositions);
