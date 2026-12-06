@@ -136,6 +136,8 @@ public sealed partial class EvenHealthChange : EntityEffect
             args.TargetEntity,
             dspec * scale,
             IgnoreResistances,
-            interruptsDoAfters: false);
+            interruptsDoAfters: false,
+            canSever: args is not EntityEffectReagentArgs,
+            originFlag: args is EntityEffectReagentArgs ? DamageableSystem.DamageOriginFlag.Chemical : null);
     }
 }
