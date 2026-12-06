@@ -39,11 +39,7 @@ public abstract partial class SharedArmorSystem
 
     private DamageModifierSet GetCoveredModifiers(EntityUid item, TargetBodyPart? target, out float explosion)
     {
-        var pieces = new List<ArmorComponent>();
-        var wearer = Transform(item).ParentUid;
-        var equipment = _coveredInventory.GetSlotEnumerator(wearer, ~SlotFlags.POCKET);
-        while (equipment.NextItem(out var uid))
-            if (TryComp<ArmorComponent>(uid, out var armor) && armor.Coverage != null) pieces.Add(armor);
+        var pieces = GetCoveredArmor(Transform(item).ParentUid);
         var regions = target is {} part && part != TargetBodyPart.All
             ? TargetableRegions.Where(region => (region & part) != 0).ToArray()
             : CoveredRegions;
@@ -64,13 +60,72 @@ public abstract partial class SharedArmorSystem
         }
         explosion = 0;
         foreach (var region in regions)
-        {
-            var coefficient = 1f;
-            foreach (var piece in pieces)
-                if ((piece.Coverage!.Value & region) != 0) coefficient *= piece.CoveredExplosionCoefficient;
-            explosion += coefficient / regions.Length;
-        }
+            explosion += GetBlastCoefficient(pieces, region) / regions.Length;
         return modifiers;
+    }
+
+    private List<ArmorComponent> GetCoveredArmor(EntityUid wearer)
+    {
+        var pieces = new List<ArmorComponent>();
+        var equipment = _coveredInventory.GetSlotEnumerator(wearer, SlotFlags.WITHOUT_POCKET);
+        while (equipment.NextItem(out var uid))
+            if (TryComp<ArmorComponent>(uid, out var armor) && armor.Coverage != null)
+                pieces.Add(armor);
+        return pieces;
+    }
+
+    private static float GetBlastCoefficient(List<ArmorComponent> pieces, TargetBodyPart region)
+    {
+        var coefficient = 1f;
+        foreach (var piece in pieces)
+            if ((piece.Coverage!.Value & region) != 0)
+                coefficient *= piece.CoveredExplosionCoefficient;
+        return coefficient;
+    }
+
+    /// <summary>Replaces the already-applied average clothing resistance with the local one.</summary>
+    public Dictionary<TargetBodyPart, float>? GetAnatomicalBlastScales(EntityUid wearer)
+    {
+        var pieces = GetCoveredArmor(wearer);
+        if (pieces.Count == 0)
+            return null;
+
+        var average = 0f;
+        foreach (var region in CoveredRegions)
+            average += GetBlastCoefficient(pieces, region) / CoveredRegions.Length;
+        if (average <= 0f)
+            return null;
+
+        var scales = new Dictionary<TargetBodyPart, float>(TargetableRegions.Length);
+        foreach (var region in TargetableRegions)
+            scales.Add(region, GetBlastCoefficient(pieces, region) / average);
+        return scales;
+    }
+
+    private TargetBodyPart GetArmorSlotCoverage(EntityUid item)
+    {
+        var equipment = _coveredInventory.GetSlotEnumerator(Transform(item).ParentUid, SlotFlags.WITHOUT_POCKET);
+        while (equipment.NextItem(out var equipped, out var slot))
+        {
+            if (equipped != item)
+                continue;
+
+            var flags = slot.SlotFlags;
+            var coverage = (TargetBodyPart) 0;
+            if ((flags & (SlotFlags.HEAD | SlotFlags.HELMETCOVER | SlotFlags.HELMETATTACHMENT | SlotFlags.MASK | SlotFlags.BALACLAVA)) != 0)
+                coverage |= TargetBodyPart.Head;
+            if ((flags & (SlotFlags.OUTERCLOTHING | SlotFlags.INNERCLOTHING | SlotFlags.BELT | SlotFlags.BACK)) != 0)
+                coverage |= TargetBodyPart.Torso | TargetBodyPart.Groin;
+            if ((flags & SlotFlags.GLOVES) != 0)
+                coverage |= TargetBodyPart.Hands;
+            if ((flags & SlotFlags.LEGS) != 0)
+                coverage |= TargetBodyPart.Legs;
+            if ((flags & SlotFlags.FEET) != 0)
+                coverage |= TargetBodyPart.Feet;
+            return coverage;
+        }
+
+        return 0;
     }
 
     private void OnCoveredExplosionResistance(Entity<ArmorComponent> ent, ref InventoryRelayedEvent<GetExplosionResistanceEvent> args)

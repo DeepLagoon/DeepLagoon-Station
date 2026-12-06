@@ -177,10 +177,20 @@ public partial class SharedBodySystem
             && (organ.SlotId != slotId || !EntityManager.System<DeepLagoonNerveEffectsSystem>().IsOrganicPart(partId)))
             return false;
 
+        if (slotId == "lungs" && part.Body is { } recipient && !CanTransplantLungs(recipient, organId))
+            return false;
+
         var containerId = GetOrganContainerId(slotId);
 
         return Containers.TryGetContainer(partId, containerId, out var container)
             && Containers.Insert(organId, container);
+    }
+
+    /// <summary>Feroxian gas metabolism resides in their amphibious lungs.</summary>
+    public bool CanTransplantLungs(EntityUid recipient, EntityUid donor)
+    {
+        return TryComp<BodyComponent>(recipient, out var body)
+            && (body.Prototype?.Id == "Feroxi") == (MetaData(donor).EntityPrototype?.ID == "OrganFeroxiLungs");
     }
 
     /// <summary>

@@ -191,7 +191,7 @@ public partial class TraumaSystem
         ref WoundSeverityPointChangedEvent args)
     {
         if (_net.IsClient
-            || _wound.IsApplyingChemicalWoundDamage(args.Component.HoldingWoundable)
+            || _wound.IsApplyingNonImpactWoundDamage(args.Component.HoldingWoundable)
             || HasComp<GodmodeComponent>(args.Component.HoldingWoundable))
             return;
 
@@ -1016,6 +1016,8 @@ public partial class TraumaSystem
             // Separate injury chance from injury magnitude. Repeated minor punches must not
             // destroy a healthy vital organ in a few hits, even with lucky trauma rolls.
             var damageType = Comp<WoundComponent>(inflicter).DamageType;
+            if (organ.Body is { } eyeOwner && organ.SlotId is "eye" or "eyes")
+                severity = _wound.ApplyEyeWoundArmor(eyeOwner, target.Owner, damageType, severity);
             var organDamage = damageType == "Blunt"
                 ? FixedPoint2.Min(FixedPoint2.Min(severity * 0.5f, 4), organ.IntegrityCap * 0.03f)
                 : damageType == "Piercing"

@@ -16,10 +16,12 @@ public partial class TraumaSystem
 
         foreach (var (part, _) in _body.GetBodyChildren(body).ToArray())
         {
-            if (!_dlNerveEffects.IsOrganicPart(part) || !TryComp<WoundableComponent>(part, out var woundable))
+            if (!TryComp<WoundableComponent>(part, out var woundable))
                 continue;
 
             _wound.DeepLagoonRejuvenatePart(part, woundable);
+            if (!_dlNerveEffects.IsOrganicPart(part, woundable))
+                continue;
             if (woundable.Bone != null)
             {
                 foreach (var bone in woundable.Bone.ContainedEntities.ToArray())

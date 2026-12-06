@@ -22,7 +22,10 @@ public sealed class AriralSurgeryTests
     [TestCase("Liver", "liver")]
     [TestCase("Heart", "heart", "BasicCyberneticHeart")]
     [TestCase("Liver", "liver", "BasicCyberneticLiver")]
-    public async Task NativeOrganCanBeRemovedAndReimplanted(string organType, string slot, string replacement = null)
+    [TestCase("Lungs", "lungs", null, "MobFeroxi", "OrganFeroxi")]
+    [TestCase("Lungs", "lungs", null, "MobHarpy", "OrganHarpy")]
+    public async Task NativeOrganCanBeRemovedAndReimplanted(string organType, string slot, string replacement = null,
+        string patientPrototype = "MobAriral", string organPrefix = "OrganAriral")
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false });
         var map = await pair.CreateTestMap();
@@ -36,7 +39,7 @@ public sealed class AriralSurgeryTests
         {
             var surgeonCoords = map.GridCoords.Offset(Vector2.UnitX);
             entities.System<SharedMapSystem>().SetTile(map.Grid, map.Grid.Comp, surgeonCoords, map.Tile.Tile);
-            patient = entities.SpawnEntity("MobAriral", map.GridCoords);
+            patient = entities.SpawnEntity(patientPrototype, map.GridCoords);
             surgeon = entities.SpawnEntity("MobHuman", surgeonCoords);
             table = entities.SpawnEntity("OperatingTable", map.GridCoords);
             Assert.That(entities.System<SharedBuckleSystem>().TryBuckle(patient, patient, table), Is.True);
@@ -46,7 +49,7 @@ public sealed class AriralSurgeryTests
             Assert.That(entities.System<SharedContainerSystem>().TryGetContainer(
                 torso, SharedBodySystem.GetOrganContainerId(slot), out container), Is.True);
             organ = container.ContainedEntities.Single();
-            Assert.That(entities.GetComponent<MetaDataComponent>(organ).EntityPrototype?.ID, Is.EqualTo("OrganAriral" + organType));
+            Assert.That(entities.GetComponent<MetaDataComponent>(organ).EntityPrototype?.ID, Is.EqualTo(organPrefix + organType));
             Assert.That(IsOffered(remove), Is.True);
             Assert.That(IsOffered(insert), Is.False);
         });
@@ -65,6 +68,12 @@ public sealed class AriralSurgeryTests
             Assert.That(entities.GetComponent<OrganComponent>(organ).Body, Is.Null);
             Assert.That(entities.System<SharedHandsSystem>().IsHolding(surgeon, organ), Is.True);
             Assert.That(IsOffered(insert), Is.True);
+            if (patientPrototype == "MobFeroxi")
+            {
+                var humanLungs = entities.SpawnEntity("OrganHumanLungs", map.GridCoords);
+                Assert.That(entities.System<BodySystem>().InsertOrgan(torso, humanLungs, "lungs"), Is.False);
+                entities.DeleteEntity(humanLungs);
+            }
         });
 
         if (replacement != null)

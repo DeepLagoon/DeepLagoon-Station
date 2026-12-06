@@ -5,6 +5,33 @@ dl-surgery-select-part = Выберите часть тела.
 dl-surgery-select-operation = Выберите операцию.
 dl-surgery-tools-hint = Возьмите нужный инструмент и выберите следующий этап.
 dl-surgery-part-integrity = Целостность: { $current } / { $max }
+dl-surgery-current-step =
+    { $operation }
+    Следующий этап: { $action }
+    Инструменты: { $tools }
+dl-surgery-operation-complete = Операция «{ $operation }» завершена.
+dl-surgery-step-no-tool = не требуются
+dl-surgery-step-tool-alternative = { $tool } или { $alternative }
+dl-surgery-step-missing-tool = Требуется инструмент: { $tool }.
+dl-surgery-tool-scalpel = скальпель
+dl-surgery-tool-hemostat = кровоостанавливающий зажим
+dl-surgery-tool-retractor = ретрактор
+dl-surgery-tool-cautery = прижигатель
+dl-surgery-tool-drill = хирургическая дрель
+dl-surgery-tool-bonesaw = костная пила
+dl-surgery-tool-bonesetter = костоправ
+dl-surgery-tool-bonegel = костный гель
+dl-surgery-tool-tweezers = пинцет
+dl-surgery-tool-tending = инструмент для обработки ран
+dl-surgery-tool-stitches = хирургические швы
+ent-MedicalStitches = хирургические швы
+    .desc = Изогнутая игла с рассасывающейся шовной нитью.
+dl-surgery-tool-defibrillator = дефибриллятор
+dl-surgery-tool-bodypart = подходящая часть тела
+dl-surgery-tool-organ = подходящий орган
+dl-surgery-compatible-lungs = Для этого этапа нужны лёгкие, совместимые с анатомией пациента.
+dl-surgery-open-incision-pain = Вы чувствуете адскую боль, закройте рану!
+dl-reagent-heal-organ-integrity = Постепенно восстанавливает целостность повреждённого биологического органа.
 dl-surgery-part-bleeding-yes = Кровотечение: есть
 dl-surgery-part-bleeding-no = Кровотечение: нет
 dl-surgery-part-bone = Кость: { $status }

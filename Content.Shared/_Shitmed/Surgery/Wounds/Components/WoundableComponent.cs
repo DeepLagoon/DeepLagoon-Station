@@ -205,6 +205,7 @@ public sealed class WoundableComponentState : ComponentState
 
     public FixedPoint2 DodgeChance;
 
+    public FixedPoint2 IntegrityCap;
     public FixedPoint2 WoundableIntegrity;
     public FixedPoint2 HealAbility;
     public FixedPoint2 Bleeds;

@@ -1,6 +1,7 @@
 using Content.Shared._Shitmed.Targeting;
 using Content.Shared._Shitmed.Medical.Surgery.Wounds;
 using Content.Shared._Shitmed.Medical.Surgery.Wounds.Components;
+using Content.Shared._Shitmed.Medical.Surgery.Wounds.Systems;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas.Components;
 using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
@@ -34,6 +35,7 @@ public sealed partial class SurgeryBui : BoundUserInterface
     private readonly Dictionary<TargetBodyPart, (EntityUid Entity, Action Select)> _dollChoices = new();
     private readonly Dictionary<EntProtoId, BoxContainer> _operationSteps = new();
     private BoxContainer? _activeSteps;
+    private RichTextLabel? _stepInstructions;
     private readonly SpriteSystem _sprite;
     [Dependency] private IResourceCache _cache = default!;
     public SurgeryBui(EntityUid owner, Enum uiKey) : base(owner, uiKey)
@@ -75,6 +77,7 @@ public sealed partial class SurgeryBui : BoundUserInterface
         if (_window == null)
         {
             _window = new SurgeryWindow();
+            _window.RefreshPart += RefreshSelectedPart;
             _window.OnClose += Close;
             _window.Title = Loc.GetString("surgery-ui-window-title");
 
@@ -221,6 +224,8 @@ public sealed partial class SurgeryBui : BoundUserInterface
         else
             _activeSteps ??= _window.Steps;
         _activeSteps.DisposeAllChildren();
+        _stepInstructions = new RichTextLabel();
+        _activeSteps.AddChild(_stepInstructions);
 
         // This apparently does not consider if theres multiple surgery requirements in one surgery. Maybe thats fine.
         if (surgery.Comp.Requirement is { } requirementId && _system.GetSingleton(requirementId) is { } requirement)
@@ -316,6 +321,21 @@ public sealed partial class SurgeryBui : BoundUserInterface
             return;
 
         var next = _system.GetNextStep(Owner, _part.Value, _surgery.Value.Ent);
+        if (_stepInstructions is { } instructions)
+        {
+            var message = new FormattedMessage();
+            var operation = _entities.GetComponent<MetaDataComponent>(_surgery.Value.Ent).EntityName;
+            if (next is { } pending && _system.GetSingleton(pending.Surgery.Comp.Steps[pending.Step]) is { } step)
+            {
+                var action = _entities.GetComponent<MetaDataComponent>(step).EntityName;
+                message.AddText(Loc.GetString("dl-surgery-current-step", ("operation", operation),
+                    ("action", action), ("tools", _system.GetStepToolRequirements(step))));
+            }
+            else
+                message.AddText(Loc.GetString("dl-surgery-operation-complete", ("operation", operation)));
+            instructions.SetMessage(message);
+        }
+
         var i = 0;
         foreach (var child in (_activeSteps ?? _window.Steps).Children)
         {
@@ -386,6 +406,7 @@ public sealed partial class SurgeryBui : BoundUserInterface
         if (_window == null)
             return;
         _activeSteps = null;
+        _stepInstructions = null;
         _operationSteps.Clear();
         _window.Steps.DisposeAllChildren();
         _window.Surgeries.DisposeAllChildren();
@@ -454,6 +475,14 @@ public sealed partial class SurgeryBui : BoundUserInterface
                 parts[TargetBodyPart.Groin] = part with { Texture = GetDollTexture(TargetBodyPart.Groin, integrity) };
         }
         _window.Doll.SetParts(parts);
+        RefreshSelectedPart();
+    }
+
+    private void RefreshSelectedPart()
+    {
+        if (_window == null)
+            return;
+
         _window.PartTitle.Text = Loc.GetString("dl-surgery-select-part");
         _window.PartIntegrity.Visible = false;
         _window.PartBleeding.Visible = false;
@@ -462,12 +491,15 @@ public sealed partial class SurgeryBui : BoundUserInterface
             return;
 
         _window.PartTitle.Text = partMeta.EntityName;
+        if (_entities.System<WoundSystem>().TryGetPartIntegrity(selected, out var current, out var maximum))
+        {
+            _window.PartIntegrity.Visible = true;
+            _window.PartIntegrity.Text = Loc.GetString("dl-surgery-part-integrity", ("current", current.ToString()), ("max", maximum.ToString()));
+            _window.PartIntegrity.FontColorOverride = current >= maximum ? Color.FromHex("#71bf8b") : Color.FromHex("#e8ad54");
+        }
+
         if (!_entities.TryGetComponent(selected, out WoundableComponent? woundable))
             return;
-
-        _window.PartIntegrity.Visible = true;
-        _window.PartIntegrity.Text = Loc.GetString("dl-surgery-part-integrity", ("current", woundable.WoundableIntegrity.ToString()), ("max", woundable.IntegrityCap.ToString()));
-        _window.PartIntegrity.FontColorOverride = woundable.WoundableIntegrity >= woundable.IntegrityCap ? Color.FromHex("#71bf8b") : Color.FromHex("#e8ad54");
         _window.PartBleeding.Visible = true;
         _window.PartBleeding.Text = Loc.GetString(woundable.Bleeds > 0 ? "dl-surgery-part-bleeding-yes" : "dl-surgery-part-bleeding-no");
         _window.PartBleeding.FontColorOverride = woundable.Bleeds > 0 ? Color.FromHex("#eb7777") : Color.FromHex("#71bf8b");

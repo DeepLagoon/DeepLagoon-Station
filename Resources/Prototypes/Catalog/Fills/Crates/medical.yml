@@ -67,6 +67,7 @@
     - id: Drill
     - id: SawElectric
     - id: Hemostat
+    - id: MedicalStitches
     - id: ClothingMaskSterile
     - id: NitrousOxideTankFilled # Frontier
     - id: ClothingMaskBreathMedical # Frontier

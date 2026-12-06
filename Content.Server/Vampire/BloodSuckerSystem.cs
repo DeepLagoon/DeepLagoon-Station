@@ -189,7 +189,8 @@ namespace Content.Server.Vampiric
             DamageSpecifier damage = new();
             damage.DamageDict.Add("Piercing", 1); // Slowly accumulate enough to gib after like half an hour
 
-            _damageableSystem.TryChangeDamage(victim, damage, true, true);
+            _damageableSystem.TryChangeDamage(victim, damage, true, true,
+                originFlag: DamageableSystem.DamageOriginFlag.BloodFeeding);
 
             //I'm not porting the nocturine gland, this code is deprecated, and will be reworked at a later date.
             //if (bloodsuckerComp.InjectWhenSucc && _solutionSystem.TryGetInjectableSolution(victim, out var injectable))

@@ -240,6 +240,20 @@
     state: bone-gel
   - type: BoneGel
 
+# Ported from Arcane's MedicalStitches.
+- type: entity
+  parent: BaseToolSurgery
+  id: MedicalStitches
+  name: surgical sutures
+  description: A curved needle threaded with absorbable surgical suture.
+  components:
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
+    state: stitches
+  - type: Item
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
+  - type: Stitches
+
 # Saws
 
 - type: entity
@@ -474,6 +488,8 @@
   - type: Tweezers
     speed: 2
   - type: Tending
+    speed: 2
+  - type: Stitches
     speed: 2
   - type: StaticPrice # Mono
     price: 200

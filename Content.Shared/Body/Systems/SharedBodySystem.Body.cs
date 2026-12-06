@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Numerics;
+using Content.Shared._DeepLagoon.Medical;
 using Content.Shared.Body.Components;
 using Content.Shared.Body.Organ;
 using Content.Shared.Body.Part;
@@ -81,8 +82,7 @@ public partial class SharedBodySystem
         {
             AddPart((ent, ent), (insertedUid, part), slotId);
             RecursiveBodyUpdate((insertedUid, part), ent);
-            EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>()
-                .RefreshAnatomy(ent.Owner);
+            RefreshDeepLagoonAnatomy(ent);
         }
 
         if (TryComp(insertedUid, out OrganComponent? organ))
@@ -107,12 +107,17 @@ public partial class SharedBodySystem
         {
             RemovePart((ent, ent), (removedUid, part), slotId);
             RecursiveBodyUpdate((removedUid, part), null);
-            EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>()
-                .RefreshAnatomy(ent.Owner);
+            RefreshDeepLagoonAnatomy(ent);
         }
 
         if (TryComp(removedUid, out OrganComponent? organ))
             RemoveOrgan((removedUid, organ), ent);
+    }
+
+    private void RefreshDeepLagoonAnatomy(EntityUid body)
+    {
+        EntityManager.System<DeepLagoonNerveEffectsSystem>().RefreshAnatomy(body);
+        EntityManager.System<DeepLagoonOpenIncisionSystem>().RefreshOpenIncisions(body);
     }
 
     private void OnBodyInit(Entity<BodyComponent> ent, ref ComponentInit args)

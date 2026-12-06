@@ -66,6 +66,14 @@
     Plastic: 25
 
 - type: latheRecipe
+  id: MedicalStitches
+  result: MedicalStitches
+  completetime: 2
+  materials:
+    Steel: 300
+    Plastic: 10
+
+- type: latheRecipe
   id: Gauze
   result: Gauze1
   completetime: 1

@@ -209,7 +209,8 @@ public sealed partial class WoundSystem : EntitySystem
             bodyEnt,
             damageSpecifier,
             ignoreResistances: false,
-            targetPart: _body.GetTargetBodyPart(bodyPart));
+            targetPart: _body.GetTargetBodyPart(bodyPart),
+            treatmentPart: woundable.Owner);
     }
 
     private void OnWoundComponentGet(EntityUid uid, WoundComponent comp, ref ComponentGetState args)
@@ -341,6 +342,7 @@ public sealed partial class WoundSystem : EntitySystem
 
             DodgeChance = comp.DodgeChance,
             Bleeds = comp.Bleeds,
+            IntegrityCap = comp.IntegrityCap,
             WoundableIntegrity = comp.WoundableIntegrity,
             HealAbility = comp.HealAbility,
 
@@ -377,6 +379,7 @@ public sealed partial class WoundSystem : EntitySystem
         component.DodgeChance = state.DodgeChance;
         component.HealAbility = state.HealAbility;
         component.Bleeds = state.Bleeds;
+        component.IntegrityCap = state.IntegrityCap;
 
         component.SeverityMultipliers.Clear();
         foreach (var (key, value) in state.SeverityMultipliers)

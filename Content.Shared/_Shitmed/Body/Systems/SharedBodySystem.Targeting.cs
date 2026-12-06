@@ -124,6 +124,17 @@ public partial class SharedBodySystem
 
     private void OnTryChangePartDamage(Entity<BodyComponent> ent, ref TryChangePartDamageEvent args)
     {
+        if (args.TreatmentPart is { } treatedPart)
+        {
+            if (TryComp<BodyPartComponent>(treatedPart, out var part) && part.Body == ent.Owner)
+            {
+                Damageable.TryChangeDamage(treatedPart, args.Damage * args.PartMultiplier, args.IgnoreResistances,
+                    canSever: args.CanSever, originFlag: args.OriginFlag, tool: args.Tool,
+                    armorPenetration: args.ArmorPenetration, targetPart: GetTargetBodyPart(part));
+            }
+            return;
+        }
+
         // If our target has a TargetingComponent, that means they will take limb damage
         // And if their attacker also has one, then we use that part.
         if (_queryTargeting.TryComp(ent, out var targetEnt))
@@ -165,7 +176,7 @@ public partial class SharedBodySystem
             if (targetPart == null || damage == null)
                 return;
 
-            if (!TryChangePartDamage(ent, damage, args.IgnoreResistances, args.CanSever, args.CanEvade, args.PartMultiplier, targetPart.Value, args.OriginFlag, args.Tool, args.ArmorPenetration)
+            if (!TryChangePartDamage(ent, damage, args.IgnoreResistances, args.CanSever, args.CanEvade, args.PartMultiplier, targetPart.Value, args.OriginFlag, args.Tool, args.ArmorPenetration, args.AffectedParts)
                 && args.CanEvade)
             {
                 if (_net.IsServer)
@@ -187,6 +198,8 @@ public partial class SharedBodySystem
 
     private void OnPartDamageModify(Entity<BodyPartComponent> partEnt, ref DamageModifyEvent args)
     {
+        args.AnatomicalHit = true;
+        args.TargetPart ??= GetTargetBodyPart(partEnt.Comp);
         if (partEnt.Comp.Body != null
             && TryComp(partEnt.Comp.Body.Value, out InventoryComponent? inventory))
             _inventory.RelayEvent((partEnt.Comp.Body.Value, inventory), ref args);
@@ -206,7 +219,8 @@ public partial class SharedBodySystem
         TargetBodyPart targetParts,
         DamageableSystem.DamageOriginFlag? originFlag,
         EntityUid? tool,
-        float armorPenetration)
+        float armorPenetration,
+        Dictionary<EntityUid, DamageSpecifier>? affectedParts)
     {
         var landed = false;
         EntityUid? explosionSeverTarget = null;
@@ -231,6 +245,9 @@ public partial class SharedBodySystem
                 explosionSeverTarget = _random.Pick(candidates);
         }
 
+        var blastScales = originFlag == DamageableSystem.DamageOriginFlag.Explosion && ignoreResistances
+            ? EntityManager.System<Content.Shared.Armor.SharedArmorSystem>().GetAnatomicalBlastScales(entity)
+            : null;
         var targets = SharedTargetingSystem.GetValidParts();
         foreach (var target in targets)
         {
@@ -245,10 +262,20 @@ public partial class SharedBodySystem
 
                 var partId = part.FirstOrDefault().Id;
                 var maySever = canSever && (originFlag != DamageableSystem.DamageOriginFlag.Explosion || partId == explosionSeverTarget);
-                var damageResult = Damageable.TryChangeDamage(partId, damage * partMultiplier, ignoreResistances,
+                var localScale = partMultiplier * (blastScales?.GetValueOrDefault(target, 1f) ?? 1f);
+                var damageResult = Damageable.TryChangeDamage(partId, damage * localScale, ignoreResistances,
                     canSever: maySever, originFlag: originFlag, tool: tool, armorPenetration: armorPenetration, targetPart: target);
                 if (damageResult != null && damageResult.GetTotal() != 0)
+                {
                     landed = true;
+                    if (affectedParts != null && damageResult.GetTotal() > 0)
+                    {
+                        if (affectedParts.TryGetValue(partId, out var previous))
+                            affectedParts[partId] = previous + damageResult;
+                        else
+                            affectedParts.Add(partId, damageResult);
+                    }
+                }
             }
         }
 
@@ -267,7 +294,7 @@ public partial class SharedBodySystem
         // Roll once for each positive damage change on the actual struck head,
         // not for wound creation/severity events (which may be capped or merged).
         if (_net.IsServer && args.DamageIncreased && delta != null
-            && args.OriginFlag != DamageableSystem.DamageOriginFlag.Chemical
+            && args.OriginFlag is not (DamageableSystem.DamageOriginFlag.Chemical or DamageableSystem.DamageOriginFlag.Barotrauma)
             && partEnt.Comp.PartType == BodyPartType.Head)
             TryFractureJaw(partEnt, delta);
 
@@ -326,7 +353,7 @@ public partial class SharedBodySystem
             ? Math.Clamp(0.005f + MathF.Min(blunt, 5f) * 0.002f + MathF.Max(0f, blunt - 5f) * 0.005f, 0f, 0.12f)
             : 0f;
         var piercingChance = piercing > 0f ? Math.Clamp(0.04f + piercing * 0.002f, 0f, 0.12f) : 0f;
-        var chance = MathF.Max(bluntChance, piercingChance);
+        var chance = MathF.Max(bluntChance, piercingChance) * 0.55f;
         if (HasComp<DeepLagoonReinforcedBonesComponent>(body))
             chance *= 0.75f;
 

@@ -304,6 +304,16 @@ public abstract partial class SharedSurgerySystem
         if (args.Invalid != StepInvalidReason.None)
             return;
 
+        var recipient = args.Body;
+        if (MetaData(ent).EntityPrototype?.ID == "SurgeryStepInsertLungs"
+            && !args.Tools.Any(tool => TryComp<OrganComponent>(tool, out var organ) && organ.SlotId == "lungs"
+                && _body.CanTransplantLungs(recipient, tool)))
+        {
+            args.Invalid = StepInvalidReason.MissingTool;
+            args.Popup = Loc.GetString("dl-surgery-compatible-lungs");
+            return;
+        }
+
         if (ent.Comp.Tool != null)
         {
             args.ValidTools ??= new Dictionary<EntityUid, float>();
@@ -314,8 +324,7 @@ public abstract partial class SharedSurgerySystem
                 {
                     args.Invalid = StepInvalidReason.MissingTool;
 
-                    if (reg.Component is ISurgeryToolComponent required)
-                        args.Popup = $"You need {required.ToolName} to perform this step!";
+                    args.Popup = Loc.GetString("dl-surgery-step-missing-tool", ("tool", GetToolName(reg.Component)));
 
                     return;
                 }
@@ -353,7 +362,10 @@ public abstract partial class SharedSurgerySystem
     {
         var bodyDamage = GetTendDamageTotal(body, group);
         var partDamage = GetTendDamageTotal(part, group);
-        return Content.Shared.FixedPoint.FixedPoint2.Max(bodyDamage, partDamage);
+        var woundDamage = EntityManager.System<Content.Shared._Shitmed.Medical.Surgery.Wounds.Systems.WoundSystem>()
+            .GetHealableIntegrityDamage(part, group);
+        return Content.Shared.FixedPoint.FixedPoint2.Max(bodyDamage,
+            Content.Shared.FixedPoint.FixedPoint2.Max(partDamage, woundDamage));
     }
 
     private Content.Shared.FixedPoint.FixedPoint2 GetTendDamageTotal(EntityUid uid, string[] group)
@@ -952,6 +964,32 @@ public abstract partial class SharedSurgerySystem
         var ev = new SurgeryStepCompleteCheckEvent(body, part, surgery);
         RaiseLocalEvent(stepEnt, ref ev);
         return !ev.Cancelled;
+    }
+
+    public string GetStepToolRequirements(EntityUid step)
+    {
+        if (!TryComp<SurgeryStepComponent>(step, out var data) || data.Tool is not { Count: > 0 } tools)
+            return Loc.GetString("dl-surgery-step-no-tool");
+
+        _prototypes.TryIndex<EntityPrototype>("OmnimedTool", out var multitool);
+        var names = new List<string>(tools.Count);
+        foreach (var (key, entry) in tools)
+        {
+            var name = GetToolName(entry.Component);
+            if (multitool?.Components.ContainsKey(key) == true)
+                name = Loc.GetString("dl-surgery-step-tool-alternative", ("tool", name), ("alternative", multitool.Name));
+            names.Add(name);
+        }
+
+        return string.Join(", ", names);
+    }
+
+    private string GetToolName(IComponent tool)
+    {
+        var name = _compFactory.GetComponentName(tool.GetType());
+        return Loc.TryGetString($"dl-surgery-tool-{name.ToLowerInvariant()}", out var localized)
+            ? localized
+            : (tool as ISurgeryToolComponent)?.ToolName ?? name;
     }
 
     private bool AnyHaveComp(List<EntityUid> tools, IComponent component, out EntityUid withComp, out float speed)

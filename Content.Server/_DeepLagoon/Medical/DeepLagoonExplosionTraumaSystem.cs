@@ -63,50 +63,40 @@ public sealed class DeepLagoonExplosionTraumaSystem : EntitySystem
         {
             // Rare lodged fragment; piercing damage alone (e.g. a knife) is not enough.
             if (_random.Prob(0.04f))
-                TryAttachTrauma(ent.Owner, "Shrapnel", args.Damage, null, true, args.TargetPart);
+                TryAttachTrauma(ent.Owner, "Shrapnel", args, null);
             return;
         }
 
-        var total = args.Damage.GetTotal();
         // A weak blast can still injure hearing; only actual positive blast damage qualifies.
-        if (total > 0 && !HasComp<DeepLagoonHearingTraumaComponent>(ent.Owner)
-            && _random.Prob(Math.Clamp(0.10f + total.Float() * 0.009f, 0f, 0.75f)))
+        if (!HasComp<DeepLagoonHearingTraumaComponent>(ent.Owner))
         {
             foreach (var (id, part) in _body.GetBodyChildren(ent.Owner))
             {
                 if (part.PartType != global::Content.Shared.Body.Part.BodyPartType.Head
                     || !_dlNerveEffects.IsOrganicPart(id) || HasComp<GodmodeComponent>(id))
                     continue;
-                EnsureComp<DeepLagoonHearingTraumaComponent>(id);
-                EnsureComp<DeepLagoonHearingTraumaComponent>(ent.Owner);
+                var headDamage = DamageOnPart(args, id)?.GetTotal().Float() ?? 0f;
+                if (headDamage > 0 && _random.Prob(Math.Clamp(0.10f + headDamage * 0.009f, 0f, 0.75f)))
+                {
+                    EnsureComp<DeepLagoonHearingTraumaComponent>(id);
+                    EnsureComp<DeepLagoonHearingTraumaComponent>(ent.Owner);
+                }
                 break;
             }
         }
 
         foreach (var (proto, cause) in _causes)
         {
-            if (total < cause.MinDamage)
-                continue;
-
-            var chance = cause.Chance;
-            if (cause.ScaleWithDamage && cause.MinDamage > 0)
-                chance *= (total / cause.MinDamage).Float();
-            if (proto.ID == "BoneDamage" && HasComp<DeepLagoonReinforcedBonesComponent>(ent.Owner))
-                chance *= 0.75f;
-            if (proto.ID == "Dismemberment" && HasComp<DeepLagoonReinforcedLigamentsComponent>(ent.Owner))
-                chance *= 0.70f;
-            if (!_random.Prob(Math.Clamp(chance, 0f, 1f)))
-                continue;
-
-            TryAttachTrauma(ent.Owner, proto.ID, args.Damage, cause, false, null);
+            TryAttachTrauma(ent.Owner, proto.ID, args, cause);
         }
     }
 
     private void TryAttachTrauma(EntityUid body, ProtoId<TraumaTypePrototype> traumaType,
-        DamageSpecifier damage, ExplosionCause? cause, bool projectile, TargetBodyPart? aimedPart)
+        in DeepLagoonExplosionDamageAppliedEvent hit, ExplosionCause? cause)
     {
         Entity<WoundableComponent>? selected = null;
         EntityUid selectedWound = EntityUid.Invalid;
+        var selectedDamage = FixedPoint2.Zero;
         var count = 0;
         foreach (var (id, part) in _body.GetBodyChildren(body))
         {
@@ -119,7 +109,14 @@ public sealed class DeepLagoonExplosionTraumaSystem : EntitySystem
                 || HasComp<GodmodeComponent>(id))
                 continue;
 
-            if (projectile && aimedPart.HasValue && _body.GetTargetBodyPart(part.PartType, part.Symmetry) != aimedPart.Value)
+            if (hit.PartDamage == null && hit.IsProjectile && hit.TargetPart is { } aimedPart
+                && _body.GetTargetBodyPart(part.PartType, part.Symmetry) != aimedPart)
+                continue;
+
+            if (DamageOnPart(hit, id) is not { } damage)
+                continue;
+            var total = damage.GetTotal();
+            if (total <= 0 || (cause != null && total < cause.MinDamage))
                 continue;
 
             if (_trauma.HasWoundableTrauma(id, traumaType, woundable))
@@ -138,7 +135,7 @@ public sealed class DeepLagoonExplosionTraumaSystem : EntitySystem
                     || wound.HoldingWoundable != id || wound.IsScar
                     || wound.WoundSeverityPoint <= severity
                     || !HasComp<TraumaInflicterComponent>(woundUid)
-                    || (projectile && wound.DamageType != "Piercing")
+                    || (hit.IsProjectile && wound.DamageType != "Piercing")
                     || !damage.DamageDict.TryGetValue(wound.DamageType, out var applied)
                     || applied <= 0)
                     continue;
@@ -152,10 +149,34 @@ public sealed class DeepLagoonExplosionTraumaSystem : EntitySystem
 
             selected = (id, woundable);
             selectedWound = host;
+            selectedDamage = total;
         }
 
-        if (selected is { } target)
-            _trauma.ApplyTraumaToExistingWound(target, selectedWound, traumaType, 12);
+        if (selected is not { } target)
+            return;
+
+        if (cause != null)
+        {
+            var chance = cause.Chance;
+            if (cause.ScaleWithDamage && cause.MinDamage > 0)
+                chance *= (selectedDamage / cause.MinDamage).Float();
+            if (traumaType.Id == "BoneDamage" && HasComp<DeepLagoonReinforcedBonesComponent>(body))
+                chance *= 0.75f;
+            if (traumaType.Id == "Dismemberment" && HasComp<DeepLagoonReinforcedLigamentsComponent>(body))
+                chance *= 0.70f;
+            if (!_random.Prob(Math.Clamp(chance, 0f, 1f)))
+                return;
+        }
+        _trauma.ApplyTraumaToExistingWound(target, selectedWound, traumaType, 12);
+    }
+
+    private static DamageSpecifier? DamageOnPart(in DeepLagoonExplosionDamageAppliedEvent hit, EntityUid part)
+    {
+        if (hit.PartDamage == null)
+            return hit.Damage;
+        if (!hit.PartDamage.TryGetValue(part, out var local))
+            return null;
+        return hit.IsProjectile ? local : local * 2f;
     }
 
     private bool Unavailable(EntityUid uid)

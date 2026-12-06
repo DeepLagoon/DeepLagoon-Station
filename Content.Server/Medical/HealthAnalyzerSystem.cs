@@ -5,6 +5,8 @@ using Content.Server.Temperature.Components;
 using Content.Shared.Traits.Assorted;
 using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Damage;
+using Content.Shared.Damage.Components;
+using Content.Shared.Damage.Prototypes;
 using Content.Shared.DoAfter;
 using Content.Shared.IdentityManagement;
 using Content.Shared.Interaction;
@@ -26,6 +28,7 @@ using Content.Shared.Body.Systems;
 using Content.Shared._Shitmed.Targeting;
 using System.Linq;
 using Content.Shared._Shitmed.Medical.Surgery.Wounds.Components;
+using Content.Shared._Shitmed.Medical.Surgery.Wounds.Systems;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas.Components;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas.Systems;
 using Content.Shared._Shitmed.Medical.Surgery.Pain.Components;
@@ -34,6 +37,7 @@ using Content.Shared._Shitmed.Medical.Surgery.Consciousness.Systems;
 using Content.Shared.Chemistry.Reagent;
 using Content.Shared.Chemistry.Components.SolutionManager;
 using Content.Shared.Body.Components;
+using Content.Shared.FixedPoint;
 using Robust.Shared.Prototypes;
 
 namespace Content.Server.Medical;
@@ -92,7 +96,7 @@ public sealed partial class HealthAnalyzerSystem : EntitySystem
             if (component.CurrentBodyPart != null
                 && (Deleted(component.CurrentBodyPart)
                     || TryComp(component.CurrentBodyPart, out BodyPartComponent? bodyPartComponent)
-                    && bodyPartComponent.Body is null))
+                    && bodyPartComponent.Body != patient))
             {
                 BeginAnalyzingEntity((uid, component), patient, null);
                 continue;
@@ -310,7 +314,7 @@ public sealed partial class HealthAnalyzerSystem : EntitySystem
     }
 
     // Only runs on an existing scan update; no additional entity-wide Update loop.
-    private void PopulateDiagnostics(EntityUid target, EntityUid? selectedPart, HealthAnalyzerScannedUserMessage message)
+    internal void PopulateDiagnostics(EntityUid target, EntityUid? selectedPart, HealthAnalyzerScannedUserMessage message)
     {
         if (TryComp<ConsciousnessComponent>(target, out var consciousness))
         {
@@ -329,21 +333,24 @@ public sealed partial class HealthAnalyzerSystem : EntitySystem
         if (!HasComp<BodyComponent>(target))
             return;
 
+        var wounds = EntityManager.System<WoundSystem>();
         foreach (var (partId, _) in _bodySystem.GetBodyChildren(target))
         {
             if (selectedPart != null && selectedPart != partId)
                 continue;
 
-            if (!TryComp<WoundableComponent>(partId, out var woundable))
+            if (!wounds.TryGetPartIntegrity(partId, out var current, out var maximum))
                 continue;
 
             message.HasWoundableDiagnostics = true;
             var details = new List<string>();
+            if (current < maximum || selectedPart != null)
+                AddLocalDamageDiagnostics(wounds, partId, details);
             if (HasComp<global::Content.Shared._DeepLagoon.Medical.DeepLagoonJawFractureComponent>(partId))
                 details.Add(Loc.GetString("dl-analyzer-jaw-fracture"));
             if (HasComp<global::Content.Shared._DeepLagoon.Medical.DeepLagoonHearingTraumaComponent>(partId))
                 details.Add(Loc.GetString("dl-analyzer-hearing-trauma"));
-            if (woundable.Bleeds > 0)
+            if (TryComp<WoundableComponent>(partId, out var woundable) && woundable.Bleeds > 0)
                 details.Add(Loc.GetString("dl-analyzer-local-bleeding", ("amount", woundable.Bleeds.ToString())));
 
             if (TryComp<NerveComponent>(partId, out var nerve) && nerve.PainFeels != 1)
@@ -363,13 +370,12 @@ public sealed partial class HealthAnalyzerSystem : EntitySystem
                 }
             }
 
-            if (selectedPart == null && woundable.WoundableIntegrity >= woundable.IntegrityCap && details.Count == 0)
+            if (selectedPart == null && current >= maximum && details.Count == 0)
                 continue;
 
             var name = MetaData(partId).EntityName;
-            message.TraumaDiagnostics.Add($"{name}: {woundable.WoundableIntegrity} / {woundable.IntegrityCap}");
-            message.TraumaDiagnosticFractions.Add(woundable.IntegrityCap > 0
-                ? (float) woundable.WoundableIntegrity / (float) woundable.IntegrityCap : 0f);
+            message.TraumaDiagnostics.Add($"{name}: {current} / {maximum}");
+            message.TraumaDiagnosticFractions.Add((float) current / (float) maximum);
             foreach (var detail in details.Distinct())
             {
                 message.TraumaDiagnostics.Add(detail);
@@ -416,4 +422,31 @@ public sealed partial class HealthAnalyzerSystem : EntitySystem
             }
         }
     }
+
+    private void AddLocalDamageDiagnostics(WoundSystem wounds, EntityUid part, List<string> details)
+    {
+        var localWounds = new Dictionary<string, FixedPoint2>();
+        foreach (var (id, wound) in wounds.GetWoundableWounds(part))
+        {
+            if (wound.IsScar || wound.WoundIntegrityDamage <= 0 || TerminatingOrDeleted(id)
+                || EntityManager.IsQueuedForDeletion(id))
+                continue;
+
+            localWounds[wound.DamageType] = localWounds.GetValueOrDefault(wound.DamageType) + wound.WoundIntegrityDamage;
+        }
+
+        foreach (var (type, severity) in localWounds)
+            details.Add(Loc.GetString("dl-analyzer-wound-damage", ("type", GetDamageName(type)), ("amount", severity.ToString())));
+
+        if (!TryComp<DamageableComponent>(part, out var damageable))
+            return;
+
+        foreach (var (type, amount) in damageable.Damage.DamageDict)
+            if (amount > 0 && !localWounds.ContainsKey(type))
+                details.Add(Loc.GetString("dl-analyzer-local-damage", ("type", GetDamageName(type)), ("amount", amount.ToString())));
+    }
+
+    private string GetDamageName(string type) => _diagnosticPrototypes.TryIndex<DamageTypePrototype>(type, out var prototype)
+        ? prototype.LocalizedName
+        : type;
 }

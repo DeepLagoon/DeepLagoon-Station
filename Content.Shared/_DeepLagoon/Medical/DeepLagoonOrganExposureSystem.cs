@@ -71,15 +71,22 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
             || HasComp<GodmodeComponent>(body))
             return;
 
-        var damage = args.Damage.GetTotal().Float();
-        if (damage < 4f)
-            return;
-
-        var chance = Math.Clamp(0.55f + damage * 0.0125f, 0f, 0.98f);
         foreach (var (part, _) in _body.GetBodyChildren(body))
         {
             if (!_organic.IsOrganicPart(part) || HasComp<GodmodeComponent>(part))
                 continue;
+
+            var damage = args.Damage.GetTotal().Float();
+            if (args.PartDamage is { } affected)
+            {
+                if (!affected.TryGetValue(part, out var local))
+                    continue;
+                // The untargeted splash applies half damage to each individual part.
+                damage = local.GetTotal().Float() * 2f;
+            }
+            if (damage < 4f)
+                continue;
+            var chance = Math.Clamp(0.55f + damage * 0.0125f, 0f, 0.98f);
 
             foreach (var (id, organ) in _body.GetPartOrgans(part))
             {

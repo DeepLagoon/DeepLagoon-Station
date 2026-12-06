@@ -50,7 +50,6 @@
     - state: lung-r
   - type: Organ
     slotId: lungs
-    removable: False # Goob end, make them actualy unremovable
   - type: Lung
   - type: Item # Goob
     size: Small

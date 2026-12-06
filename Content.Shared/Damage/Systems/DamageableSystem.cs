@@ -1,5 +1,9 @@
 using Content.Shared._Shitmed.Targeting;
+using Content.Shared._DeepLagoon.Medical;
+using Content.Shared._Shitmed.Medical.Surgery.Wounds.Components;
+using Content.Shared._Shitmed.Medical.Surgery.Wounds.Systems;
 // Shitmed Change
+using Content.Shared.Body.Components;
 using Content.Shared.Body.Systems;
 using Content.Shared.CCVar;
 using Content.Shared.Chemistry;
@@ -164,7 +168,7 @@ namespace Content.Shared.Damage
             bool? canSever = null,
             float armorPenetration = 0f,
             DamageOriginFlag? originFlag = null,
-            DamageSpecifier? uncappedDamage = null)
+            DamageSpecifier? uncappedDamage = null, EntityUid? tool = null, bool ignoreResistances = false)
         {
             component.Damage.GetDamagePerGroup(_prototypeManager, component.DamagePerGroup);
             component.TotalDamage = component.Damage.GetTotal();
@@ -184,7 +188,10 @@ namespace Content.Shared.Damage
     canSever ?? true,
     originFlag)
             {
-                UncappedDamage = uncappedDamage
+                UncappedDamage = uncappedDamage,
+                ArmorPenetration = armorPenetration,
+                Tool = tool,
+                IgnoreResistances = ignoreResistances
             });
         }
 
@@ -195,7 +202,8 @@ namespace Content.Shared.Damage
             Explosion,
             Barotrauma,
             BodyInsurance,
-            Chemical
+            Chemical,
+            BloodFeeding
         }
 
         /// <summary>
@@ -216,7 +224,7 @@ namespace Content.Shared.Damage
             // Shitmed Change
             bool? canSever = true, bool? canEvade = false, float? partMultiplier = 1.00f, TargetBodyPart? targetPart = null, EntityUid? tool = null,
             // Mono: arg to ID indirect damage sources
-            DamageOriginFlag? originFlag = null)
+            DamageOriginFlag? originFlag = null, EntityUid? treatmentPart = null)
         {
             if (!uid.HasValue || !_damageableQuery.Resolve(uid.Value, ref damageable, false))
             {
@@ -247,9 +255,15 @@ namespace Content.Shared.Damage
             }
 
             // Shitmed Change Start
+            var explosion = originFlag == DamageOriginFlag.Explosion;
+            var projectile = !explosion && tool is { } shot && HasComp<Content.Shared.Projectiles.ProjectileComponent>(shot);
+            var affectedParts = _netMan.IsServer && (explosion || projectile)
+                && HasComp<Content.Shared.Body.Components.BodyComponent>(uid.Value)
+                ? new Dictionary<EntityUid, DamageSpecifier>() : null;
             var partDamage = new TryChangePartDamageEvent(damage, origin, targetPart, ignoreResistances, canSever ?? true, canEvade ?? false, partMultiplier ?? 1.00f, OriginFlag: originFlag,
-                Tool: tool, ArmorPenetration: armorPenetration);
-            RaiseLocalEvent(uid.Value, ref partDamage);
+                Tool: tool, ArmorPenetration: armorPenetration, AffectedParts: affectedParts, TreatmentPart: treatmentPart);
+            if (originFlag != DamageOriginFlag.BloodFeeding)
+                RaiseLocalEvent(uid.Value, ref partDamage);
 
             if (partDamage.Evaded || partDamage.Cancelled)
                 return null;
@@ -310,25 +324,29 @@ namespace Content.Shared.Damage
                     interruptsDoAfters,
                     origin,
                     canSever,
+                    armorPenetration,
                     originFlag: originFlag,
-                    uncappedDamage: damage);
+                    uncappedDamage: damage,
+                    tool: tool,
+                    ignoreResistances: ignoreResistances);
+            }
+            else if (_timing.IsFirstTimePredicted && !_timing.ApplyingState
+                && TryComp<WoundableComponent>(uid.Value, out var woundable)
+                && woundable.AllowWounds && woundable.Wounds is { Count: > 0 }
+                && damage.DamageDict.Values.Any(value => value < 0))
+            {
+                // An existing wound may need more treatment than the clamped Damageable total.
+                EntityManager.System<WoundSystem>().TryHealWoundsOnWoundable(uid.Value, damage, out _, woundable);
             }
 
             // DeepLagoon: external trauma is generated only after normal damage and wound events.
-            if (_netMan.IsServer && !TerminatingOrDeleted(uid.Value)
+            if (affectedParts is { Count: > 0 } && !TerminatingOrDeleted(uid.Value)
                 && !EntityManager.IsQueuedForDeletion(uid.Value)
-                && HasComp<Content.Shared.Body.Components.BodyComponent>(uid.Value)
                 && delta.GetTotal() > 0)
             {
-                var explosion = originFlag == DamageOriginFlag.Explosion;
-                // SharedProjectileSystem supplies the actual projectile as tool, not the shooter.
-                var projectile = !explosion && tool is { } shot
-                    && HasComp<Content.Shared.Projectiles.ProjectileComponent>(shot)
-                    && delta.DamageDict.TryGetValue("Piercing", out var penetratingDamage)
-                    && penetratingDamage > 0;
-                if (explosion || projectile)
+                if (explosion || delta.DamageDict.GetValueOrDefault("Piercing") > 0)
                 {
-                    var damageApplied = new DeepLagoonExplosionDamageAppliedEvent(delta, projectile, projectile ? targetPart : null);
+                    var damageApplied = new DeepLagoonExplosionDamageAppliedEvent(delta, projectile, projectile ? targetPart : null, affectedParts);
                     RaiseLocalEvent(uid.Value, ref damageApplied);
                 }
             }
@@ -391,7 +409,7 @@ namespace Content.Shared.Damage
             DamageChanged(uid, component, new DamageSpecifier());
 
             // Shitmed Change Start
-            if (HasComp<TargetingComponent>(uid))
+            if (HasComp<BodyComponent>(uid))
             {
                 foreach (var (part, _) in _body.GetBodyChildren(uid))
                 {
@@ -475,6 +493,16 @@ namespace Content.Shared.Damage
 
         private void OnRejuvenate(EntityUid uid, DamageableComponent component, RejuvenateEvent args)
         {
+            if (_netMan.IsServer && !HasComp<DeepLagoonOrganicPhysiologyComponent>(uid))
+            {
+                var wounds = EntityManager.System<WoundSystem>();
+                if (TryComp<WoundableComponent>(uid, out var woundable))
+                    wounds.DeepLagoonRejuvenatePart(uid, woundable);
+                foreach (var (part, _) in _body.GetBodyChildren(uid).ToArray())
+                    if (TryComp<WoundableComponent>(part, out woundable))
+                        wounds.DeepLagoonRejuvenatePart(part, woundable);
+            }
+
             TryComp<MobThresholdsComponent>(uid, out var thresholds);
             _mobThreshold.SetAllowRevives(uid, true, thresholds); // do this so that the state changes when we set the damage
             SetAllDamage(uid, component, 0);
@@ -565,7 +593,9 @@ namespace Content.Shared.Damage
         bool Cancelled = false,
         DamageOriginFlag? OriginFlag = null,
         EntityUid? Tool = null,
-        float ArmorPenetration = 0);
+        float ArmorPenetration = 0,
+        Dictionary<EntityUid, DamageSpecifier>? AffectedParts = null,
+        EntityUid? TreatmentPart = null);
 
     /// <summary>
     ///     Raised on an entity when damage is about to be dealt,
@@ -577,6 +607,7 @@ namespace Content.Shared.Damage
     public sealed class DamageModifyEvent : EntityEventArgs, IInventoryRelayEvent
     {
         public bool CoveredArmorApplied;
+        public bool AnatomicalHit;
         // Whenever locational damage is a thing, this should just check only that bit of armour.
         public SlotFlags TargetSlots { get; } = ~SlotFlags.POCKET;
 
@@ -584,7 +615,7 @@ namespace Content.Shared.Damage
         public DamageSpecifier Damage;
         public EntityUid? Origin;
         public float ArmorPenetration; // Goobstation
-        public readonly TargetBodyPart? TargetPart; // Shitmed Change
+        public TargetBodyPart? TargetPart; // Shitmed Change
         public EntityUid? Tool;
 
         public DamageModifyEvent(DamageSpecifier damage, EntityUid? origin = null, float armorPenetration = 0, TargetBodyPart? targetPart = null, EntityUid? tool = null) // Shitmed Change
@@ -601,6 +632,9 @@ namespace Content.Shared.Damage
     public sealed class DamageChangedEvent : EntityEventArgs
     {
         public DamageSpecifier? UncappedDamage { get; init; }
+        public float ArmorPenetration { get; init; }
+        public EntityUid? Tool { get; init; }
+        public bool IgnoreResistances { get; init; }
 
         public bool IgnoreBlockers { get; init; }
 

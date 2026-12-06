@@ -235,8 +235,7 @@ public partial class SharedBodySystem
             RecursiveBodyUpdate((insertedUid, part), ent.Comp.Body.Value);
             CheckBodyPart((insertedUid, part), GetTargetBodyPart(part), false); // Shitmed Change
             var body = ent.Comp.Body.GetValueOrDefault();
-            EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>()
-                .RefreshAnatomy(part.Body ?? body);
+            RefreshDeepLagoonAnatomy(part.Body ?? body);
             NotifyFootTopologyChanged(body, ent, (insertedUid, part));
         }
 
@@ -266,8 +265,7 @@ public partial class SharedBodySystem
                 var oldBody = part.Body.Value;
                 RemovePart(oldBody, (removedUid, part), slotId);
                 RecursiveBodyUpdate((removedUid, part), null);
-                EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>()
-                    .RefreshAnatomy(oldBody);
+                RefreshDeepLagoonAnatomy(oldBody);
                 NotifyFootTopologyChanged(oldBody, ent, (removedUid, part));
             }
         }
