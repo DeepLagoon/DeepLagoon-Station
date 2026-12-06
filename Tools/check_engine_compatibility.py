@@ -60,6 +60,11 @@ REVIEWED_ENGINE_PATHS = frozenset({
     "Lidgren.Network/Lidgren.Network",
     "Robust.Shared/CVars.cs",
     "Robust.Shared/Network/NetManager.cs",
+    # Bounded server-only relay admission rules; no wire or authentication changes.
+    "Robust.Shared/Network/NetManager.RelayConnectionLimits.cs",
+    "Robust.Shared.Tests/Networking/RelayConnectionLimitsTest.cs",
+    "Robust.Shared.Tests/Networking/RelayConnectionLimitsSocketTest.cs",
+    "docs/Relay Connection Limits.md",
     "Robust.Shared.IntegrationTests/Networking/SendBackpressureTests.cs",
     "Robust.Shared.IntegrationTests/Robust.Shared.IntegrationTests.csproj",
     # Reliable enqueueing is not an acknowledgement of an applied PVS state.

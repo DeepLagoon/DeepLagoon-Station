@@ -274,6 +274,19 @@ class EngineCompatibilityTests(unittest.TestCase):
             "Robust.Shared.IntegrationTests/Physics/GridMotionSubstepTests.cs",
         ]
         self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+    def test_bounded_relay_server_policy_and_regressions_are_reviewed(self):
+        self.changed = [
+            "Lidgren.Network/CursedHorrorsBeyondOurWildestImagination.cs",
+            "Lidgren.Network/Lidgren.Network",
+            "Robust.Shared/CVars.cs",
+            "Robust.Shared/Network/NetManager.cs",
+            "Robust.Shared/Network/NetManager.RelayConnectionLimits.cs",
+            "Robust.Shared.Tests/Networking/RelayConnectionLimitsTest.cs",
+            "Robust.Shared.Tests/Networking/RelayConnectionLimitsSocketTest.cs",
+            "docs/Relay Connection Limits.md",
+        ]
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
     def test_protected_sources_cannot_be_changed(self):
         for path in ("Robust.Client/Entry.cs", "Robust.Shared/Network/NetManager.ServerAuth.cs", "Robust.LoaderApi",
                      "Robust.Shared/Network/NetManager.ClientConnect.cs", "Robust.Shared/Network/Messages/Handshake/MsgLoginStart.cs",
