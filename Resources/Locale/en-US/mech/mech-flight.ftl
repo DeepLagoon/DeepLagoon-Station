@@ -20,3 +20,4 @@ mech-panel-hull = Hull { $value } / { $max }
 mech-panel-charge = Charge { $value } / { $max }
 mech-panel-no-battery = No battery installed
 mech-panel-remove = Remove module
+mech-equipment-slots-display = Слоты оборудования: { $used } / { $max }

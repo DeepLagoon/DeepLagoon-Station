@@ -73,6 +73,12 @@ public sealed partial class MechMenu : FancyWindow
         Charge.Text = mech.MaxEnergy > 0
             ? Loc.GetString("mech-panel-charge", ("value", mech.Energy.Int()), ("max", mech.MaxEnergy.Int()))
             : Loc.GetString("mech-panel-no-battery");
+
+        SlotDisplay.Text = Loc.GetString(
+            "mech-equipment-slots-display",
+            ("used", mech.EquipmentContainer.ContainedEntities.Count),
+            ("max", mech.MaxEquipmentAmount));
+
         if (!EquipmentList.Visible)
             return;
 

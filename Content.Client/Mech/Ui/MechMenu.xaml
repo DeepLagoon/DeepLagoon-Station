@@ -6,6 +6,10 @@
     <BoxContainer Orientation="Vertical" Margin="8">
         <BoxContainer Orientation="Horizontal" SeparationOverride="8">
             <BoxContainer Orientation="Vertical" HorizontalExpand="True" SeparationOverride="3">
+                <Label Name="SlotDisplay"
+       Margin="5 3 0 0"
+       HorizontalAlignment="Left"
+       HorizontalExpand="True" />
                 <ProgressBar Name="HullBar" MaxValue="1" SetHeight="22">
                     <Label Name="Hull" Margin="6 0" />
                 </ProgressBar>

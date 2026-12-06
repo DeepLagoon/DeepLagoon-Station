@@ -20,3 +20,4 @@ mech-panel-hull = Корпус { $value } / { $max }
 mech-panel-charge = Заряд { $value } / { $max }
 mech-panel-no-battery = Батарея снята
 mech-panel-remove = Снять модуль
+mech-equipment-slots-display = Слоты оборудования: { $used } / { $max }
