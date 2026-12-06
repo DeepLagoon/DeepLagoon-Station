@@ -31,7 +31,8 @@ dl-apartment-trip-departing = Preparing residential transfer. Equipment will be 
 dl-apartment-trip-cancelled = Transfer cancelled. You remain here with your equipment.
 
 dl-apartment-basic = Basic apartments
-dl-apartment-spawn-gear-deferred = Your equipment will be issued to you after you leave your home
+dl-apartment-spawn-gear-deferred = Your equipment is stored separately and will be returned when you arrive back at your outpost.
+dl-apartment-gear-overflow = Some returned equipment did not fit in your slots or hands and has been placed at your feet. Remember to collect it.
 
 ent-DLApartmentAtmosphereController = apartment atmosphere controller
     .desc = Maintains pressure and the chosen oxygen-nitrogen ratio, removing all other gases. Works only in apartments.

@@ -304,6 +304,23 @@ REVIEWED_ENGINE_PATHS = REVIEWED_ENGINE_PATHS | frozenset({
 
 # Explicit local development only; never accepted as release metadata.
 REVIEWED_DEVELOPMENT_ENGINE_PATHS = frozenset({
+    # Explicit map-alias runtime regions; normal saves and wire formats unchanged.
+    "Robust.Shared/EntitySerialization/EntitySerializer.MapAlias.cs",
+    "Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalRegion.cs",
+    "Robust.Shared/Physics/Systems/SharedJointSystem.MapTransfer.cs",
+    # Local runtime-map persistence; existing YAML format and network protocol unchanged.
+    "Robust.Shared/EntitySerialization/Options.cs",
+    "Robust.Shared/EntitySerialization/EntitySerializer.cs",
+    "Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalMap.cs",
+    # Server-only stationary-grid contact suspension with event-driven invalidation.
+    # Runtime bookkeeping only: client prediction, component states and wire layout unchanged.
+    "Robust.Shared/Physics/Systems/SharedPhysicsSystem.StaticGridContacts.cs",
+    "Robust.Shared.IntegrationTests/Physics/StaticGridContactSleepTests.cs",
+    # Local YAML-only recovery of complete legacy fixture shape layouts. Explicit tags,
+    # geometry, network states, public APIs and client trust checks are unchanged.
+    "Robust.Shared/Physics/FixtureSerializer.cs",
+    "Robust.Shared.IntegrationTests/Serialization/LegacyFixtureShapeTests.cs",
+    "Robust.Shared.IntegrationTests/EntitySerialization/LegacyFixtureShapeGridTests.cs",
     # Independent row-major grid tile snapshots, same tile fields and wire ordering.
     "Robust.Shared/Map/MapChunk.cs",
     "Robust.Shared/GameObjects/Systems/SharedMapSystem.Grid.cs",
@@ -341,6 +358,8 @@ REVIEWED_DEVELOPMENT_ENGINE_PATHS = frozenset({
     "Robust.Shared/GameObjects/EntityEventBus.Directed.cs",
     "Robust.Shared/GameObjects/EntityEventBus.Ordering.cs",
     "Robust.Shared.IntegrationTests/GameObjects/EntityEventBusTests.CompactEventIndices.cs",
+    # Local-only allocation/dispatch regression for prototype table pre-sizing.
+    "Robust.Shared.IntegrationTests/GameObjects/EntityEventBusTests.PrototypeCapacity.cs",
     # Select CPU parallelism without changing the process-wide ThreadPool limits.
     "Robust.Shared/Threading/ParallelManager.cs",
     "Robust.Shared.IntegrationTests/Threading/ParallelManagerConfigurationTests.cs",

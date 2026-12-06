@@ -193,6 +193,13 @@ public sealed class CrashRecoveryStartupIntegrationTests : PersonalStorageServer
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true, Connected = false });
         var map = await pair.CreateTestMap();
+        var startupRecovery = pair.Server.EntMan.System<CrashRecoverySystem>();
+        await pair.Server.WaitAssertion(() =>
+        {
+            pair.Server.CfgMan.SetCVar(RecoveryCVars.Scope, "test" + Guid.NewGuid().ToString("N"));
+            pair.Server.CfgMan.SetCVar(RecoveryCVars.Enabled, true);
+        });
+        await PoolManager.WaitUntil(pair.Server, () => startupRecovery.Ready, 3600);
         await pair.Server.WaitAssertion(() =>
         {
             var e = pair.Server.EntMan;
@@ -226,6 +233,10 @@ public sealed class CrashRecoveryStartupIntegrationTests : PersonalStorageServer
             process.Invoke(recovery, null);
             Assert.That(calls, Is.Zero, "Transit has not finished restoring the apartment escrow yet.");
             e.RemoveComponent<ApartmentTripPendingComponent>(body);
+            e.EnsureComponent<Content.Server._DeepLagoon.Apartments.ApartmentHubComponent>(map.Grid.Owner);
+            process.Invoke(recovery, null);
+            Assert.That(calls, Is.Zero, "Leaving the apartment for its hub must not publish the saved gear yet.");
+            e.RemoveComponent<Content.Server._DeepLagoon.Apartments.ApartmentHubComponent>(map.Grid.Owner);
             process.Invoke(recovery, null);
             Assert.That(calls, Is.EqualTo(1));
             }
@@ -235,6 +246,8 @@ public sealed class CrashRecoveryStartupIntegrationTests : PersonalStorageServer
                 queue.GetType().GetMethod("Clear")!.Invoke(queue, null);
             }
         });
+        await startupRecovery.CloseNormally();
+        await startupRecovery.StopWorker();
         await pair.CleanReturnAsync();
     }
 }

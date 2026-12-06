@@ -49,6 +49,7 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
     /// </summary>
     private void OnTryCancelGC(EntityUid uid, OwnedDebrisComponent component, ref TryCancelGC args)
     {
+        args.Cancelled |= EntityManager.System<Content.Server._DeepLagoon.SpaceChunks.SpaceChunkSystem>().ProtectFromWorldgenGc(uid);
         args.Cancelled |= HasComp<LoadedChunkComponent>(component.OwningController);
     }
 
@@ -96,6 +97,7 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
             return;
 
         placer.OwnedDebris[component.LastKey] = null;
+        if (EntityManager.System<Content.Server._DeepLagoon.SpaceChunks.SpaceChunkSystem>().IsRetiring(uid)) return;
         if (Terminating(uid))
             placer.OwnedDebris.Remove(component.LastKey);
     }
@@ -106,6 +108,7 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
     private void OnChunkUnloaded(EntityUid uid, DebrisFeaturePlacerControllerComponent component,
         ref WorldChunkUnloadedEvent args)
     {
+        if (EntityManager.System<Content.Server._DeepLagoon.SpaceChunks.SpaceChunkSystem>().RetainWorldgen(args.Chunk)) return;
         foreach (var (_, debris) in component.OwnedDebris) // Mono Re-add
         {
             if (debris is not null)
@@ -156,6 +159,8 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
     {
         if (component.DoSpawns == false)
             return;
+
+        if (EntityManager.System<Content.Server._DeepLagoon.SpaceChunks.SpaceChunkSystem>().DeferWorldgen(args.Chunk)) return;
 
         component.DoSpawns = false; // Don't repeat yourself if this crashes.
 

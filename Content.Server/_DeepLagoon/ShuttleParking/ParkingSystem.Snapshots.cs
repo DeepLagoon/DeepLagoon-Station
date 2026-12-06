@@ -259,7 +259,8 @@ public sealed partial class ParkingSystem
         ValidateStorage(context, grid, slot);
         _reviews[context.Session.UserId.UserId] = new(Guid.NewGuid(), slot, grid, ReviewHash(grid), _timing.RealTime + TimeSpan.FromMinutes(2));
     }
-    private sealed record SnapshotWrite(string Data, Dictionary<int, EntityUid> Written, HashSet<EntityUid> Omitted, Guid[]? RecoveryAssets = null);
+    private sealed record SnapshotWrite(string Data, Dictionary<int, EntityUid> Written, HashSet<EntityUid> Omitted, Guid[]? RecoveryAssets = null,
+        Dictionary<EntityUid, Robust.Shared.Timing.GameTick>? Revisions = null);
 
     public string SerializeSnapshot(EntityUid grid) => SerializeSnapshot(grid, recover: false).Data;
 
@@ -270,13 +271,15 @@ public sealed partial class ParkingSystem
         CheckVoucherParkingAllowed(grid);
         _savePhase = "collect_entities";
         var collected = new List<EntityUid>();
+        var revisions = idleParking ? new Dictionary<EntityUid, Robust.Shared.Timing.GameTick>() : null;
         var writerTypes = new HashSet<Type>();
         foreach (var entity in Descendants(grid, IsParkingAudio))
         {
             if (idleParking && entity != grid && (HasComp<ActorComponent>(entity) ||
-                TryComp<MindContainerComponent>(entity, out var mind) && mind.HasMind || HasComp<MapGridComponent>(entity)))
+                IsParkingOccupant(entity) || HasComp<Content.Server._NF.Bank.BankCharacterComponent>(entity) || HasComp<MapGridComponent>(entity)))
                 throw new InvalidOperationException("На парковке обнаружен пассажир или связанный корпус; снимок отложен.");
             collected.Add(entity);
+            if (revisions != null) revisions.Add(entity, MetaData(entity).EntityLastModifiedTick);
             if (idleParking)
                 foreach (var component in AllComps(entity)) writerTypes.Add(component.GetType());
             if (idleParking && collected.Count % 16 == 0) yield return null;
@@ -296,7 +299,10 @@ public sealed partial class ParkingSystem
         var collectedCount = 0;
         foreach (var entity in descendants)
         {
-            if (!IsSnapshotEntity(entity)) skipped.Add(entity);
+            // Free parking is runtime escrow, not a normalized map template.
+            // Preserve loose runtime items too; only audio/shield visuals are rebuilt.
+            if (!IsSnapshotEntity(entity) && !(idleParking && !IsParkingAudio(entity) &&
+                !HasComp<ShipShieldComponent>(entity) && MetaData(entity).EntityPrototype is { MapSavable: false })) skipped.Add(entity);
             if (idleParking && ++collectedCount % 16 == 0) yield return null;
         }
         if (skipped.Count != 0 && !idleParking) DetachOriginalSurvivors(grid, skipped);
@@ -331,9 +337,9 @@ public sealed partial class ParkingSystem
             // Reserve all references first, then use the engine's single-entity API.
             // Never leave temporary component/link substitutions installed across a yield.
             var eligible = new HashSet<EntityUid>();
-            foreach (var entity in Descendants(grid, entity => !serializer.IsSerializable(entity)))
+            foreach (var entity in Descendants(grid, entity => !inside.Contains(entity) || !idleParking && !serializer.IsSerializable(entity)))
             {
-                if (serializer.IsSerializable(entity)) eligible.Add(entity);
+                if (idleParking ? inside.Contains(entity) : serializer.IsSerializable(entity)) eligible.Add(entity);
                 if (idleParking && eligible.Count % 16 == 0) yield return null;
             }
             if (idleParking)
@@ -402,7 +408,11 @@ public sealed partial class ParkingSystem
                     {
                         foreach (var entity in batch)
                         {
-                            if (!serializer.ErroringEntities.Contains(entity)) serializer.SerializeEntity(entity);
+                            if (!serializer.ErroringEntities.Contains(entity))
+                            {
+                                if (idleParking && MetaData(entity).EntityPrototype is { MapSavable: false }) serializer.SerializeRuntimeEntity(entity, inside);
+                                else serializer.SerializeEntity(entity);
+                            }
                             processed++;
                             if (backgroundEncode && clock.Elapsed.TotalMilliseconds >= (idleParking ? .25 : SnapshotStepBudgetMilliseconds)) break;
                         }
@@ -425,6 +435,8 @@ public sealed partial class ParkingSystem
                 yield return null;
             }
 
+            if (idleParking && serializer.EntityData.Count != inside.Count)
+                throw new InvalidDataException("Неполный снимок бесплатной парковки; исходный шаттл сохранён.");
             if (serializer.ErroringEntities.Count == 0)
                 break;
             if (serializer.ErroringEntities.Contains(grid))
@@ -496,7 +508,7 @@ public sealed partial class ParkingSystem
         }
         else result = Encode();
         yield return new(result, recover ? serializer.EntityData.ToDictionary(pair => pair.Key, pair => pair.Value.Uid) : [], omitted,
-            idleParking ? recoveryAssets.ToArray() : null);
+            idleParking ? recoveryAssets.ToArray() : null, revisions);
     }
     public EntityUid LoadSnapshot(string snapshot) => LoadSnapshot(snapshot, connectDevices: true);
 

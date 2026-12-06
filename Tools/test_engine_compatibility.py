@@ -244,10 +244,30 @@ class EngineCompatibilityTests(unittest.TestCase):
                 with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed"):
                     gate.check(self.root, development_engine=self.engine)
 
+    def test_legacy_fixture_recovery_is_development_only(self):
+        for path in (
+            "Robust.Shared/Physics/FixtureSerializer.cs",
+            "Robust.Shared.IntegrationTests/Serialization/LegacyFixtureShapeTests.cs",
+            "Robust.Shared.IntegrationTests/EntitySerialization/LegacyFixtureShapeGridTests.cs",
+        ):
+            with self.subTest(path=path):
+                self.changed = [path]
+                self.assertEqual(self.contract["official_engine_version"],
+                                 gate.check(self.root, development_engine=self.engine)["engine_version"])
+                with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed"):
+                    gate.check(self.root)
+
     def test_development_source_rejects_dirty_dependencies(self):
         self.dependency_dirty = " M NetSerializer.cs"
         with self.assertRaisesRegex(gate.CompatibilityError, "dependencies must remain clean"):
             gate.check(self.root, development_engine=self.engine)
+
+    def test_prototype_event_capacity_regression_is_development_only(self):
+        self.changed = ["Robust.Shared.IntegrationTests/GameObjects/EntityEventBusTests.PrototypeCapacity.cs"]
+        self.assertEqual(self.contract["official_engine_version"],
+                         gate.check(self.root, development_engine=self.engine)["engine_version"])
+        with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed"):
+            gate.check(self.root)
 
     def test_development_source_cannot_be_stock_validation(self):
         with self.assertRaisesRegex(gate.CompatibilityError, "cannot be stock"):

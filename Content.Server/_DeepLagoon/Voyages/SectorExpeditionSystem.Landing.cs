@@ -78,6 +78,7 @@ public sealed partial class SectorExpeditionSystem
 
     public void ForgetRetainedPlanet(EntityUid map)
     {
+        _planetIdleSince.Remove(map);
         _retainedPlanets.Remove(map); _visits.Remove(map); _landingOrigins.Remove(map); _landingReservations.Remove(map);
         _finishedPlanets.Remove(map); _planetPauseChecks.Remove(map);
         _workProof.RemoveWhere(p => p.Map == map);

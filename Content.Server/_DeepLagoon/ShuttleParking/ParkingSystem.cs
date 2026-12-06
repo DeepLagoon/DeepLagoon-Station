@@ -122,6 +122,7 @@ public sealed partial class ParkingSystem : EntitySystem
             StopStoredVoucherSales();
             StopFreeParking(invalidateCurrent: false);
             _shift = Guid.NewGuid();
+            _freeParkingCrashRevisions.Clear();
             _parkingMaps.Clear();
             _viewers.Clear();
             _storageRecallRequests.Clear();
@@ -234,7 +235,7 @@ public sealed partial class ParkingSystem : EntitySystem
     private void OnOpen(EntityUid uid, ParkingConsoleComponent comp, BoundUIOpenedEvent ev)
     {
         if (!_viewers.TryGetValue(uid, out var viewers)) _viewers[uid] = viewers = [];
-        viewers.Add(ev.Actor); _ = Publish(uid, ev.Actor);
+        viewers.Add(ev.Actor); _ = OpenParkingResident(uid, ev.Actor);
     }
     private void OnClose(EntityUid uid, ParkingConsoleComponent comp, BoundUIClosedEvent ev)
     {
@@ -244,7 +245,7 @@ public sealed partial class ParkingSystem : EntitySystem
     private async void RefreshViewers(EntityUid console)
     {
         if (!_viewers.TryGetValue(console, out var viewers)) return;
-        foreach (var actor in viewers.ToArray()) await Publish(console, actor);
+        foreach (var actor in viewers.ToArray()) await OpenParkingResident(console, actor);
     }
     private async Task Publish(EntityUid console, EntityUid actor, string message = "")
     {
@@ -323,7 +324,7 @@ public sealed partial class ParkingSystem : EntitySystem
         {
             if (_refreshAfter.TryGetValue(ev.Actor, out var after) && after > _timing.RealTime) return;
             _refreshAfter[ev.Actor] = _timing.RealTime + TimeSpan.FromSeconds(1);
-            if (ev.Action == "refresh") { await Publish(uid, ev.Actor); return; }
+            if (ev.Action == "refresh") { await OpenParkingResident(uid, ev.Actor); return; }
         }
         if (_ticker.RunLevel == GameRunLevel.PostRound)
             return;

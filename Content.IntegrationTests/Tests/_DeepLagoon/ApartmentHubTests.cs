@@ -138,7 +138,7 @@ public sealed class ApartmentHubTests
     [TestCase("MMCEmployee", "industrial")]
     [TestCase("Pirate", "frontier")]
     [TestCase("Fugitive", "frontier")]
-    public async Task MappedHubElevatorRoundTripSelectsTheCharactersGroupAndRestoresGear(string job, string group)
+    public async Task MappedHubElevatorRoundTripSelectsTheCharactersGroupAndKeepsGearInEscrow(string job, string group)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
         EntityUid body = default, panel = default, homePanel = default, hubGrid = default, uniform = default;
@@ -211,7 +211,10 @@ public sealed class ApartmentHubTests
                 e.GetComponent<TransformComponent>(panel).LocalPosition), Is.LessThan(4));
             Assert.That(e.System<ApartmentSystem>().TryGetVisit(session.UserId, out _, out _), Is.False);
             Assert.That(e.System<InventorySystem>().TryGetSlotEntity(body, "jumpsuit", out var item), Is.True);
-            Assert.That(item, Is.EqualTo(uniform));
+            Assert.That(item, Is.Not.EqualTo(uniform), "The elevator must not return station gear inside the hub.");
+            Assert.That(e.HasComponent<ApartmentChameleonGearComponent>(item.Value), Is.True);
+            Assert.That(e.System<SharedContainerSystem>().TryGetContainingContainer(uniform, out var escrow), Is.True);
+            Assert.That(escrow.ID, Is.EqualTo("apartment-gear"));
         });
         await pair.CleanReturnAsync();
     }

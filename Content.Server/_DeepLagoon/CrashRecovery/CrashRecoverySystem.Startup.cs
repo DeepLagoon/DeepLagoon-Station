@@ -49,7 +49,8 @@ public sealed partial class CrashRecoverySystem
     public bool CanDeliverCompensation(EntityUid body) => _enabled && CanPublishDelivery(body);
 
     public bool CanPublishDelivery(EntityUid body) => !TerminatingOrDeleted(body) &&
-        !HasComp<ApartmentResidentComponent>(body) && !HasComp<ApartmentTripPendingComponent>(body);
+        !HasComp<ApartmentResidentComponent>(body) && !HasComp<ApartmentTripPendingComponent>(body) &&
+        !HasComp<Content.Server._DeepLagoon.Apartments.ApartmentHubComponent>(Transform(body).GridUid);
 
     private void ResetStartup()
     {

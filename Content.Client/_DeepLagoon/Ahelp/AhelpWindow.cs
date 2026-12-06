@@ -56,6 +56,11 @@ public sealed partial class AhelpWindow : FancyWindow
     private readonly BoxContainer _historyRows = new() { Orientation = BoxContainer.LayoutOrientation.Vertical, SeparationOverride = 6 };
     private readonly LineEdit _historySearch = new() { PlaceHolder = "Поиск по номеру или имени игрока", Visible = false };
     private readonly ScrollContainer _historyList = new() { VerticalExpand = true, HScrollEnabled = false, Visible = false };
+    private readonly LineEdit _historyStart = new() { PlaceHolder = "С: ДД.ММ.ГГГГ (МСК)", Visible = false };
+    private readonly LineEdit _historyEnd = new() { PlaceHolder = "По: ДД.ММ.ГГГГ (МСК)", Visible = false };
+    private long _historyCursor;
+    private long _historyNext;
+    private readonly List<long> _historyPages = new();
     private bool _historyMode;
     private bool _nativeFallback;
     private (Guid Ticket, Guid Player) _historyReturn;
@@ -158,7 +163,11 @@ public sealed partial class AhelpWindow : FancyWindow
         _thread.AddChild(Panel("#292929", _header, 7));
         _thread.AddChild(_toolbar);
         _thread.AddChild(_historySearch);
-        _historySearch.OnTextChanged += _ => Render();
+        _historySearch.OnTextChanged += _ => ReloadHistory();
+        _historyStart.OnTextChanged += _ => ReloadHistory();
+        _historyEnd.OnTextChanged += _ => ReloadHistory();
+        _thread.AddChild(_historyStart);
+        _thread.AddChild(_historyEnd);
         _historyList.AddChild(_historyRows);
         _thread.AddChild(_historyList);
         _thread.AddChild(_playerActions);
@@ -299,6 +308,8 @@ public sealed partial class AhelpWindow : FancyWindow
         if (_historyMode || _operation != Guid.Empty) return;
         _historyReturn = (_ticket, _target);
         _historyMode = true;
+        _historyCursor = _historyNext = 0;
+        _historyPages.Clear();
         _tickets = [];
         ShowHistoryList();
     }
@@ -309,6 +320,51 @@ public sealed partial class AhelpWindow : FancyWindow
         _ticket = _target = Guid.Empty;
         _refresh = true;
         Render();
+    }
+
+    private void ReloadHistory()
+    {
+        if (!_historyMode) return;
+        _historyCursor = _historyNext = 0;
+        _historyPages.Clear();
+        _tickets = [];
+        ShowHistoryList();
+    }
+
+    private void HistoryPage(bool next)
+    {
+        if (_reading) return;
+        if (next)
+        {
+            _historyPages.Add(_historyCursor);
+            _historyCursor = _historyNext;
+        }
+        else if (_historyPages.Count > 0)
+        {
+            _historyCursor = _historyPages[^1];
+            _historyPages.RemoveAt(_historyPages.Count - 1);
+        }
+        _tickets = [];
+        ShowHistoryList();
+    }
+
+    private bool HistoryPeriod(out long start, out long end)
+    {
+        start = end = 0;
+        if (!_historyMode) return true;
+        if (!HistoryDate(_historyStart.Text, out start) || !HistoryDate(_historyEnd.Text, out end)) return false;
+        if (end != 0) end += 86400;
+        return end == 0 || end > start;
+    }
+
+    private static bool HistoryDate(string text, out long value)
+    {
+        value = 0;
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        if (!DateTime.TryParseExact(text.Trim(), "dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var date) || date.Year < 1970 || date.Year >= 9999) return false;
+        value = new DateTimeOffset(date, TimeSpan.FromHours(3)).ToUnixTimeSeconds();
+        return value >= 0;
     }
 
     private void ReturnFromHistory()
@@ -401,17 +457,16 @@ public sealed partial class AhelpWindow : FancyWindow
         var historyList = _historyMode && _ticket == Guid.Empty;
         _historyList.Visible = historyList;
         _historySearch.Visible = historyList;
+        _historyStart.Visible = _historyEnd.Visible = historyList;
         _native.Visible = !historyList && _nativeFallback;
         _web.Visible = !historyList && !_nativeFallback;
         _historyRows.DisposeAllChildren();
         if (historyList)
         {
-            _historyRows.AddChild(WrappedText("Последние завершённые тикеты этого раунда (до 500)."));
+            _historyRows.AddChild(WrappedText("Постоянный архив обращений. Период по дате создания, МСК."));
             if (_tickets.Length == 0)
                 _historyRows.AddChild(WrappedText(_reading || _refresh ? "Загрузка истории…" : "Завершённых тикетов пока нет."));
-            var search = _historySearch.Text.Trim();
-            var matches = _tickets.Where(entry => entry.PlayerName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                entry.Number.ToString().Contains(search)).ToArray();
+            var matches = _tickets;
             if (_tickets.Length > 0 && matches.Length == 0)
                 _historyRows.AddChild(WrappedText("Тикеты не найдены."));
             foreach (var entry in matches)
@@ -426,9 +481,14 @@ public sealed partial class AhelpWindow : FancyWindow
                     Render();
                 });
                 row.HorizontalExpand = true;
-                row.AddChild(WrappedText($"#{entry.Number} · {entry.PlayerName} · {Status(entry.Status)} · {date}"));
+                row.AddChild(WrappedText($"#{entry.Number} · {entry.PlayerName} · {Status(entry.Status)} · {date}" +
+                    (entry.RoundNumber > 0 ? $" · раунд {entry.RoundNumber}" : "")));
                 _historyRows.AddChild(row);
             }
+            var pages = new BoxContainer { SeparationOverride = 6 };
+            pages.AddChild(Button("← Ранее просмотренные", () => HistoryPage(false), _reading || _historyPages.Count == 0));
+            pages.AddChild(Button("Старее →", () => HistoryPage(true), _reading || _historyNext == 0));
+            _historyRows.AddChild(pages);
         }
         PopulateQueue();
         _header.Text = _selected is { } ticket
@@ -857,6 +917,7 @@ public sealed partial class AhelpWindow : FancyWindow
             return;
         }
         _tickets = state.Tickets;
+        if (_historyMode) _historyNext = state.HistoryBefore;
         if (pending != null && (pending.Request.Player != _target ||
             pending.Request.Ticket != Guid.Empty && pending.Request.Ticket != _ticket))
         {
@@ -910,7 +971,8 @@ public sealed partial class AhelpWindow : FancyWindow
         "reason_required" => "Укажите причину.",
         "invalid_image" => "Изображение повреждено или превышает лимит.",
         "closed" => "Тикет завершается.",
-        "round_changed" => "Раунд сменился. Старые обращения и отправки очищены.",
+        "round_changed" => "Раунд сменился. Завершённые обращения доступны в истории.",
+        "invalid_period" => "Проверьте период: ДД.ММ.ГГГГ, окончание не раньше начала.",
         _ => "Не удалось выполнить действие. Обновите панель или повторите отправку.",
     };
 
@@ -1268,12 +1330,18 @@ public sealed partial class AhelpWindow : FancyWindow
             return;
         }
         _refresh = false;
+        if (!HistoryPeriod(out var periodStart, out var periodEnd))
+        {
+            _status.Text = Error("invalid_period");
+            return;
+        }
         _reading = true;
         _readId = Guid.NewGuid();
         _nextRead = _timing.RealTime + TimeSpan.FromMilliseconds(300);
         _deadline = _timing.RealTime + TimeSpan.FromSeconds(5);
         _network.SendTicket(new AhelpRequest(_historyMode ? AhelpAction.History : AhelpAction.Read,
-            _ticket, _target, _readId, round: _round));
+            _ticket, _target, _readId, text: _historyMode ? _historySearch.Text.Trim() : "", round: _round,
+            start: periodStart, end: periodEnd, historyBefore: _historyCursor));
     }
 
     private sealed class DetachedBody(Action tick) : Control

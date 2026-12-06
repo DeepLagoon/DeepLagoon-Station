@@ -42,7 +42,7 @@ public sealed partial class ShipRepairLineageSystem
                     if (uid == entry.Entity || _owner.TerminatingOrDeleted(uid) ||
                         !_owner.TryComp<ShipRepairOriginComponent>(uid, out var origin) || !_owner.IsObsolete(origin)) continue;
                     try { _owner.Del(uid); }
-                    catch (Exception error) { _owner._pending.Add(uid); _owner.Log.Warning($"Obsolete repair object {uid} removal deferred: {error.Message}"); }
+                    catch (Exception error) { _owner.QueueCheck(uid); _owner.Log.Warning($"Obsolete repair object {uid} removal deferred: {error.Message}"); }
                 }
             }
         }

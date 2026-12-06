@@ -18,7 +18,7 @@ public sealed partial class ApartmentSystem
         foreach (var visit in _visits.Values)
         {
             excludedRoots.Add(visit.Body);
-            foreach (var gear in visit.Gear) excludedRoots.Add(gear.Item);
+            foreach (var gear in visit.Equipment.Gear) excludedRoots.Add(gear.Item);
         }
         var allowed = new Dictionary<EntityUid, bool>();
         bool Include(EntityUid entity)

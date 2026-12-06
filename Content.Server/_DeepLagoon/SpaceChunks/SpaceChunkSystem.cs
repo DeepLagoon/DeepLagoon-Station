@@ -1,0 +1,270 @@
+using Stopwatch = System.Diagnostics.Stopwatch;
+using System.Linq;
+using System.Numerics;
+using Content.Server._DeepLagoon.Performance;
+using Content.Server._DeepLagoon.ShuttleParking;
+using Content.Server._DeepLagoon.SpaceEnvironment;
+using Content.Server._NF.Bank;
+using Content.Server.Shuttles.Components;
+using Content.Server.Station.Systems;
+using Content.Server.Worldgen;
+using Content.Server.Worldgen.Components;
+using Content.Server.Worldgen.Systems.Debris;
+using Content.Shared.GameTicking;
+using Content.Shared.Mind.Components;
+using Content.Shared.Shuttles.Components;
+using Content.Shared._NF.Shipyard.Components;
+using Content.Shared._DeepLagoon.SpaceEnvironment;
+using Robust.Server.GameObjects;
+using Robust.Shared.Audio.Components;
+using Robust.Shared.Configuration;
+using Robust.Shared.ContentPack;
+using Robust.Shared.EntitySerialization.Systems;
+using Robust.Shared.Map;
+using Robust.Shared.Map.Components;
+using Robust.Shared.Physics;
+using Robust.Shared.Physics.Components;
+using Robust.Shared.Physics.Systems;
+using Robust.Shared.Timing;
+
+namespace Content.Server._DeepLagoon.SpaceChunks;
+
+/// <summary>
+/// Spatial lifetime of closed, stationary space graphs. Active ships, occupied
+/// structures and production remain authoritative in ECS. The 128m worldgen
+/// cells are indexes, never ownership/deletion boundaries through a hull.
+/// </summary>
+public sealed partial class SpaceChunkSystem : EntitySystem
+{
+    // Many iterator steps only move an index or reserve an ID. The wall-clock
+    // budget remains authoritative; a small fixed step ceiling must not leave
+    // most of that budget unused and stall FTL behind sequential region loads.
+    private const int WorkStepLimit = 128;
+    [Dependency] private IConfigurationManager _cfg = default!;
+    [Dependency] private IGameTiming _clock = default!;
+    [Dependency] private SharedTransformSystem _transform = default!;
+    [Dependency] private MetaDataSystem _meta = default!;
+    [Dependency] private MapSystem _maps = default!;
+    [Dependency] private MapLoaderSystem _loader = default!;
+    [Dependency] private IResourceManager _resources = default!;
+    [Dependency] private IDependencyCollection _dependencies = default!;
+    [Dependency] private StationSystem _stations = default!;
+    [Dependency] private DebrisFeaturePlacerSystem _debris = default!;
+    [Dependency] private SharedJointSystem _physicsJoints = default!;
+    private readonly Dictionary<EntityUid, Root> _roots = new();
+    private readonly Dictionary<(EntityUid Map, Vector2i Cell), HashSet<EntityUid>> _residentCells = new();
+    private readonly Queue<EntityUid> _scan = new();
+    private readonly HashSet<EntityUid> _queued = new();
+    private readonly HashSet<EntityUid> _moving = new();
+    private readonly HashSet<EntityUid> _deferredWorldgen = new();
+    private readonly Queue<EntityUid> _deferredWorldgenQueue = new();
+    private readonly Dictionary<(EntityUid Map, Vector2i Cell), HashSet<Guid>> _coldCells = new();
+    private readonly Dictionary<Guid, Region> _cold = new();
+    private readonly HashSet<EntityUid> _retiring = new();
+    private readonly HashSet<EntityUid> _staging = new();
+    private readonly Queue<IEnumerator<EntityUid>> _garbage = new();
+    private Work? _work;
+    private Load? _load;
+    private TimeSpan _nextObservers, _nextScan;
+    private readonly Guid _run = Guid.NewGuid();
+    private uint _epoch;
+    private sealed class Root(EntityUid map, Vector2i cell)
+    {
+        public EntityUid Map = map;
+        public Vector2i Cell = cell;
+        public TimeSpan Idle;
+    }
+    public bool Enabled => _cfg.GetCVar(SpaceChunkCVars.Enabled);
+    public int SleepingRegions => _cold.Count;
+    public int TrackedRoots => _roots.Count;
+    private TimeSpan Budget => TimeSpan.FromMilliseconds(Math.Clamp(_cfg.GetCVar(SpaceChunkCVars.BudgetMs), .1f, 2f));
+    public float Lookahead => Enabled ? Math.Clamp(_cfg.GetCVar(SpaceChunkCVars.LookaheadSeconds), 1f, 30f) : 1f;
+
+    public override void Initialize()
+    {
+        UpdatesBefore.Add(typeof(SharedPhysicsSystem));
+        EntityManager.EntityInitialized += OnInitialized;
+        EntityManager.EntityDeleted += OnDeleted;
+        EntityManager.EntityDirtied += OnChanged;
+        SubscribeLocalEvent<TransformComponent, MoveEvent>((Entity<TransformComponent> _, ref MoveEvent args) => OnMoved(ref args));
+        // CreateGridEntity initializes/starts components directly and does not
+        // raise EntityInitialized. A hull at the origin may never emit a later
+        // movement event, so register it explicitly when its grid starts.
+        SubscribeLocalEvent<GridStartupEvent>(ev => Track(ev.EntityUid));
+        SubscribeLocalEvent<WorldControllerComponent, ComponentStartup>((uid, _, _) => IndexMap(uid));
+        SubscribeLocalEvent<SpaceEnvironmentComponent, ComponentStartup>((uid, _, _) => IndexMap(uid));
+        SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => Stop());
+        Subs.CVar(_cfg, SpaceChunkCVars.Enabled, enabled => { if (enabled) Bootstrap(); else RequestAll(); });
+        Bootstrap();
+    }
+
+    private bool World(EntityUid map) => !_staging.Contains(map) && !TerminatingOrDeleted(map) &&
+        HasComp<MapComponent>(map) && !HasComp<MapGridComponent>(map) &&
+        (HasComp<WorldControllerComponent>(map) || HasComp<SpaceEnvironmentComponent>(map)) &&
+        !HasComp<Content.Server.Salvage.Expeditions.SalvageExpeditionComponent>(map) &&
+        !HasComp<Content.Server._DeepLagoon.Voyages.SectorExpeditionMapComponent>(map);
+
+    public bool RetainWorldgen(EntityUid chunk) => (Enabled || _cold.Count != 0 || _work != null || _load != null) && TryComp<WorldChunkComponent>(chunk, out var world) && World(world.Map);
+    public bool ProtectFromWorldgenGc(EntityUid uid) => Enabled && TryComp<TransformComponent>(uid, out var xform) &&
+        xform.MapUid is { } map && World(map) && !_retiring.Contains(uid);
+    public bool IsRetiring(EntityUid uid) => _retiring.Contains(uid);
+    public bool IsStagingMap(EntityUid? uid) => uid is { } map && _staging.Contains(map);
+
+    private void Bootstrap()
+    {
+        var maps = AllEntityQuery<MapComponent>();
+        while (maps.MoveNext(out var uid, out _)) IndexMap(uid);
+    }
+    private void IndexMap(EntityUid map)
+    {
+        if (!World(map)) return;
+        var children = Transform(map).ChildEnumerator;
+        while (children.MoveNext(out var uid)) Track(uid);
+    }
+    private void OnInitialized(Entity<MetaDataComponent> entity) { OnChanged(entity); Track(entity.Owner); }
+    private void OnMoved(ref MoveEvent args)
+    {
+        // EntityDirtied only fires on the first dirty transition in a tick.
+        // Also observe moves so inserting a new item cannot escape a snapshot
+        // whose original children have already been validated.
+        if (TryComp<MetaDataComponent>(args.Sender, out var metadata)) OnChanged((args.Sender, metadata));
+        Track(args.Sender);
+    }
+    private void OnDeleted(Entity<MetaDataComponent> entity)
+    {
+        OnChanged(entity); RemoveResidentRoot(entity.Owner); _queued.Remove(entity.Owner); _moving.Remove(entity.Owner); _retiring.Remove(entity.Owner);
+    }
+    private void Track(EntityUid uid)
+    {
+        if (Enabled && HasComp<Content.Shared.Projectiles.ProjectileComponent>(uid) && TryComp<TransformComponent>(uid, out var shot) &&
+            shot.MapUid is { } shotMap && World(shotMap)) { _moving.Add(uid); return; }
+        if (!Enabled || TerminatingOrDeleted(uid) || _retiring.Contains(uid) || HasComp<MapComponent>(uid) ||
+            HasComp<AudioComponent>(uid) || HasComp<Content.Shared.Projectiles.ProjectileComponent>(uid) || HasComp<WorldChunkComponent>(uid) || !TryComp<TransformComponent>(uid, out var xform) ||
+            xform.MapUid is not { } map || xform.ParentUid != map || !World(map))
+        { RemoveResidentRoot(uid); _moving.Remove(uid); return; }
+        if (!HasComp<MapGridComponent>(uid) && !HasComp<PhysicsComponent>(uid) && !HasComp<Content.Shared.Item.ItemComponent>(uid))
+        { RemoveResidentRoot(uid); _moving.Remove(uid); return; }
+        var cell = WorldGen.WorldToChunkCoords(xform.LocalPosition).Floored();
+        if (_roots.TryGetValue(uid, out var root))
+        {
+            if (root.Map != map || root.Cell != cell)
+            { RemoveCellMember(uid, root); root.Map = map; root.Cell = cell; root.Idle = _clock.RealTime; AddCellMember(uid, root); }
+        }
+        else { var added = new Root(map, cell) { Idle = _clock.RealTime }; _roots.Add(uid, added); AddCellMember(uid, added); }
+        if (_queued.Add(uid)) _scan.Enqueue(uid);
+        if (TryComp<PhysicsComponent>(uid, out var physics) && physics.LinearVelocity.LengthSquared() > .0001f) _moving.Add(uid);
+        else _moving.Remove(uid);
+    }
+    private void AddCellMember(EntityUid uid, Root root)
+    {
+        if (!_residentCells.TryGetValue((root.Map, root.Cell), out var members)) _residentCells[(root.Map, root.Cell)] = members = new();
+        members.Add(uid);
+    }
+    private void RemoveCellMember(EntityUid uid, Root root)
+    {
+        if (!_residentCells.TryGetValue((root.Map, root.Cell), out var members)) return;
+        members.Remove(uid); if (members.Count == 0) _residentCells.Remove((root.Map, root.Cell));
+    }
+    private void RemoveResidentRoot(EntityUid uid)
+    { if (_roots.Remove(uid, out var root)) RemoveCellMember(uid, root); }
+    private void OnChanged(Entity<MetaDataComponent> entity)
+    {
+        if (_work is { Watching: true } work && (work.Graph.Contains(entity.Owner) ||
+            TryComp<TransformComponent>(entity, out var xform) &&
+            (work.Graph.Contains(xform.ParentUid) || work.Roots.Contains(xform.GridUid ?? entity.Owner)))) work.Changed = true;
+    }
+
+    public override void Update(float frameTime)
+    {
+        if (_clock.RealTime >= _nextObservers)
+        {
+            _nextObservers = _clock.RealTime + TimeSpan.FromMilliseconds(250);
+            CollectDemand(); RequestDemandedRegions(); if (!Enabled) RequestAll();
+        }
+        ProtectTravel(frameTime);
+        ResumeWorldgen();
+        var wakeStart = Stopwatch.GetTimestamp();
+        var wakeBudget = Budget;
+        for (var i = 0; i < WorkStepLimit && _wake.TryDequeue(out var uid); i++)
+        {
+            if (!TerminatingOrDeleted(uid) && MetaData(uid).EntityPaused) _meta.SetEntityPaused(uid, false);
+            if (Stopwatch.GetElapsedTime(wakeStart) >= wakeBudget) return;
+        }
+        if (_wake.Count > 0) return;
+        if (DrainGarbage()) return;
+        if (_load != null) { AdvanceLoad(); return; }
+        if (_work != null) { AdvanceCapture(); return; }
+        if (StartRequestedLoad()) return;
+        if (!Enabled || _clock.RealTime < _nextScan) return;
+        _nextScan = _clock.RealTime + TimeSpan.FromMilliseconds(100);
+        var count = Math.Min(32, _scan.Count);
+        for (var i = 0; i < count && _scan.TryDequeue(out var uid); i++)
+        {
+            _queued.Remove(uid);
+            if (!_roots.TryGetValue(uid, out var root) || TerminatingOrDeleted(uid)) continue;
+            if (_queued.Add(uid)) _scan.Enqueue(uid);
+            if (!EligibleRoot(uid, root.Map) || Demanded(root.Map, Bounds(uid))) { root.Idle = _clock.RealTime; continue; }
+            if (_clock.RealTime - root.Idle < TimeSpan.FromSeconds(Math.Max(10f, _cfg.GetCVar(SpaceChunkCVars.IdleSeconds)))) continue;
+            var work = _work = new Work(uid, root.Map) { Bounds = Bounds(uid) };
+            work.Steps = Capture(work).GetEnumerator(); break;
+        }
+    }
+
+    private bool EligibleRoot(EntityUid uid, EntityUid map) => !TerminatingOrDeleted(uid) && World(map) &&
+        (HasComp<MapGridComponent>(uid) || HasComp<PhysicsComponent>(uid) || HasComp<Content.Shared.Item.ItemComponent>(uid)) &&
+        Transform(uid).ParentUid == map && !_retiring.Contains(uid) && !HasComp<FTLComponent>(uid) &&
+        !HasComp<ParkingShuttleComponent>(uid) && !HasComp<ShipOwnershipComponent>(uid) &&
+        !HasComp<ShuttleDeedComponent>(uid) && _stations.GetOwningStation(uid) == null &&
+        !EntityManager.System<StagedMapDeletionSystem>().IsPending(uid);
+
+    private Box2 Bounds(EntityUid uid) => TryComp<MapGridComponent>(uid, out var grid)
+        ? _transform.GetWorldMatrix(uid).TransformBox(grid.LocalAABB).Enlarged(16)
+        : Box2.CenteredAround(_transform.GetWorldPosition(uid), new Vector2(32));
+
+    private bool DrainGarbage()
+    {
+        var started = Stopwatch.GetTimestamp();
+        for (var i = 0; i < 16 && _garbage.TryPeek(out var items); i++)
+        {
+            if (!items.MoveNext()) { items.Dispose(); _garbage.Dequeue(); continue; }
+            EntityManager.System<StagedMapDeletionSystem>().Queue(items.Current);
+            if (Stopwatch.GetElapsedTime(started) >= Budget) return true;
+        }
+        return _garbage.Count != 0;
+    }
+
+    private void Stop()
+    {
+        _epoch++; CancelCapture(); CancelLoad();
+        foreach (var uid in _held.Keys.ToArray()) if (!TerminatingOrDeleted(uid)) _meta.SetEntityPaused(uid, false);
+        while (_wake.TryDequeue(out var uid)) if (!TerminatingOrDeleted(uid)) _meta.SetEntityPaused(uid, false);
+        foreach (var region in _cold.Values) DeleteLater(region.File);
+        _cold.Clear(); _coldCells.Clear(); _roots.Clear(); _residentCells.Clear(); _scan.Clear(); _queued.Clear();
+        _requested.Clear(); _requestQueue.Clear();
+        _demand.Clear(); _retiring.Clear(); _held.Clear(); _moving.Clear(); _deferredWorldgen.Clear(); _deferredWorldgenQueue.Clear();
+        foreach (var garbage in _garbage) garbage.Dispose(); _garbage.Clear();
+    }
+    public override void Shutdown()
+    {
+        Stop(); EntityManager.EntityInitialized -= OnInitialized; EntityManager.EntityDeleted -= OnDeleted;
+        EntityManager.EntityDirtied -= OnChanged; base.Shutdown();
+    }
+
+    public bool DeferWorldgen(EntityUid chunk)
+    {
+        if (_cold.Count == 0 || !TryComp<WorldChunkComponent>(chunk, out var world)) return false;
+        var area = Box2.CenteredAround(WorldGen.ChunkToWorldCoordsCentered(world.Coordinates), new Vector2(WorldGen.ChunkSize));
+        if (AreaReady(world.Map, area)) return false;
+        if (_deferredWorldgen.Add(chunk)) _deferredWorldgenQueue.Enqueue(chunk); return true;
+    }
+    private void ResumeWorldgen()
+    {
+        if (_deferredWorldgen.Count == 0) return;
+        for (var i = 0; i < 8 && _deferredWorldgenQueue.TryDequeue(out var chunk); i++)
+        {
+            if (!_deferredWorldgen.Remove(chunk) || TerminatingOrDeleted(chunk) || !HasComp<LoadedChunkComponent>(chunk)) continue;
+            if (DeferWorldgen(chunk)) continue;
+            _debris.ResumePersistenceWorldgen(chunk); break;
+        }
+    }
+}

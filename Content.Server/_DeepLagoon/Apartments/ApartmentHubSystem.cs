@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks;
 using Content.Server._NF.CryoSleep;
 using Content.Server.GameTicking;
 using Content.Server.Station.Systems;
@@ -210,11 +211,40 @@ public sealed class ApartmentHubSystem : EntitySystem
             }
         }
         var from = Transform(body).Coordinates;
+        if (!gate.Station && _apartments.ResidentialReturnNeedsSave(body))
+        {
+            EnsureComp<ApartmentTripPendingComponent>(body);
+            _popup.PopupEntity("Сохраняем квартирные вещи перед переходом…", source, body);
+            _ = CompleteResidentialReturn(body, source);
+            return null;
+        }
         _audio.PlayPvs(TravelSound, source);
-        _apartments.RelocateApartmentPassenger(body, arrival);
+        if (_apartments.TravelWithResidentialGear(body, arrival, gate.Station) is { } error) return error;
         _audio.PlayPvs(TravelSound, destination);
         _admin.Add(LogType.Teleport, LogImpact.Low,
             $"{ToPrettyString(body):player} used apartment gate {ToPrettyString(source)} to {ToPrettyString(destination)} from {from} to {arrival}");
         return null;
+    }
+
+    private async Task CompleteResidentialReturn(EntityUid body, EntityUid source)
+    {
+        string? error = null;
+        try
+        {
+            if (!await _apartments.PrepareResidentialReturn(body))
+                error = "Не удалось сохранить квартирные вещи. Переход отменён; вещи сохранены для повторной попытки.";
+        }
+        catch (Exception exception)
+        {
+            Log.Error($"Apartment gate return preparation failed: {exception}");
+            error = "Переход отменён: не удалось подготовить сохранение вещей.";
+        }
+        finally
+        {
+            if (Exists(body)) RemComp<ApartmentTripPendingComponent>(body);
+        }
+        if (!Exists(body) || !TryComp<ActorComponent>(body, out var actor) || actor.PlayerSession.AttachedEntity != body) return;
+        if (error == null) error = Travel(body, source); // Revalidate role, body, both gates and arrival after the await.
+        if (error != null) _popup.PopupEntity(error, Exists(source) ? source : body, body);
     }
 }

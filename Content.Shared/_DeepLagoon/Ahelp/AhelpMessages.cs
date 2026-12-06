@@ -21,7 +21,7 @@ public enum AhelpAction : byte { Read, Send, Claim, Resolve, Reject, Close, Atta
 
 [Serializable, NetSerializable]
 public sealed record AhelpTicket(Guid Id, long Number, Guid Player, string PlayerName, Guid? Assignee,
-    string? AssigneeName, AhelpStatus Status, long Created, bool Unread = false);
+    string? AssigneeName, AhelpStatus Status, long Created, bool Unread = false, int RoundNumber = 0);
 
 [Serializable, NetSerializable]
 public sealed record AhelpLine(long Id, Guid Author, string AuthorName, string Text, bool Staff, long At,
@@ -30,7 +30,7 @@ public sealed record AhelpLine(long Id, Guid Author, string AuthorName, string T
 [Serializable, NetSerializable]
 public sealed class AhelpRequest(AhelpAction action, Guid ticket, Guid player = default, Guid operation = default,
     string text = "", bool staff = false, bool sound = true, string file = "", int size = 0,
-    long before = 0, long attachment = 0, string round = "") : EntityEventArgs
+    long before = 0, long attachment = 0, string round = "", long start = 0, long end = 0, long historyBefore = 0) : EntityEventArgs
 {
     public readonly AhelpAction Action = action;
     public readonly Guid Ticket = ticket;
@@ -44,6 +44,9 @@ public sealed class AhelpRequest(AhelpAction action, Guid ticket, Guid player = 
     public readonly long Before = before;
     public readonly long Attachment = attachment;
     public readonly string Round = round;
+    public readonly long Start = start;
+    public readonly long End = end;
+    public readonly long HistoryBefore = historyBefore;
 }
 
 [Serializable, NetSerializable]
@@ -66,10 +69,11 @@ public sealed class AhelpDownload(long attachment, int offset, int size, byte[] 
 
 [Serializable, NetSerializable]
 public sealed class AhelpSnapshot(bool enabled, AhelpTicket[] tickets, AhelpTicket? selected,
-    AhelpLine[] lines, long before, string error = "", Guid operation = default, string round = "") : EntityEventArgs
+    AhelpLine[] lines, long before, string error = "", Guid operation = default, string round = "", long historyBefore = 0) : EntityEventArgs
 {
     public readonly bool Enabled = enabled;
     public readonly AhelpTicket[] Tickets = tickets;
+    public readonly long HistoryBefore = historyBefore;
     public readonly AhelpTicket? Selected = selected;
     public readonly AhelpLine[] Lines = lines;
     public readonly long Before = before;

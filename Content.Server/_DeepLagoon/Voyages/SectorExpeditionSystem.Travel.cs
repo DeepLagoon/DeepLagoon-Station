@@ -188,10 +188,26 @@ public sealed partial class SectorExpeditionSystem
         var leased = false;
         try
         {
+            await RestoreSleepingPlanet(key);
+            if (!CanUse(session, console) || !CanPilot(session, console) ||
+                !_trips.TryGetValue(ship, out var currentTrip) || currentTrip != trip || trip.Phase != Phase.Orbit ||
+                !ResearchLandingAllowed(trip, planet)) throw new InvalidOperationException("Условия посадки изменились");
+            ValidateShip(ship, planetLanding: true);
+            if (trip.LocalPlanet)
+            {
+                var target = HomePlanetDefinitions(trip.HomeMap)[planet];
+                if (Transform(ship).MapUid != trip.HomeMap || Vector2.Distance(_transform.GetWorldPosition(ship), new Vector2(target.X, target.Y)) > _config.GetCVar(SectorExpeditionCVars.LandRange))
+                    throw new InvalidOperationException("Подлетите ближе к выбранной планете");
+            }
+            else if (!_orbits.TryGetValue(trip.Sector, out var restoredOrbit) || Transform(ship).MapUid != restoredOrbit.Map ||
+                     !restoredOrbit.Markers.ContainsKey(planet) || _encounterBusy.Contains(trip.Sector) || restoredOrbit.Pirates.Any(p => !p.Counted) ||
+                     Vector2.Distance(_transform.GetWorldPosition(ship), _transform.GetWorldPosition(PlanetMarker(restoredOrbit, planet))) > _config.GetCVar(SectorExpeditionCVars.LandRange))
+                throw new InvalidOperationException("Условия посадки изменились");
             if (_planetMaps.TryGetValue(key, out var map) && _visits.ContainsKey(map))
             {
                 if (!CanJoinPlanet(map)) throw new InvalidOperationException("Экспедиция завершается: присоединиться к ней уже нельзя");
                 if (!CanUse(session, console)) throw new InvalidOperationException("Доступ к консоли потерян");
+                AttachSavedPlanet(trip, map);
                 WakeSectorPlanet(map);
                 CaptureCrew(trip);
                 var landing = PrepareSectorLanding(ship, map, _landingOrigins[map]);
@@ -200,14 +216,13 @@ public sealed partial class SectorExpeditionSystem
                 {
                     _salvage.ClearPlanetLandingCooldown(ship);
                     Jump(ship, landing, Angle.Zero, 9 * FlightMultiplier(ship));
-                    AttachSavedPlanet(trip, map);
                     var visit = new Visit(trip.Id, trip.Cycle, trip.Sector, planet, trip.User, trip.Profile, trip.Slot, trip.Service, ship, SessionKey: key.Item1, Local: trip.LocalPlanet,
                         RewardEligible: !trip.Revisit && !_finishedPlanets.Contains(map));
                     var previous = _visits[map].FindIndex(v => v.Trip == trip.Id);
                     if (previous >= 0) _visits[map][previous] = visit;
                     else _visits[map].Add(visit);
                 }
-                catch { _landingReservations[map].Remove(ship); trip.PlanetMap = null; throw; }
+                catch { if (_landingReservations.TryGetValue(map, out var reservations)) reservations.Remove(ship); trip.PlanetMap = null; throw; }
                 _planetLaunching.Remove(key);
                 return;
             }
@@ -220,6 +235,11 @@ public sealed partial class SectorExpeditionSystem
         catch
         {
             _planetLaunching.Remove(key); trip.Phase = Phase.Orbit;
+            if (_planetMaps.TryGetValue(key, out var idleMap) && Exists(idleMap) && !ShipOnOrApproachingPlanet(ship, idleMap))
+            {
+                trip.PlanetMap = null;
+                PauseEmptySectorPlanet(idleMap);
+            }
             if (leased) await _db.LeaseSectorPlanetAsync(trip.Cycle, trip.Sector, planet, count, trip.Id, _run, true);
             throw;
         }

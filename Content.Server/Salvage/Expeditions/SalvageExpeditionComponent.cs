@@ -62,8 +62,10 @@ public sealed partial class SalvageExpeditionComponent : SharedSalvageExpedition
     /// <summary>
     /// Song selected on MapInit so we can predict the audio countdown properly.
     /// </summary>
-    [DataField]
-    public ResolvedSoundSpecifier SelectedSong;
+    // Resolved specifiers are runtime/network values, not YAML data definitions.
+    // Sector hibernation preserves this choice in its mission state manifest.
+    [ViewVariables]
+    public ResolvedSoundSpecifier SelectedSong = default!;
 
     // Frontier: expedition difficulty and rewards
     /// <summary>

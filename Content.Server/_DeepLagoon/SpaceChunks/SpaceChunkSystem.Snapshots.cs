@@ -1,0 +1,293 @@
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Content.Server.DeviceLinking.Systems;
+using Content.Server.Shuttles.Components;
+using Content.Server.StationEvents.Components;
+using Content.Server.Worldgen.Components.Debris;
+using Content.Shared.Mind.Components;
+using Robust.Shared.Audio.Components;
+using Robust.Shared.EntitySerialization;
+using Robust.Shared.Map.Components;
+using Robust.Shared.Physics;
+using Robust.Shared.Physics.Components;
+using Robust.Shared.Player;
+using Robust.Shared.Serialization;
+using Robust.Shared.Serialization.Manager;
+using Robust.Shared.Serialization.Markdown.Mapping;
+using Robust.Shared.Timing;
+using YamlDotNet.Core;
+using YamlDotNet.RepresentationModel;
+using Stopwatch = System.Diagnostics.Stopwatch;
+
+namespace Content.Server._DeepLagoon.SpaceChunks;
+
+public sealed partial class SpaceChunkSystem
+{
+    private sealed record Owned(int Entity, Vector2i Chunk, System.Numerics.Vector2 Point);
+    private sealed record Link(int Parent, int Child);
+    private sealed class Region
+    {
+        public required Guid Id;
+        public required EntityUid Map;
+        public required Box2 Bounds;
+        public required string File, Hash;
+        public required int Alias, Count;
+        public required int[] Roots, OriginallyPaused;
+        public required Owned[] Ownership;
+        public required Link[] Lifecycle;
+        public required EntityUid[] RetiringRoots;
+        public TimeSpan Retry;
+    }
+    private sealed class Work(EntityUid seed, EntityUid map)
+    {
+        public readonly EntityUid Seed = seed, Map = map;
+        public readonly HashSet<EntityUid> Graph = new(), Roots = new(), PausedByUs = new();
+        public readonly Dictionary<EntityUid, (GameTick Tick, int Children, EntityUid Parent)> Stamps = new();
+        public IEnumerator<bool>? Steps;
+        public bool Watching, Changed, Committed;
+        public Box2 Bounds;
+        public Task<Region>? Write;
+        public Region? Result;
+    }
+    private readonly Queue<EntityUid> _wake = new();
+
+    private EntityUid RootOf(EntityUid uid, EntityUid map)
+    {
+        for (var depth = 0; depth < 512; depth++)
+        {
+            if (TerminatingOrDeleted(uid) || !TryComp<TransformComponent>(uid, out var xform) || xform.MapUid != map)
+                throw new InvalidOperationException("Connected graph leaves its space map.");
+            if (xform.ParentUid == map) return uid;
+            uid = xform.ParentUid;
+        }
+        throw new InvalidOperationException("Invalid transform hierarchy.");
+    }
+
+    private IEnumerable<bool> Capture(Work work)
+    {
+        var todo = new Stack<EntityUid>(); todo.Push(work.Seed); work.Bounds = Bounds(work.Seed);
+        if (_roots.TryGetValue(work.Seed, out var seed) && _residentCells.TryGetValue((work.Map, seed.Cell), out var members))
+        {
+            var added = 0;
+            foreach (var root in members)
+                if (EligibleRoot(root, work.Map) && _roots.TryGetValue(root, out var state) &&
+                    _clock.RealTime - state.Idle >= TimeSpan.FromSeconds(Math.Max(10f, _cfg.GetCVar(SpaceChunkCVars.IdleSeconds))))
+                { todo.Push(root); if (++added >= 32) break; }
+        }
+        var types = new HashSet<Type>();
+        while (todo.TryPop(out var uid))
+        {
+            if (TerminatingOrDeleted(uid)) throw new InvalidOperationException("Space graph changed.");
+            if (HasComp<AudioComponent>(uid) || !work.Graph.Add(uid)) continue;
+            if (work.Graph.Count > Math.Clamp(_cfg.GetCVar(SpaceChunkCVars.MaximumEntities), 1, 200000))
+                throw new InvalidOperationException("Space graph exceeds the snapshot limit.");
+            if (HasComp<ActorComponent>(uid) || HasComp<Content.Server._NF.Bank.BankCharacterComponent>(uid) ||
+                TryComp<MindContainerComponent>(uid, out var mind) && mind.HasMind || HasComp<Content.Shared.Shuttles.Components.FTLComponent>(uid))
+                throw new InvalidOperationException("Space graph is occupied.");
+            // Running production and moving bodies remain in the simulation. Never
+            // approximate their offline income, fuel consumption or collisions.
+            if (TryComp<PhysicsComponent>(uid, out var body) && (body.LinearVelocity.LengthSquared() > .0001f || Math.Abs(body.AngularVelocity) > .001f))
+                throw new InvalidOperationException("Moving space graph stays resident.");
+            foreach (var component in AllComps(uid))
+            {
+                types.Add(component.GetType());
+                if (component.GetType().Name.Contains("Crypto", StringComparison.Ordinal) || component.GetType().Name == "DataFarmComponent" ||
+                    component is Content.Shared._DeepLagoon.Mining.LaserDrillComponent ||
+                    component is Content.Shared.Atmos.Components.GasMinerComponent { MinerState: not Content.Shared.Atmos.Components.GasMinerState.Disabled } ||
+                    component is Content.Shared._NF.Atmos.Components.GasDepositExtractorComponent { Enabled: true } ||
+                    component is Content.Shared.Lathe.LatheComponent { Queue.Count: > 0 })
+                    throw new InvalidOperationException("Production keeps this space graph active.");
+            }
+            var xform = Transform(uid);
+            work.Stamps[uid] = (MetaData(uid).EntityLastModifiedTick, xform.ChildCount, xform.ParentUid);
+            if (xform.ParentUid == work.Map)
+            {
+                if (!EligibleRoot(uid, work.Map)) throw new InvalidOperationException("Protected space root.");
+                work.Roots.Add(uid); work.Bounds = Box2.Union(work.Bounds, Bounds(uid));
+            }
+            var children = xform.ChildEnumerator;
+            while (children.MoveNext(out var child)) todo.Push(child);
+            void Include(EntityUid other) { if (!work.Graph.Contains(other)) todo.Push(RootOf(other, work.Map)); }
+            if (TryComp<JointComponent>(uid, out var joints))
+            {
+                if (joints.Relay is { } relay) Include(relay);
+                foreach (var joint in joints.GetJoints.Values) { Include(joint.BodyAUid); Include(joint.BodyBUid); }
+            }
+            if (TryComp<DockingComponent>(uid, out var dock) && dock.DockedWith is { } otherDock) Include(otherDock);
+            if (TryComp<LinkedLifecycleGridParentComponent>(uid, out var parent)) foreach (var linked in parent.LinkedEntities) Include(linked);
+            if (TryComp<LinkedLifecycleGridChildComponent>(uid, out var childLink)) Include(childLink.LinkedUid);
+            yield return true;
+        }
+        if (Demanded(work.Map, work.Bounds)) throw new OperationCanceledException("Space graph became visible.");
+        if (work.Roots.Count > 64 || Cells(work.Bounds).Take(4097).Count() > 4096)
+            throw new InvalidOperationException("Space graph exceeds the bounded publication footprint.");
+        // The same closure must be frozen before any data is read. Nothing moves
+        // to another map while saving, and no live substitutions survive a yield.
+        foreach (var uid in work.Graph)
+        {
+            var before = work.Stamps[uid];
+            if (TerminatingOrDeleted(uid) || MetaData(uid).EntityLastModifiedTick != before.Tick || Transform(uid).ChildCount != before.Children || Transform(uid).ParentUid != before.Parent)
+                throw new InvalidOperationException("Space hierarchy changed while collecting its closure.");
+            if (!MetaData(uid).EntityPaused) { work.PausedByUs.Add(uid); _meta.SetEntityPaused(uid, true); }
+            work.Stamps[uid] = (MetaData(uid).EntityLastModifiedTick, Transform(uid).ChildCount, Transform(uid).ParentUid);
+            yield return true;
+        }
+        work.Watching = true;
+        var serialization = _dependencies.Resolve<ISerializationManager>();
+        var preparation = ((SerializationManager)serialization).PrepareWritersAsync(types); Observe(preparation);
+        while (!preparation.IsCompleted) yield return true;
+        preparation.GetAwaiter().GetResult();
+        var writer = new EntitySerializer(_dependencies, new SerializationOptions
+        { Category = FileCategory.Save, MissingEntityBehaviour = MissingEntityBehaviour.Ignore, RejectExternalReferences = true });
+        var alias = writer.ReserveExternalMap(work.Map);
+        writer.OnIsSerializeable += (Entity<MetaDataComponent> entity, ref bool allowed) => allowed &= work.Graph.Contains(entity.Owner);
+        foreach (var uid in work.Graph) { writer.ReserveYamlIds([uid]); yield return true; }
+        var ownership = new List<Owned>(); var lifecycle = new List<Link>();
+        foreach (var uid in work.Graph)
+        {
+            if (HasComp<MapGridComponent>(uid)) foreach (var _ in writer.PrepareGridComponentSteps(uid)) yield return true;
+            if (HasComp<OwnedDebrisComponent>(uid))
+            {
+                var owned = _debris.ReadPersistenceOwner(uid);
+                ownership.Add(new(writer.YamlUidMap[uid], owned.Chunk, owned.Point));
+                foreach (var _ in writer.PrepareComponentSteps(uid, "OwnedDebris", context => _debris.PreparePersistenceOwner(uid, context))) yield return true;
+            }
+            if (TryComp<LinkedLifecycleGridParentComponent>(uid, out var links))
+                foreach (var child in links.LinkedEntities) lifecycle.Add(new(writer.YamlUidMap[uid], writer.YamlUidMap[child]));
+            if (TryComp<LinkedLifecycleGridChildComponent>(uid, out var childLink)) lifecycle.Add(new(writer.YamlUidMap[childLink.LinkedUid], writer.YamlUidMap[uid]));
+        }
+        foreach (var uid in work.Graph)
+        {
+            // External device links are rejected by the closed serializer rather
+            // than silently severed when a region sleeps.
+            if (MetaData(uid).EntityPrototype is { MapSavable: false }) writer.SerializeRuntimeEntity(uid, work.Graph);
+            else writer.SerializeEntity(uid);
+            yield return true;
+        }
+        if (writer.ErroringEntities.Count != 0 || writer.EntityData.Count != work.Graph.Count) throw new InvalidDataException("Incomplete space snapshot.");
+        var id = Guid.NewGuid();
+        var directory = Path.Combine(_resources.UserData.RootDir ?? throw new InvalidOperationException("Space storage unavailable."), "space-chunks", _run.ToString("N"), _epoch.ToString());
+        var file = Path.Combine(directory, id.ToString("N") + ".yml");
+        var metadata = writer.WriteMetadata(); var palette = writer.WriteTileMap();
+        var grids = writer.WriteIds(writer.Grids); var maps = writer.WriteIds(writer.Maps);
+        var orphans = writer.WriteIds(writer.Orphans); var nullspace = writer.WriteIds(writer.Nullspace);
+        var descriptor = new Region
+        {
+            Id = id, Map = work.Map, Bounds = work.Bounds, File = file, Hash = "", Alias = alias, Count = work.Graph.Count,
+            Roots = work.Roots.Select(uid => writer.YamlUidMap[uid]).ToArray(), RetiringRoots = work.Roots.ToArray(),
+            OriginallyPaused = work.Graph.Where(uid => !work.PausedByUs.Contains(uid)).Select(uid => writer.YamlUidMap[uid]).ToArray(),
+            Ownership = ownership.ToArray(), Lifecycle = lifecycle.ToArray(),
+        };
+        var write = work.Write = Task.Run(() =>
+        {
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var data = new MappingDataNode { { "meta", metadata }, { "maps", maps }, { "grids", grids },
+                    { "orphans", orphans }, { "nullspace", nullspace }, { "tilemap", palette }, { "entities", writer.WriteEntitySection() } };
+                using (var stream = new FileStream(file + ".tmp", FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    using (var text = new StreamWriter(stream, leaveOpen: true))
+                    { new YamlStream { new YamlDocument(data.ToYaml()) }.Save(new YamlMappingFix(new Emitter(text)), false); text.Flush(); }
+                    stream.Flush(true);
+                }
+                using (var check = File.OpenRead(file + ".tmp")) descriptor.Hash = Convert.ToHexString(SHA256.HashData(check));
+                File.Move(file + ".tmp", file);
+                using (var stream = new FileStream(file + ".json.tmp", FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    JsonSerializer.Serialize(stream, descriptor, new JsonSerializerOptions { IncludeFields = true }); stream.Flush(true);
+                }
+                File.Move(file + ".json.tmp", file + ".json");
+                return descriptor;
+            }
+            catch { DeleteFiles(file); throw; }
+        });
+        Observe(write); while (!write.IsCompleted) yield return true;
+        var saved = write.GetAwaiter().GetResult();
+        foreach (var (uid, stamp) in work.Stamps)
+        {
+            if (TerminatingOrDeleted(uid) || MetaData(uid).EntityLastModifiedTick != stamp.Tick || Transform(uid).ChildCount != stamp.Children || Transform(uid).ParentUid != stamp.Parent)
+                throw new InvalidOperationException("Space graph changed after capture.");
+            yield return true;
+        }
+        work.Result = saved;
+    }
+
+    private void AdvanceCapture()
+    {
+        var work = _work!;
+        var budget = Budget;
+        try
+        {
+            if (work.Committed)
+            {
+                var retireStart = Stopwatch.GetTimestamp();
+                for (var i = 0; i < WorkStepLimit; i++)
+                {
+                    if (!work.Steps!.MoveNext()) { work.Steps.Dispose(); _work = null; return; }
+                    if (Stopwatch.GetElapsedTime(retireStart) >= budget) return;
+                }
+                return;
+            }
+            if (!Enabled || work.Changed || Demanded(work.Map, work.Bounds)) throw new OperationCanceledException("Space graph became active.");
+            var start = Stopwatch.GetTimestamp();
+            for (var i = 0; i < WorkStepLimit; i++)
+            {
+                if (!work.Steps!.MoveNext())
+                {
+                    var region = work.Result ?? throw new InvalidDataException("No space snapshot.");
+                    _cold.Add(region.Id, region);
+                    foreach (var cell in Cells(region.Bounds))
+                    {
+                        if (!_coldCells.TryGetValue((region.Map, cell), out var ids)) _coldCells[(region.Map, cell)] = ids = new();
+                        ids.Add(region.Id);
+                    }
+                    work.Committed = true; work.Watching = false;
+                    foreach (var root in work.Roots) { _retiring.Add(root); RemoveResidentRoot(root); }
+                    work.Steps.Dispose(); work.Steps = RetireGraph(work).GetEnumerator();
+                    Log.Info($"Space region sleeping: id={region.Id}, roots={region.Roots.Length}, entities={region.Count}, hash={region.Hash}");
+                    return;
+                }
+                if (Stopwatch.GetElapsedTime(start) >= budget) return;
+            }
+        }
+        catch (Exception error)
+        {
+            if (work.Committed)
+            {
+                work.Steps?.Dispose(); work.Steps = RetireGraph(work).GetEnumerator();
+                Log.Error($"Space graph retirement retry {work.Seed}: {error}"); return;
+            }
+            foreach (var root in work.Roots.Append(work.Seed)) if (_roots.TryGetValue(root, out var entry)) entry.Idle = _clock.RealTime + TimeSpan.FromMinutes(5);
+            if (error is not OperationCanceledException) Log.Debug($"Space snapshot retained resident graph {work.Seed}: {error.Message}");
+            CancelCapture();
+        }
+    }
+    private IEnumerable<bool> RetireGraph(Work work)
+    {
+        foreach (var uid in work.Graph)
+        {
+            if (!TerminatingOrDeleted(uid)) { RemComp<LinkedLifecycleGridParentComponent>(uid); RemComp<LinkedLifecycleGridChildComponent>(uid); }
+            yield return true;
+        }
+        foreach (var root in work.Roots)
+        { EntityManager.System<Performance.StagedMapDeletionSystem>().Queue(root); yield return true; }
+    }
+    private void CancelCapture()
+    {
+        if (_work is not { } work) return;
+        work.Watching = false; work.Steps?.Dispose(); _work = null;
+        if (!work.Committed)
+        {
+            foreach (var uid in work.PausedByUs) _wake.Enqueue(uid);
+            if (work.Write is { } write) Observe(write.ContinueWith(task =>
+            { if (task.Status == TaskStatus.RanToCompletion) DeleteFiles(task.GetAwaiter().GetResult().File); }, TaskScheduler.Default));
+        }
+    }
+    private static void Observe(Task task) => _ = task.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+    private static void DeleteFiles(string file) { File.Delete(file); File.Delete(file + ".json"); File.Delete(file + ".tmp"); File.Delete(file + ".json.tmp"); }
+    private static void DeleteLater(string file) => Observe(Task.Run(() => DeleteFiles(file)));
+}

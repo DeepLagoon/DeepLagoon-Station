@@ -109,6 +109,7 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
         SubscribeLocalEvent<SectorExpeditionShipComponent, Content.Server.Shuttles.Events.FTLRequestEvent>(OnSectorFtlRequest);
         SubscribeLocalEvent<SectorExpeditionShipComponent, SectorPlanetGeneratedEvent>(OnPlanetGenerated);
         SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => {
+            StopPlanetPersistence();
 #if DEBUG
             _testEncounters.Clear(); _testPilots.Clear(); _testShips.Clear();
 #endif
@@ -177,9 +178,11 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
     private void Status(ICommonSession session, NetEntity console, string text) => RaiseNetworkEvent(new SectorExpeditionSnapshot { Console = console, Status = text }, session);
     public override void Update(float frameTime)
     {
+        UpdatePlanetPersistence();
         if (!Enabled || !_voyages.Ready || _timing.RealTime < _next) return;
         _next = _timing.RealTime + TimeSpan.FromSeconds(1);
         WakeOccupiedPlanets();
+        QueueIdlePlanetSnapshots();
         foreach (var trip in _trips.Values.ToArray())
         {
             if (!Exists(trip.Ship)) { RescueDestroyedShip(trip); continue; }

@@ -9,6 +9,7 @@ public sealed partial class ApartmentSystem
         add("apartments.templates", _templates.Count);
         add("apartments.visits", _visits.Count);
         add("apartments.gear_returns", _pendingGearReturns.Count);
+        add("apartments.residential_gear", _residentialGear.Count);
         add("apartments.editors", _editors.Count);
         add("apartments.snapshot_gates", _snapshotLocks.Count);
         add("apartments.snapshot_request_keys", _snapshotRequests.Count);

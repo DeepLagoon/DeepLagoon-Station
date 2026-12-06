@@ -490,7 +490,11 @@ public sealed partial class ApartmentElevatorSystem : EntitySystem
                 }
                 if (!trip.Returning)
                 {
-                    _chat.TrySendInGameICMessage(trip.Destination, "Ваша рабочая одежда и вещи были изъяты в целях безопасности. Они будут возвращены на обратном пути.", InGameICChatType.Speak, false, nameOverride: "Автоинформатор лифта", ignoreActionBlocker: true);
+                    _chat.TrySendInGameICMessage(trip.Destination,
+                        HasComp<ApartmentHubElevatorComponent>(trip.Source)
+                            ? "Рабочая одежда и вещи остаются на хранении. Они будут возвращены при переходе из хаба на аванпост."
+                            : "Ваша рабочая одежда и вещи были изъяты в целях безопасности. Они будут возвращены на обратном пути.",
+                        InGameICChatType.Speak, false, nameOverride: "Автоинформатор лифта", ignoreActionBlocker: true);
                     var sound = Comp<ApartmentElevatorComponent>(trip.Destination).AnnouncementSound;
                     if (sound != null) _audio.PlayPvs(sound, trip.Destination);
                 }

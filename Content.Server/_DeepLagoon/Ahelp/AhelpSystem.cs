@@ -135,7 +135,7 @@ public sealed partial class AhelpSystem : EntitySystem
         await previous;
         while (!_stopping)
         {
-            try { await Task.Run(() => Store.ResetRound(epoch)); }
+            try { await Task.Run(() => Store.ResetRound(epoch, Now)); }
             catch (Exception ex)
             {
                 Log.Error($"Ahelp round reset failed: {Content.Server._DeepLagoon.Diagnostics.ExceptionDiagnostics.Describe(ex)}");
@@ -145,7 +145,7 @@ public sealed partial class AhelpSystem : EntitySystem
             NotifyRelay();
             foreach (var session in _players.Sessions)
                 Reply(session, new AhelpSnapshot(true, [], null, [], 0));
-            Log.Info("Ahelp conversations and attachments cleared for the new round.");
+            Log.Info("Ahelp conversations and attachments archived for the new round.");
             return;
         }
     }
@@ -315,8 +315,15 @@ public sealed partial class AhelpSystem : EntitySystem
             }
             if (request.Action is AhelpAction.Read or AhelpAction.History)
             {
+                if (request.Start < 0 || request.End < 0 || request.HistoryBefore < 0 ||
+                    request.End != 0 && request.End <= request.Start)
+                {
+                    Error(session, request.Operation, "invalid_period");
+                    return;
+                }
                 var snapshot = await Task.Run(() => Store.Read(actor, admin, request.Ticket, request.Player, request.Before,
-                    operation: request.Operation, history: request.Action == AhelpAction.History));
+                    operation: request.Operation, history: request.Action == AhelpAction.History, search: request.Text.Trim(),
+                    start: request.Start, end: request.End, historyBefore: request.HistoryBefore));
                 if (round == Volatile.Read(ref _roundGeneration) && CanHelp(session) == admin)
                 {
                     Reply(session, snapshot);
@@ -366,8 +373,9 @@ public sealed partial class AhelpSystem : EntitySystem
                     Error(session, request.Operation, "forbidden");
                     return;
                 }
+                var roundNumber = EntityManager.System<GameTicker>().RoundId;
                 result = await Task.Run(() => Store.Send(request.Ticket, target, targetName, actor, name, admin,
-                    request.Staff, text, origin, Now, file, currentRound: () => Volatile.Read(ref _roundGeneration) == round));
+                    request.Staff, text, origin, Now, file, currentRound: () => Volatile.Read(ref _roundGeneration) == round, roundNumber: roundNumber));
             }
             else if (request.Action == AhelpAction.Close && (!admin || target == actor))
             {
@@ -427,7 +435,7 @@ public sealed partial class AhelpSystem : EntitySystem
     {
         if (message is AhelpSnapshot snapshot)
             message = new AhelpSnapshot(snapshot.Enabled, snapshot.Tickets, snapshot.Selected, snapshot.Lines,
-                snapshot.Before, snapshot.Error, snapshot.Operation, _roundEpoch);
+                snapshot.Before, snapshot.Error, snapshot.Operation, _roundEpoch, snapshot.HistoryBefore);
         if (!_stopping && session.Status is SessionStatus.InGame or SessionStatus.Connected)
             RaiseNetworkEvent(message, session.Channel);
     }

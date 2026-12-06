@@ -60,6 +60,7 @@ public sealed partial class ApartmentSystem
 
     private void AwaitApartmentOperations()
     {
+        _persistenceTasks.BlockWaitOnTask(Task.WhenAll(ResidentialDeposits().Select(gear => gear.HomeReturnTask is { } task ? (Task)task : Task.CompletedTask).ToArray()));
         _persistenceTasks.BlockWaitOnTask(Task.WhenAll(_externalEdits.Values.Select(p => p.Done.Task).ToArray()));
         _persistenceTasks.BlockWaitOnTask(Task.WhenAll(_shopWrites.Values.Select(p => p.Task).ToArray()));
         _persistenceTasks.BlockWaitOnTask(Task.WhenAll(_applyTasks.Values.ToArray()));
@@ -132,7 +133,7 @@ public sealed partial class ApartmentSystem
         foreach (var visit in _visits.Values)
         {
             Exclude(visit.Body);
-            foreach (var gear in visit.Gear) Exclude(gear.Item);
+            foreach (var gear in visit.Equipment.Gear) Exclude(gear.Item);
         }
         var minds = EntityQueryEnumerator<MindComponent>();
         while (minds.MoveNext(out var uid, out _)) Exclude(uid);
@@ -411,6 +412,8 @@ public sealed partial class ApartmentSystem
             foreach (var entity in ApartmentEntities(instance.Grid))
                 if (TryComp<ApartmentFurnitureIdentityComponent>(entity, out var identity)) instance.Furniture.Add(identity.Id, entity);
             RegisterMapFurniture(instance);
+            RestoreReturnBuffers(instance);
+            RestoreStowedKits(instance);
             return instance;
         }
         catch { Del(grid.Value.Owner); throw; }
@@ -429,10 +432,13 @@ public sealed partial class ApartmentSystem
     {
         try
         {
+            if (HasPendingCargoReturn(instance)) return;
+            if (unload) StowApartmentKits(instance);
             if (!await SaveApartmentAsync(instance, unload ? ApartmentSaveReason.Unload : ApartmentSaveReason.Checkpoint)) return;
             if (!unload || !instance.Frozen || _visits.Values.Any(v => v.Apartment == instance) || !Exists(instance.Grid)) return;
             if (_snapshotRequests.GetValueOrDefault(instance) != 0 ||
                 _externalEdits.ContainsKey(instance) ||
+                HasPendingCargoReturn(instance) ||
                 _shopWrites.ContainsKey(instance.Owner) ||
                 _applyTasks.TryGetValue(instance.Owner, out var editorWrite) && !editorWrite.IsCompleted) return;
             EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(instance.Grid);
@@ -445,6 +451,8 @@ public sealed partial class ApartmentSystem
 
     private void FinishApartmentRound()
     {
+        AwaitApartmentOperations();
+        FlushResidentialCargo();
         AwaitApartmentOperations();
         foreach (var instance in _instances.Values.Concat(_retiring).ToArray())
         foreach (var item in TrashContents(instance).ToArray())

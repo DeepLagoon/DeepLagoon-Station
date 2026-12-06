@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Content.Server._DeepLagoon.DiscordLink;
+using Content.Server.GameTicking;
 using Content.Shared._DeepLagoon.Ahelp;
 using Content.Shared.CCVar;
 using Robust.Server.ServerStatus;
@@ -317,8 +318,9 @@ public sealed partial class AhelpSystem
                 Log.Debug($"Rejected Discord ahelp image: {Content.Server._DeepLagoon.Diagnostics.ExceptionDiagnostics.Describe(ex)}");
                 return new { error = "invalid_image" };
             }
+            var roundNumber = EntityManager.System<GameTicker>().RoundId;
             result = await Task.Run(() => Store.Send(ticket.Id, ticket.Player, ticket.PlayerName, uid, name, admin,
-                request.Staff, text, origin, Now, image, request.Drain));
+                request.Staff, text, origin, Now, image, request.Drain, roundNumber: roundNumber));
         }
         else
         {

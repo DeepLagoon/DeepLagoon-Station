@@ -11,6 +11,7 @@ using Content.Shared.Shuttles.Events;
 using Content.Shared.Shuttles.Systems;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
+using Robust.Shared.Physics;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Dynamics.Joints;
 using Robust.Shared.Physics.Systems;
@@ -171,6 +172,11 @@ namespace Content.Server.Shuttles.Systems
             if (!Comp<TransformComponent>(uid).Anchored)
                 return;
 
+            // Closed space graphs are started on a private map. Rebuild ports
+            // once, after all connected hulls have been published together.
+            if (EntityManager.System<Content.Server._DeepLagoon.SpaceChunks.SpaceChunkSystem>().IsStagingMap(Transform(uid).MapUid))
+                return;
+
             // This little gem is for docking deserialization
             if (component.DockedWith != null)
             {
@@ -217,7 +223,7 @@ namespace Content.Server.Shuttles.Systems
         /// Docks 2 ports together and assumes it is valid.
         /// </summary>
         public void Dock(Entity<DockingComponent> dockA, Entity<DockingComponent> dockB,
-            bool noEvent = false) // Mono
+            bool noEvent = false, bool restoreSavedState = false) // Mono
         {
             if (IsStartingExpedition(Transform(dockA).GridUid) ||
                 IsStartingExpedition(Transform(dockB).GridUid))
@@ -262,7 +268,15 @@ namespace Content.Server.Shuttles.Systems
                 WeldJoint joint;
 
                 // Pre-existing joint so use that.
-                if (dockA.Comp.DockJointId != null)
+                if (restoreSavedState)
+                {
+                    if (dockA.Comp.DockJointId is not { } savedId || dockB.Comp.DockJointId != savedId ||
+                        !TryComp<JointComponent>(gridA, out var savedJoints) ||
+                        !savedJoints.GetJoints.TryGetValue(savedId, out var savedJoint) || savedJoint is not WeldJoint weld)
+                        throw new InvalidOperationException("Saved docking constraint was not restored with its space graph.");
+                    joint = weld;
+                }
+                else if (dockA.Comp.DockJointId != null)
                 {
                     DebugTools.Assert(dockB.Comp.DockJointId == dockA.Comp.DockJointId);
                     joint = _jointSystem.GetOrCreateWeldJoint(gridA, gridB, dockA.Comp.DockJointId);
@@ -278,12 +292,15 @@ namespace Content.Server.Shuttles.Systems
                 var anchorA = dockAXform.LocalPosition + dockAXform.LocalRotation.ToWorldVec() / 2f;
                 var anchorB = dockBXform.LocalPosition + dockBXform.LocalRotation.ToWorldVec() / 2f;
 
-                joint.LocalAnchorA = anchorA;
-                joint.LocalAnchorB = anchorB;
-                joint.ReferenceAngle = (float)(_transform.GetWorldRotation(gridBXform) - _transform.GetWorldRotation(gridAXform));
-                joint.CollideConnected = true;
-                joint.Stiffness = stiffness;
-                joint.Damping = damping;
+                if (!restoreSavedState)
+                {
+                    joint.LocalAnchorA = anchorA;
+                    joint.LocalAnchorB = anchorB;
+                    joint.ReferenceAngle = (float)(_transform.GetWorldRotation(gridBXform) - _transform.GetWorldRotation(gridAXform));
+                    joint.CollideConnected = true;
+                    joint.Stiffness = stiffness;
+                    joint.Damping = damping;
+                }
 
                 dockA.Comp.DockJoint = joint;
                 dockA.Comp.DockJointId = joint.ID;
@@ -295,7 +312,7 @@ namespace Content.Server.Shuttles.Systems
             dockA.Comp.DockedWith = dockBUid;
             dockB.Comp.DockedWith = dockAUid;
 
-            if (TryComp(dockAUid, out DoorComponent? doorA))
+            if (!restoreSavedState && TryComp(dockAUid, out DoorComponent? doorA))
             {
                 if (_doorSystem.TryOpen(dockAUid, doorA))
                 {
@@ -307,7 +324,7 @@ namespace Content.Server.Shuttles.Systems
                 doorA.ChangeAirtight = false;
             }
 
-            if (TryComp(dockBUid, out DoorComponent? doorB))
+            if (!restoreSavedState && TryComp(dockBUid, out DoorComponent? doorB))
             {
                 if (_doorSystem.TryOpen(dockBUid, doorB))
                 {
