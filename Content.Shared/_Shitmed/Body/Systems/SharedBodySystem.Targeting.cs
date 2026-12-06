@@ -1,5 +1,7 @@
 using Content.Shared.Body.Components;
 using Content.Shared._DeepLagoon.Medical;
+using Content.Shared._Shitmed.CCVar;
+using Robust.Shared.Configuration;
 using Content.Shared.Damage.Components;
 using Content.Shared.Body.Part;
 using Content.Shared._Shitmed.Body.Events;
@@ -31,6 +33,7 @@ namespace Content.Shared.Body.Systems;
 
 public partial class SharedBodySystem
 {
+    [Dependency] private IConfigurationManager _deepLagoonSurgeryConfig = default!;
     [Dependency] private INetManager _net = default!;
     [Dependency] private MobStateSystem _mobState = default!;
     [Dependency] private IRobustRandom _random = default!;
@@ -291,9 +294,10 @@ public partial class SharedBodySystem
         var partIdSlot = GetParentPartAndSlotOrNull(partEnt)?.Slot;
         var delta = args.DamageDelta;
 
+        var anatomyEnabled = _deepLagoonSurgeryConfig.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled);
         // Roll once for each positive damage change on the actual struck head,
         // not for wound creation/severity events (which may be capped or merged).
-        if (_net.IsServer && args.DamageIncreased && delta != null
+        if (anatomyEnabled && _net.IsServer && args.DamageIncreased && delta != null
             && args.OriginFlag is not (DamageableSystem.DamageOriginFlag.Chemical or DamageableSystem.DamageOriginFlag.Barotrauma)
             && partEnt.Comp.PartType == BodyPartType.Head)
             TryFractureJaw(partEnt, delta);
@@ -302,8 +306,8 @@ public partial class SharedBodySystem
             && EntityManager.System<DeepLagoonNerveEffectsSystem>().IsOrganicPart(partEnt, severWoundable);
         var severingMultiplier = organic ? partEnt.Comp.PartType switch
         {
-            BodyPartType.Hand or BodyPartType.Foot => 1.35f,
-            BodyPartType.Arm or BodyPartType.Leg => 1.75f,
+            BodyPartType.Hand or BodyPartType.Foot => 2.00f,
+            BodyPartType.Arm or BodyPartType.Leg => 2.25f,
             BodyPartType.Head => 2.50f,
             _ => 1f,
         } : 1f;
@@ -311,8 +315,10 @@ public partial class SharedBodySystem
             && HasComp<DeepLagoonReinforcedLigamentsComponent>(severBody))
             severingMultiplier /= 0.70f;
 
-        if (args.CanSever
+        if (_net.IsServer && !_timing.ApplyingState
+            && args.CanSever
             && partEnt.Comp.CanSever
+            && (anatomyEnabled || !organic)
             && partIdSlot is not null
             && delta != null
             && !HasComp<BodyPartReattachedComponent>(partEnt)

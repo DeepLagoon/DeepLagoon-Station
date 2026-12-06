@@ -28,7 +28,8 @@ public sealed partial class WoundSystem
     /// <param name="woundableComp">Woundable component of woundableEntity.</param>
     public void DestroyWoundable(EntityUid parentWoundableEntity, EntityUid woundableEntity, WoundableComponent? woundableComp)
     {
-        if (!Resolve(woundableEntity, ref woundableComp, false))
+        if (!_net.IsServer || _timing.ApplyingState
+            || !Resolve(woundableEntity, ref woundableComp, false))
             return;
 
         if (!TryComp<BodyPartComponent>(woundableEntity, out var bodyPart))
@@ -114,8 +115,8 @@ public sealed partial class WoundSystem
     /// <param name="woundableComp">Woundable component of woundableEntity.</param>
     public void AmputateWoundable(EntityUid parentWoundableEntity, EntityUid woundableEntity, WoundableComponent? woundableComp = null)
     {
-        if (!Resolve(woundableEntity, ref woundableComp)
-            || _timing.ApplyingState)
+        if (!_net.IsServer || _timing.ApplyingState
+            || !Resolve(woundableEntity, ref woundableComp))
             return;
 
 
@@ -180,7 +181,8 @@ public sealed partial class WoundSystem
         WoundableComponent? woundableComp = null,
         bool amputateChildrenSafely = false)
     {
-        if (!Resolve(woundableEntity, ref woundableComp, false)
+        if (!_net.IsServer || _timing.ApplyingState
+            || !Resolve(woundableEntity, ref woundableComp, false)
             || !woundableComp.CanRemove)
             return;
 

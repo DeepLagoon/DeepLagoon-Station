@@ -1,5 +1,7 @@
 // Adapted from ArcaneSS14 TraumaCauseSystem (AGPL-3.0-or-later).
 using Content.Shared.FixedPoint;
+using Content.Shared._Shitmed.CCVar;
+using Robust.Shared.Configuration;
 using Content.Shared._DeepLagoon.Medical;
 using Content.Shared._Shitmed.Targeting;
 using Content.Shared._Shitmed.Medical.Surgery.Wounds;
@@ -18,6 +20,7 @@ namespace Content.Server._DeepLagoon.Medical;
 
 public sealed class DeepLagoonExplosionTraumaSystem : EntitySystem
 {
+    [Dependency] private IConfigurationManager _deepLagoonSurgeryConfig = default!;
     [Dependency] private IPrototypeManager _prototypes = default!;
     [Dependency] private DeepLagoonNerveEffectsSystem _dlNerveEffects = default!;
     [Dependency] private IRobustRandom _random = default!;
@@ -55,7 +58,8 @@ public sealed class DeepLagoonExplosionTraumaSystem : EntitySystem
 
     private void OnExplosionDamageApplied(Entity<BodyComponent> ent, ref DeepLagoonExplosionDamageAppliedEvent args)
     {
-        if (HasComp<GodmodeComponent>(ent.Owner) || Unavailable(ent.Owner)
+        if (!_deepLagoonSurgeryConfig.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled)
+            || HasComp<GodmodeComponent>(ent.Owner) || Unavailable(ent.Owner)
             || !HasComp<DeepLagoonOrganicPhysiologyComponent>(ent.Owner))
             return;
 

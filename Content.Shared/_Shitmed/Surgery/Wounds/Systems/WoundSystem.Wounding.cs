@@ -1,4 +1,5 @@
 using System.Linq;
+using Content.Shared._Shitmed.CCVar;
 using Content.Shared._Shitmed.DoAfter;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas.Components;
@@ -243,6 +244,11 @@ public sealed partial class WoundSystem
             }
             else
             {
+                // Preserve treatment of existing wounds and non-organic damage.
+                if (component.DamageContainerID?.Id == "OrganicPart"
+                    && !_cfg.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled))
+                    continue;
+
                 if (!IsWoundPrototypeValid(damageType))
                     continue;
 

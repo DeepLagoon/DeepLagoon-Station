@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Content.Shared.FixedPoint;
+using Content.Shared._Shitmed.CCVar;
 using Content.Shared._DeepLagoon.Medical;
 using Content.Shared._Shitmed.Medical.Surgery.Wounds;
 using Content.Shared._Shitmed.Medical.Surgery.Wounds.Components;
@@ -191,6 +192,7 @@ public partial class TraumaSystem
         ref WoundSeverityPointChangedEvent args)
     {
         if (_net.IsClient
+            || !_cfg.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled)
             || _wound.IsApplyingNonImpactWoundDamage(args.Component.HoldingWoundable)
             || HasComp<GodmodeComponent>(args.Component.HoldingWoundable))
             return;
@@ -553,8 +555,8 @@ public partial class TraumaSystem
             // detachment progressively less likely for larger parts.
             var minimumImpact = partType switch
             {
-                BodyPartType.Hand or BodyPartType.Foot => 15,
-                BodyPartType.Arm or BodyPartType.Leg => 25,
+                BodyPartType.Hand or BodyPartType.Foot => 25,
+                BodyPartType.Arm or BodyPartType.Leg => 32,
                 BodyPartType.Head => 60,
                 _ => 25,
             };
@@ -563,8 +565,8 @@ public partial class TraumaSystem
 
             chance *= partType switch
             {
-                BodyPartType.Hand or BodyPartType.Foot => 0.60f,
-                BodyPartType.Arm or BodyPartType.Leg => 0.30f,
+                BodyPartType.Hand or BodyPartType.Foot => 0.30f,
+                BodyPartType.Arm or BodyPartType.Leg => 0.20f,
                 BodyPartType.Head => 0.05f,
                 _ => 0.30f,
             };
@@ -673,7 +675,8 @@ public partial class TraumaSystem
         WoundableComponent? woundableComp = null,
         TraumaInflicterComponent? inflicterComponent = null)
     {
-        if (!Resolve(wound, ref inflicterComponent, false)
+        if (!_cfg.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled)
+            || !Resolve(wound, ref inflicterComponent, false)
             || !Resolve(woundable, ref woundableComp, false)
             || inflicterComponent.MangledMultipliers == null)
             return;
@@ -682,6 +685,13 @@ public partial class TraumaSystem
         foreach (var traumaType in inflicterComponent.MangledMultipliers.Keys)
         {
             if (!_prototype.TryIndex(traumaType, out var proto))
+                continue;
+
+            // Mangling alone must not guarantee limb detachment. The normal
+            // trauma roll and direct severing checks handle dismemberment.
+            if (traumaType == Dismemberment
+                && TryComp<BodyPartComponent>(woundable, out var limb)
+                && limb.PartType is (BodyPartType.Hand or BodyPartType.Foot or BodyPartType.Arm or BodyPartType.Leg))
                 continue;
 
             // TODO: NUKE OLD CHANCE HANDLERS AND MAKE ALL DAMAGES INTO TRAUMAS
@@ -842,6 +852,7 @@ public partial class TraumaSystem
     public bool TryInflictTrauma(Entity<WoundableComponent> woundable, ProtoId<TraumaTypePrototype> traumaType, FixedPoint2 severity)
     {
         if (_net.IsClient
+            || !_cfg.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled)
             || Comp<BodyPartComponent>(woundable).Body == null
             || !_wound.TryInduceWound(woundable, "Blunt", 0f, out var hostWound))
             return false;
@@ -887,7 +898,8 @@ public partial class TraumaSystem
     /// </summary>
     private void ApplyTrauma(Entity<WoundableComponent> target, Entity<TraumaInflicterComponent> inflicter, ProtoId<TraumaTypePrototype> traumaType, FixedPoint2 severity)
     {
-        if (!_dlNerveEffects.IsOrganicPart(target.Owner, target.Comp)
+        if (!_cfg.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled)
+            || !_dlNerveEffects.IsOrganicPart(target.Owner, target.Comp)
             || !_prototype.TryIndex(traumaType, out var proto))
             return;
 
