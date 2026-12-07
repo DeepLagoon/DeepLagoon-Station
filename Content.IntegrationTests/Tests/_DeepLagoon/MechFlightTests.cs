@@ -40,7 +40,7 @@ public sealed class MechFlightTests
             }
 
             foreach (var id in new[] { "AFInterceptor", "AFInterceptorM", "AFFlail", "AFFlailTSF", "AFFlailPDV", "AFFlailE", "AFFlailETSF",
-                "AFFlailEPDV", "AFMace", "AFMaceTSF", "AFMacePDV" })
+                "AFFlailEPDV" })
             {
                 var flight = (MechSpaceFlightComponent) prototypes.Index<EntityPrototype>(id).Components["MechSpaceFlight"].Component;
                 Assert.That(flight.Active, Is.False, id);
@@ -49,13 +49,64 @@ public sealed class MechFlightTests
                 Assert.That(flight.MaxSpeed / flight.BrakeAcceleration, Is.InRange(0.75f, 1.25f), id);
                 Assert.That(flight.EnergyPerSecond, Is.InRange(3f, 3.6f), id);
             }
+
+            var flail = (MechSpaceFlightComponent) prototypes.Index<EntityPrototype>("AFFlail").Components["MechSpaceFlight"].Component;
+            foreach (var id in new[] { "AFMace", "AFMaceTSF", "AFMacePDV" })
+            {
+                var proto = prototypes.Index<EntityPrototype>(id);
+                var flight = (MechSpaceFlightComponent) proto.Components["MechSpaceFlight"].Component;
+                Assert.That(flight.MaxSpeed, Is.EqualTo(130f), id);
+                Assert.That(flight.ForwardAcceleration, Is.EqualTo(100f), id);
+                Assert.That(flight.MaxAngularSpeed, Is.EqualTo(flail.MaxAngularSpeed), id);
+                Assert.That(flight.AngularAcceleration, Is.EqualTo(flail.AngularAcceleration), id);
+                Assert.That(flight.AngularBrakeAcceleration, Is.EqualTo(flail.AngularBrakeAcceleration), id);
+                Assert.That(flight.EnergyPerSecond, Is.EqualTo(flail.EnergyPerSecond * 1.5f), id);
+                Assert.That(((MechComponent) proto.Components["Mech"].Component).MaxEquipmentAmount, Is.EqualTo(2), id);
+            }
         });
 
         await pair.CleanReturnAsync();
     }
 
     [Test]
-    public async Task PoweredFlightAcceleratesBrakesAndCoastsAfterBatteryRemoval()
+    public async Task ChassisBalanceAppliesToFactionVariantsAndMaceAcceptsTwoWeapons()
+    {
+        await using var pair = await PoolManager.GetServerClient();
+        var map = await pair.CreateTestMap();
+        var entities = pair.Server.EntMan;
+        var prototypes = pair.Server.ResolveDependency<IPrototypeManager>();
+        await pair.Server.WaitAssertion(() =>
+        {
+            foreach (var (baseId, integrity) in new[] { ("AFFlail", 5000), ("AFFlailE", 6000),
+                         ("AFMace", 4000), ("AFInterceptorM", 3550), ("AFInterceptor", 1750) })
+            {
+                foreach (var suffix in new[] { "", "TSF", "PDV" })
+                {
+                    var proto = prototypes.Index<EntityPrototype>(baseId + suffix);
+                    var mech = (MechComponent) proto.Components["Mech"].Component;
+                    Assert.That(mech.MaxIntegrity.Int(), Is.EqualTo(integrity), proto.ID);
+                    Assert.That(proto.Components.ContainsKey("RadarInterference"), Is.EqualTo(baseId == "AFFlailE"), proto.ID);
+                }
+            }
+
+            var space = new EntityCoordinates(map.MapUid, 1000f, 1000f);
+            var mace = entities.SpawnEntity("AFMace", space);
+            var weapon1 = entities.SpawnEntity("HeavyMechCannon", space);
+            var weapon2 = entities.SpawnEntity("HeavyMechRPG", space);
+            var weapon3 = entities.SpawnEntity("HeavyMechProjector", space);
+            var system = entities.System<MechSystem>();
+            system.InsertEquipment(mace, weapon1);
+            system.InsertEquipment(mace, weapon2);
+            system.InsertEquipment(mace, weapon3);
+            Assert.That(entities.GetComponent<MechComponent>(mace).EquipmentContainer.ContainedEntities,
+                Is.EquivalentTo(new[] { weapon1, weapon2 }));
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase("AFFlail", 2f)]
+    [TestCase("AFMace", 1.4f)]
+    public async Task PoweredFlightAcceleratesBrakesAndCoastsAfterBatteryRemoval(string chassis, float accelerationSeconds)
     {
         await using var pair = await PoolManager.GetServerClient();
         var map = await pair.CreateTestMap();
@@ -70,7 +121,7 @@ public sealed class MechFlightTests
         await server.WaitAssertion(() =>
         {
             var space = new EntityCoordinates(map.MapUid, 1000f, 1000f);
-            mech = entities.SpawnEntity("AFFlail", space);
+            mech = entities.SpawnEntity(chassis, space);
             var pilot = entities.SpawnEntity("MobHuman", space);
             var battery = entities.SpawnEntity("PowerCellHigh", space);
             mechSystem.InsertBattery(mech, battery);
@@ -80,7 +131,7 @@ public sealed class MechFlightTests
             flight.HeldButtons = ShuttleButtons.StrafeUp;
         });
 
-        await server.WaitRunTicks(tickRate * 3);
+        await server.WaitRunTicks((int)Math.Ceiling(tickRate * accelerationSeconds));
         await server.WaitAssertion(() =>
         {
             Assert.That(physics.GetMapLinearVelocity(mech).Length(), Is.EqualTo(flight.MaxSpeed).Within(0.5f));
@@ -175,7 +226,11 @@ public sealed class MechFlightTests
             coastingA = entities.SpawnEntity("AFMace", new EntityCoordinates(map.MapUid, 1000f, 1000f));
             coastingB = entities.SpawnEntity("AFMace", new EntityCoordinates(map.MapUid, 1002.7f, 1000f));
             headOnA = entities.SpawnEntity("AFMace", new EntityCoordinates(map.MapUid, 1100f, 1000f));
-            headOnB = entities.SpawnEntity("AFMace", new EntityCoordinates(map.MapUid, 1108f, 1000f));
+            headOnB = entities.SpawnEntity("AFMace", new EntityCoordinates(map.MapUid, 1102.7f, 1000f));
+            // Two mechs in infantry mode do not collide. Compare closing speeds in flight mode.
+            foreach (var uid in new[] { coastingA, coastingB, headOnA, headOnB })
+                entities.GetComponent<MechSpaceFlightComponent>(uid).Active = true;
+
             physics.SetLinearVelocity(coastingA, Vector2.UnitY * 60f);
             physics.SetLinearVelocity(coastingB, Vector2.UnitY * 60f);
             physics.SetLinearVelocity(headOnA, Vector2.UnitX * 54f);
@@ -192,7 +247,8 @@ public sealed class MechFlightTests
             }
 
             foreach (var uid in new[] { headOnA, headOnB })
-                Assert.That(!entities.TryGetComponent<MechComponent>(uid, out var mech) || mech.Broken, Is.True);
+                Assert.That(!entities.TryGetComponent<MechComponent>(uid, out var mech) ||
+                    mech.Integrity < mech.MaxIntegrity, Is.True, "A head-on collision must damage the chassis.");
         });
 
         await pair.CleanReturnAsync();

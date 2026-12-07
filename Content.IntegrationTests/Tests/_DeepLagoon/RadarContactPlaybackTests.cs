@@ -4,7 +4,10 @@ using System.Numerics;
 using System.Reflection;
 using System.Linq;
 using Content.Client._Mono.Radar;
+using Content.Server.Mech.Systems;
 using Content.Shared._Mono.Radar;
+using Content.Shared.Shuttles.BUIStates;
+using Content.Shared.Shuttles.Components;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Timing;
@@ -54,6 +57,81 @@ public sealed class RadarContactPlaybackTests
                 "An authorized real console must display the actual projectile from the server response.");
             Assert.That(client.System<RadarBlipsSystem>().GetCurrentBlips(client.GetEntity(netSecond)).Any(b => b.NetUid == netProjectile), Is.True,
                 "Simultaneous requests from two open consoles must both receive a response.");
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase("ComputerRadar")]
+    [TestCase("ComputerGunneryConsole")]
+    [TestCase("ComputerShuttle")]
+    [TestCase("AFInterceptor")]
+    public async System.Threading.Tasks.Task SpyglassReportsOnlyAnonymousInterferenceToOtherPilots(string prototype)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
+        var map = await pair.CreateTestMap();
+        var server = pair.Server.EntMan;
+        var client = pair.Client.EntMan;
+        var position = new Vector2(90, 101);
+        var usingMechRadar = prototype == "AFInterceptor";
+        EntityUid actor = default, console = default, spyglass = default, flail = default;
+        await pair.Server.WaitAssertion(() =>
+        {
+            actor = server.SpawnEntity("MobHuman", map.GridCoords);
+            pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), actor);
+            console = server.SpawnEntity(prototype, usingMechRadar
+                ? new EntityCoordinates(map.MapUid, -10, -10)
+                : map.GridCoords);
+            if (usingMechRadar)
+                Assert.That(server.System<MechSystem>().TryInsert(console, actor), Is.True);
+            else
+                server.RemoveComponent<Content.Server.Power.Components.ApcPowerReceiverComponent>(console);
+            Enum key = prototype switch
+            {
+                "ComputerGunneryConsole" => Content.Shared._Mono.FireControl.FireControlConsoleUiKey.Key,
+                "ComputerShuttle" => ShuttleConsoleUiKey.Key,
+                _ => RadarConsoleUiKey.Key,
+            };
+            server.System<SharedUserInterfaceSystem>().OpenUi(console, key, actor);
+            spyglass = server.SpawnEntity("AFFlailE", new EntityCoordinates(map.MapUid, position));
+            flail = server.SpawnEntity("AFFlail", new EntityCoordinates(map.MapUid, position + new Vector2(12, 0)));
+        });
+
+        var netConsole = server.GetNetEntity(console);
+        var netSpyglass = server.GetNetEntity(spyglass);
+        var netFlail = server.GetNetEntity(flail);
+        await pair.RunTicksSync(30);
+        await pair.Client.WaitAssertion(() => client.System<RadarBlipsSystem>().RequestBlips(client.GetEntity(netConsole)));
+        await pair.RunTicksSync(30);
+        await pair.Client.WaitAssertion(() =>
+        {
+            var contacts = client.System<RadarBlipsSystem>().GetCurrentBlips(client.GetEntity(netConsole));
+            Assert.That(contacts.Any(b => b.NetUid == netSpyglass), Is.False);
+            Assert.That(contacts.Any(b => b.NetUid == netFlail && b.Config.Shape == RadarBlipShape.Square), Is.True);
+            var interference = contacts.Single(b => b.Config.Shape == RadarBlipShape.Interference);
+            Assert.That(interference.NetUid, Is.EqualTo(NetEntity.Invalid));
+            Assert.That(interference.Position.Position, Is.EqualTo(new Vector2(96, 96)));
+            Assert.That(interference.Config.Label, Is.Null);
+            Assert.That(interference.GridUid, Is.Null);
+        });
+
+        await pair.Server.WaitAssertion(() =>
+        {
+            var mechSystem = server.System<MechSystem>();
+            if (usingMechRadar)
+                Assert.That(mechSystem.TryEject(console), Is.True);
+            Assert.That(mechSystem.TryInsert(spyglass, actor), Is.True);
+            server.System<SharedUserInterfaceSystem>().OpenUi(spyglass, RadarConsoleUiKey.Key, actor);
+        });
+        await pair.RunTicksSync(30);
+        await pair.Client.WaitAssertion(() => client.System<RadarBlipsSystem>().RequestBlips(client.GetEntity(netSpyglass)));
+        await pair.RunTicksSync(30);
+        await pair.Client.WaitAssertion(() =>
+        {
+            var contacts = client.System<RadarBlipsSystem>().GetCurrentBlips(client.GetEntity(netSpyglass));
+            var ownContact = contacts.Single(b => b.NetUid == netSpyglass);
+            Assert.That(ownContact.Config.Shape, Is.EqualTo(RadarBlipShape.Square));
+            Assert.That(ownContact.Position.Position, Is.EqualTo(position));
+            Assert.That(contacts.Any(b => b.Config.Shape == RadarBlipShape.Interference), Is.False);
         });
         await pair.CleanReturnAsync();
     }

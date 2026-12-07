@@ -353,7 +353,7 @@
     criticalPowerStateSpeedPenalty: 0.85
     maxEquipmentAmount: 3
     airtight: true
-    maxIntegrity: 2150
+    maxIntegrity: 3550
     pilotWhitelist:
       components:
         - HumanoidAppearance
@@ -363,7 +363,7 @@
     thresholds:
     - trigger:
         !type:DamageTrigger
-        damage: 3000
+        damage: 4400
       behaviors:
       - !type:PlaySoundBehavior
         sound:
@@ -480,7 +480,7 @@
     criticalPowerStateSpeedPenalty: 0.85
     maxEquipmentAmount: 3
     airtight: true
-    maxIntegrity: 3000
+    maxIntegrity: 5000
     pilotWhitelist:
       components:
         - HumanoidAppearance
@@ -497,7 +497,7 @@
     thresholds:
     - trigger:
         !type:DamageTrigger
-        damage: 6000
+        damage: 8000
       behaviors:
       - !type:PlaySoundBehavior
         sound:
@@ -597,8 +597,11 @@
   id: AFFlailE
   parent: [EWARMechMount, AFFlail]
   name: ASF-59-E "Spyglass"
-  description: An extremely specialized mech based off the Flail Chassis. Uses sophisticated radar systems to provide command and control capabilities, in addition to employing advanced EWAR weaponry.
+  description: An EWAR variant of the Flail with advanced command and control systems. Its built-in jammer conceals the hull from radar, leaving only an area of interference.
   components:
+  - type: RadarInterference
+    areaSize: 64
+    intensity: 0.8
   - type: MechSpaceFlight
     maxSpeed: 76
     forwardAcceleration: 40
@@ -621,7 +624,7 @@
     criticalPowerStateSpeedPenalty: 0.85
     maxEquipmentAmount: 3
     airtight: true
-    maxIntegrity: 4000
+    maxIntegrity: 6000
     pilotWhitelist:
       components:
         - HumanoidAppearance
@@ -630,7 +633,7 @@
     thresholds:
     - trigger:
         !type:DamageTrigger
-        damage: 8000
+        damage: 10000
       behaviors:
       - !type:PlaySoundBehavior
         sound:
@@ -660,7 +663,7 @@
   id: AFFlailETSF
   parent: AFFlailE
   name: TSF ASF-59-E "Spyglass"
-  description: An extremely specialized mech based off the Flail Chassis. Uses sophisticated radar systems to provide command and control capabilities, in addition to employing advanced EWAR weaponry.
+  description: An EWAR variant of the Flail with advanced command and control systems. Its built-in jammer conceals the hull from radar, leaving only an area of interference.
   components:
   - type: Mech
     baseState: tsfflail
@@ -676,7 +679,7 @@
   id: AFFlailEPDV
   parent: AFFlailE
   name: PDV ASF-59-E "Spyglass"
-  description: An extremely specialized mech based off the Flail Chassis. Uses sophisticated radar systems to provide command and control capabilities, in addition to employing advanced EWAR weaponry.
+  description: An EWAR variant of the Flail with advanced command and control systems. Its built-in jammer conceals the hull from radar, leaving only an area of interference.
   components:
   - type: Mech
     baseState: pdvflail
@@ -692,18 +695,18 @@
   id: AFMace
   parent: AFFlail
   name: ASF-59-B "Mace"
-  description: A haphazard refit, armor plating is stripped off to add oversized boosters to the machine. Due to the power constraints, it can only equip a single weapon, limiting versatilty. Fits Heavy Mounts.
+  description: A Flail refit with oversized thrusters, the highest top speed and quickest acceleration of any mech. It carries two heavy weapons and consumes 50% more power than the Flail in space flight.
   components:
   - type: MechSpaceFlight
-    maxSpeed: 82
-    forwardAcceleration: 55
-    reverseAcceleration: 48
-    strafeAcceleration: 52
+    maxSpeed: 130
+    forwardAcceleration: 100
+    reverseAcceleration: 90
+    strafeAcceleration: 100
     brakeAcceleration: 95
-    maxAngularSpeed: 4.6
-    angularAcceleration: 24
-    angularBrakeAcceleration: 36
-    energyPerSecond: 3.6
+    maxAngularSpeed: 3.8
+    angularAcceleration: 19
+    angularBrakeAcceleration: 28
+    energyPerSecond: 4.5
     cameraZoom: 3, 3
     safeImpactSpeed: 18
     criticalImpactSpeed: 82
@@ -714,9 +717,9 @@
     brokenState: flail-broken
     mechToPilotDamageMultiplier: 0.008
     criticalPowerStateSpeedPenalty: 0.95
-    maxEquipmentAmount: 1
+    maxEquipmentAmount: 2
     airtight: true
-    maxIntegrity: 2000
+    maxIntegrity: 4000
     pilotWhitelist:
       components:
         - HumanoidAppearance
@@ -725,7 +728,7 @@
     thresholds:
     - trigger:
         !type:DamageTrigger
-        damage: 4000
+        damage: 6000
       behaviors:
       - !type:PlaySoundBehavior
         sound:
@@ -749,7 +752,7 @@
   id: AFMaceTSF
   parent: AFMace
   name: TSF ASF-59-B "Mace"
-  description: A haphazard refit, armor plating is stripped off to add oversized boosters to the machine. Due to the power constraints, it can only equip a single weapon, limiting versatilty. Fits Heavy Mounts.
+  description: A Flail refit with oversized thrusters, the highest top speed and quickest acceleration of any mech. It carries two heavy weapons and consumes 50% more power than the Flail in space flight.
   components:
   - type: Mech
     baseState: tsfflail
@@ -765,7 +768,7 @@
   id: AFMacePDV
   parent: AFMace
   name: PDV ASF-59-B "Mace"
-  description: A haphazard refit, armor plating is stripped off to add oversized boosters to the machine. Due to the power constraints, it can only equip a single weapon, limiting versatilty. Fits Heavy Mounts.
+  description: A Flail refit with oversized thrusters, the highest top speed and quickest acceleration of any mech. It carries two heavy weapons and consumes 50% more power than the Flail in space flight.
   components:
   - type: Mech
     baseState: pdvflail

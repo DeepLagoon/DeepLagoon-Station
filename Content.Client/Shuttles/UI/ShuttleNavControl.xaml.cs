@@ -778,7 +778,8 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
         #region Mono
         // Draw radar line
         // First, figure out which angle to draw.
-        var updateRatio = IoCManager.Resolve<IGameTiming>().RealTime.TotalSeconds % 4 / 4;
+        var radarTime = IoCManager.Resolve<IGameTiming>().RealTime.TotalSeconds;
+        var updateRatio = radarTime % 4 / 4;
 
         Angle angle = updateRatio * Math.Tau;
         var origin = ScalePosition(-new Vector2(Offset.X, -Offset.Y));
@@ -790,10 +791,16 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
         // Prepare view bounds for culling
         var monoViewBounds = new Box2(-3f, -3f, PixelSize.X + 3f, PixelSize.Y + 3f);
 
+        var interferenceFrame = (uint)(radarTime * 8);
         // Draw blips using the same grid-relative transformation approach as docks
         foreach (var blip in rawBlips)
         {
             var position = Vector2.Transform(_transform.ToMapCoordinates(blip.Position).Position, worldToView);
+            if (blip.Config.Shape == RadarBlipShape.Interference)
+            {
+                DrawRadarInterference(handle, blip.Position.Position, position, blip.Config, worldToView, interferenceFrame);
+                continue;
+            }
             var color = blip.Config.Color.WithAlpha(0.8f);
             var box = new Box2Rotated(blip.Config.Bounds, 0);
             if (blip.Config.RespectZoom)
