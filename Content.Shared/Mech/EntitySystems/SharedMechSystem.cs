@@ -191,9 +191,7 @@ public abstract partial class SharedMechSystem : EntitySystem
         _actions.AddAction(pilot, ref component.MechRadarUiActionEntity, component.MechRadarUiAction, mech);
         if (TryComp<MechSpaceFlightComponent>(mech, out var flight))
         {
-            _actions.AddAction(pilot, ref flight.ModeActionEntity, flight.ModeAction, mech);
             _actions.AddAction(pilot, ref flight.CameraActionEntity, flight.CameraAction, mech);
-            _actions.SetToggled(flight.ModeActionEntity, flight.Active);
             _actions.SetToggled(flight.CameraActionEntity, flight.LockCamera != flight.CameraUnlocked);
         }
     }

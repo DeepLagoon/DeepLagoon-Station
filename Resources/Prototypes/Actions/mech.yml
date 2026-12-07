@@ -37,18 +37,6 @@
     event: !type:MechEjectPilotEvent
 
 - type: entity
-  id: ActionMechToggleFlight
-  name: Flight mode
-  description: Switches between infantry controls and body-relative flight.
-  components:
-  - type: InstantAction
-    itemIconStyle: NoItem
-    icon:
-      sprite: Interface/Actions/actions_mecha.rsi
-      state: mech_view_stats
-    event: !type:MechToggleFlightEvent
-
-- type: entity
   id: ActionMechToggleFlightCamera
   name: Flight camera lock
   description: Toggles whether the flight camera follows the heading of the mech.
@@ -81,11 +69,11 @@
   - type: InstantAction
     itemIconStyle: NoItem
     icon:
-      sprite: _NF/Structures/Storage/magnetbox.rsi
-      state: controller
-    iconOn:
-      sprite: _NF/Structures/Storage/magnetbox.rsi
-      state: controller-on
+      sprite: _DeepLagoon/Modsuits/modules.rsi
+      state: magnet
+    backgroundOn:
+      sprite: _DeepLagoon/Modsuits/actions.rsi
+      state: bg_tech_blue_on
     event: !type:MechToggleCargoMagnetEvent
     useDelay: 0.5
 
@@ -96,6 +84,7 @@
   components:
   - type: InstantAction
     itemIconStyle: NoItem
+    iconPadding: 12
     icon:
       sprite: _NF/Objects/Tools/bundles.rsi
       state: engi-base

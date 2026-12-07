@@ -112,6 +112,7 @@ public record struct HitscanNetData(Vector2 Start, Vector2 End, float Thickness,
 [Serializable, NetSerializable, DataDefinition]
 public partial record struct BlipConfig
 {
+    public bool MechContact;
 
     [DataField]
     public string? Label = null;

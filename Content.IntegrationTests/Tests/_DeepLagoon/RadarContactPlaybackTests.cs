@@ -110,7 +110,11 @@ public sealed class RadarContactPlaybackTests
         {
             var contacts = client.System<RadarBlipsSystem>().GetCurrentBlips(client.GetEntity(netConsole));
             Assert.That(contacts.Any(b => b.NetUid == netSpyglass || b.NetUid == netSecondSpyglass), Is.False);
-            Assert.That(contacts.Any(b => b.NetUid == netFlail && b.Config.Shape == RadarBlipShape.Square), Is.True);
+            var flailContact = contacts.Single(b => b.NetUid == netFlail);
+            Assert.That(flailContact.Config.Shape, Is.EqualTo(RadarBlipShape.Square));
+            Assert.That(flailContact.Config.MechContact, Is.EqualTo(usingMechRadar));
+            if (usingMechRadar)
+                Assert.That(flailContact.Config.Label, Is.Not.Null.And.Not.Empty);
             var noise = contacts.Where(b => b.Config.Shape == RadarBlipShape.Interference).ToArray();
             Assert.That(noise, Has.Length.EqualTo(2));
             var interference = noise.MinBy(b => b.Position.X);
@@ -118,6 +122,7 @@ public sealed class RadarContactPlaybackTests
             Assert.That(Vector2.Distance(interference.Position.Position, new Vector2(76.8f, 76.8f)), Is.LessThan(0.001f));
             Assert.That(interference.Config.Bounds.Width, Is.EqualTo(51.2f).Within(0.001f));
             Assert.That(interference.Config.Label, Is.Null);
+            Assert.That(interference.Config.MechContact, Is.False);
             Assert.That(interference.GridUid, Is.Null);
             secondColor = noise.MaxBy(b => b.Position.X).Config.Color;
             Assert.That(secondColor, Is.Not.EqualTo(interference.Config.Color));

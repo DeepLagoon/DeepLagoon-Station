@@ -1,13 +1,21 @@
 using System.Numerics;
+using Content.Server._DeepLagoon.Cleanup;
+using Content.Server._Mono.Radar;
 using Content.Server.Weapons.Ranged.Systems;
+using Content.Shared._NF.Shipyard.Components;
 using Content.Shared.CombatMode;
 using Content.Shared.Interaction;
 using Content.Shared.Mech;
 using Content.Shared.Mech.Components;
+using Content.Shared.Mech.EntitySystems;
 using Content.Shared.Mobs.Systems;
 using Content.Shared.Shuttles.BUIStates;
+using Content.Shared.Shuttles.Components;
 using Content.Shared.Weapons.Ranged.Components;
 using Robust.Shared.Map;
+using Robust.Shared.Map.Components;
+using Robust.Shared.Physics.Components;
+using Robust.Shared.Player;
 using Robust.Shared.Timing;
 
 namespace Content.Server.Mech.Systems;
@@ -19,6 +27,8 @@ public sealed partial class MechSystem
     [Dependency] private SharedInteractionSystem _radarInteraction = default!;
     [Dependency] private MobStateSystem _radarMobState = default!;
     [Dependency] private IGameTiming _mechTiming = default!;
+    [Dependency] private MechBallisticsSystem _ballistics = default!;
+    private readonly HashSet<Entity<ActorComponent>> _droneOccupants = new();
 
     private void OnMechRadarFire(EntityUid uid, MechSpaceFlightComponent flight, MechRadarFireMessage args)
     {
@@ -44,6 +54,11 @@ public sealed partial class MechSystem
         var coordinates = new EntityCoordinates(mapUid, args.Target.Position);
         var target = _impactTransform.ToMapCoordinates(coordinates);
         var origin = _impactTransform.GetMapCoordinates(uid);
+        if (TryGetDroneAim(uid, gun, origin, target.Position, args.AimCandidate, out var assisted))
+        {
+            target = new MapCoordinates(assisted, origin.MapId);
+            coordinates = _impactTransform.ToCoordinates(target);
+        }
         var aim = target.Position - origin.Position;
         var maxRange = Math.Clamp(flight.RadarFireRange, 0f, SharedInteractionSystem.MaxRaycastRange);
         var distanceSquared = aim.LengthSquared();
@@ -67,5 +82,38 @@ public sealed partial class MechSystem
             return;
 
         _radarGuns.AttemptShoot(uid, gun.Owner, gun.Comp, coordinates);
+    }
+
+    private bool TryGetDroneAim(EntityUid mech, Entity<GunComponent> gun, MapCoordinates origin,
+        Vector2 cursor, NetEntity? candidate, out Vector2 aim)
+    {
+        aim = default;
+        if (candidate is not { } net || !TryGetEntity(net, out var uid) || uid is not { } drone ||
+            !TryComp<NpcDroneCleanupComponent>(drone, out var npc) || npc.Defeated || npc.Cores.Count == 0 ||
+            !TryComp<MapGridComponent>(drone, out var grid) || !TryComp<PhysicsComponent>(drone, out var body) ||
+            Transform(drone).MapID != origin.MapId || HasComp<RadarInterferenceComponent>(drone) ||
+            HasComp<ShipOwnershipComponent>(drone) ||
+            (TryComp<IFFComponent>(drone, out var iff) &&
+             (iff.Flags & (IFFFlags.HideLabel | IFFFlags.HideLabelAlways | IFFFlags.Hide | IFFFlags.IsPlayerShuttle)) != 0))
+            return false;
+
+        var position = _ballistics.GetContactPosition(drone, body);
+        if (!TryComp<RadarConsoleComponent>(mech, out var radar) ||
+            Vector2.DistanceSquared(origin.Position, position) > radar.MaxRange * radar.MaxRange ||
+            !_ballistics.TryGetAim(mech, gun, position, _impactPhysics.GetMapLinearVelocity(drone), out aim) ||
+            !IsNearDroneAim(cursor, position, aim))
+            return false;
+
+        _droneOccupants.Clear();
+        _cargoLookup.GetLocalEntitiesIntersecting(drone, grid.LocalAABB, _droneOccupants);
+        var occupied = _droneOccupants.Count != 0;
+        _droneOccupants.Clear();
+        return !occupied;
+    }
+
+    private static bool IsNearDroneAim(Vector2 cursor, Vector2 position, Vector2 aim)
+    {
+        const float radiusSquared = MechBallisticsSystem.AssistRadius * MechBallisticsSystem.AssistRadius;
+        return Vector2.DistanceSquared(cursor, position) <= radiusSquared || Vector2.DistanceSquared(cursor, aim) <= radiusSquared;
     }
 }

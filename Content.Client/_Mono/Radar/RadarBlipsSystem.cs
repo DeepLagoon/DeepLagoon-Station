@@ -123,7 +123,7 @@ public sealed partial class RadarBlipsSystem : EntitySystem
                 }
             }
             if (grid != EntityUid.Invalid && blip.OnGridConfigIndex is { } index && index < state.Palette.Count) config = state.Palette[index];
-            state.DrawBlips.Add(new(blip.Uid, predicted, rotation, grid != EntityUid.Invalid ? grid : null, config));
+            state.DrawBlips.Add(new(blip.Uid, predicted, rotation, grid != EntityUid.Invalid ? grid : null, config, blip.Vel));
         }
         return state.DrawBlips;
     }
@@ -166,7 +166,8 @@ public record struct BlipData
     EntityCoordinates Position,
     Angle Rotation,
     EntityUid? GridUid,
-    BlipConfig Config
+    BlipConfig Config,
+    Vector2 Velocity = default
 );
 
 public record struct MissileVectorData

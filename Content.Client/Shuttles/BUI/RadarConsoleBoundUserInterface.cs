@@ -48,7 +48,7 @@ public sealed class RadarConsoleBoundUserInterface : BoundUserInterface
             _window.OpenCentered();
     }
 
-    private bool FireMechWeapon(EntityCoordinates coordinates)
+    private bool FireMechWeapon(EntityCoordinates coordinates, NetEntity? aimCandidate)
     {
         if (!EntMan.TryGetComponent<MechComponent>(Owner, out var mech) ||
             mech.CurrentSelectedEquipment is not { } equipment || !EntMan.HasComponent<GunComponent>(equipment) ||
@@ -59,7 +59,7 @@ public sealed class RadarConsoleBoundUserInterface : BoundUserInterface
 
         var transform = EntMan.System<SharedTransformSystem>();
         var target = transform.ToCoordinates(transform.ToMapCoordinates(coordinates));
-        SendMessage(new MechRadarFireMessage(EntMan.GetNetCoordinates(target), EntMan.GetNetEntity(equipment)));
+        SendMessage(new MechRadarFireMessage(EntMan.GetNetCoordinates(target), EntMan.GetNetEntity(equipment), aimCandidate));
         return true;
     }
 

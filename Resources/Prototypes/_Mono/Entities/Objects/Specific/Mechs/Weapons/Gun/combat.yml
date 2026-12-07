@@ -186,6 +186,7 @@
   components:
   - type: MechEquipment
     preventFireOnGrid: true
+    ballisticLead: false
   - type: Sprite
     sprite: _Mono/Objects/Specific/Mech/tgmc_mecha_weapons.rsi
     state: tow64x32
@@ -215,6 +216,7 @@
   components:
   - type: MechEquipment
     preventFireOnGrid: true
+    ballisticLead: false
   - type: Sprite
     sprite: _Mono/Objects/Specific/Mech/tgmc_mecha_weapons.rsi
     state: rpg64x32
@@ -235,8 +237,8 @@
 
 - type: entity
   id: HeavyMechCannon
-  name: 220mm "Metronome" heavy burst autocannon
-  description: A burst fire 220mm cannon, relatively inaccurate, but much longer ranged than the "Bazooka". Mounts on Heavy Hardpoints.
+  name: 220mm "Metronome" heavy autocannon
+  description: A long-range 220mm automatic cannon. Mounts on Heavy Hardpoints.
   suffix: Mech Weapon, Gun, Combat, Cannon
   parent: [ BaseMechWeaponRange, HeavyMechMountEquipment ]
   components:
@@ -248,16 +250,13 @@
   - type: Gun
     projectileSpeed: 210
     fireRate: 4
-    burstFireRate: 4
-    shotsPerBurst: 3
-    burstCooldown: 3.75
     minAngle: 0
-    maxAngle: 12
-    angleIncrease: 1
-    angleDecay: 20
-    selectedMode: Burst
+    maxAngle: 2.4
+    angleIncrease: 0.2
+    angleDecay: 4
+    selectedMode: FullAuto
     availableModes:
-      - Burst
+      - FullAuto
     soundGunshot:
       path: /Audio/_Mono/Weapons/Guns/Gunshots/120mm_mortar.ogg
   - type: Battery

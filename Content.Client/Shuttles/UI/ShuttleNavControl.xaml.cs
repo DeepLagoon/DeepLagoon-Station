@@ -88,7 +88,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
     /// Raised if the user left-clicks on the radar control with the relevant entitycoordinates.
     /// </summary>
     public Action<EntityCoordinates>? OnRadarClick;
-    public Func<EntityCoordinates, bool>? OnMechRadarFire;
+    public Func<EntityCoordinates, NetEntity?, bool>? OnMechRadarFire;
 
     private List<Entity<MapGridComponent>> _grids = new();
 
@@ -157,6 +157,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
     {
         _isMouseInside = false;
         _mechFireHeld = false;
+        _mechLead = null;
     }
 
     public void SetMatrix(EntityCoordinates? coordinates, Angle? angle)
@@ -500,8 +501,11 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
 
     protected override void KeyBindDown(GUIBoundKeyEventArgs args)
     {
+        if (TryPressSignatureGroup(args))
+            return;
+
         if (args.Function == EngineKeyFunctions.UIClick && OnMechRadarFire != null &&
-            OnMechRadarFire(GetMouseEntityCoordinates(args.RelativePosition)))
+            TryFireMechAt(args.RelativePosition))
         {
             _mechFireHeld = true;
             _nextMechFireAttempt =
@@ -512,9 +516,6 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
             return;
         }
 
-        if (TryPressSignatureGroup(args))
-            return;
-
         base.KeyBindDown(args);
 
         if (args.Function != EngineKeyFunctions.UIClick)
@@ -523,6 +524,12 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
         _isMouseDown = true;
         _lastMousePos = args.RelativePosition;
         TryFireAtPosition(args.RelativePosition);
+    }
+
+    private bool TryFireMechAt(Vector2 relativePosition)
+    {
+        var target = GetMouseEntityCoordinates(relativePosition);
+        return OnMechRadarFire?.Invoke(target, GetMechAimCandidate(target)) == true;
     }
 
     protected override void KeyBindUp(GUIBoundKeyEventArgs args)
@@ -566,7 +573,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
                 var target = GetMouseCoordinatesFromCenter();
 
                 if (target.IsValid(EntManager))
-                    OnMechRadarFire(target);
+                    OnMechRadarFire(target, GetMechAimCandidate(target));
             }
         }
         if (_mechAimRefresh > 0f)
@@ -663,6 +670,9 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
 
         _signatures.Clear();
         _offscreenSignatures.Clear();
+        _mechAimContacts.Clear();
+        if (!ShowIFF || _coordinates == null)
+            _mechLead = null;
         _signatureButtons.Clear();
         _dockLabels.Clear();
         _occupiedLabelBounds.Clear();
@@ -693,10 +703,9 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
         Matrix3x2.Invert(worldToShuttle, out var shuttleToWorld);
         var shuttleToView = Matrix3x2.CreateScale(new Vector2(MinimapScale, -MinimapScale)) * Matrix3x2.CreateTranslation(MidPointVector);
         var worldToView = worldToShuttle * shuttleToView;
+        var scanOrigin = IsMechRadar && _consoleEntity is { } scanner ? _transform.GetWorldPosition(scanner) : mapPos.Position;
 
         DrawStarSystem(handle, worldToShuttle, shuttleToView, xform.MapUid); // Far Horizons
-        if (OnMechRadarFire != null && _consoleEntity is { } mech)
-            DrawMechVectors(handle, mech, worldToView);
 
         foreach (var zone in _greenZones)
         {
@@ -706,7 +715,8 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
         }
 
         _grids.Clear();
-        _mapManager.FindGridsIntersecting(xform.MapID, new Box2(mapPos.Position - MaxRadarRangeVector, mapPos.Position + MaxRadarRangeVector), ref _grids, approx: true, includeMap: false);
+        var scanRange = IsMechRadar ? new Vector2(WorldMaxRange) : MaxRadarRangeVector;
+        _mapManager.FindGridsIntersecting(xform.MapID, new Box2(scanOrigin - scanRange, scanOrigin + scanRange), ref _grids, approx: true, includeMap: false);
 
         // Draw our grid's fill.
         var ourGridId = xform.GridUid;
@@ -795,7 +805,8 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
         // Draw blips using the same grid-relative transformation approach as docks
         foreach (var blip in rawBlips)
         {
-            var position = Vector2.Transform(_transform.ToMapCoordinates(blip.Position).Position, worldToView);
+            var worldPosition = _transform.ToMapCoordinates(blip.Position).Position;
+            var position = Vector2.Transform(worldPosition, worldToView);
             if (blip.Config.Shape == RadarBlipShape.Interference)
             {
                 DrawRadarInterference(handle, blip.Position.Position, position, blip.Config, worldToView, interferenceFrame);
@@ -815,11 +826,24 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
                     continue;
             }
 
+            if (ShowIFF && IsMechRadar && blip.Config.MechContact && blip.Config.Label is { } label)
+            {
+                var distance = Vector2.Distance(worldPosition, scanOrigin);
+                if (distance <= WorldMaxRange)
+                {
+                    _mechAimContacts.Add(new(blip.NetUid, worldPosition, blip.Velocity));
+                    EntManager.TryGetEntity(blip.NetUid, out var contact);
+                    CollectSignature(handle, contact ?? EntityUid.Invalid, position, worldPosition, distance,
+                        label, color, hidden: false, iff: null, beacon: false, remote: contact == null ? blip.NetUid : null);
+                }
+                continue;
+            }
+
             if (monoViewBounds.Contains(position))
             {
                 DrawBlipShape(handle, position, box, color, blip.Config.Shape);
 
-                if (!string.IsNullOrEmpty(blip.Config.Label) &&
+                if (!blip.Config.MechContact && !string.IsNullOrEmpty(blip.Config.Label) &&
                     SignatureInView(position, PixelSize,
                         CircularRadar, ScaledMinimapRadius))
                 {
@@ -889,7 +913,10 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
         DrawDockLabels(handle);
 
         if (OnMechRadarFire != null && _consoleEntity is { } radarMech)
+        {
             DrawMechVectors(handle, radarMech, worldToView);
+            DrawMechLead(handle, radarMech, worldToView);
+        }
     }
 
     private void DrawGrids(List<Entity<MapGridComponent>> _grids, DrawingHandleScreen handle, Entity<MapGridComponent>? ourGrid, bool renderFill)
@@ -900,6 +927,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
 
         var worldRot = _rotation!.Value;
         var mapPos = _transform.ToMapCoordinates(_coordinates!.Value).Offset(_rotation.Value.RotateVec(Offset));
+        var scanOrigin = IsMechRadar && _consoleEntity is { } scanner ? _transform.GetWorldPosition(scanner) : mapPos.Position;
         var mapCoord = _transform.ToCoordinates(mapPos);
         var worldToShuttle = Matrix3Helpers.CreateTranslation(-mapCoord.Position) * Matrix3Helpers.CreateRotation(-worldRot);
         Matrix3x2.Invert(worldToShuttle, out var shuttleToWorld);
@@ -986,8 +1014,11 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
                 //shouldDrawIFF = NfCheckShouldDrawIffRangeCondition(shouldDrawIFF, mapCenter, curGridToWorld); // Frontier code
                 // Frontier: range checks // Mono
                 var gridMapPos = _transform.ToMapCoordinates(new EntityCoordinates(gUid, gridBody.LocalCenter)).Position;
+                var distanceSquared = Vector2.DistanceSquared(scanOrigin, gridMapPos);
+                if (IsMechRadar && distanceSquared > WorldMaxRange * WorldMaxRange)
+                    shouldDrawIFF = false;
                 if (!hideLabel) // Mono - show thermal signatures even at long range
-                    shouldDrawIFF = NfCheckShouldDrawIffRangeCondition(shouldDrawIFF, mapPos.Position - gridMapPos);
+                    shouldDrawIFF = NfCheckShouldDrawIffRangeCondition(shouldDrawIFF, scanOrigin - gridMapPos);
                 // End Frontier
 
                 if (shouldDrawIFF)
@@ -1001,7 +1032,9 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
                     }
 
                     var screenPosition = Vector2.Transform(gridBody.LocalCenter, curGridToView);
-                    CollectSignature(handle, gUid, screenPosition, gridMapPos, Vector2.Distance(gridMapPos, mapPos.Position),
+                    if (IsMechRadar && !hideLabel)
+                        _mechAimContacts.Add(new(EntManager.GetNetEntity(gUid), gridMapPos, null));
+                    CollectSignature(handle, gUid, screenPosition, gridMapPos, MathF.Sqrt(distanceSquared),
                         labelName!, color, hideLabel, iff, beacon: false);
                 }
 

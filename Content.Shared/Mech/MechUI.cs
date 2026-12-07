@@ -52,10 +52,11 @@ public sealed class MechEquipmentSelectMessage(NetEntity equipment) : BoundUserI
 }
 
 [Serializable, NetSerializable]
-public sealed class MechRadarFireMessage(NetCoordinates target, NetEntity equipment) : BoundUserInterfaceMessage
+public sealed class MechRadarFireMessage(NetCoordinates target, NetEntity equipment, NetEntity? aimCandidate = null) : BoundUserInterfaceMessage
 {
     public NetCoordinates Target = target;
     public NetEntity Equipment = equipment;
+    public NetEntity? AimCandidate = aimCandidate;
 }
 
 /// <summary>

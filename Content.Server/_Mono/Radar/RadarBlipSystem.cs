@@ -173,6 +173,7 @@ public sealed partial class RadarBlipSystem : EntitySystem
         var radarXform = Transform(uid);
         var radarGrid = radarXform.GridUid;
         var radarMapId = radarXform.MapID;
+        var mechScanner = HasComp<MechSpaceFlightComponent>(uid);
         ReadSourcePositions(sources);
         _reportGridPoses.Clear();
 
@@ -236,7 +237,14 @@ public sealed partial class RadarBlipSystem : EntitySystem
                 }
             }
 
-            var configIdx = GetOrAddConfig(blip.Config);
+            var config = blip.Config;
+            if (mechScanner && uid != blipUid && HasComp<MechComponent>(blipUid))
+            {
+                config.MechContact = true;
+                config.Label = MetaData(blipUid).EntityName;
+            }
+
+            var configIdx = GetOrAddConfig(config);
             ushort? gridConfigIdx = gridCfg is { } gridCf ? GetOrAddConfig(gridCf) : null;
 
             // ideally we would handle blips being culled by detection on server but detection grid culling is already clientside so might as well

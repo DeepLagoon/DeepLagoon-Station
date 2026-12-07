@@ -10,7 +10,6 @@ namespace Content.Shared.Mech.Components;
 public sealed partial class MechSpaceFlightComponent : Component
 {
     [DataField, AutoNetworkedField] public bool Active;
-    [DataField] public bool AutoActivated;
     [AutoNetworkedField] public ShuttleButtons HeldButtons;
 
     [DataField] public float MaxSpeed = 78f;
@@ -25,7 +24,6 @@ public sealed partial class MechSpaceFlightComponent : Component
     [DataField] public bool LockCamera = true;
     [DataField] public Vector2 CameraZoom = new(1.35f, 1.35f);
     [DataField] public float CameraRotationSpeed = 14f;
-    [DataField] public EntProtoId ModeAction = "ActionMechToggleFlight";
     [DataField] public EntProtoId CameraAction = "ActionMechToggleFlightCamera";
     [AutoNetworkedField] public bool CameraUnlocked;
 
@@ -35,7 +33,6 @@ public sealed partial class MechSpaceFlightComponent : Component
     [DataField] public float RadarFireRange = 24f;
     [DataField] public float RadarFireArc = 360f;
 
-    [DataField] public EntityUid? ModeActionEntity;
     [DataField] public EntityUid? CameraActionEntity;
     public float PendingEnergyUse;
     public TimeSpan NextRadarFireAttempt;

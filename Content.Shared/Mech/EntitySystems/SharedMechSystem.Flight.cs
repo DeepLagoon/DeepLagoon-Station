@@ -17,7 +17,6 @@ public abstract partial class SharedMechSystem
     private void InitializeFlight()
     {
         SubscribeLocalEvent<MechComponent, PreventCollideEvent>(OnMechPreventCollide);
-        SubscribeLocalEvent<MechSpaceFlightComponent, MechToggleFlightEvent>(OnToggleFlight);
         SubscribeLocalEvent<MechSpaceFlightComponent, MechToggleFlightCameraEvent>(OnToggleFlightCamera);
     }
 
@@ -44,20 +43,6 @@ public abstract partial class SharedMechSystem
             args.Cancelled = true;
     }
 
-    private void OnToggleFlight(EntityUid uid, MechSpaceFlightComponent flight, MechToggleFlightEvent args)
-    {
-        if (args.Handled || !TryComp<MechComponent>(uid, out var mech) || mech.Broken ||
-            mech.PilotSlot.ContainedEntity != args.Performer)
-            return;
-
-        args.Handled = true;
-        if (flight.Active && IsUnsupportedInSpace(Transform(uid)))
-            return;
-
-        SetFlightMode(uid, flight, !flight.Active);
-        UpdateMechZoom(args.Performer, mech, flight);
-    }
-
     private void OnToggleFlightCamera(EntityUid uid, MechSpaceFlightComponent flight, MechToggleFlightCameraEvent args)
     {
         if (args.Handled || !TryComp<MechComponent>(uid, out var mech) ||
@@ -72,8 +57,6 @@ public abstract partial class SharedMechSystem
 
     private void SetFlightMode(EntityUid uid, MechSpaceFlightComponent flight, bool active)
     {
-        if (!active)
-            flight.AutoActivated = false;
         if (flight.Active == active && flight.HeldButtons == ShuttleButtons.None)
             return;
 
@@ -81,7 +64,6 @@ public abstract partial class SharedMechSystem
         flight.HeldButtons = ShuttleButtons.None;
         _mover.ClearMechMovementInput(uid);
         Dirty(uid, flight);
-        _actions.SetToggled(flight.ModeActionEntity, active);
     }
 
     public bool IsUnsupportedInSpace(TransformComponent transform)
@@ -98,10 +80,9 @@ public abstract partial class SharedMechSystem
     public bool UpdateFlightForSurface(EntityUid uid, MechComponent mech, MechSpaceFlightComponent flight, bool unsupported)
     {
         if (!_net.IsServer || mech.Broken || mech.PilotSlot.ContainedEntity is not { } pilot ||
-            (unsupported ? flight.Active : !flight.AutoActivated))
+            flight.Active == unsupported)
             return false;
 
-        flight.AutoActivated = unsupported;
         SetFlightMode(uid, flight, unsupported);
         UpdateMechZoom(pilot, mech, flight);
         return true;
@@ -129,5 +110,4 @@ public abstract partial class SharedMechSystem
     }
 }
 
-public sealed partial class MechToggleFlightEvent : InstantActionEvent;
 public sealed partial class MechToggleFlightCameraEvent : InstantActionEvent;

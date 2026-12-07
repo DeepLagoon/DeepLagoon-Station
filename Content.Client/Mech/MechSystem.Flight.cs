@@ -24,6 +24,7 @@ public sealed partial class MechSystem
     private Label? _hudText;
     private float _hudRefresh;
     private string? _previousContext;
+    internal bool RadarDetailed { get; set; }
 
     private void InitializeFlightControls()
     {
@@ -95,7 +96,7 @@ public sealed partial class MechSystem
             ("energy-percent", mech.MaxEnergy > 0 ? MathF.Round(100 * mech.Energy.Float() / mech.MaxEnergy.Float()) : 0),
             ("speed", MathF.Round(_hudPhysics.GetMapLinearVelocity(pilot.Mech).Length(), 1)),
             ("mode", Loc.GetString(active ? "mech-flight-mode-space" : "mech-flight-mode-infantry")),
-            ("assist", Loc.GetString(!powered ? "mech-flight-assist-off" : braking ? "mech-flight-assist-braking" :
+            ("assist", Loc.GetString(!powered ? (active ? "mech-flight-assist-emergency" : "mech-flight-assist-off") : braking ? "mech-flight-assist-braking" :
                 "mech-flight-assist-stabilizing")));
     }
 

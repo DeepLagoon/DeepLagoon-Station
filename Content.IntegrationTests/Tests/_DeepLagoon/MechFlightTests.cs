@@ -10,6 +10,7 @@ using Content.Shared.Shuttles.BUIStates;
 using Content.Shared.Weapons.Ranged.Components;
 using Content.Server.Shuttles.Systems;
 using Content.Shared.Mech.Components;
+using Content.Shared.Mech.EntitySystems;
 using Content.Shared.Movement.Systems;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
@@ -106,7 +107,7 @@ public sealed class MechFlightTests
 
     [TestCase("AFFlail", 2f)]
     [TestCase("AFMace", 1.4f)]
-    public async Task PoweredFlightAcceleratesBrakesAndCoastsAfterBatteryRemoval(string chassis, float accelerationSeconds)
+    public async Task PoweredFlightBrakesAndSwitchesToEmergencyDriveAfterBatteryRemoval(string chassis, float accelerationSeconds)
     {
         await using var pair = await PoolManager.GetServerClient();
         var map = await pair.CreateTestMap();
@@ -153,11 +154,54 @@ public sealed class MechFlightTests
         await server.WaitRunTicks(tickRate);
         await server.WaitAssertion(() =>
         {
-            Assert.That(physics.GetMapLinearVelocity(mech).X, Is.GreaterThan(9f));
-            Assert.That(physics.GetMapAngularVelocity(mech), Is.EqualTo(2f).Within(0.1f));
+            var expectedSpeed = 10f - flight.BrakeAcceleration * 0.1f;
+            Assert.That(physics.GetMapLinearVelocity(mech).X, Is.EqualTo(expectedSpeed).Within(0.4f));
+            Assert.That(physics.GetMapAngularVelocity(mech), Is.EqualTo(0f).Within(0.1f));
+            physics.SetLinearVelocity(mech, Vector2.Zero);
+            flight.HeldButtons = ShuttleButtons.StrafeUp | ShuttleButtons.RotateLeft;
         });
 
+        await server.WaitRunTicks(tickRate * 2);
+        await server.WaitAssertion(() =>
+        {
+            Assert.That(physics.GetMapLinearVelocity(mech).Length(), Is.EqualTo(5f).Within(0.15f));
+            Assert.That(physics.GetMapAngularVelocity(mech), Is.EqualTo(flight.MaxAngularSpeed * 0.2f).Within(0.1f));
+            Assert.That(entities.GetComponent<MechComponent>(mech).Energy.Int(), Is.Zero);
+            mechSystem.InsertBattery(mech, entities.SpawnEntity("PowerCellHigh", new EntityCoordinates(map.MapUid, 1000f, 1000f)));
+            flight.HeldButtons = ShuttleButtons.StrafeUp;
+        });
+
+        await server.WaitRunTicks(tickRate / 2);
+        await server.WaitAssertion(() => Assert.That(physics.GetMapLinearVelocity(mech).Length(), Is.GreaterThan(5f)));
+
         await pair.CleanReturnAsync();
+    }
+
+    [TestCase(40f, 0f, -60f, 0f, 1f)] // Head-on.
+    [TestCase(80f, 0f, 40f, 0f, 1.4285714f)] // Pursuit.
+    [TestCase(0f, 60f, 0f, -20f, 3.3333333f)] // Crossing at high lateral speed.
+    [TestCase(0f, 60f, 0f, 20f, 2.1821789f)] // Target changes course.
+    [TestCase(0f, 0f, -100f, 0f, 1f)] // Linear solution when speeds match.
+    public void BallisticLeadMatchesTheInterceptInMapSpace(float mechX, float mechY, float targetX, float targetY, float time)
+    {
+        var origin = new Vector2(80f, 50f);
+        var target = origin + new Vector2(200f, 0f);
+        var inherited = new Vector2(mechX, mechY);
+        var targetVelocity = new Vector2(targetX, targetY);
+        Assert.That(MechBallisticsSystem.TryIntercept(origin, inherited, target, targetVelocity, 100f, 5f, null, out var aim), Is.True);
+        var projectileVelocity = Vector2.Normalize(aim - origin) * 100f + inherited;
+        Assert.That(Vector2.Distance(origin + projectileVelocity * time, target + targetVelocity * time), Is.LessThan(0.001f));
+    }
+
+    [Test]
+    public void BallisticLeadHonorsLifetimeAndActualMapRange()
+    {
+        var destination = Vector2.UnitX * 200f;
+        var inherited = Vector2.UnitX * 100f;
+        Assert.That(MechBallisticsSystem.TryIntercept(Vector2.Zero, inherited, destination, Vector2.Zero, 100f, 0.9f, null, out _), Is.False);
+        Assert.That(MechBallisticsSystem.TryIntercept(Vector2.Zero, inherited, destination, Vector2.Zero, 100f, 5f, 199f, out _), Is.False);
+        Assert.That(MechBallisticsSystem.TryIntercept(Vector2.Zero, inherited, destination, Vector2.Zero, 100f, 0.1f, 201f, out _), Is.True);
+        Assert.That(MechBallisticsSystem.TryIntercept(Vector2.Zero, Vector2.Zero, destination, Vector2.UnitY * 101f, 100f, 5f, null, out _), Is.False);
     }
 
     [Test]

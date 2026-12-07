@@ -49,12 +49,13 @@ public abstract partial class SharedMoverController
             return unsupported && xform.GridUid != null || mech.IsPowerDisabled(Timing.CurTime);
         }
 
-        if (_mech.UpdateFlightForSurface(uid, mech, flight, unsupported) || mech.IsPowerDisabled(Timing.CurTime))
+        if (_mech.UpdateFlightForSurface(uid, mech, flight, unsupported))
             return true;
 
+        var powerDisabled = mech.IsPowerDisabled(Timing.CurTime);
         if (!flight.Active)
         {
-            if (unsupported)
+            if (unsupported || powerDisabled)
                 return true;
 
             if (MechHasDrivePower(mech))
@@ -63,19 +64,21 @@ public abstract partial class SharedMoverController
             return false;
         }
 
-        if (!MechHasDrivePower(mech))
+        if (mech.Broken || mech.PilotSlot.ContainedEntity == null)
             return true;
 
+        var emergency = powerDisabled || !MechHasDrivePower(mech);
         var buttons = flight.HeldButtons;
         var braking = (buttons & ShuttleButtons.Brake) != 0;
-        var power = mech.MaxEnergy > 0 && mech.Energy <= mech.MaxEnergy * 0.05f
+        var power = emergency ? 0.1f : mech.MaxEnergy > 0 && mech.Energy <= mech.MaxEnergy * 0.05f
             ? mech.CriticalPowerStateSpeedPenalty
             : 1f;
+        var speedLimit = emergency ? 5f : flight.MaxSpeed * power;
         var velocity = body.LinearVelocity; // Map axes, relative to the transform parent.
+        var speed = velocity.Length();
         var delta = Vector2.Zero;
         if (braking)
         {
-            var speed = velocity.Length();
             if (speed > 0f)
                 delta = -velocity * MathF.Min(1f, flight.BrakeAcceleration * power * frameTime / speed);
         }
@@ -89,13 +92,20 @@ public abstract partial class SharedMoverController
                 thrust *= 0.70710678f;
 
             delta = _transform.GetWorldRotation(xform).RotateVec(thrust) * (power * frameTime);
-            var speedLimit = flight.MaxSpeed * power;
             var next = velocity + delta;
             // Project the requested acceleration onto the speed envelope. An external
             // impulse already above the limit can coast or be opposed with bounded thrust.
-            var allowed = MathF.Max(speedLimit, velocity.Length());
+            var allowed = MathF.Max(speedLimit, speed);
             if (next.LengthSquared() > allowed * allowed)
                 delta = next * (allowed / next.Length()) - velocity;
+
+            if (emergency && speed > speedLimit)
+            {
+                next = velocity + delta;
+                var nextSpeed = next.Length();
+                if (nextSpeed > speedLimit)
+                    delta -= next * (MathF.Min(nextSpeed - speedLimit, flight.BrakeAcceleration * power * frameTime) / nextSpeed);
+            }
         }
 
         var turn = braking ? 0 : ButtonAxis(buttons, ShuttleButtons.RotateLeft, ShuttleButtons.RotateRight);
@@ -106,12 +116,12 @@ public abstract partial class SharedMoverController
         var angularDrive = ApplyMechAngularDrive(
             uid,
             body,
-            turn * flight.MaxAngularSpeed * power,
+            turn * flight.MaxAngularSpeed * (emergency ? 0.2f : power),
             angularAcceleration * power * frameTime);
         if (delta != Vector2.Zero)
             PhysicsSystem.ApplyLinearImpulse(uid, delta * body.Mass, body: body);
 
-        if (delta != Vector2.Zero || angularDrive)
+        if (!emergency && (delta != Vector2.Zero || angularDrive))
             _mech.UseFlightEnergy(uid, mech, flight, frameTime);
 
         return true;
