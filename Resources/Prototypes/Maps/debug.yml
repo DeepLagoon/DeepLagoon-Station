@@ -19,7 +19,7 @@
   mapPath: /Maps/Test/dev_map.yml
   minPlayers: 0
   stations:
-    Dev:
+    NFDev:
       stationProto: StandardNanotrasenStation
       components:
         - type: StationNameSetup

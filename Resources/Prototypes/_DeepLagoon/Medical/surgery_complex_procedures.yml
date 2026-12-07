@@ -55,8 +55,8 @@
     - type: Stitches
     duration: 9
   - type: Sprite
-    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
-    state: stitches
+    sprite: Objects/Specific/Medical/medical.rsi
+    state: medicated-suture
   - type: DeepLagoonComplexSurgeryStep
     procedure: Vessels
 
@@ -148,8 +148,8 @@
     - type: Stitches
     duration: 12
   - type: Sprite
-    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
-    state: stitches
+    sprite: Objects/Specific/Medical/medical.rsi
+    state: medicated-suture
   - type: DeepLagoonComplexSurgeryStep
     procedure: ReinforceNerves
 
@@ -179,8 +179,8 @@
     - type: Stitches
     duration: 12
   - type: Sprite
-    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
-    state: stitches
+    sprite: Objects/Specific/Medical/medical.rsi
+    state: medicated-suture
   - type: DeepLagoonComplexSurgeryStep
     procedure: ReinforceVessels
 
@@ -241,8 +241,8 @@
     - type: Stitches
     duration: 12
   - type: Sprite
-    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
-    state: stitches
+    sprite: Objects/Specific/Medical/medical.rsi
+    state: medicated-suture
   - type: DeepLagoonComplexSurgeryStep
     procedure: GroundNerves
 
@@ -272,8 +272,8 @@
     - type: Stitches
     duration: 14
   - type: Sprite
-    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
-    state: stitches
+    sprite: Objects/Specific/Medical/medical.rsi
+    state: medicated-suture
   - type: DeepLagoonComplexSurgeryStep
     procedure: ReinforceLigaments
 
@@ -303,8 +303,8 @@
     - type: Stitches
     duration: 15
   - type: Sprite
-    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
-    state: stitches
+    sprite: Objects/Specific/Medical/medical.rsi
+    state: medicated-suture
   - type: DeepLagoonComplexSurgeryStep
     procedure: ReinforceOrgans
 
