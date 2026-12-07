@@ -35,16 +35,20 @@ public static class MusicChannels
 
 public static class MusicFraming
 {
-    public static byte[] Wrap(string channel, string trackId, byte[] audio)
+    public const byte FormatWav = 0;
+    public const byte FormatOgg = 1;
+
+    public static byte[] Wrap(string channel, string trackId, byte[] audio, byte format = FormatWav)
     {
         var channelBytes = System.Text.Encoding.UTF8.GetBytes(channel);
         var idBytes = System.Text.Encoding.UTF8.GetBytes(trackId);
-        var frame = new byte[8 + channelBytes.Length + idBytes.Length + audio.Length];
+        var frame = new byte[9 + channelBytes.Length + idBytes.Length + audio.Length];
 
-        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(frame, channelBytes.Length);
-        channelBytes.CopyTo(frame, 4);
+        frame[0] = format;
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(1), channelBytes.Length);
+        channelBytes.CopyTo(frame, 5);
 
-        var idOffset = 4 + channelBytes.Length;
+        var idOffset = 5 + channelBytes.Length;
         System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(idOffset), idBytes.Length);
         idBytes.CopyTo(frame, idOffset + 4);
 
