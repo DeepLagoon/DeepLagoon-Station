@@ -17,8 +17,8 @@ public sealed partial class ParkingSystem
         public readonly StorageRecallRequest Request = request;
         public readonly TaskCompletionSource<ParkingRecallMap?> Completion = new();
         public Task<ParkingSlot>? Read;
+        public Task<string>? Geometry;
         public Task<bool>? Current;
-        public IEnumerator<bool>? Equipment;
         public EntityUid? Grid;
         public StoredShuttle? Snapshot;
         public EntityUid? Map;
@@ -30,6 +30,7 @@ public sealed partial class ParkingSystem
         new(ReferenceEqualityComparer.Instance);
     private readonly Queue<IEnumerator<EntityUid>> _storedPreviewGarbage = new();
     private StoredPreview? _storedPreview;
+    private Dictionary<string, ParkingPreviewGeometry.DockDefaults>? _previewDockCatalog;
 
     private Task<ParkingRecallMap?> QueueStoredPreview(Context context, StorageRecallRequest request)
     {
@@ -77,7 +78,7 @@ public sealed partial class ParkingSystem
                 // Closing/reopening must not accumulate unbounded concurrent DB/YAML
                 // workers. Retain the single slot until the old large read has finished;
                 // no ECS work, waiting or additional parser is started in the meantime.
-                if (work.Read is { IsCompleted: false } || work.Load?.IsReading == true) return;
+                if (work.Read is { IsCompleted: false } || work.Geometry is { IsCompleted: false } || work.Load?.IsReading == true) return;
                 throw new OperationCanceledException("Предпросмотр закрыт.");
             }
             if (work.Read == null)
@@ -87,15 +88,25 @@ public sealed partial class ParkingSystem
                 return;
             }
             if (!work.Read.IsCompleted) return;
-            if (work.Load == null)
+            if (work.Geometry == null)
             {
                 work.Snapshot = work.Read.GetAwaiter().GetResult().Ship!;
+                var snapshot = work.Snapshot;
+                var catalog = _previewDockCatalog ??= ParkingPreviewGeometry.CaptureDocks(_prototypes);
+                work.Geometry = Task.Run(() => ParkingPreviewGeometry.Build(snapshot.Grid, snapshot.Identity, work.Request.Owner, catalog));
+                _ = work.Geometry.ContinueWith(task => { _ = task.Exception; }, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+                return;
+            }
+            if (!work.Geometry.IsCompleted) return;
+            if (work.Load == null)
+            {
+                var geometry = work.Geometry.GetAwaiter().GetResult();
                 var map = _map.CreateMap(out var mapId, runMapInit: false);
                 work.Map = map;
                 _map.SetPaused(mapId, true);
                 EnsureComp<ParkingStagingSnapshotComponent>(map);
                 EnsureComp<Content.Shared._DeepLagoon.Apartments.ApartmentIsolationComponent>(map);
-                work.Load = _loader.BeginIncrementalGridLoad(mapId, () => new StringReader(work.Snapshot.Grid),
+                work.Load = _loader.BeginIncrementalGridLoad(mapId, () => new StringReader(geometry),
                     new DeserializationOptions { LogInvalidEntities = false }, allowPostMapInit: true);
             }
             var started = Stopwatch.GetTimestamp();
@@ -103,11 +114,6 @@ public sealed partial class ParkingSystem
             {
                 if (work.Grid is { } restored)
                 {
-                    if (work.Equipment!.MoveNext())
-                    {
-                        if (Stopwatch.GetElapsedTime(started).TotalMilliseconds >= 2) break;
-                        continue;
-                    }
                     if (work.Current == null)
                     {
                         work.Current = _store.IsPreviewCurrentAsync(work.Request.Owner, work.Request.Slot, work.Snapshot!.Checksum);
@@ -115,7 +121,7 @@ public sealed partial class ParkingSystem
                     }
                     if (!work.Current.IsCompleted) return;
                     if (!work.Current.GetAwaiter().GetResult()) throw new OperationCanceledException("Сохранение изменилось.");
-                    // Resolve current station obstacles only after the staged restoration finishes.
+                    // Resolve current station obstacles against the disposable hull, without restoring equipment.
                     CompleteStoredPreview(work, BuildRecallMap(work.Context.Console, restored), null);
                     return;
                 }
@@ -127,8 +133,6 @@ public sealed partial class ParkingSystem
                         throw new InvalidDataException("Метаданные снимка не совпадают с сохранением.");
                     EnsureComp<ParkingStagingSnapshotComponent>(grid.Owner);
                     work.Grid = grid.Owner;
-                    // Preserve the previous preview's restoration semantics, but yield between items.
-                    work.Equipment = RestoreSnapshotEquipmentSteps(grid.Owner, connectDevices: false).GetEnumerator();
                 }
                 if (Stopwatch.GetElapsedTime(started).TotalMilliseconds >= 2) break;
             }
@@ -138,7 +142,6 @@ public sealed partial class ParkingSystem
 
     private void CompleteStoredPreview(StoredPreview work, ParkingRecallMap? result, Exception? error)
     {
-        work.Equipment?.Dispose();
         work.Load?.Dispose();
         if (work.Load != null) _storedPreviewGarbage.Enqueue(work.Load.Entities.GetEnumerator());
         if (work.Map is { } map && Exists(map)) EntityManager.System<StagedMapDeletionSystem>().Queue(map);

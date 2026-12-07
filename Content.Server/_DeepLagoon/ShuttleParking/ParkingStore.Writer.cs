@@ -45,6 +45,7 @@ public sealed partial class ParkingStore
             save.Parameters.AddWithValue("$owner", owner.ToString());
             save.Parameters.AddWithValue("$category", ship.Category);
             if (save.ExecuteNonQuery() != 1) throw new InvalidOperationException("Место уже занято или не подходит шаттлу.");
+            ArchiveSnapshot(db, transaction, owner, ship);
             if (payout != null)
             {
                 using var receipt = db.CreateCommand();

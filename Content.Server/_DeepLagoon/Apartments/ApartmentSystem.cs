@@ -83,16 +83,30 @@ public sealed partial class ApartmentSystem : EntitySystem
         internal TimeSpan RetrySaveAt;
     }
 
+    private sealed class GearDeposit
+    {
+        public required EntityUid Body;
+        public EntityUid? Mind;
+        public bool Residential;
+        public ApartmentGearHome? Home;
+        public Container? KitEscrow;
+        public readonly Dictionary<EntityUid, (ApartmentGearHome Home, Vector2 Position, Angle Rotation)> StowedKits = new();
+        public Task<bool>? HomeReturnTask;
+        public CargoReturnStage? CargoReturn;
+        public TimeSpan ReturnRetryAt;
+        public readonly List<(EntityUid Item, string? Slot, string? Hand)> Gear = new();
+        public Container? Escrow;
+        public readonly HashSet<EntityUid> TemporaryGear = new();
+        public readonly Dictionary<string, Content.Shared.Clothing.Components.ChameleonClothingAppearance> ClothingAppearances = new();
+    }
+
     private sealed class Visit
     {
         public required Instance Apartment;
         public required EntityUid Body;
         public required EntityCoordinates Return;
         public bool ResidentialTransit;
-        public readonly List<(EntityUid Item, string? Slot, string? Hand)> Gear = new();
-        public Container? Escrow;
-        public readonly HashSet<EntityUid> TemporaryGear = new();
-        public readonly Dictionary<string, Content.Shared.Clothing.Components.ChameleonClothingAppearance> ClothingAppearances = new();
+        public required GearDeposit Equipment;
     }
 
     [Dependency] private MapLoaderSystem _mapLoader = default!;
@@ -108,7 +122,9 @@ public sealed partial class ApartmentSystem : EntitySystem
     private readonly Dictionary<NetUserId, Visit> _visits = new();
     // Deleted bodies no longer occupy an apartment, but their independent escrow
     // must survive until the same player has a living replacement body.
-    private readonly Dictionary<NetUserId, Visit> _pendingGearReturns = new();
+    private readonly Dictionary<NetUserId, GearDeposit> _pendingGearReturns = new();
+    // A gate deposit outlives elevator visits and belongs to a body/mind, not an account's current selection.
+    private readonly Dictionary<EntityUid, GearDeposit> _residentialGear = new();
     private readonly Dictionary<NetUserId, Guid> _editors = new();
     private readonly Dictionary<NetUserId, TimeSpan> _lastApply = new();
     private IApartmentLayoutStore? _store;
@@ -156,6 +172,8 @@ public sealed partial class ApartmentSystem : EntitySystem
     {
         _players.PlayerStatusChanged -= OnStatus;
         _closingPersistence = true;
+        AwaitApartmentOperations();
+        FlushResidentialCargo();
         SaveApartments(ApartmentSaveReason.Shutdown);
         _store?.Dispose();
         base.Shutdown();
@@ -163,6 +181,8 @@ public sealed partial class ApartmentSystem : EntitySystem
 
     private void OnPlayerSpawnComplete(PlayerSpawnCompleteEvent args)
     {
+        TryComp<Content.Server._DeepLagoon.Loadouts.StartingGearOverflowComponent>(args.Mob, out var overflow);
+        RemComp<Content.Server._DeepLagoon.Loadouts.StartingGearOverflowComponent>(args.Mob);
         if (!Enabled || args.Silent || args.Player.AttachedEntity != args.Mob)
             return;
 
@@ -181,7 +201,9 @@ public sealed partial class ApartmentSystem : EntitySystem
 
         // Keep the normal arrival point and loadout for leaving the apartment.
         // A failed load leaves the player at their normal spawn.
-        if (!Enter(args.Player, args.Player.UserId, out var message, spawnAtBed: true))
+        if (!Enter(args.Player, args.Player.UserId, out var message, spawnAtBed: true,
+                deferGearUntilGate: EntityManager.System<ApartmentHubSystem>().HasStationGate(args.Mob, args.Station),
+                additionalGear: overflow?.Items))
         {
             Log.Warning($"Could not spawn player {args.Player.UserId} in their apartment: {message}");
             _chat.DispatchServerMessage(args.Player, Loc.GetString("dl-apartment-spawn-failed", ("reason", message)));
@@ -221,7 +243,8 @@ public sealed partial class ApartmentSystem : EntitySystem
     private ApartmentFurniturePrototype? Catalog(string id) =>
         EffectiveFurniture(id);
 
-    public bool Enter(ICommonSession session, NetUserId owner, out string message, string? templateId = null, EntityCoordinates? returnPoint = null, bool spawnAtBed = false)
+    public bool Enter(ICommonSession session, NetUserId owner, out string message, string? templateId = null, EntityCoordinates? returnPoint = null, bool spawnAtBed = false,
+        bool deferGearUntilGate = false, IReadOnlyList<EntityUid>? additionalGear = null)
     {
         message = "";
         if (!Enabled) { message = "Прототип отключён: cvar deeplagoon.apartments_enabled true"; return false; }
@@ -250,17 +273,21 @@ public sealed partial class ApartmentSystem : EntitySystem
         { message = "В квартире больше нет мест."; return false; }
         if (returnPoint is { } returnCoordinates && !returnCoordinates.IsValid(EntityManager))
         { message = "Точка возвращения недоступна."; return false; }
+        var existingGear = FindResidentialGear(body);
+        var equipment = existingGear ?? NewGearDeposit(body, deferGearUntilGate || HasComp<ApartmentHubComponent>(Transform(body).GridUid));
         var visit = new Visit { Apartment = instance, Body = body, Return = returnPoint ?? Transform(body).Coordinates,
-            ResidentialTransit = returnPoint != null };
+            ResidentialTransit = returnPoint != null, Equipment = equipment };
         var originalCoordinates = Transform(body).Coordinates;
         try
         {
-            DepositGear(visit);
+            if (existingGear == null) DepositGear(equipment, additionalGear);
             Wake(instance);
             EnsureComp<ApartmentResidentComponent>(body);
             _transform.SetCoordinates(body, ArrivalCoordinates(instance, spawnAtBed));
             _visits.Add(session.UserId, visit);
-            IssueChameleonGear(visit);
+            SetGearRefuge(equipment, instance, Transform(body).Coordinates);
+            if (existingGear == null || !equipment.TemporaryGear.Any(Exists)) IssueChameleonGear(equipment);
+            if (equipment.Residential) _residentialGear[body] = equipment;
         }
         catch (Exception e)
         {
@@ -268,7 +295,7 @@ public sealed partial class ApartmentSystem : EntitySystem
             _visits.Remove(session.UserId);
             RemComp<ApartmentResidentComponent>(body);
             if (originalCoordinates.IsValid(EntityManager)) _transform.SetCoordinates(body, originalCoordinates);
-            RestoreGear(visit);
+            if (existingGear == null) RestoreGear(equipment);
             message = "Переход отменён, снаряжение возвращено.";
             return false;
         }
@@ -482,18 +509,20 @@ public sealed partial class ApartmentSystem : EntitySystem
         { message = "Точка возвращения недоступна. Обратитесь к администратору."; return false; }
         if (TryComp<BuckleComponent>(visit.Body, out var buckle) && buckle.Buckled)
         { message = "Сначала встаньте с сиденья."; return false; }
-        RemoveChameleonGear(visit);
+        if (!visit.Equipment.Residential) RemoveChameleonGear(visit.Equipment);
         _transform.SetCoordinates(visit.Body, visit.Return);
         RemComp<ApartmentResidentComponent>(visit.Body);
-        RestoreGear(visit);
+        if (!visit.Equipment.Residential) RestoreGear(visit.Equipment);
         _visits.Remove(user);
         _editors.Remove(user);
         RefreshActivity(visit.Apartment);
-        message = "Вы вернулись, сданное снаряжение выдано обратно.";
+        message = visit.Equipment.Residential
+            ? "Вы вернулись в хаб. Снаряжение будет выдано при переходе на аванпост."
+            : "Вы вернулись, сданное снаряжение выдано обратно.";
         return true;
     }
 
-    private void DepositGear(Visit visit)
+    private void DepositGear(GearDeposit visit, IReadOnlyList<EntityUid>? additionalGear = null)
     {
         var body = visit.Body;
         // Loose items on the sleep map can still be processed by a cleanup queue
@@ -535,6 +564,13 @@ public sealed partial class ApartmentSystem : EntitySystem
                 recoveryEscrow.ReturnPaths[item] = [hand.Container?.ID ?? name];
             if (!_containers.Insert(item, visit.Escrow)) throw new InvalidOperationException("Cannot store held item.");
         }
+        if (additionalGear != null)
+        foreach (var item in additionalGear)
+        {
+            if (!Exists(item) || visit.Gear.Any(entry => entry.Item == item)) continue;
+            visit.Gear.Add((item, null, null));
+            if (!_containers.Insert(item, visit.Escrow)) throw new InvalidOperationException("Cannot store starting gear overflow.");
+        }
     }
 
     private void ReleaseDeletedVisit(NetUserId user)
@@ -542,8 +578,11 @@ public sealed partial class ApartmentSystem : EntitySystem
         if (!_visits.TryGetValue(user, out var visit) || !Deleted(visit.Body))
             return;
 
-        RemoveChameleonGear(visit);
-        _pendingGearReturns.Add(user, visit);
+        RemoveChameleonGear(visit.Equipment);
+        if (!visit.Equipment.Residential)
+        {
+            _pendingGearReturns.Add(user, visit.Equipment);
+        }
         _visits.Remove(user);
         _editors.Remove(user);
         RefreshActivity(visit.Apartment);
@@ -560,23 +599,32 @@ public sealed partial class ApartmentSystem : EntitySystem
         Log.Info($"Returned apartment escrow for {user} to replacement body {body}.");
     }
 
-    private void RestoreGear(Visit visit, EntityUid? replacementBody = null)
+    private void RestoreGear(GearDeposit visit, EntityUid? replacementBody = null)
     {
         var body = replacementBody ?? visit.Body;
         RemoveChameleonGear(visit);
-        foreach (var (item, slot, hand) in visit.Gear)
+        var overflow = false;
+        foreach (var (item, slot, hand) in visit.Gear.ToArray())
         {
-            if (!Exists(item)) continue;
+            if (!Exists(item)) { visit.Gear.Remove((item, slot, hand)); continue; }
             if (visit.Escrow is { } escrow && escrow.Contains(item))
-                _containers.Remove(item, escrow, force: true, destination: Transform(body).Coordinates);
+            {
+                if (!_containers.Remove(item, escrow, force: true, destination: Transform(body).Coordinates))
+                    throw new InvalidOperationException("Cannot release stored item; escrow retained.");
+            }
             else
                 _transform.SetCoordinates(item, Transform(body).Coordinates);
-            if (slot != null) _inventory.TryEquip(body, item, slot, silent: true, force: true);
-            else _hands.TryPickup(body, item, hand, checkActionBlocker: false, animate: false);
+            if (slot != null) overflow |= !_inventory.TryEquip(body, item, slot, silent: true, force: true);
+            else if (hand == null || !_hands.TryPickup(body, item, hand, checkActionBlocker: false, animate: false))
+                overflow |= !_hands.TryPickupAnyHand(body, item, checkActionBlocker: false, animate: false);
+            visit.Gear.Remove((item, slot, hand));
         }
-        visit.Gear.Clear();
+        if (visit.Escrow is { ContainedEntities.Count: > 0 })
+            throw new InvalidOperationException("Unrecorded stored items; escrow retained.");
         if (visit.Escrow is { } storage && Exists(storage.Owner)) Del(storage.Owner);
         visit.Escrow = null;
+        if (overflow && TryComp<ActorComponent>(body, out var actor))
+            _chat.DispatchServerMessage(actor.PlayerSession, Loc.GetString("dl-apartment-gear-overflow"));
     }
 
     public bool OpenEditor(ICommonSession session, EntityUid? terminal = null)
@@ -823,8 +871,9 @@ public sealed partial class ApartmentSystem : EntitySystem
             _snapshotRequests.Remove(unloaded);
         }
         var now = _timing.RealTime;
-        if (now < _nextUpdate || _instances.Count == 0 && _retiring.Count == 0 && _pendingGearReturns.Count == 0) return;
+        if (now < _nextUpdate || _instances.Count == 0 && _retiring.Count == 0 && _pendingGearReturns.Count == 0 && _residentialGear.Count == 0) return;
         _nextUpdate = now + TimeSpan.FromSeconds(1);
+        MaintainResidentialGear();
         foreach (var user in _visits.Keys.ToArray())
             ReleaseDeletedVisit(user);
         foreach (var user in _pendingGearReturns.Keys.ToArray())
@@ -855,7 +904,8 @@ public sealed partial class ApartmentSystem : EntitySystem
                     checkpoint = instance;
                 continue;
             }
-            if (editingInLobby || now - instance.IdleSince < emptyTimeout || _visits.Values.Any(v => v.Apartment == instance))
+            if (editingInLobby || now - instance.IdleSince < emptyTimeout || _visits.Values.Any(v => v.Apartment == instance) ||
+                HasPendingCargoReturn(instance))
                 continue;
             if (unload == null || instance.IdleSince < unload.IdleSince)
                 unload = instance;
@@ -876,9 +926,10 @@ public sealed partial class ApartmentSystem : EntitySystem
         _numbers.Reset();
         foreach (var visit in _visits.Values)
             if (Exists(visit.Body) && visit.Return.IsValid(EntityManager))
-            { _transform.SetCoordinates(visit.Body, visit.Return); RemComp<ApartmentResidentComponent>(visit.Body); RestoreGear(visit); }
+            { _transform.SetCoordinates(visit.Body, visit.Return); RemComp<ApartmentResidentComponent>(visit.Body); RestoreGear(visit.Equipment); }
         _escapedChameleonGear.Clear();
         _pendingGearReturns.Clear();
+        _residentialGear.Clear();
         _commerceRequests.Clear();
         _lastShopPreview.Clear();
         _visits.Clear(); _instances.Clear(); _editors.Clear(); _lastApply.Clear(); _guestAccess.Clear(); _templates.Clear(); _shopTokens.Clear(); _lobbyEditors.Clear(); _retiring.Clear();

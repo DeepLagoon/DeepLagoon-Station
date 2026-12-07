@@ -244,10 +244,46 @@ class EngineCompatibilityTests(unittest.TestCase):
                 with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed"):
                     gate.check(self.root, development_engine=self.engine)
 
+    def test_reviewed_legacy_fixture_recovery_is_accepted(self):
+        for path in (
+            "Robust.Shared/Physics/FixtureSerializer.cs",
+            "Robust.Shared.IntegrationTests/Serialization/LegacyFixtureShapeTests.cs",
+            "Robust.Shared.IntegrationTests/EntitySerialization/LegacyFixtureShapeGridTests.cs",
+        ):
+            with self.subTest(path=path):
+                self.changed = [path]
+                self.assertEqual(self.contract["official_engine_version"],
+                                 gate.check(self.root, development_engine=self.engine)["engine_version"])
+                self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
     def test_development_source_rejects_dirty_dependencies(self):
         self.dependency_dirty = " M NetSerializer.cs"
         with self.assertRaisesRegex(gate.CompatibilityError, "dependencies must remain clean"):
             gate.check(self.root, development_engine=self.engine)
+
+    def test_reviewed_prototype_event_capacity_regression_is_accepted(self):
+        self.changed = ["Robust.Shared.IntegrationTests/GameObjects/EntityEventBusTests.PrototypeCapacity.cs"]
+        self.assertEqual(self.contract["official_engine_version"],
+                         gate.check(self.root, development_engine=self.engine)["engine_version"])
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
+    def test_reviewed_runtime_persistence_keeps_wire_and_unknown_paths_blocked(self):
+        reviewed = [
+            "Robust.Shared/EntitySerialization/EntitySerializer.MapAlias.cs",
+            "Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalMap.cs",
+            "Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalRegion.cs",
+            "Robust.Shared/Physics/Systems/SharedJointSystem.MapTransfer.cs",
+            "Robust.Shared/Physics/Systems/SharedPhysicsSystem.StaticGridContacts.cs",
+            "Robust.Shared.IntegrationTests/Physics/StaticGridContactSleepTests.cs",
+        ]
+        self.changed = reviewed
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+        for forbidden in ("Robust.Shared/Network/Messages/MsgState.cs",
+                          "Robust.LoaderApi/Loader.cs", "Robust.Shared/Physics/UnsafeShapeReader.cs"):
+            with self.subTest(path=forbidden):
+                self.changed = reviewed + [forbidden]
+                with self.assertRaisesRegex(gate.CompatibilityError, "Unreviewed"):
+                    gate.check(self.root)
 
     def test_development_source_cannot_be_stock_validation(self):
         with self.assertRaisesRegex(gate.CompatibilityError, "cannot be stock"):
@@ -274,6 +310,19 @@ class EngineCompatibilityTests(unittest.TestCase):
             "Robust.Shared.IntegrationTests/Physics/GridMotionSubstepTests.cs",
         ]
         self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+    def test_bounded_relay_server_policy_and_regressions_are_reviewed(self):
+        self.changed = [
+            "Lidgren.Network/CursedHorrorsBeyondOurWildestImagination.cs",
+            "Lidgren.Network/Lidgren.Network",
+            "Robust.Shared/CVars.cs",
+            "Robust.Shared/Network/NetManager.cs",
+            "Robust.Shared/Network/NetManager.RelayConnectionLimits.cs",
+            "Robust.Shared.Tests/Networking/RelayConnectionLimitsTest.cs",
+            "Robust.Shared.Tests/Networking/RelayConnectionLimitsSocketTest.cs",
+            "docs/Relay Connection Limits.md",
+        ]
+        self.assertEqual(self.contract["official_engine_version"], gate.check(self.root)["engine_version"])
+
     def test_protected_sources_cannot_be_changed(self):
         for path in ("Robust.Client/Entry.cs", "Robust.Shared/Network/NetManager.ServerAuth.cs", "Robust.LoaderApi",
                      "Robust.Shared/Network/NetManager.ClientConnect.cs", "Robust.Shared/Network/Messages/Handshake/MsgLoginStart.cs",

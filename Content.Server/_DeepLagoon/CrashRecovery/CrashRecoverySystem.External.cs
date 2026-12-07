@@ -10,12 +10,11 @@ namespace Content.Server._DeepLagoon.CrashRecovery;
 
 public sealed partial class CrashRecoverySystem
 {
-    public bool ExternalDeliveriesReady => _enabled && CanAcceptCriticalChange;
+    public bool ExternalDeliveriesReady => JournalReady;
     /// <summary>Build immutable recovery rows before acknowledging a durable virtual-item delivery.</summary>
     public RecoveryExternal? CaptureExternalDelivery(Guid user, int profile, IReadOnlyCollection<EntityUid> entities)
     {
-        if (!_enabled) return null;
-        if (!CanAcceptCriticalChange || entities.Count is < 1 or > 512) throw new InvalidOperationException("recovery_unavailable");
+        if (!ExternalDeliveriesReady || entities.Count is < 1 or > 512) throw new InvalidOperationException("recovery_unavailable");
         var previous = entities.ToDictionary(uid => uid, uid => _assets.GetValueOrDefault(uid));
         try
         {
@@ -24,7 +23,7 @@ public sealed partial class CrashRecoverySystem
                 var identity = EnsureComp<RecoveryIdentityComponent>(uid);
                 identity.Identity = Guid.NewGuid();
                 var state = new RecoveryAsset(identity.Identity, ++_revision, user, profile, ++_nextYaml,
-                    MetaData(uid).EntityPrototype?.ID ?? "", RecoveryLocation.Carried, null, [], "");
+                    MetaData(uid).EntityPrototype?.ID ?? "", RecoveryLocation.Carried, null, [], "", Insured: _enabled);
                 _assets[uid] = state;
                 _entitiesByIdentity[state.Identity] = uid;
             }
@@ -66,6 +65,7 @@ public sealed partial class CrashRecoverySystem
         if (delivery == null) return;
         var delivered = entities.ToArray();
         TrackPublication(delivery, delivered);
+        if (!_enabled) return;
         var states = delivery.Assets.ToDictionary(a => a.Identity);
         foreach (var uid in delivered)
             if (TryComp<RecoveryIdentityComponent>(uid, out var identity) && states.TryGetValue(identity.Identity, out var state))

@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Content.Server._DeepLagoon.CrashRecovery;
 using Content.Server._DeepLagoon.PersonalStorage;
+using Content.Server._NF.Bank;
 using Content.Server.Construction;
 using Content.Server.Construction.Components;
 using Content.Server.Database;
@@ -30,7 +31,7 @@ using Robust.Shared.Log;
 namespace Content.IntegrationTests.Tests._DeepLagoon;
 
 [TestFixture, NonParallelizable]
-public sealed class PersonalStorageRuntimeTests
+public sealed class PersonalStorageRuntimeTests : PersonalStorageServerTest
 {
     private static readonly string[] RetainedMigrationItems =
     [
@@ -45,11 +46,12 @@ public sealed class PersonalStorageRuntimeTests
     private static IDictionary Work(PersonalStorageSystem system) => (IDictionary)typeof(PersonalStorageSystem)
         .GetField("_work", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(system)!;
 
-    [Test]
-    public async Task RealEquipmentVirtualizesAndReturnsFullStateThroughPrivateSharedAccessPoints()
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task RealEquipmentVirtualizesAndReturnsFullStateThroughPrivateSharedAccessPoints(bool insurance)
     {
-        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = false });
-        var server = pair.Server; var e = server.EntMan; var map = await pair.CreateTestMap();
+        var (server, map) = await StartStorageServer();
+        var e = server.EntMan;
         var first = await server.AddDummySession("storage_first"); var second = await server.AddDummySession("storage_second");
         var prefs = server.ResolveDependency<IServerPreferencesManager>();
         await PoolManager.WaitUntil(server, () => prefs.TryGetCachedPreferences(first.UserId, out _) && prefs.TryGetCachedPreferences(second.UserId, out _));
@@ -60,7 +62,7 @@ public sealed class PersonalStorageRuntimeTests
         EconomyAccount firstAccount = null!, secondAccount = null!;
         await server.WaitAssertion(() =>
         {
-            server.CfgMan.SetCVar(RecoveryCVars.Scope, scope); server.CfgMan.SetCVar(RecoveryCVars.Enabled, true);
+            server.CfgMan.SetCVar(RecoveryCVars.Scope, scope); server.CfgMan.SetCVar(RecoveryCVars.Enabled, insurance);
             server.ResolveDependency<ILogManager>().GetSawmill("system.personal_storage").Level = LogLevel.Debug;
         });
         await PoolManager.WaitUntil(server, () => recovery.Ready, 3600);
@@ -71,7 +73,10 @@ public sealed class PersonalStorageRuntimeTests
             firstBody = e.SpawnEntity("MobHumanDummy", map.GridCoords); secondBody = e.SpawnEntity("MobHumanDummy", map.GridCoords);
             e.EnsureComponent<MobStateComponent>(firstBody); e.EnsureComponent<MobStateComponent>(secondBody);
             server.PlayerMan.SetAttachedEntity(first, firstBody); server.PlayerMan.SetAttachedEntity(second, secondBody);
-            recovery.RegisterBody(firstBody, first.UserId.UserId, firstAccount.Profile, firstAccount.Slot);
+            var bank = e.EnsureComponent<BankCharacterComponent>(firstBody);
+            bank.User = first.UserId.UserId; bank.Profile = firstAccount.Profile; bank.Slot = firstAccount.Slot;
+            // Opening storage must repair a missing marker from this body's actual account.
+            e.RemoveComponent<RecoveryBodyComponent>(firstBody);
             recovery.RegisterBody(secondBody, second.UserId.UserId, secondAccount.Profile, secondAccount.Slot);
             firstBox = e.SpawnEntity("DLPersonalStorageBox", map.GridCoords); secondBox = e.SpawnEntity("DLPersonalStorageBox", map.GridCoords);
             e.System<Robust.Shared.Physics.Systems.SharedPhysicsSystem>().SetCanCollide(firstBox, false);
@@ -79,6 +84,18 @@ public sealed class PersonalStorageRuntimeTests
             e.System<SharedUserInterfaceSystem>().OpenUi(firstBox, PersonalStorageUiKey.Key, firstBody);
             e.System<SharedUserInterfaceSystem>().OpenUi(firstBox, PersonalStorageUiKey.Key, secondBody);
             e.System<SharedUserInterfaceSystem>().OpenUi(secondBox, PersonalStorageUiKey.Key, firstBody);
+            var restored = e.GetComponent<RecoveryBodyComponent>(firstBody);
+            Assert.That(restored.Profile, Is.EqualTo(firstAccount.Profile));
+            Assert.That(restored.User, Is.EqualTo(first.UserId.UserId));
+            Assert.That(system.Available, Is.True);
+            Assert.That(recovery.InsuranceEnabled, Is.EqualTo(insurance));
+            var access = typeof(PersonalStorageSystem).GetMethod("GetContext", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            bank.User = second.UserId.UserId;
+            Assert.That(access.Invoke(system, new object[] { firstBox, firstBody, true }), Is.Null,
+                "A matching stale recovery marker must not override a bank identity belonging to another account.");
+            bank.User = first.UserId.UserId;
+            e.RemoveComponent<RecoveryBodyComponent>(firstBody);
+            Assert.That(access.Invoke(system, new object[] { firstBox, firstBody, true }), Is.Not.Null);
             var kit = e.SpawnEntity("DLPersonalStoragePurchaseBundle", map.GridCoords);
             var contents = e.GetComponent<EntityStorageComponent>(kit).Contents.ContainedEntities;
             Assert.That(contents.Select(uid => e.GetComponent<MetaDataComponent>(uid).EntityPrototype?.ID),
@@ -251,9 +268,16 @@ public sealed class PersonalStorageRuntimeTests
         await PoolManager.WaitUntil(server, async () =>
         {
             var incident = await db.ReadCrashRecovery(scope, run);
-            return retrieved.All(id => incident.Assets.Any(a => a.Identity == id && a.Location == RecoveryLocation.Loose));
+            return retrieved.All(id => incident.Assets.Any(a => a.Identity == id &&
+                (insurance ? a.Location == RecoveryLocation.Loose : !a.Insured)));
         }, 1800);
+        if (!insurance)
+            await server.WaitAssertion(() =>
+            {
+                Assert.That(recovery.CapturedCount, Is.Zero, "Warehouse-only mode must not checkpoint worn equipment.");
+                Assert.That(recovery.CanDeliverCompensation(firstBody), Is.False);
+            });
         await recovery.CloseNormally(); await recovery.StopWorker();
-        await pair.CleanReturnAsync();
+
     }
 }

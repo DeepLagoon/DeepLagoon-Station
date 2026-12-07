@@ -442,4 +442,45 @@ public sealed class CrashRecoveryTests
         await using var write = Db();
         Assert.ThrowsAsync<InvalidOperationException>(() => CrashRecoveryOperations.Write(write, "test", run, [Asset()], [], _now));
     }
+    [TestCase("crash", true)]
+    [TestCase("crash", false)]
+    [TestCase("normal", true)]
+    [TestCase("normal", false)]
+    [TestCase("round", true)]
+    [TestCase("round", false)]
+    public async Task ShuttleCrashProofRequiresAnUnclosedGameRound(string ending, bool insurance)
+    {
+        var source = Guid.NewGuid();
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", source, _now, insurance: insurance);
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "test", source, [], [], _now, round: 203);
+        if (ending != "crash")
+            await using (var db = Db()) await CrashRecoveryOperations.Close(db, "test", source, _now.AddSeconds(5), endRound: ending == "round");
+        await using var read = Db();
+        var boot = await CrashRecoveryOperations.Boot(read, "test", Guid.NewGuid(), _now.AddMinutes(1), insurance: insurance);
+        Assert.That(boot.CrashedRuns!.Select(run => run.Identity), Is.EquivalentTo(ending == "crash" ? new[] { source } : Array.Empty<Guid>()));
+        if (ending == "crash")
+        {
+            Assert.That(boot.CrashedRuns!.Single().Round, Is.EqualTo(203));
+            // Even a run with no recoverable equipment settles without losing its crash fact.
+            Assert.That(boot.CrashedRuns.Single().WasCrash, Is.True);
+        }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task CrashBootReadsShipProofWithoutIssuingOrMovingTheModel(bool insurance)
+    {
+        var source = Guid.NewGuid();
+        var model = new RecoveryShipModel(Guid.NewGuid(), _user, _profile, "TestVessel", "My ship", "Frontier", false, Guid.NewGuid(), source, Revision: 1, OriginalPrice: 600);
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", source, _now, insurance: insurance);
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "test", source, [], [], _now, round: 203);
+        await using (var db = Db()) await PersonalStorageOperations.RegisterShip(db, "test", source, model);
+        await using var read = Db();
+        var boot = await CrashRecoveryOperations.Boot(read, "test", Guid.NewGuid(), _now.AddMinutes(1), insurance: insurance);
+        Assert.That(boot.CrashedShips, Has.Length.EqualTo(1));
+        Assert.That(boot.CrashedShips!.Single().Identity, Is.EqualTo(model.Identity));
+        Assert.That(boot.CrashedShips.Single().State, Is.EqualTo("active"));
+        Assert.That(boot.CrashedShips.Single().Run, Is.EqualTo(source));
+    }
+
 }

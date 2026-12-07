@@ -56,6 +56,7 @@ public sealed partial class TestPair
         await Server.WaitPost(() => Server.EntMan.FlushEntities());
         await Server.WaitPost(() => gameTicker.RestartRound());
         await RunTicksSync(1);
+        await CompleteRoundStartup((PoolSettings) next);
     }
 
     public override void ValidateSettings(PairSettings s)

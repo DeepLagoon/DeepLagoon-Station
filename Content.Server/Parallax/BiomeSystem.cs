@@ -245,6 +245,8 @@ public sealed partial class BiomeSystem : SharedBiomeSystem
         {
             if (!biome.Enabled || !biome.Running)
                 continue;
+            if (IdleSavedSurface(gridUid))
+                continue;
 
             _retainedChunks.TryGetValue(biome, out var retained);
             if (retained != null)
@@ -295,6 +297,7 @@ public sealed partial class BiomeSystem : SharedBiomeSystem
             }
 
             var (gridUid, biome, grid, chunk) = request;
+            if (IdleSavedSurface(gridUid)) continue;
             if (biome.Enabled && biome.Running && !grid.Deleted && !TerminatingOrDeleted(gridUid))
             {
                 var alreadyLoaded = biome.LoadedChunks.Contains(chunk);
@@ -331,6 +334,7 @@ public sealed partial class BiomeSystem : SharedBiomeSystem
         for (var i = 0; i < UnloadsPerTick && _unloadRequests.TryDequeue(out var request); i++)
         {
             var (gridUid, biome, grid, chunk) = request;
+            if (IdleSavedSurface(gridUid)) continue;
             if (biome.Enabled && biome.Running && !grid.Deleted && !TerminatingOrDeleted(gridUid))
             {
                 if (!biome.LoadedChunks.Contains(chunk) || _loadingChunk?.Request == request || _visibleChunks.Contains(request))

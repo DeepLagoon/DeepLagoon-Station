@@ -375,7 +375,10 @@ public sealed class CrashRecoveryIntegrationTests
         await PoolManager.WaitUntil(pair.Server, async () =>
         {
             snapshot = await pair.Server.ResolveDependency<IServerDbManager>().ReadCrashRecovery(scope, recovery.RunIdentity);
-            return snapshot.Assets.Count(a => a.Data.Length > 0) >= 5 && snapshot.Assets.Any(a => a.Kind == "research");
+            // Other startup/purchase assets can arrive before the disk inside the temporary kit.
+            // Wait for the three exact fixture disks, not an aggregate number of unrelated rows.
+            return snapshot.Assets.Count(a => a.Prototype == "ResearchDisk" && a.Data.Length > 0) >= 3 &&
+                snapshot.Assets.Any(a => a.Kind == "research");
         }, 1200);
         await pair.Server.WaitAssertion(() =>
         {
@@ -386,7 +389,10 @@ public sealed class CrashRecoveryIntegrationTests
             Assert.That(Saved(apartmentDisk).Profile, Is.EqualTo(1));
             Assert.That(Saved(secondDisk).Profile, Is.EqualTo(2));
             Assert.That(e.HasComponent<RecoveryIdentityComponent>(temporaryBag), Is.False);
-            Assert.That(snapshot.Assets.Count(a => a.Kind == "item"), Is.EqualTo(5));
+            // Native anatomy can also register a Bone item while the body is discovered.
+            // Check the five explicit gear objects without racing that separate body scan.
+            Assert.That(snapshot.Assets.Where(a => a.Kind == "item" && a.Prototype != "Bone").Select(a => a.Prototype),
+                Is.EquivalentTo(new[] { "ClothingBackpack", "ClothingBackpack", "ResearchDisk", "ResearchDisk", "ResearchDisk" }));
             var research = snapshot.Assets.Single(a => a.Kind == "research");
             Assert.That(research.Amount, Is.EqualTo(47382));
             Assert.That(research.Profile, Is.EqualTo(2));

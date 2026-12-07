@@ -60,6 +60,11 @@ REVIEWED_ENGINE_PATHS = frozenset({
     "Lidgren.Network/Lidgren.Network",
     "Robust.Shared/CVars.cs",
     "Robust.Shared/Network/NetManager.cs",
+    # Bounded server-only relay admission rules; no wire or authentication changes.
+    "Robust.Shared/Network/NetManager.RelayConnectionLimits.cs",
+    "Robust.Shared.Tests/Networking/RelayConnectionLimitsTest.cs",
+    "Robust.Shared.Tests/Networking/RelayConnectionLimitsSocketTest.cs",
+    "docs/Relay Connection Limits.md",
     "Robust.Shared.IntegrationTests/Networking/SendBackpressureTests.cs",
     "Robust.Shared.IntegrationTests/Robust.Shared.IntegrationTests.csproj",
     # Reliable enqueueing is not an acknowledgement of an applied PVS state.
@@ -295,6 +300,20 @@ REVIEWED_ENGINE_PATHS = REVIEWED_ENGINE_PATHS | frozenset({
     "Robust.Shared/Physics/DynamicTree.cs",
     "Robust.Shared/Serialization/ISerializationByteCounter.cs",
     "Robust.Shared/Serialization/RobustMappedStringSerializer.MappedStringDict.cs",
+    # Reviewed c9325533 runtime-region/map loading and closed-graph joint restoration.
+    # Native YAML schemas and network state readers remain unchanged.
+    "Robust.Shared/EntitySerialization/EntitySerializer.MapAlias.cs",
+    "Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalMap.cs",
+    "Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalRegion.cs",
+    "Robust.Shared/Physics/Systems/SharedJointSystem.MapTransfer.cs",
+    # Server-only stationary-grid contact bookkeeping; clients retain normal prediction.
+    "Robust.Shared/Physics/Systems/SharedPhysicsSystem.StaticGridContacts.cs",
+    "Robust.Shared.IntegrationTests/Physics/StaticGridContactSleepTests.cs",
+    # Recover complete legacy YAML fixture layouts without changing geometry or wire types.
+    "Robust.Shared/Physics/FixtureSerializer.cs",
+    "Robust.Shared.IntegrationTests/Serialization/LegacyFixtureShapeTests.cs",
+    "Robust.Shared.IntegrationTests/EntitySerialization/LegacyFixtureShapeGridTests.cs",
+    "Robust.Shared.IntegrationTests/GameObjects/EntityEventBusTests.PrototypeCapacity.cs",
 })
 
 # Explicit local development only; never accepted as release metadata.

@@ -116,10 +116,27 @@ namespace Content.Server.Power.EntitySystems
         private void BatteryInit(EntityUid uid, PowerNetworkBatteryComponent component, ComponentInit args)
         {
             AllocBattery(component.NetworkBattery);
+
+            // Adding the dependency back must reconnect already initialized connectors,
+            // including connectors skipped while a device was temporarily incomplete.
+            if (TryComp<BatteryChargerComponent>(uid, out var charger))
+                charger.TryFindAndSetNet();
+            if (TryComp<BatteryDischargerComponent>(uid, out var discharger))
+                discharger.TryFindAndSetNet();
+            if (TryComp<ApcComponent>(uid, out var apc))
+                apc.TryFindAndSetNet();
         }
 
         private void BatteryShutdown(EntityUid uid, PowerNetworkBatteryComponent component, ComponentShutdown args)
         {
+            // Remove references to the pow3r battery before its ID can be reused.
+            if (TryComp<BatteryChargerComponent>(uid, out var charger))
+                charger.ClearNet();
+            if (TryComp<BatteryDischargerComponent>(uid, out var discharger))
+                discharger.ClearNet();
+            if (TryComp<ApcComponent>(uid, out var apc))
+                apc.ClearNet();
+
             _powerState.Batteries.Free(component.NetworkBattery.Id);
         }
 
@@ -490,7 +507,8 @@ namespace Content.Server.Power.EntitySystems
 
             foreach (var apc in net.Apcs)
             {
-                var netBattery = batteryQuery.GetComponent(apc.Owner);
+                if (!batteryQuery.TryComp(apc.Owner, out var netBattery))
+                    continue;
                 netNode.BatterySupplies.Add(netBattery.NetworkBattery.Id);
                 netBattery.NetworkBattery.LinkedNetworkDischarging = netNode.Id;
             }
@@ -511,14 +529,16 @@ namespace Content.Server.Power.EntitySystems
 
             foreach (var charger in net.Chargers)
             {
-                var battery = batteryQuery.GetComponent(charger.Owner);
+                if (!batteryQuery.TryComp(charger.Owner, out var battery))
+                    continue;
                 netNode.BatteryLoads.Add(battery.NetworkBattery.Id);
                 battery.NetworkBattery.LinkedNetworkCharging = netNode.Id;
             }
 
             foreach (var discharger in net.Dischargers)
             {
-                var battery = batteryQuery.GetComponent(discharger.Owner);
+                if (!batteryQuery.TryComp(discharger.Owner, out var battery))
+                    continue;
                 netNode.BatterySupplies.Add(battery.NetworkBattery.Id);
                 battery.NetworkBattery.LinkedNetworkDischarging = netNode.Id;
             }

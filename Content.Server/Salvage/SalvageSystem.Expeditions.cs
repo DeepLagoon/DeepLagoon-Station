@@ -46,6 +46,13 @@ public sealed partial class SalvageSystem
     private readonly Content.Server._DeepLagoon.Performance.AdaptiveJobQueue _salvageQueue = new();
     private readonly HashSet<EntityUid> _settledSectorSurfaces = new();
 
+    internal bool IsSettledSectorSurface(EntityUid map) => _settledSectorSurfaces.Contains(map);
+    internal void RestoreSettledSectorSurface(EntityUid map, bool settled)
+    {
+        if (settled) _settledSectorSurfaces.Add(map);
+        else _settledSectorSurfaces.Remove(map);
+    }
+
     private bool RetainSectorSurface(EntityUid map, SalvageExpeditionComponent expedition)
     {
         var sectors = EntityManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>();
@@ -150,6 +157,8 @@ public sealed partial class SalvageSystem
     private void OnExpeditionShutdown(EntityUid uid, SalvageExpeditionComponent component, ComponentShutdown args)
     {
         component.Stream = _audio.Stop(component.Stream);
+        var sectors = EntityManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>();
+        if (sectors.IsUnloadingSectorPlanet(uid)) { _settledSectorSurfaces.Remove(uid); return; }
         if (component.DispatchDisk is { } disk)
             QueueDel(disk);
 
@@ -162,7 +171,6 @@ public sealed partial class SalvageSystem
             }
         }
 
-        var sectors = EntityManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>();
         if (_settledSectorSurfaces.Remove(uid)) { sectors.ForgetRetainedPlanet(uid); return; }
         if (Deleted(component.Station))
         {

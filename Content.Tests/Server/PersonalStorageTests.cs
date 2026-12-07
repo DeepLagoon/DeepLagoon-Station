@@ -67,8 +67,8 @@ public sealed class PersonalStorageTests
         await using var db = Db();
         await PersonalStorageOperations.Deposit(db, "test", _run, _user, item, new("test", _run, recovery == null ? [] : [recovery.Value]));
     }
-    private RecoveryExternal Delivery(Guid? identity = null) => new("test", _run,
-        [new(identity ?? Guid.NewGuid(), 1, _user, _profile, 1, "ResearchDisk", RecoveryLocation.Carried, null, [], "uid: 1\ncomponents: []\n")]);
+    private RecoveryExternal Delivery(Guid? identity = null, bool insured = true) => new("test", _run,
+        [new(identity ?? Guid.NewGuid(), 1, _user, _profile, 1, "ResearchDisk", RecoveryLocation.Carried, null, [], "uid: 1\ncomponents: []\n", Insured: insured)]);
     private async Task<Guid> Crash()
     {
         var next = Guid.NewGuid();
@@ -77,6 +77,155 @@ public sealed class PersonalStorageTests
         await CrashRecoveryOperations.Boot(db, "test", next, _clock);
         _run = next;
         return next;
+    }
+
+    [Test]
+    public async Task WarehouseOnlyBootCompletesUnpublishedWithdrawalWithoutIssuingInsurance()
+    {
+        var stored = Item(); var withdrawing = Item(); var published = Item(); var pending = Item();
+        await Deposit(stored); await Deposit(withdrawing); await Deposit(published); await Deposit(pending);
+        var reserved = Guid.NewGuid();
+        await using (var db = Db()) await PersonalStorageOperations.BeginWithdrawal(db, "test", _run, _user, withdrawing.Item.Id, reserved);
+        var pendingDelivery = Delivery(insured: false);
+        var publishedDelivery = Delivery(insured: false);
+        foreach (var (item, delivery) in new[] { (pending, pendingDelivery), (published, publishedDelivery) })
+        {
+            var claim = Guid.NewGuid();
+            await using (var db = Db()) await PersonalStorageOperations.BeginWithdrawal(db, "test", _run, _user, item.Item.Id, claim);
+            await using (var db = Db()) await PersonalStorageOperations.CompleteWithdrawal(db, "test", _run, _user, item.Item.Id, claim, _profile, delivery);
+        }
+        await using (var db = Db()) await CrashRecoveryOperations.AcknowledgeDelivery(db, "test", _run, publishedDelivery.Assets[0].Identity, _user, _profile);
+        var insured = Delivery().Assets.Single(); var refund = new RecoveryPurchase(Guid.NewGuid(), _user, _profile, 123, [Guid.NewGuid()]);
+        await using (var db = Db()) await CrashRecoveryOperations.Write(db, "test", _run, [insured], [refund], Now);
+        var original = _run; var next = Guid.NewGuid();
+        await using (var db = Db())
+        {
+            var boot = await CrashRecoveryOperations.Boot(db, "test", next, Now.AddHours(1), insurance: false);
+            Assert.That(boot.Incidents.SelectMany(incident => incident.Assets).Select(asset => asset.Identity),
+                Is.EquivalentTo(pendingDelivery.Assets.Select(asset => asset.Identity)));
+            Assert.That(boot.Incidents.All(incident => incident.TransactionsOnly && incident.Purchases.Length == 0), Is.True);
+        }
+        _run = next;
+        var account = await Account();
+        Assert.That(account.Catalog.Select(item => item.Id), Is.EquivalentTo(new[] { stored.Item.Id, withdrawing.Item.Id }));
+        Assert.That(account.Catalog.All(item => item.State == "stored"), Is.True);
+        await using (var db = Db()) await CrashRecoveryOperations.Claim(db, "test", original, next, _user, _profile,
+            pendingDelivery.Assets.Select(asset => asset.Identity).ToArray(), [], external: true);
+        // A second crash before publication must still resume the same external transaction.
+        var third = Guid.NewGuid();
+        await using (var db = Db())
+        {
+            var boot = await CrashRecoveryOperations.Boot(db, "test", third, Now.AddHours(2), insurance: false);
+            Assert.That(boot.Incidents.SelectMany(incident => incident.Assets).Count(asset => asset.Location == RecoveryLocation.Carried), Is.EqualTo(1));
+            await CrashRecoveryOperations.Claim(db, "test", next, third, _user, _profile,
+                pendingDelivery.Assets.Select(asset => asset.Identity).ToArray(), [], external: true);
+        }
+        await using (var db = Db()) await CrashRecoveryOperations.AcknowledgeDelivery(db, "test", third, next, _user, _profile);
+        var fourth = Guid.NewGuid();
+        await using (var db = Db())
+        {
+            var boot = await CrashRecoveryOperations.Boot(db, "test", fourth, Now.AddHours(3), insurance: false);
+            Assert.That(boot.Incidents.SelectMany(incident => incident.Assets).Where(asset => asset.Location == RecoveryLocation.Carried), Is.Empty);
+            Assert.That((await db.Profile.SingleAsync()).BankBalance, Is.EqualTo(1000000));
+            var insuredBoot = await CrashRecoveryOperations.Boot(db, "test", fourth, Now.AddHours(3));
+            Assert.That(insuredBoot.Incidents.SelectMany(incident => incident.Assets)
+                .Where(asset => asset.Location == RecoveryLocation.Carried).Select(asset => asset.Identity), Is.EquivalentTo(new[] { insured.Identity }));
+            await CrashRecoveryOperations.Close(db, "test", fourth, Now.AddHours(3), endRound: true);
+        }
+        _run = Guid.NewGuid();
+        await using (var db = Db())
+            Assert.That((await CrashRecoveryOperations.Boot(db, "test", _run, Now.AddHours(4))).Incidents, Is.Empty);
+        Assert.That((await Account()).Catalog, Is.Empty);
+    }
+
+    [TestCase(false, false, true)]
+    [TestCase(true, false, true)]
+    [TestCase(true, true, false)]
+    public async Task OnlyUnfinishedOrdinaryBoxDeliverySurvivesWithoutInsurance(bool claimed, bool published, bool pending)
+    {
+        var purchase = await Purchase();
+        if (claimed)
+        {
+            await using (var db = Db()) await PersonalStorageOperations.ClaimBoxDelivery(db, "test", _run, _user, purchase.BoxDelivery);
+            if (published)
+            { await using var db = Db(); await CrashRecoveryOperations.AcknowledgeDelivery(db, "test", _run, purchase.BoxDelivery, _user, 0); }
+        }
+        _run = Guid.NewGuid();
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", _run, Now.AddHours(1), insurance: false);
+        var account = await Account();
+        Assert.That(account.TransactionBoxPending, Is.EqualTo(pending));
+        if (!pending) return;
+        await using (var db = Db()) await PersonalStorageOperations.ClaimBoxDelivery(db, "test", _run, _user, account.BoxDelivery, new("test", _run, [Guid.NewGuid()]));
+        await using (var db = Db()) await CrashRecoveryOperations.AcknowledgeDelivery(db, "test", _run, account.BoxDelivery, _user, 0);
+        Assert.That((await Account()).TransactionBoxPending, Is.False);
+    }
+
+    [Test]
+    public async Task UninsuredPaidCargoBoxRegistersWithoutCreatingARefundEntitlement()
+    {
+        var product = Guid.NewGuid();
+        var payment = new RecoveryPayment("test", _run, [product], 100000, _user, _profile, Insured: false);
+        await using (var db = Db())
+        {
+            CrashRecoveryOperations.RecordPayment(db, payment, _user, await db.Profile.SingleAsync(), Guid.NewGuid());
+            await db.SaveChangesAsync();
+        }
+        await using (var db = Db()) Assert.That((await PersonalStorageOperations.RecordPaidBox(db, "test", _run, _user, product)).Purchased, Is.True);
+        await using (var db = Db())
+        {
+            var incident = await CrashRecoveryOperations.ReadIncident(db, "test", _run);
+            Assert.That(incident.Purchases.Single().Insured, Is.False);
+            Assert.That(CrashRecoveryOperations.Refundable(incident.Purchases.Single(), []), Is.False);
+        }
+    }
+
+    [Test]
+    public async Task MixedInsuranceClaimRetainsOnlyOrdinaryPendingAssetsWhenInsuranceIsDisabled()
+    {
+        var ordinary = Delivery(); var gear = Delivery().Assets.Single(); var source = _run;
+        await using (var db = Db())
+        {
+            await CrashRecoveryOperations.ImportExternal(db, ordinary, _user, _profile, default);
+            await db.SaveChangesAsync();
+            await CrashRecoveryOperations.Write(db, "test", source, [gear], [], Now);
+        }
+        var next = Guid.NewGuid();
+        await using (var db = Db()) await CrashRecoveryOperations.Boot(db, "test", next, Now.AddHours(1));
+        await using (var db = Db()) await CrashRecoveryOperations.Claim(db, "test", source, next, _user, _profile,
+            [ordinary.Assets[0].Identity, gear.Identity], []);
+        await using (var db = Db())
+        {
+            var boot = await CrashRecoveryOperations.Boot(db, "test", Guid.NewGuid(), Now.AddHours(2), insurance: false);
+            Assert.That(boot.Incidents.SelectMany(incident => incident.Assets).Where(asset => asset.Location == RecoveryLocation.Carried)
+                .Select(asset => asset.Identity), Is.EquivalentTo(new[] { ordinary.Assets[0].Identity }));
+        }
+    }
+
+    [Test]
+    public async Task LegacyExternalReceiptsResumeWithoutMistakingInsuranceForWarehouseTransactions()
+    {
+        var ordinary = Delivery(); var gear = Delivery().Assets.Single();
+        await using (var db = Db())
+        {
+            await CrashRecoveryOperations.ImportExternal(db, ordinary, _user, _profile, default);
+            await db.SaveChangesAsync();
+            await CrashRecoveryOperations.Write(db, "test", _run, [gear], [], Now);
+            await CrashRecoveryOperations.RegisterPendingDelivery(db, "test", _run, Guid.NewGuid(), _user, _profile, [gear.Identity], default, external: false);
+            await db.SaveChangesAsync();
+            foreach (var row in await db.LagoonEconomyRecords.Where(row => row.Id.Contains(":d:")).ToListAsync())
+            {
+                var legacy = System.Text.Json.Nodes.JsonNode.Parse(row.Data)!.AsObject();
+                legacy.Remove("External"); legacy.Remove("ExternalAssets");
+                row.Data = legacy.ToJsonString();
+            }
+            await db.SaveChangesAsync();
+        }
+        await using (var db = Db())
+        {
+            var boot = await CrashRecoveryOperations.Boot(db, "test", Guid.NewGuid(), Now.AddHours(1), insurance: false);
+            Assert.That(boot.Incidents.SelectMany(incident => incident.Assets).Select(asset => asset.Identity),
+                Is.EquivalentTo(new[] { ordinary.Assets[0].Identity }));
+        }
     }
 
     [Test]

@@ -111,6 +111,12 @@ public sealed partial class PersonalStorageSystem : EntitySystem
 
     private Context? GetContext(EntityUid console, EntityUid actor, bool requireTerminal = true)
     {
+        if (TryComp<ActorComponent>(actor, out var attached))
+        {
+            // A present bank marker is authoritative even when an old recovery marker differs.
+            if (HasComp<BankCharacterComponent>(actor) && !_recovery.TryRegisterBankBody(actor, attached.PlayerSession.UserId.UserId))
+                return null;
+        }
         if (!Available || TerminatingOrDeleted(console) || TerminatingOrDeleted(actor) ||
             requireTerminal && !HasComp<PersonalStorageTerminalComponent>(console) ||
             !TryComp<ActorComponent>(actor, out var session) || !_interaction.InRangeUnobstructed(actor, console) ||

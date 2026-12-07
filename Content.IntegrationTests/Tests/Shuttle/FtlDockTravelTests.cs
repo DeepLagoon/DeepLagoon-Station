@@ -8,23 +8,55 @@ using Content.Shared.Shuttles.Systems;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
+using Robust.Shared.Map.Components;
+using Robust.UnitTesting;
 
 namespace Content.IntegrationTests.Tests.Shuttle;
 
-[TestFixture]
-public sealed class FtlDockTravelTests
+[TestFixture, NonParallelizable]
+public sealed class FtlDockTravelTests : RobustIntegrationTest
 {
+    private ServerIntegrationInstance _server;
+
+    private async Task<ServerIntegrationInstance> Server()
+    {
+        if (_server != null) return _server;
+        // These assertions only inspect server systems. Starting a client here
+        // unnecessarily decoded the entire sprite catalog before any assertion.
+        var options = new ServerIntegrationOptions
+        {
+            ContentStart = true, LoadTestAssembly = false, ContentAssemblies = PoolManager.Instance.ServerAssemblies,
+            Options = new() { LoadConfigAndUserData = false },
+        };
+        foreach (var (key, value) in PoolManager.Instance.DefaultCvars) options.CVarOverrides[key] = value;
+        _server = StartServer(options);
+        await _server.WaitIdleAsync();
+        return _server;
+    }
+
+    private static async Task<(EntityUid MapUid, MapId MapId, Entity<MapGridComponent> Grid)> CreateMap(ServerIntegrationInstance server)
+    {
+        (EntityUid MapUid, MapId MapId, Entity<MapGridComponent> Grid) result = default;
+        await server.WaitAssertion(() =>
+        {
+            var maps = server.EntMan.System<SharedMapSystem>();
+            var uid = maps.CreateMap(out var id, runMapInit: true);
+            result = (uid, id, maps.CreateGridEntity(id));
+        });
+        return result;
+    }
+
     [TestCase(false, true)]
     [TestCase(true, true)]
     [TestCase(true, false)]
     public async Task DestinationStaysBehindUntilShuttleArrives(bool separateMaps, bool freeDock)
     {
-        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
-        var origin = await pair.CreateTestMap();
-        var destination = await pair.CreateTestMap();
-        await pair.Server.WaitAssertion(() =>
+        var server = await Server();
+        var origin = await CreateMap(server);
+        var destination = await CreateMap(server);
+        await server.WaitAssertion(() =>
         {
-            var entities = pair.Server.EntMan;
+            var entities = server.EntMan;
             var maps = entities.System<SharedMapSystem>();
             var transforms = entities.System<SharedTransformSystem>();
             var shuttles = entities.System<ShuttleSystem>();
@@ -96,6 +128,7 @@ public sealed class FtlDockTravelTests
             if (freeDock)
                 Assert.That(entities.GetComponent<DockingComponent>(shuttlePort).DockedWith, Is.EqualTo(stationPort));
         });
-        await pair.CleanReturnAsync();
+        await server.WaitPost(() => server.EntMan.FlushEntities());
+        await server.Cleanup();
     }
 }

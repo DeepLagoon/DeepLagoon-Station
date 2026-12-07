@@ -17,28 +17,35 @@ using Moq;
 namespace Content.IntegrationTests.Tests._DeepLagoon;
 
 [TestFixture, NonParallelizable]
-public sealed class CrashRecoveryStartupIntegrationTests
+public sealed class CrashRecoveryStartupIntegrationTests : PersonalStorageServerTest
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [TestCase("startup", false)]
     [TestCase("post-round", true)]
     [TestCase("immediate-restart", true)]
-    public async Task OnlyActualRoundCompletionCancelsOutstandingCompensation(string lifecycle, bool completed)
+    public Task OnlyActualRoundCompletionCancelsOutstandingCompensation(string lifecycle, bool completed)
+        => AssertRoundCompletion(lifecycle, completed, insurance: true);
+
+    [Test]
+    public Task WarehouseJournalClosesAtNormalRoundCompletionWithInsuranceDisabled()
+        => AssertRoundCompletion("post-round", completed: true, insurance: false);
+
+    private async Task AssertRoundCompletion(string lifecycle, bool completed, bool insurance)
     {
-        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true, Connected = false });
+        var (server, _) = await StartStorageServer();
         var scope = "test" + Guid.NewGuid().ToString("N");
-        var recovery = pair.Server.EntMan.System<CrashRecoverySystem>();
-        await pair.Server.WaitAssertion(() =>
+        var recovery = server.EntMan.System<CrashRecoverySystem>();
+        await server.WaitAssertion(() =>
         {
-            pair.Server.CfgMan.SetCVar(RecoveryCVars.Scope, scope);
-            pair.Server.CfgMan.SetCVar(RecoveryCVars.Enabled, true);
+            server.CfgMan.SetCVar(RecoveryCVars.Scope, scope);
+            server.CfgMan.SetCVar(RecoveryCVars.Enabled, insurance);
         });
-        await PoolManager.WaitUntil(pair.Server, () => recovery.Ready, 600);
+        await PoolManager.WaitUntil(server, () => recovery.Ready, 600);
         var run = recovery.RunIdentity;
-        await pair.Server.WaitAssertion(() =>
+        await server.WaitAssertion(() =>
         {
-            var e = pair.Server.EntMan;
+            var e = server.EntMan;
             if (lifecycle != "startup")
                 e.EventBus.RaiseEvent(EventSource.Local, new GameRunLevelChangedEvent(GameRunLevel.PreRoundLobby, GameRunLevel.InRound));
             if (lifecycle == "post-round")
@@ -46,16 +53,15 @@ public sealed class CrashRecoveryStartupIntegrationTests
             if (lifecycle == "immediate-restart")
                 e.EventBus.RaiseEvent(EventSource.Local, new GameRunLevelChangedEvent(GameRunLevel.InRound, GameRunLevel.PreRoundLobby));
             e.EventBus.RaiseEvent(EventSource.Local, new RoundRestartCleanupEvent());
-            var tasks = pair.Server.ResolveDependency<ITaskManager>();
+            var tasks = server.ResolveDependency<ITaskManager>();
             tasks.BlockWaitOnTask(recovery.CloseNormally());
-            var read = pair.Server.ResolveDependency<IServerDbManager>().ReadCrashRecovery(scope, run);
+            var read = server.ResolveDependency<IServerDbManager>().ReadCrashRecovery(scope, run);
             tasks.BlockWaitOnTask(read);
             var incident = read.GetAwaiter().GetResult();
             Assert.That(incident.Run.State, Is.EqualTo("closed"));
             Assert.That(incident.Run.RoundCompleted, Is.EqualTo(completed));
         });
         await recovery.StopWorker();
-        await pair.CleanReturnAsync();
     }
 
     [TestCase(false)]
@@ -187,6 +193,13 @@ public sealed class CrashRecoveryStartupIntegrationTests
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true, Connected = false });
         var map = await pair.CreateTestMap();
+        var startupRecovery = pair.Server.EntMan.System<CrashRecoverySystem>();
+        await pair.Server.WaitAssertion(() =>
+        {
+            pair.Server.CfgMan.SetCVar(RecoveryCVars.Scope, "test" + Guid.NewGuid().ToString("N"));
+            pair.Server.CfgMan.SetCVar(RecoveryCVars.Enabled, true);
+        });
+        await PoolManager.WaitUntil(pair.Server, () => startupRecovery.Ready, 3600);
         await pair.Server.WaitAssertion(() =>
         {
             var e = pair.Server.EntMan;
@@ -207,7 +220,7 @@ public sealed class CrashRecoveryStartupIntegrationTests
             var calls = 0;
             var mock = new Mock<IServerDbManager>();
             mock.Setup(db => db.ClaimCrashRecovery(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(),
-                    It.IsAny<int>(), It.IsAny<Guid[]>(), It.IsAny<Guid[]>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<Guid[]>()))
+                    It.IsAny<int>(), It.IsAny<Guid[]>(), It.IsAny<Guid[]>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<Guid[]>(), It.IsAny<bool>()))
                 .Returns(() => { calls++; return Task.FromResult(new RecoveryClaim(0, [])); });
             database.SetValue(recovery, mock.Object);
             try
@@ -220,6 +233,10 @@ public sealed class CrashRecoveryStartupIntegrationTests
             process.Invoke(recovery, null);
             Assert.That(calls, Is.Zero, "Transit has not finished restoring the apartment escrow yet.");
             e.RemoveComponent<ApartmentTripPendingComponent>(body);
+            e.EnsureComponent<Content.Server._DeepLagoon.Apartments.ApartmentHubComponent>(map.Grid.Owner);
+            process.Invoke(recovery, null);
+            Assert.That(calls, Is.Zero, "Leaving the apartment for its hub must not publish the saved gear yet.");
+            e.RemoveComponent<Content.Server._DeepLagoon.Apartments.ApartmentHubComponent>(map.Grid.Owner);
             process.Invoke(recovery, null);
             Assert.That(calls, Is.EqualTo(1));
             }
@@ -229,6 +246,8 @@ public sealed class CrashRecoveryStartupIntegrationTests
                 queue.GetType().GetMethod("Clear")!.Invoke(queue, null);
             }
         });
+        await startupRecovery.CloseNormally();
+        await startupRecovery.StopWorker();
         await pair.CleanReturnAsync();
     }
 }

@@ -49,7 +49,7 @@ public sealed partial class RecoveryEscrowComponent : Component
 [CVarDefs]
 public sealed class RecoveryCVars
 {
-    // Explicit opt-in: deploying an unconfigured build must not touch production data.
+    // Opt-in equipment/ship insurance. The personal-storage transaction journal runs independently.
     public static readonly CVarDef<bool> Enabled = CVarDef.Create("crash_recovery.enabled", false, CVar.SERVERONLY);
     public static readonly CVarDef<string> Scope = CVarDef.Create("crash_recovery.scope", "main", CVar.SERVERONLY);
     public static readonly CVarDef<float> BudgetMilliseconds = CVarDef.Create("crash_recovery.budget_ms", 0.25f, CVar.SERVERONLY);

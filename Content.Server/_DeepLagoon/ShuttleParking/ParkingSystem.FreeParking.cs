@@ -24,6 +24,10 @@ public sealed partial class ParkingSystem
     private readonly LinkedList<FreeParkingCapture> _freeParkingQueue = new();
     private readonly Dictionary<EntityUid, FreeParkingCapture> _freeParkingCaptures = new();
     private readonly Dictionary<Guid, FreeParkingSnapshot> _freeParkingRecovered = new();
+    // A crash changes the process-local shift token. Stored rows imported on
+    // startup still belong to this round; retain their exact revisions without
+    // rewriting the once-only durable snapshot or weakening owner/faction checks.
+    private readonly Dictionary<Guid, Guid> _freeParkingCrashRevisions = new();
     private Task<FreeParkingSnapshot[]>? _freeParkingIndex;
     private FreeParkingCapture? _freeParkingCapture;
     private Task? _freeParkingWrite;
@@ -44,6 +48,7 @@ public sealed partial class ParkingSystem
         public IEnumerator<SnapshotWrite?>? Steps;
         public Task? Begin;
         public Task<bool>? Commit;
+        public Dictionary<EntityUid, Robust.Shared.Timing.GameTick>? Revisions;
         public LinkedListNode<FreeParkingCapture>? QueueNode;
         public bool Cancelled, Saved;
         public string Error = "";
@@ -59,10 +64,21 @@ public sealed partial class ParkingSystem
         public readonly EntityUid Map = map;
         public readonly MapLoaderSystem.IncrementalGridLoad Load = load;
         public IEnumerator<bool>? Equipment;
+        public readonly Dictionary<EntityUid, Robust.Shared.Timing.GameTick> Revisions = new();
         public readonly TaskCompletionSource<EntityUid> Completion = new();
     }
 
     private void InitializeFreeParkingRecovery() => _freeParkingIndex = _store.FreeParkingIndexAsync();
+
+    private void ImportFreeParkingIndex(FreeParkingSnapshot[] snapshots)
+    {
+        foreach (var snapshot in snapshots)
+            if (_freeParkingRecovered.TryAdd(snapshot.Identity, snapshot))
+                _freeParkingCrashRevisions[snapshot.Identity] = snapshot.Revision;
+    }
+
+    private bool CurrentFreeParking(FreeParkingSnapshot snapshot) => snapshot.SavedShift == _shift ||
+        _freeParkingCrashRevisions.TryGetValue(snapshot.Identity, out var revision) && revision == snapshot.Revision;
 
     private void QueueFreeParkingSnapshot(EntityUid grid)
     {
@@ -70,7 +86,7 @@ public sealed partial class ParkingSystem
             _freeParkingCaptures.ContainsKey(grid) || IsVoucherPurchasedShuttle(grid)) return;
         var snapshot = new FreeParkingSnapshot(ship.Identity, ship.OwnerAccount, ship.ParkingCharacter,
             // Free recovery never consumes a paid berth; category is optional display metadata.
-            Guid.NewGuid(), Name(grid), ship.OwnerName, -1, ship.OriginalPrice, "", ship.ParkingProfile, ship.OriginFaction, ship.Vessel);
+                Guid.NewGuid(), Name(grid), ship.OwnerName, -1, ship.OriginalPrice, "", ship.ParkingProfile, ship.OriginFaction, ship.Vessel, _shift);
         var capture = new FreeParkingCapture(grid, snapshot);
         _freeParkingCaptures.Add(grid, capture);
         capture.QueueNode = _freeParkingQueue.AddLast(capture);
@@ -86,15 +102,17 @@ public sealed partial class ParkingSystem
             _ = Publish(dirty.Console, dirty.Actor);
         }
         if (UpdateFreeParkingGarbage()) return;
+        UpdateParkingRetirements();
         if (_freeParkingIndex is { IsCompleted: true } index)
         {
             _freeParkingIndex = null;
-            try { foreach (var snapshot in index.GetAwaiter().GetResult()) _freeParkingRecovered.TryAdd(snapshot.Identity, snapshot); }
+            try { ImportFreeParkingIndex(index.GetAwaiter().GetResult()); }
             catch (Exception error) { Log.Error($"Free parking recovery index unavailable: {error}"); }
         }
         if (_freeParkingRecall != null) { UpdateFreeParkingRecall(); return; }
         if (UpdateRecoveredParkingSales()) return;
         if (_saveWork != null || _ticker.RunLevel == GameRunLevel.PostRound) return;
+        UpdateParkedResidency();
         if (_freeParkingCapture == null)
         {
             while (_freeParkingQueue.First is { } first)
@@ -148,6 +166,7 @@ public sealed partial class ParkingSystem
                 {
                     work.Steps.Dispose(); work.Steps = null;
                     work.Commit = _store.CommitFreeParkingAsync(work.Snapshot, result.Data, result.RecoveryAssets ?? []);
+                    work.Revisions = result.Revisions;
                     _freeParkingWrite = work.Commit;
                     return;
                 }
@@ -165,6 +184,8 @@ public sealed partial class ParkingSystem
     private void FinishFreeParkingCapture(FreeParkingCapture work)
     {
         work.Steps?.Dispose(); work.Steps = null;
+        work.Begin = null; work.Commit = null; work.Profile = null;
+        if (work.Saved && !work.Cancelled) _parkingEvictions.Enqueue(work);
         if (_freeParkingCapture == work) _freeParkingCapture = null;
         if (!work.Cancelled) Log.Info($"Free parking capture {work.Snapshot.Identity}: saved={work.Saved}; state={work.Error}; advances={work.Advances}; max_advance_ms={work.MaximumAdvanceMs:F3}");
         foreach (var (console, actors) in _viewers)
@@ -182,6 +203,7 @@ public sealed partial class ParkingSystem
         if (_freeParkingCaptures.Remove(grid, out var work))
         {
             work.Cancelled = true;
+            work.Revisions = null;
             if (work.QueueNode is { } node) { _freeParkingQueue.Remove(node); work.QueueNode = null; }
             if (_freeParkingCapture == work) FinishFreeParkingCapture(work);
             else { work.Steps?.Dispose(); work.Steps = null; }
@@ -199,7 +221,7 @@ public sealed partial class ParkingSystem
     private FreeParkingSnapshot? RecoverableParking(Context context)
     {
         if (!TryComp<BankCharacterComponent>(context.Actor, out var character)) return null;
-        var owned = _freeParkingRecovered.Values.Where(snapshot => snapshot.Owner == context.Session.UserId.UserId &&
+        var owned = _freeParkingRecovered.Values.Where(snapshot => CurrentFreeParking(snapshot) && snapshot.Owner == context.Session.UserId.UserId &&
             (snapshot.Character == context.Character || AdoptsParkingProfile(context, snapshot.Profile)) &&
             CanAccessParkingOrigin(snapshot.Owner, AdoptsParkingProfile(context, snapshot.Profile) ? character.Profile : snapshot.Profile, snapshot.OriginFaction,
                 character.User, character.Profile, GetParkingOriginFaction(context.Actor), snapshot.Vessel) && !_activeShips.ContainsKey(snapshot.Identity));
@@ -231,6 +253,7 @@ public sealed partial class ParkingSystem
 
     private async Task RecallParkedCore(Context context, Robust.Shared.GameObjects.NetEntity? dock, uint generation)
     {
+        if (OwnedShip(context) == null) await LoadParkedResident(context, generation);
         if (OwnedShip(context) is { } live)
         {
             if (!Comp<ParkingShuttleComponent>(live).Parked) throw new InvalidOperationException("Шаттл не находится на парковке.");
@@ -256,8 +279,17 @@ public sealed partial class ParkingSystem
             }
             return;
         }
+        throw new InvalidOperationException("На карте нет вашего припаркованного шаттла.");
+    }
+
+    // Shared by recall and the parking UI: restoring a resident graph does not consume
+    // the durable snapshot or deliver the ship. Only the publication claim does that.
+    private async Task LoadParkedResident(Context context, uint generation)
+    {
+        if (OwnedShip(context) != null) return;
         {
             var snapshot = RecoverableParking(context) ?? throw new InvalidOperationException("На карте нет вашего припаркованного шаттла.");
+            if (_parkingRetirements.TryGetValue(snapshot.Identity, out var retiring)) await retiring.Completion.Task;
             var read = await _store.ReadFreeParkingAsync(snapshot);
             var yaml = read.Grid;
             if (generation != _freeParkingGeneration || GetContext(context.Console, context.Actor)?.Card != context.Card || OwnedShip(context) != null)
@@ -268,7 +300,6 @@ public sealed partial class ParkingSystem
                 new DeserializationOptions { LogInvalidEntities = false }, allowPostMapInit: true);
             var recall = _freeParkingRecall = new FreeParkingRecall(context, snapshot, map, load);
             var grid = await recall.Completion.Task;
-            var claimed = false;
             try
             {
                 var ship = Comp<ParkingShuttleComponent>(grid);
@@ -278,14 +309,7 @@ public sealed partial class ParkingSystem
                 if (AdoptsParkingProfile(context, snapshot.Profile))
                     ship.ParkingProfile = Comp<BankCharacterComponent>(context.Actor).Profile;
                 ValidateParkingOrigin(context.Actor, ship);
-                if (dock == null || !AvailableDocks(context.Console).Any(d => d.Entity == dock))
-                    throw new InvalidOperationException("Выберите свободный шлюз.");
-                var targetDock = GetEntity(dock.Value); var target = Transform(targetDock).GridUid;
-                if (target == null || SelectedDockConfig(grid, target.Value, targetDock) == null)
-                    throw new InvalidOperationException("Шаттл не помещается у выбранного шлюза.");
                 CheckParkingFleetLimit(snapshot.Vessel, snapshot.Identity);
-                claimed = await _store.ClaimFreeParkingAsync(snapshot);
-                if (!claimed) throw new InvalidOperationException("Снимок парковки изменился.");
                 await WaitFreeParkingPublicationTurn();
                 if (generation != _freeParkingGeneration || GetContext(context.Console, context.Actor)?.Card != context.Card || OwnedShip(context) != null)
                     throw new InvalidOperationException("Доступ к парковке изменился.");
@@ -294,9 +318,14 @@ public sealed partial class ParkingSystem
                 _activeShips[snapshot.Identity] = grid;
                 _parkingMaps[grid] = map;
                 _shipyard.BindParkingDeed(grid, context.Card, snapshot.Name, Name(context.Actor));
+                RestoreResidentParkingGuests(grid, snapshot);
                 RememberFreeParkingCard(grid, context.Card);
-                Deliver(context, grid, dock);
-                CompleteFreeParkingPublication(snapshot);
+                // Merely opening the UI must not rewrite the durable snapshot. Keep
+                // the post-normalization fingerprint; actual repairs replace it normally.
+                recall.Revisions[grid] = MetaData(grid).EntityLastModifiedTick;
+                var resident = new FreeParkingCapture(grid, snapshot) { Saved = true, Revisions = recall.Revisions };
+                _freeParkingCaptures.Add(grid, resident);
+                _parkingEvictions.Enqueue(resident);
             }
             catch
             {
@@ -307,7 +336,6 @@ public sealed partial class ParkingSystem
                 if (_parkingMaps.Remove(grid, out var hiddenMap)) EntityManager.System<StagedMapDeletionSystem>().Queue(hiddenMap);
                 EntityManager.System<StagedMapDeletionSystem>().Queue(map);
                 _freeParkingGarbage.Enqueue(load.Entities.GetEnumerator());
-                if (claimed) await _store.AbortFreeParkingClaimAsync(snapshot);
                 throw;
             }
         }
@@ -325,6 +353,8 @@ public sealed partial class ParkingSystem
         var start = Stopwatch.GetTimestamp();
         _freeParkingWrite = _store.CompleteFreeParkingClaim(snapshot);
         _freeParkingRecovered.Remove(snapshot.Identity);
+        _freeParkingCrashRevisions.Remove(snapshot.Identity);
+        _parkingGuests.Remove(snapshot.Identity);
         Log.Info($"Free parking publication {snapshot.Identity}: fence_ms={Stopwatch.GetElapsedTime(start).TotalMilliseconds:F3}");
     }
 
@@ -363,7 +393,7 @@ public sealed partial class ParkingSystem
                 {
                     if (work.Load.Grid is not { } grid) throw new InvalidDataException("Не удалось загрузить припаркованный шаттл.");
                     EnsureComp<ParkingStagingSnapshotComponent>(grid.Owner);
-                    work.Equipment = RestoreSnapshotEquipmentSteps(grid.Owner, connectDevices: true).GetEnumerator();
+                    work.Equipment = RestoreFreeParkingResidentSteps(work, grid.Owner).GetEnumerator();
                 }
                 if (Stopwatch.GetElapsedTime(start) >= FreeParkingBudget) break;
             }
@@ -377,9 +407,20 @@ public sealed partial class ParkingSystem
         }
     }
 
+    private IEnumerable<bool> RestoreFreeParkingResidentSteps(FreeParkingRecall work, EntityUid grid)
+    {
+        foreach (var _ in RestoreSnapshotEquipmentSteps(grid, connectDevices: true)) yield return true;
+        foreach (var entity in Descendants(grid, IsParkingAudio))
+        {
+            work.Revisions.Add(entity, MetaData(entity).EntityLastModifiedTick);
+            yield return true;
+        }
+    }
+
     private void StopFreeParking(bool invalidateCurrent)
     {
         _freeParkingGeneration++;
+        StopParkingResidency();
         StopRecoveredParkingSales();
         _freeParkingPublicationTurn?.TrySetCanceled(); _freeParkingPublicationTurn = null;
         _store.AbortAnyFreeParkingClaimAsync().GetAwaiter().GetResult();
@@ -416,12 +457,13 @@ public sealed partial class ParkingSystem
         // Index completion is metadata-only; no grid loading or valuation occurs at the round boundary.
         if (_freeParkingIndex is { } index)
         {
-            foreach (var snapshot in index.GetAwaiter().GetResult()) _freeParkingRecovered.TryAdd(snapshot.Identity, snapshot);
+            ImportFreeParkingIndex(index.GetAwaiter().GetResult());
             _freeParkingIndex = null;
         }
-        var remaining = _freeParkingRecovered.Values.Where(s => !_activeShips.ContainsKey(s.Identity)).ToArray();
+        var remaining = _freeParkingRecovered.Values.Where(s => CurrentFreeParking(s) && !_activeShips.ContainsKey(s.Identity)).ToArray();
         _store.MarkFreeParkingSalesAsync(remaining).GetAwaiter().GetResult();
-        foreach (var snapshot in remaining) _freeParkingRecovered.Remove(snapshot.Identity);
+        foreach (var snapshot in remaining)
+        { _freeParkingRecovered.Remove(snapshot.Identity); _freeParkingCrashRevisions.Remove(snapshot.Identity); }
         RequestRecoveredParkingSaleScan();
     }
 
@@ -429,13 +471,14 @@ public sealed partial class ParkingSystem
     {
         if (_freeParkingIndex != null) return false;
         foreach (var snapshot in _freeParkingRecovered.Values)
-            if (!string.IsNullOrEmpty(snapshot.Vessel)) destination[snapshot.Identity] = snapshot.Vessel;
+            if (CurrentFreeParking(snapshot) && !string.IsNullOrEmpty(snapshot.Vessel)) destination[snapshot.Identity] = snapshot.Vessel;
         foreach (var capture in _freeParkingCaptures.Values)
             if (!string.IsNullOrEmpty(capture.Snapshot.Vessel)) destination[capture.Snapshot.Identity] = capture.Snapshot.Vessel;
         return true; // Pending sales cannot be recalled and do not reserve the active fleet quota.
     }
 
-    private void ForgetFreeParkingAfterPaidSave(Guid identity) => _freeParkingRecovered.Remove(identity);
+    private void ForgetFreeParkingAfterPaidSave(Guid identity)
+    { _freeParkingRecovered.Remove(identity); _freeParkingCrashRevisions.Remove(identity); _parkingGuests.Remove(identity); }
 
     private bool UpdateFreeParkingGarbage()
     {

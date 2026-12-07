@@ -48,10 +48,11 @@ namespace Content.Server.Power.NodeGroups
 
         public void AddDischarger(BatteryDischargerComponent discharger)
         {
-            if (EntMan == null)
+            // A connector can outlive its battery during reconstruction or component removal.
+            // Do not abort the entire node-group rebuild for this incomplete device.
+            if (EntMan == null || !EntMan.TryGetComponent<PowerNetworkBatteryComponent>(discharger.Owner, out var battery))
                 return;
 
-            var battery = EntMan.GetComponent<PowerNetworkBatteryComponent>(discharger.Owner);
             DebugTools.Assert(battery.NetworkBattery.LinkedNetworkDischarging == default);
             battery.NetworkBattery.LinkedNetworkDischarging = default;
             Dischargers.Add(discharger);
@@ -77,10 +78,9 @@ namespace Content.Server.Power.NodeGroups
 
         public void AddCharger(BatteryChargerComponent charger)
         {
-            if (EntMan == null)
+            if (EntMan == null || !EntMan.TryGetComponent<PowerNetworkBatteryComponent>(charger.Owner, out var battery))
                 return;
 
-            var battery = EntMan.GetComponent<PowerNetworkBatteryComponent>(charger.Owner);
             DebugTools.Assert(battery.NetworkBattery.LinkedNetworkCharging == default);
             battery.NetworkBattery.LinkedNetworkCharging = default;
             Chargers.Add(charger);

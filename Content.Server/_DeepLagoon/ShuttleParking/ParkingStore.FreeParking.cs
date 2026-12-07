@@ -8,7 +8,8 @@ using Microsoft.Data.Sqlite;
 namespace Content.Server._DeepLagoon.ShuttleParking;
 
 public sealed record FreeParkingSnapshot(Guid Identity, Guid Owner, int Character, Guid Revision,
-    string Name, string OwnerName, int Category, int OriginalPrice, string Checksum, int Profile = 0, string? OriginFaction = null, string? Vessel = null);
+    string Name, string OwnerName, int Category, int OriginalPrice, string Checksum, int Profile = 0, string? OriginFaction = null, string? Vessel = null,
+    Guid SavedShift = default);
 public sealed record FreeParkingRead(string Grid, Guid[] Assets);
 
 public sealed partial class ParkingStore
@@ -136,6 +137,9 @@ public sealed partial class ParkingStore
             {
                 command.Parameters["$asset"].Value = asset.ToString(); command.ExecuteNonQuery();
             }
+            ArchiveSnapshot(db, transaction, snapshot.Owner, new(snapshot.Identity, snapshot.Name, snapshot.OwnerName,
+                Math.Clamp(snapshot.Category, 0, 4), snapshot.OriginalPrice, yaml, snapshot.Checksum,
+                OwnerProfile: snapshot.Profile, OriginFaction: snapshot.OriginFaction, Vessel: snapshot.Vessel));
             transaction.Commit();
             if (previous != null && previous.Revision != snapshot.Revision) File.Delete(FreeParkingFile(previous));
             return true;

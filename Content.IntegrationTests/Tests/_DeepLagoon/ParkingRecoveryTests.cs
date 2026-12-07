@@ -88,9 +88,11 @@ public sealed class ParkingRecoveryTests : RobustIntegrationTest
         }
     }
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public async Task DeletedFreeParkingProfileCanFollowItsAccountButExistingProfileRemainsIsolated(bool deleted)
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    [TestCase(false, true)]
+    public async Task DeletedFreeParkingProfileCanFollowItsAccountButExistingProfileRemainsIsolated(bool deleted, bool afterCrash)
     {
         var server = await StartParkingRecoveryServer(); var session = await server.AddDummySession();
         Task pending = default!; object context = default!; ParkingSystem parking = default!; FreeParkingSnapshot saved = default!;
@@ -104,9 +106,11 @@ public sealed class ParkingRecoveryTests : RobustIntegrationTest
             var database = new Mock<IServerDbManager>();
             database.Setup(db => db.CanReassignRecoveryProfile(owner, 456, 777)).ReturnsAsync(deleted);
             typeof(ParkingSystem).GetField("_database", Private)!.SetValue(parking, database.Object);
-            saved = new(Guid.NewGuid(), owner, 13, Guid.NewGuid(), "ship", "owner", 1, 100, "hash", 456, parking.GetParkingOriginFaction(actor), "GFIlmus");
+            saved = new(Guid.NewGuid(), owner, 13, Guid.NewGuid(), "ship", "owner", 1, 100, "hash", 456, parking.GetParkingOriginFaction(actor), "GFIlmus",
+                SavedShift: afterCrash ? Guid.NewGuid() : (Guid)typeof(ParkingSystem).GetField("_shift", Private)!.GetValue(parking)!);
             var recovered = (Dictionary<Guid, FreeParkingSnapshot>) typeof(ParkingSystem).GetField("_freeParkingRecovered", Private)!.GetValue(parking)!;
-            recovered.Add(saved.Identity, saved);
+            if (afterCrash) typeof(ParkingSystem).GetMethod("ImportFreeParkingIndex", Private)!.Invoke(parking, new object[] { new[] { saved } });
+            else recovered.Add(saved.Identity, saved);
             var contextType = typeof(ParkingSystem).GetNestedType("Context", BindingFlags.NonPublic)!;
             context = Activator.CreateInstance(contextType, Private | BindingFlags.Public, null, new object[] { actor, actor, actor, session, 0 }, null)!;
             pending = (Task) typeof(ParkingSystem).GetMethod("PrepareParkingProfileRecovery", Private)!.Invoke(parking, new[] { context })!;
@@ -117,6 +121,20 @@ public sealed class ParkingRecoveryTests : RobustIntegrationTest
             var selected = (FreeParkingSnapshot?) typeof(ParkingSystem).GetMethod("RecoverableParking", Private)!.Invoke(parking, new[] { context });
             Assert.That(selected?.Identity, Is.EqualTo(deleted ? saved.Identity : (Guid?) null));
             Assert.That(saved.Profile, Is.EqualTo(456));
+            var reservations = new Dictionary<Guid, string>();
+            typeof(ParkingSystem).GetField("_freeParkingIndex", Private)!.SetValue(parking, null);
+            Assert.That((bool)typeof(ParkingSystem).GetMethod("TryCopyFreeParkingVesselReservations", Private)!.Invoke(parking, new object[] { reservations })!, Is.True);
+            Assert.That(reservations[saved.Identity], Is.EqualTo("GFIlmus"), "Unloaded/crash-recovered parking still reserves the fleet slot.");
+            if (afterCrash)
+            {
+                var accepted = typeof(ParkingSystem).GetMethod("CurrentFreeParking", Private)!;
+                Assert.That((bool)accepted.Invoke(parking, new object[] { saved })!, Is.True);
+                Assert.That((bool)accepted.Invoke(parking, new object[] { saved with { Revision = Guid.NewGuid() } })!, Is.False,
+                    "Importing a crash revision cannot authorize a different snapshot.");
+                ((Dictionary<Guid, Guid>)typeof(ParkingSystem).GetField("_freeParkingCrashRevisions", Private)!.GetValue(parking)!).Clear();
+                Assert.That((bool)accepted.Invoke(parking, new object[] { saved })!, Is.False,
+                    "The normal round boundary clears crash-import access.");
+            }
         });
     }
 }

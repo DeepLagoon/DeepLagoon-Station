@@ -114,7 +114,7 @@ public sealed partial class CrashRecoverySystem
                 a.Location == RecoveryLocation.Persistent || Persisted(a.Identity)
                     ? a with { Location = RecoveryLocation.Persistent } : a).ToArray() };
             var refunds = BuildRefundIndex(verified);
-            var header = new RecoveryIncident(verified.Run, [], []);
+            var header = new RecoveryIncident(verified.Run, [], [], verified.TransactionsOnly);
             foreach (var group in verified.Assets.Where(a => a.Location == RecoveryLocation.Carried)
                          .GroupBy(a => (a.User, a.Profile)))
             {
@@ -274,7 +274,7 @@ public sealed partial class CrashRecoverySystem
             bundle.Queued = false;
             return; // another character's claim must not wait for this body's replacement
         }
-        if (!CanDeliverCompensation(bundle.Body))
+        if ((!_enabled && !bundle.Incident.TransactionsOnly) || !CanPublishDelivery(bundle.Body))
         {
             // Waiting for one resident must not block other players or acknowledge a claim early.
             _deliveries.Enqueue(_deliveries.Dequeue());
@@ -288,7 +288,7 @@ public sealed partial class CrashRecoverySystem
                 return;
             }
             bundle.Claim = _db.ClaimCrashRecovery(_scope, bundle.Incident.Run.Identity, _run, bundle.User, bundle.Profile,
-                bundle.AssetIds, bundle.Refunds, _ticker.RoundId, bundle.DestinationProfile, bundle.DefaultItems);
+                bundle.AssetIds, bundle.Refunds, _ticker.RoundId, bundle.DestinationProfile, bundle.DefaultItems, external: bundle.Incident.TransactionsOnly);
             return;
         }
         if (bundle.Claim is not { IsCompleted: true } claim) return;
@@ -376,7 +376,7 @@ public sealed partial class CrashRecoverySystem
                 PlaceInRecoveryEscrow(bundle, uid, path);
             }
             // Register the whole loaded subtree incrementally; preserve the immutable item identities.
-            _discover.Enqueue(uid, 65536);
+            if (_enabled) _discover.Enqueue(uid, 65536);
         }
         // A root invalidated by SRD while its claim was pending must not discard the remaining items.
         if (bundle.Roots.Count > 0) return;

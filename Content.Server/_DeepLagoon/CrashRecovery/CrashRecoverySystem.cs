@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Content.Server.Database;
 using Content.Server.GameTicking;
 using Content.Server.Preferences.Managers;
+using Content.Server._NF.Bank;
 using Content.Server._DeepLagoon.Apartments;
 using Content.Server._DeepLagoon.Bitrunning;
 using Content.Shared.GameTicking;
@@ -96,8 +97,9 @@ public sealed partial class CrashRecoverySystem : EntitySystem
     public int PendingCount => _pending.Count + _dirty.Count + _discover.Count + _childScans.Count + _equipmentScans.Count + _atomic.Count;
     public int TrackedCount => _assets.Count;
     public int CapturedCount => _capturedTicks.Count;
-    public bool Ready => !_enabled || _open && _incidentsPrepared && _restore.Count == 0 && _restoreWork == null;
+    public bool Ready => _open && _incidentsPrepared && _restore.Count == 0 && _restoreWork == null;
     public Guid RunIdentity => _run;
+    public bool InsuranceEnabled => _enabled;
 
     public override void Initialize()
     {
@@ -111,25 +113,52 @@ public sealed partial class CrashRecoverySystem : EntitySystem
         SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => EndRound());
         SubscribeLocalEvent<GameRunLevelChangedEvent>(args =>
         {
-            if (args.New == GameRunLevel.InRound) _runEnteredRound = true;
+            if (args.New == GameRunLevel.InRound)
+            {
+                _runEnteredRound = true;
+                _nextHeartbeat = TimeSpan.Zero; // Persist the actual round even with equipment insurance disabled.
+            }
             if (args.New == GameRunLevel.PostRound || args.New == GameRunLevel.PreRoundLobby && args.Old == GameRunLevel.InRound)
                 _ = CloseNormally(endRound: true);
         });
         InitializeLifecycle();
         InitializeRecoveryReader();
+        _cfg.OnValueChanged(RecoveryCVars.Scope, ConfigureScope);
         _cfg.OnValueChanged(RecoveryCVars.Enabled, ConfigureEnabled, true);
+        // The warehouse journal is mandatory even when equipment insurance is disabled.
+        BeginRun();
+    }
+
+    private void ConfigureScope(string scope)
+    {
+        if (scope == _scope) return;
+        CrashRecoveryOperations.Prefix(scope);
+        if (_ticker.RunLevel == GameRunLevel.InRound)
+            throw new InvalidOperationException("Change crash recovery scope in the lobby before the round starts.");
+        if (_run != Guid.Empty)
+        {
+            _ = CloseNormally();
+            _restartRun = true;
+        }
+        _scope = scope;
     }
 
     private void ConfigureEnabled(bool enabled)
     {
         if (enabled == _enabled) return;
-        if (_ticker.RunLevel == GameRunLevel.InRound || _open)
+        if (_ticker.RunLevel == GameRunLevel.InRound)
             throw new InvalidOperationException("Change crash recovery configuration in the lobby before the round starts.");
         _enabled = enabled;
-        if (!enabled) return;
-        _scope = _cfg.GetCVar(RecoveryCVars.Scope);
-        CrashRecoveryOperations.Prefix(_scope);
-        BeginRun();
+        if (_run == Guid.Empty || _closing) return;
+        // A lobby insurance change reloads unclaimed incident data without replacing the
+        // warehouse run or advancing its epoch.
+        CancelRecoveryPreparation();
+        if (_recoveryMap is { } map && !TerminatingOrDeleted(map)) Del(map);
+        _recoveryMap = null;
+        _bundles.Clear(); _restore.Clear(); _deliveries.Clear();
+        ResetStartup();
+        _boot = _db.BootCrashRecovery(_scope, _run, _enabled);
+        _signalTarget = new(_scope, _run, _boot);
     }
 
     private void BeginRun()
@@ -141,7 +170,7 @@ public sealed partial class CrashRecoverySystem : EntitySystem
         _runEnteredRound = _ticker.RunLevel == GameRunLevel.InRound;
         _open = false;
         ResetStartup();
-        _boot = _db.BootCrashRecovery(_scope, _run);
+        _boot = _db.BootCrashRecovery(_scope, _run, _enabled);
         _signalTarget = new(_scope, _run, _boot);
     }
 
@@ -154,7 +183,12 @@ public sealed partial class CrashRecoverySystem : EntitySystem
     /// </summary>
     public void PreparePlayerSpawn(EntityUid body, ICommonSession? player, ICharacterProfile? profile)
     {
-        if (!_enabled || player == null || profile == null || _profiles.ContainsKey(body) || HasComp<RecoveryBodyComponent>(body)) return;
+        if (player == null || profile == null || _profiles.ContainsKey(body) || HasComp<RecoveryBodyComponent>(body)) return;
+        if (HasComp<BankCharacterComponent>(body))
+        {
+            TryRegisterBankBody(body, player.UserId.UserId);
+            return;
+        }
         if (HasComp<BitrunAvatarComponent>(body) || !_preferences.TryGetCachedPreferences(player.UserId, out var prefs)) return;
         var slot = prefs.IndexOfCharacter(profile);
         if (slot < 0) return;
@@ -172,7 +206,12 @@ public sealed partial class CrashRecoverySystem : EntitySystem
 
     public void MindBodyChanged(EntityUid mind, EntityUid body)
     {
-        if (!_enabled || HasComp<GhostComponent>(body) || HasComp<BitrunAvatarComponent>(body)) return;
+        if (HasComp<GhostComponent>(body) || HasComp<BitrunAvatarComponent>(body)) return;
+        if (TryComp<BankCharacterComponent>(body, out var bank))
+        {
+            if (bank.Profile > 0 && bank.Slot >= 0) RegisterBody(body, bank.User, bank.Profile, bank.Slot);
+            return;
+        }
         if (TryComp<RecoveryBodyComponent>(body, out var existing))
             _mindProfiles[mind] = (existing.User, existing.Profile, existing.Slot);
         else if (_mindProfiles.TryGetValue(mind, out var character))
@@ -181,7 +220,7 @@ public sealed partial class CrashRecoverySystem : EntitySystem
 
     public void RegisterBody(EntityUid body, Guid user, int profile, int slot = -1)
     {
-        if (!_enabled || profile <= 0) return;
+        if (profile <= 0) return;
         if (_deferredEscrows.Remove(body, out var waiting))
             foreach (var escrow in waiting)
                 if (!TerminatingOrDeleted(escrow))
@@ -204,8 +243,20 @@ public sealed partial class CrashRecoverySystem : EntitySystem
         if (TryComp<MindContainerComponent>(body, out var mind) && mind.Mind is { } mindId)
             _mindProfiles[mindId] = (user, profile, slot);
         if (!_bodies.Contains(body)) _bodies.Add(body);
-        _discover.Enqueue(body, 65536);
+        if (_enabled) _discover.Enqueue(body, 65536);
         QueueDelivery(body, user, profile);
+    }
+
+    /// <summary>Repair access from the body's immutable bank identity, never lobby selection.</summary>
+    public bool TryRegisterBankBody(EntityUid body, Guid user)
+    {
+        if (TerminatingOrDeleted(body) || HasComp<GhostComponent>(body) || HasComp<BitrunAvatarComponent>(body) ||
+            !TryComp<BankCharacterComponent>(body, out var bank) || bank.User != user || bank.Profile <= 0 || bank.Slot < 0)
+            return false;
+        if (!TryComp<RecoveryBodyComponent>(body, out var registered) || registered.User != bank.User ||
+            registered.Profile != bank.Profile || registered.Slot != bank.Slot)
+            RegisterBody(body, bank.User, bank.Profile, bank.Slot);
+        return true;
     }
 
     public void RegisterEscrow(EntityUid escrow, EntityUid body)
@@ -227,7 +278,7 @@ public sealed partial class CrashRecoverySystem : EntitySystem
 
     private void OnParentChanged(ref EntParentChangedMessage args)
     {
-        if (!_open || _closing || _suppressDeletion) return;
+        if (!_enabled || !_open || _closing || _suppressDeletion) return;
         // Starting/stopping a sound must not dirty its owning item or enqueue another subtree scan.
         if (IsRecoveryAudio(args.Entity)) return;
         // The transform callback only queues work. Descendants are walked later under the global budget.
@@ -248,7 +299,6 @@ public sealed partial class CrashRecoverySystem : EntitySystem
 
     private void OnEntityTerminating(ref EntityTerminatingEvent args)
     {
-        if (!_enabled) return;
         var uid = args.Entity.Owner;
         if (_open && !_closing && !_suppressDeletion && _assets.TryGetValue(uid, out var old)
             && old.Location is not (RecoveryLocation.Destroyed or RecoveryLocation.Persistent or RecoveryLocation.Issued))
@@ -484,7 +534,7 @@ public sealed partial class CrashRecoverySystem : EntitySystem
 
     public override void Update(float frameTime)
     {
-        if (!_enabled || _stopping) return;
+        if (_stopping) return;
         PollBootAndWriter();
         PollIncidentPreparation();
         if (!_open || _closing) return;
@@ -500,7 +550,7 @@ public sealed partial class CrashRecoverySystem : EntitySystem
         PrepareRecovery();
         ProcessDelivery();
         var rootCount = _bodies.Count + _escrowRoots.Count;
-        if (now >= _nextBodyScan && rootCount > 0 && _dirty.Count == 0 && _discover.Count == 0 && _childScans.Count == 0 && _equipmentScans.Count == 0)
+        if (_enabled && now >= _nextBodyScan && rootCount > 0 && _dirty.Count == 0 && _discover.Count == 0 && _childScans.Count == 0 && _equipmentScans.Count == 0)
         {
             _nextBodyScan = now + TimeSpan.FromMilliseconds(50);
             if (_bodyCursor >= rootCount) _bodyCursor = 0;
@@ -510,7 +560,7 @@ public sealed partial class CrashRecoverySystem : EntitySystem
         }
         // Preparing old property must not starve checkpoints of players already in the new round.
         var captureStarted = Stopwatch.GetTimestamp();
-        for (var i = 0; i < limit && _pending.Count < Math.Clamp(_cfg.GetCVar(RecoveryCVars.MaxPending), 64, 16384); i++)
+        for (var i = 0; _enabled && i < limit && _pending.Count < Math.Clamp(_cfg.GetCVar(RecoveryCVars.MaxPending), 64, 16384); i++)
         {
             if (Stopwatch.GetElapsedTime(captureStarted).TotalMilliseconds >= budget) break;
             // Continuous container events must not starve snapshots or child traversal.
@@ -525,7 +575,7 @@ public sealed partial class CrashRecoverySystem : EntitySystem
             }
             PollTracked(now);
         }
-        PollResearch();
+        if (_enabled) PollResearch();
         LastTickMilliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         MaxTickMilliseconds = Math.Max(MaxTickMilliseconds, LastTickMilliseconds);
         StartWriter(now);
@@ -574,7 +624,8 @@ public sealed partial class CrashRecoverySystem : EntitySystem
             _profiles.Remove(body);
             _profileUsers.Remove(body);
             _profileSlots.Remove(body);
-            if (task.IsCompletedSuccessfully && task.GetAwaiter().GetResult() is { } profile) RegisterBody(body, user, profile, slot);
+            if (HasComp<BankCharacterComponent>(body)) TryRegisterBankBody(body, user);
+            else if (task.IsCompletedSuccessfully && task.GetAwaiter().GetResult() is { } profile) RegisterBody(body, user, profile, slot);
             else Log.Warning("Cannot resolve immutable recovery profile; body remains pending registration.");
             break;
         }

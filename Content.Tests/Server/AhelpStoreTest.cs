@@ -110,7 +110,126 @@ public sealed class AhelpStoreTest
         Assert.That(older.Lines.First().Text, Is.EqualTo("0"));
         Assert.That(store.Read(player, false, current.Ticket.Id, player, 0).Selected!.Id, Is.EqualTo(current.Ticket.Id));
         store.ResetRound("next");
-        Assert.That(store.Read(player, false, first.Ticket.Id, player, 0, history: true).Tickets, Is.Empty);
+        Assert.That(store.Read(player, false, first.Ticket.Id, player, 0, history: true).Selected!.Id, Is.EqualTo(first.Ticket.Id));
+    }
+
+    [Test]
+    public void PermanentArchiveSurvivesProcessRestartWithPrivacyAndFiles()
+    {
+        var path = Path.GetTempFileName();
+        var player = Guid.NewGuid();
+        var admin = Guid.NewGuid();
+        Guid id;
+        long publicFile, privateFile;
+        try
+        {
+            using (var store = AhelpStore.OpenForServer(path, 1, "first"))
+            {
+                var entry = store.Send(default, player, "Player", player, "Player", false, false, "help", "create", 2,
+                    new AhelpStore.Attachment("public.png", "image/png", [1, 2])).Event!;
+                id = entry.Ticket.Id;
+                publicFile = entry.Id;
+                privateFile = store.Send(id, player, "Player", admin, "Admin", true, true, "secret", "note", 3,
+                    new AhelpStore.Attachment("private.png", "image/png", [3, 4])).Event!.Id;
+            }
+            using (var store = AhelpStore.OpenForServer(path, 4, "second"))
+            {
+                var history = store.Read(player, false, id, player, 0, history: true);
+                Assert.That(history.Selected!.Status, Is.EqualTo(AhelpStatus.Closed));
+                Assert.That(history.Lines.Select(line => line.Text), Is.EqualTo(new[] { "help", "Сервер перезапущен." }));
+                Assert.That(store.Read(admin, true, id, player, 0, history: true).Lines.Any(line => line.Text == "secret"), Is.True);
+                Assert.That(store.Read(Guid.NewGuid(), false, id, player, 0, history: true).Selected, Is.Null);
+                Assert.That(store.ReadAttachment(publicFile, player, false, false)!.Bytes, Is.EqualTo(new byte[] { 1, 2 }));
+                Assert.That(store.ReadAttachment(privateFile, player, false, false), Is.Null);
+                Assert.That(store.ReadAttachment(privateFile, admin, true, false)!.Bytes, Is.EqualTo(new byte[] { 3, 4 }));
+                Assert.That(store.Pending(5), Is.Empty);
+                Assert.That(store.Rewards(), Is.Empty);
+                store.ResetRound("third", 5);
+                Assert.That(store.Read(player, false, id, player, 0, history: true).Lines.Count(line => line.Text == "Сервер перезапущен."), Is.EqualTo(1));
+                Assert.That(store.Send(default, player, "Player", player, "Player", false, false, "new", "new", 6).Applied, Is.True);
+            }
+        }
+        finally { File.Delete(path); File.Delete(path+"-wal"); File.Delete(path+"-shm"); }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void UpgradeOfLegacyDatabasePreservesMessagesAttachmentsAndRoundMetadata(bool knownRound)
+    {
+        var path = Path.GetTempFileName();
+        var player = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        try
+        {
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+path+";Pooling=False"))
+            {
+                db.Open();
+                using var cmd = db.CreateCommand();
+                cmd.CommandText = """
+                    CREATE TABLE tickets(number INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE,player TEXT,
+                        player_name TEXT,assignee TEXT,assignee_name TEXT,status INTEGER,created INTEGER,queued INTEGER,
+                        relay INTEGER DEFAULT 0,outcome INTEGER,reason TEXT,terminal INTEGER,round_closed INTEGER DEFAULT 0);
+                    CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT,ticket TEXT,kind TEXT,author TEXT,
+                        author_name TEXT,text TEXT,staff INTEGER,created INTEGER,origin TEXT UNIQUE,file TEXT,mime TEXT,
+                        data BLOB,rewarded INTEGER DEFAULT 0);
+                    CREATE TABLE ahelp_state(name TEXT PRIMARY KEY,value TEXT NOT NULL);
+                    INSERT INTO ahelp_state VALUES('round','legacy-round');
+                    INSERT INTO tickets(id,player,player_name,status,created,queued) VALUES($id,$player,'Игрок',0,1,1);
+                    INSERT INTO events(ticket,kind,author,author_name,text,staff,created,origin,file,mime,data)
+                        VALUES($id,'created',$player,'Игрок','legacy message',0,1,'legacy-origin','proof.png','image/png',X'010203');
+                    """;
+                cmd.Parameters.AddWithValue("$id", id.ToString());
+                cmd.Parameters.AddWithValue("$player", player.ToString());
+                cmd.ExecuteNonQuery();
+                if (!knownRound)
+                {
+                    cmd.CommandText = "DELETE FROM ahelp_state WHERE name='round'";
+                    cmd.ExecuteNonQuery();
+                }
+            }
+            using var store = AhelpStore.OpenForServer(path, 10, "new-round");
+            var history = store.Read(player, false, id, player, 0, history: true, search: "ИГРОК");
+            Assert.That(history.Tickets.Single().Id, Is.EqualTo(id));
+            Assert.That(history.Lines.Select(line => line.Text), Is.EqualTo(new[] { "legacy message", "Сервер перезапущен." }));
+            Assert.That(store.ReadAttachment(1, player, false, false)!.Bytes, Is.EqualTo(new byte[] { 1, 2, 3 }));
+            Assert.That(store.Rewards(), Is.Empty);
+            using var verify = new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+path+";Mode=ReadOnly;Pooling=False");
+            verify.Open();
+            using var query = verify.CreateCommand();
+            query.CommandText = "SELECT round FROM tickets WHERE id=$id";
+            query.Parameters.AddWithValue("$id", id.ToString());
+            Assert.That(query.ExecuteScalar(), Is.EqualTo(knownRound ? "legacy-round" : ""));
+            using var restartedAgain = AhelpStore.OpenForServer(path, 11, "third-round");
+            Assert.That(query.ExecuteScalar(), Is.EqualTo(knownRound ? "legacy-round" : ""));
+        }
+        finally { File.Delete(path); File.Delete(path+"-wal"); File.Delete(path+"-shm"); }
+    }
+
+    [Test]
+    public void ArchiveSearchAndPaginationReachBeyondFiveHundredTickets()
+    {
+        using var store = new AhelpStore(":memory:");
+        var player = Guid.NewGuid();
+        Guid oldest = default;
+        for (var i = 0; i < 520; i++)
+        {
+            var entry = store.Send(default, player, "Player", player, "Player", false, false, "help", "create-"+i, i+1).Event!;
+            if (i == 0) oldest = entry.Ticket.Id;
+            store.CloseByPlayer(entry.Ticket.Id, player, "Player", "close-"+i, i+2);
+        }
+        store.ResetRound("next", 600);
+        long cursor = 0;
+        var seen = new System.Collections.Generic.HashSet<Guid>();
+        do
+        {
+            var page = store.Read(player, false, default, player, 0, history: true, historyBefore: cursor);
+            foreach (var item in page.Tickets) Assert.That(seen.Add(item.Id), Is.True);
+            cursor = page.HistoryBefore;
+        } while (cursor != 0);
+        Assert.That(seen.Count, Is.EqualTo(520));
+        Assert.That(store.Read(player, false, default, player, 0, history: true, search: "1").Tickets.Single().Id, Is.EqualTo(oldest));
+        Assert.That(store.Read(player, false, default, player, 0, history: true, start: 5, end: 8).Tickets.Length, Is.EqualTo(3));
+        Assert.That(store.Read(Guid.NewGuid(), false, default, player, 0, history: true).Tickets, Is.Empty);
     }
 
     [TestCase(false, false)]
@@ -156,7 +275,7 @@ public sealed class AhelpStoreTest
     }
 
     [Test]
-    public void NewRoundDeletesTicketsHistoryAttachmentsAndBlockedRelayWork()
+    public void NewRoundPreservesJournalWhileDiscardingBlockedRelayWork()
     {
         using var store = new AhelpStore(":memory:");
         var player = Guid.NewGuid();
@@ -171,16 +290,18 @@ public sealed class AhelpStoreTest
         store.Change(media.Ticket.Id, admin, "Admin", AhelpAction.Close, "", "close", 3);
 
         store.ResetRound("new-round");
-        Assert.That(store.Get(media.Ticket.Id), Is.Null);
-        Assert.That(store.GetEvent("old-media"), Is.Null);
-        Assert.That(store.History(media.Ticket.Number, 0), Is.Empty);
+        Assert.That(store.Get(media.Ticket.Id)!.Status, Is.EqualTo(AhelpStatus.Closed));
+        Assert.That(store.GetEvent("old-media"), Is.Not.Null);
+        Assert.That(store.History(media.Ticket.Number, 0), Is.Not.Empty);
         Assert.That(store.Read(player, false, media.Ticket.Id, player, 0).Tickets, Is.Empty);
         Assert.That(store.Read(admin, true, media.Ticket.Id, player, 0).Selected, Is.Null);
         Assert.That(store.ReadAttachment(media.Id, admin, true, true), Is.Null);
         Assert.That(store.Pending(10000), Is.Empty);
         Assert.That(store.PendingMedia(10000), Is.Empty);
         Assert.That(store.Results(player), Is.Empty);
-        Assert.That(store.CompleteAttachment("old-media", new AhelpStore.Attachment("screen.png", "image/png", [1])).Error, Is.EqualTo("missing"));
+        Assert.That(store.CompleteAttachment("old-media", new AhelpStore.Attachment("screen.png", "image/png", [1])).Error, Is.Empty);
+        Assert.That(store.ReadAttachment(media.Id, player, false, false)!.Bytes, Is.EqualTo(new byte[] { 1 }));
+        Assert.That(store.PendingMedia(10000), Is.Empty);
         Assert.That(store.Send(default, player, "Player", player, "Player", false, false, "late old message", "old-send", 4,
             currentRound: () => false).Error, Is.EqualTo("closed"));
         var batch = store.RelayBatch(false, 10000);
@@ -193,7 +314,7 @@ public sealed class AhelpStoreTest
     }
 
     [Test]
-    public void StartupClearsOldConversationsButPreservesEarnedRewardsExactlyOnce()
+    public void StartupPreservesArchivedConversationsAndEarnedRewardsExactlyOnce()
     {
         var path = Path.GetTempFileName();
         var player = Guid.NewGuid();
@@ -209,7 +330,7 @@ public sealed class AhelpStoreTest
             }
             using (var restarted = AhelpStore.OpenForServer(path, 3, "next-round"))
             {
-                Assert.That(restarted.Get(id), Is.Null);
+                Assert.That(restarted.Get(id)!.Status, Is.EqualTo(AhelpStatus.Resolved));
                 Assert.That(restarted.Pending(3), Is.Empty);
                 Assert.That(restarted.RelayBatch(false, 3).Round, Is.EqualTo("next-round"));
                 var earned = restarted.Rewards().Single();

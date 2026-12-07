@@ -33,6 +33,7 @@ using Content.Shared._Crescent.SpaceBiomes;
 using Robust.Shared.Prototypes;
 using Content.Server.Explosion.EntitySystems;
 using Content.Server.Salvage;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace Content.Server.Shuttles.Systems;
 
@@ -848,9 +849,9 @@ public sealed partial class ShuttleSystem
             var newPos = mainPos + rotatedRelativePos;
             var newRot = mainRot + relativeRot;
             // Ensure we move to the same map as the main shuttle
-            _transform.SetParent(dockedUid, dockedXform, xform.MapUid!.Value);
+            _transform.SetCoordinates(dockedUid, dockedXform,
+                new EntityCoordinates(xform.MapUid!.Value, newPos), rotation: newRot);
             _transform.SetWorldRotationNoLerp(dockedUid, newRot);
-            _transform.SetWorldPosition(dockedUid, newPos);
             LeaveNoFTLBehind((dockedUid, dockedXform), dockedOldGridMatrix, dockedOldMapUid);
 
             if (TryComp<PhysicsComponent>(dockedUid, out var dockedBody))
@@ -973,9 +974,39 @@ public sealed partial class ShuttleSystem
             }
         }
 
-        // Then process them separately to avoid modifying the collection during enumeration
+        if (entitiesToProcess.Count == 0) return;
+
+        // A burst of independent flights must not put every map transfer in one
+        // tick. Finish arrivals before admitting more departures; each convoy
+        // remains a complete, atomic operation even if it exceeds the budget.
+        static int Priority(FTLState state) => state switch
+        {
+            FTLState.Cooldown => 0,
+            FTLState.Arriving => 1,
+            FTLState.Travelling => 2,
+            FTLState.Starting => 3,
+            _ => 4,
+        };
+        entitiesToProcess.Sort(static (left, right) =>
+        {
+            var priority = Priority(left.Comp.State).CompareTo(Priority(right.Comp.State));
+            return priority != 0 ? priority : left.Comp.StateTime.End.CompareTo(right.Comp.StateTime.End);
+        });
+        var transitionStart = Stopwatch.GetTimestamp();
+        var transitionBudget = _cfg.GetCVar(ShuttleTransitionCVars.BudgetMs);
+        var transferred = false;
+
+        // Unprocessed entries keep their original deadline and are due again
+        // next tick. Always allow one whole transfer, so a large hull progresses.
         foreach (var (uid, comp, shuttle) in entitiesToProcess)
         {
+            if (TerminatingOrDeleted(uid) || comp.LifeStage >= ComponentLifeStage.Stopping) continue;
+            if (comp.State is FTLState.Starting or FTLState.Arriving)
+            {
+                if (transferred && transitionBudget > 0 &&
+                    Stopwatch.GetElapsedTime(transitionStart).TotalMilliseconds >= transitionBudget) continue;
+                transferred = true;
+            }
             var entity = (uid, comp, shuttle);
 
             switch (comp.State)
@@ -986,6 +1017,13 @@ public sealed partial class ShuttleSystem
                     break;
                 // Arriving, play effects
                 case FTLState.Travelling:
+                    if (!EntityManager.System<Content.Server._DeepLagoon.SpaceChunks.SpaceChunkSystem>().PrepareArrival(comp.TargetCoordinates,
+                        Comp<Robust.Shared.Map.Components.MapGridComponent>(uid).LocalAABB.Size.Length() * .5f + 256))
+                    {
+                        comp.StateTime = StartEndTime.FromCurTime(_gameTiming, .5f);
+                        Dirty(uid, comp);
+                        break;
+                    }
                     UpdateFTLTravelling(entity);
                     break;
                 // Arrived
@@ -1660,8 +1698,7 @@ public sealed partial class ShuttleSystem
                     expeditionMap, uid);
         }
         // Move main shuttle to FTL and set its rotation to zero
-        _transform.SetCoordinates(entity.Owner, ftlStart);
-        _transform.SetWorldRotation(entity.Owner, Angle.Zero);
+        _transform.SetCoordinates(entity.Owner, xform, ftlStart, rotation: Angle.Zero);
         LeaveNoFTLBehind((entity.Owner, xform), oldGridMatrix, oldMapUid);
 
         // Reset rotation so they always face the same direction.
@@ -1689,9 +1726,9 @@ public sealed partial class ShuttleSystem
             var newPos = mainPos + rotatedRelativePos;
             var newRot = mainRot + relativeRot;
             // Ensure we move to the same map as the main shuttle
-            _transform.SetParent(dockedUid, dockedXform, ftlMap);
+            _transform.SetCoordinates(dockedUid, dockedXform,
+                new EntityCoordinates(ftlMap, newPos), rotation: newRot);
             _transform.SetWorldRotationNoLerp(dockedUid, newRot);
-            _transform.SetWorldPosition(dockedUid, newPos);
             LeaveNoFTLBehind((dockedUid, dockedXform), dockedOldGridMatrix, dockedOldMapUid);
 
             // Add FTL component to the docked shuttle and link it to the main shuttle

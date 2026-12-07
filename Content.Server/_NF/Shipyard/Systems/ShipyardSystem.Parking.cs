@@ -10,6 +10,17 @@ namespace Content.Server._NF.Shipyard.Systems;
 
 public sealed partial class ShipyardSystem
 {
+    /// <summary>Apply a restored voucher's sale/storage restrictions before its publication tick.</summary>
+    public void MarkParkingVoucher(EntityUid grid, EntityUid card)
+    {
+        foreach (var target in new[] { grid, card })
+        {
+            var deed = EnsureComp<ShuttleDeedComponent>(target);
+            deed.PurchasedWithVoucher = true;
+            Dirty(target, deed);
+        }
+    }
+
     public int AppraiseParkedShuttle(EntityUid grid)
     {
         return (int) Math.Clamp(_pricing.AppraiseGrid(grid) * _baseSaleRate, 0, int.MaxValue);

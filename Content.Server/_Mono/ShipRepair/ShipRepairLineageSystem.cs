@@ -19,6 +19,8 @@ public sealed partial class ShipRepairLineageSystem : EntitySystem
     private Dictionary<Guid, long> _generations = new();
     private readonly Dictionary<Guid, HashSet<EntityUid>> _instances = new();
     private readonly HashSet<EntityUid> _pending = new();
+    private readonly HashSet<EntityUid> _pausedPending = new();
+    private readonly Queue<EntityUid> _pendingQueue = new();
     private ReconstructionBatch? _batch;
 
     public override void Initialize()
@@ -36,7 +38,17 @@ public sealed partial class ShipRepairLineageSystem : EntitySystem
             if (_instances.TryGetValue(component.Identity, out var set) && set.Remove(uid) && set.Count == 0)
                 _instances.Remove(component.Identity);
             _pending.Remove(uid);
+            _pausedPending.Remove(uid);
         });
+        SubscribeLocalEvent<ShipRepairOriginComponent, EntityPausedEvent>((Entity<ShipRepairOriginComponent> entity, ref EntityPausedEvent _) =>
+        {
+            if (_pending.Remove(entity.Owner)) _pausedPending.Add(entity.Owner);
+        });
+        SubscribeLocalEvent<ShipRepairOriginComponent, EntityUnpausedEvent>(
+            (Entity<ShipRepairOriginComponent> entity, ref EntityUnpausedEvent _) =>
+            {
+                if (_pausedPending.Remove(entity.Owner)) QueueCheck(entity.Owner);
+            });
         SubscribeLocalEvent<ShipRepairOriginComponent, GettingInteractedWithAttemptEvent>(
             (Entity<ShipRepairOriginComponent> entity, ref GettingInteractedWithAttemptEvent args) =>
             { if (IsObsolete(entity.Comp)) args.Cancelled = true; });
@@ -68,7 +80,13 @@ public sealed partial class ShipRepairLineageSystem : EntitySystem
         if (component.Identity == Guid.Empty) return;
         if (!_instances.TryGetValue(component.Identity, out var set)) _instances[component.Identity] = set = new();
         set.Add(uid);
-        _pending.Add(uid);
+        QueueCheck(uid);
+    }
+
+    private void QueueCheck(EntityUid uid)
+    {
+        if (MetaData(uid).EntityPaused) { _pausedPending.Add(uid); return; }
+        if (_pending.Add(uid)) _pendingQueue.Enqueue(uid);
     }
 
     private ShipRepairOriginComponent Identify(EntityUid uid, Guid seed = default)
@@ -166,11 +184,13 @@ public sealed partial class ShipRepairLineageSystem : EntitySystem
     public override void Update(float frameTime)
     {
         // Incremental loaders keep their graphs paused. Their explicit publication gates perform the purge.
-        foreach (var uid in _pending.ToArray())
+        // Paused snapshots are checked by their publication gate or the unpause event.
+        // Do not copy/visit every paused descendant on every simulation tick.
+        var count = Math.Min(128, _pendingQueue.Count);
+        for (var i = 0; i < count && _pendingQueue.TryDequeue(out var uid); i++)
         {
-            if (TerminatingOrDeleted(uid)) { _pending.Remove(uid); continue; }
-            if (MetaData(uid).EntityPaused) continue;
-            _pending.Remove(uid);
+            if (!_pending.Remove(uid) || TerminatingOrDeleted(uid)) continue;
+            if (MetaData(uid).EntityPaused) { _pausedPending.Add(uid); continue; }
             if (TryComp<ShipRepairOriginComponent>(uid, out var origin) && IsObsolete(origin)) Del(uid);
         }
     }

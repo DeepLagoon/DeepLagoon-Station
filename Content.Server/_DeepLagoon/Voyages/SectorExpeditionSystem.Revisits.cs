@@ -8,7 +8,7 @@ public sealed partial class SectorExpeditionSystem
 {
     private const string MissingSavedPlanet = "Сохранённая планета недоступна. Повторная генерация заблокирована до следующего раунда; обратитесь к администратору";
 
-    private bool SavedPlanetAvailable((string Sector, int Planet) key) => _planetMaps.TryGetValue(key, out var map) &&
+    private bool SavedPlanetAvailable((string Sector, int Planet) key) => _sleepingPlanets.ContainsKey(key) || _planetMaps.TryGetValue(key, out var map) &&
         !TerminatingOrDeleted(map) && !EntityManager.IsQueuedForDeletion(map) &&
         !EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().IsPending(map);
 

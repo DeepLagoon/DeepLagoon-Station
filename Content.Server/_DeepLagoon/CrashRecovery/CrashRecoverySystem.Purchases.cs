@@ -18,7 +18,7 @@ public sealed partial class CrashRecoverySystem
     }
 
     public RecoveryPayment? BeginProfilePurchase(Guid user, long total)
-        => _open && total > 0 ? new(_scope, _run, [Guid.NewGuid()], total, user, 0) : null;
+        => _enabled && _open && total > 0 ? new(_scope, _run, [Guid.NewGuid()], total, user, 0) : null;
 
     public IDisposable SpawnPurchaseScope(RecoveryPayment? payment)
     {
@@ -49,7 +49,7 @@ public sealed partial class CrashRecoverySystem
     public RecoveryPayment? BeginPurchase(EntityUid buyer, long total, int quantity = 1, long[]? unitPrices = null)
     {
         if (!_open || _closing || total <= 0 || quantity is < 1 or > 8192 || !TryComp<RecoveryBodyComponent>(buyer, out var body)) return null;
-        return new(_scope, _run, Enumerable.Range(0, quantity).Select(_ => Guid.NewGuid()).ToArray(), total, body.User, body.Profile, unitPrices);
+        return new(_scope, _run, Enumerable.Range(0, quantity).Select(_ => Guid.NewGuid()).ToArray(), total, body.User, body.Profile, unitPrices, Insured: _enabled);
     }
 
     public void AttachPurchase(object deliveryKey, RecoveryPayment? payment, bool cashOnly = false)
@@ -60,7 +60,7 @@ public sealed partial class CrashRecoverySystem
         for (var i = 0; i < payment.Products.Length; i++)
         {
             var amount = payment.UnitPrices?[i] ?? payment.Total / payment.Products.Length + (i < payment.Total % payment.Products.Length ? 1 : 0);
-            if (amount > 0) _purchases[payment.Products[i]] = new(payment.Products[i], payment.User, payment.Profile, amount, [payment.Products[i]]);
+            if (amount > 0) _purchases[payment.Products[i]] = new(payment.Products[i], payment.User, payment.Profile, amount, [payment.Products[i]], Insured: payment.Insured);
         }
     }
 
@@ -69,6 +69,10 @@ public sealed partial class CrashRecoverySystem
         if (!_open || !_purchaseDeliveries.TryGetValue(deliveryKey, out var delivery) || delivery.Next >= delivery.Payment.Products.Length) return;
         var payment = delivery.Payment;
         var identity = payment.Products[delivery.Next++];
+        EntityManager.System<Content.Server._DeepLagoon.PersonalStorage.PersonalStorageSystem>()
+            .RecordPurchasedBox(product, _scope, _run, payment.User, identity);
+        if (delivery.Next >= payment.Products.Length) _purchaseDeliveries.Remove(deliveryKey);
+        if (!_enabled) return;
         EnsureComp<RecoveryIdentityComponent>(product).Identity = identity;
         _entitiesByIdentity[identity] = product;
         var state = new RecoveryAsset(identity, ++_revision, payment.User, payment.Profile, ++_nextYaml,
@@ -77,14 +81,11 @@ public sealed partial class CrashRecoverySystem
         Track(product);
         Stage(state);
         _discover.Enqueue(product, 65536);
-        EntityManager.System<Content.Server._DeepLagoon.PersonalStorage.PersonalStorageSystem>()
-            .RecordPurchasedBox(product, _scope, _run, payment.User, identity);
-        if (delivery.Next >= payment.Products.Length) _purchaseDeliveries.Remove(deliveryKey);
     }
 
     public void BindPurchasedShip(RecoveryPayment? payment, EntityUid ship)
     {
-        if (!_open || payment == null) return;
+        if (!_enabled || !_open || payment == null) return;
         var identity = payment.Products[0];
         EnsureComp<RecoveryIdentityComponent>(ship).Identity = identity;
         var state = new RecoveryAsset(identity, ++_revision, payment.User, payment.Profile, 0, "",

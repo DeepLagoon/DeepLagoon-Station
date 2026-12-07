@@ -38,8 +38,8 @@
     - type: Stitches
     duration: 5
   - type: Sprite
-    sprite: _Shitmed/Objects/Specific/Medical/Surgery/stitches.rsi
-    state: stitches
+    sprite: Objects/Specific/Medical/medical.rsi
+    state: medicated-suture
   - type: DeepLagoonTraumaRepairStep
     traumaType: VeinsDamage
   - type: DeepLagoonHalfBleedingStep
