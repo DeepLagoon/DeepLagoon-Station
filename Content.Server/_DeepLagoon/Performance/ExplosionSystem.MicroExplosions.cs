@@ -24,10 +24,10 @@ public sealed partial class ExplosionSystem
 
     private readonly record struct MicroExplosion(EntityCoordinates Epicenter, ExplosionPrototype Proto,
         float TotalIntensity, float MaxTileIntensity, float TileBreakScale, int MaxTileBreak,
-        bool CanCreateVacuum, EntityUid? Cause);
+        bool CanCreateVacuum, EntityUid? Cause, float DamageMultiplier);
 
     private bool TryQueueMicroExplosion(EntityCoordinates epicenter, string typeId, float totalIntensity,
-        float slope, float maxTileIntensity, float tileBreakScale, int maxTileBreak, bool canCreateVacuum, EntityUid? cause)
+        float slope, float maxTileIntensity, float tileBreakScale, int maxTileBreak, bool canCreateVacuum, EntityUid? cause, float damageMultiplier)
     {
         if (!_cfg.GetCVar(MonolithPerformanceCVars.MicroExplosions) || _microQueue.Count >= MicroMaxBacklog
             || !float.IsFinite(totalIntensity) || !float.IsFinite(maxTileIntensity) || !float.IsFinite(slope)
@@ -38,7 +38,7 @@ public sealed partial class ExplosionSystem
             || !_prototypeManager.TryIndex<ExplosionPrototype>(typeId, out var type))
             return false;
         _microQueue.Enqueue(new MicroExplosion(epicenter, type, totalIntensity, maxTileIntensity,
-            tileBreakScale, maxTileBreak, canCreateVacuum, cause));
+            tileBreakScale, maxTileBreak, canCreateVacuum, cause, damageMultiplier));
         return true;
     }
 
@@ -66,7 +66,7 @@ public sealed partial class ExplosionSystem
         var centerExists = _map.TryGetTileRef(gridUid, grid, center, out var centerRef) && !centerRef.Tile.IsEmpty;
         var centerIntensity = centerExists ? MathF.Min(micro.MaxTileIntensity, micro.TotalIntensity) : 0f;
         var ringIntensity = MathF.Min(micro.MaxTileIntensity, (micro.TotalIntensity - centerIntensity) / 4f);
-        var modifier = _damageableSystem.UniversalExplosionDamageModifier * _damageableSystem.UniversalAllDamageModifier;
+        var modifier = _damageableSystem.UniversalExplosionDamageModifier * _damageableSystem.UniversalAllDamageModifier * micro.DamageMultiplier;
         _microProcessed.Clear();
         _microTiles.Clear();
         for (var i = 0; i < MicroOffsets.Length; i++)

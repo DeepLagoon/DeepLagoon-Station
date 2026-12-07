@@ -240,6 +240,8 @@
         acts: ["Destruction"]
   - type: RadarConsole
     followEntity: true
+    maxRange: 5220
+    maxIffRange: 5100
   - type: Appearance
   - type: GenericVisualizer
   # EXTREMELY slow in gravity. Only really good to taxi, and that's about it.
@@ -488,6 +490,7 @@
     footstepSoundCollection:
       path: /Audio/Mecha/sound_mecha_powerloader_step.ogg
   - type: Mech
+    weaponEnergyUseMultiplier: 0.7
     baseState: flail
     openState: flail-open
     brokenState: flail-broken
@@ -495,7 +498,7 @@
     criticalPowerStateSpeedPenalty: 0.85
     maxEquipmentAmount: 3
     airtight: true
-    maxIntegrity: 5000
+    maxIntegrity: 7000
     pilotWhitelist:
       components:
         - HumanoidAppearance
@@ -512,7 +515,7 @@
     thresholds:
     - trigger:
         !type:DamageTrigger
-        damage: 8000
+        damage: 10000
       behaviors:
       - !type:PlaySoundBehavior
         sound:
@@ -523,6 +526,8 @@
         acts: ["Destruction"]
   - type: RadarConsole
     followEntity: true
+    maxRange: 5220
+    maxIffRange: 5100
   - type: Appearance
   - type: GenericVisualizer
   - type: CanMoveInAir
@@ -639,7 +644,7 @@
     criticalPowerStateSpeedPenalty: 0.85
     maxEquipmentAmount: 3
     airtight: true
-    maxIntegrity: 6000
+    maxIntegrity: 8000
     pilotWhitelist:
       components:
         - HumanoidAppearance
@@ -648,7 +653,7 @@
     thresholds:
     - trigger:
         !type:DamageTrigger
-        damage: 10000
+        damage: 12000
       behaviors:
       - !type:PlaySoundBehavior
         sound:
@@ -734,7 +739,7 @@
     criticalPowerStateSpeedPenalty: 0.95
     maxEquipmentAmount: 2
     airtight: true
-    maxIntegrity: 2500
+    maxIntegrity: 4500
     pilotWhitelist:
       components:
         - HumanoidAppearance
@@ -743,7 +748,7 @@
     thresholds:
     - trigger:
         !type:DamageTrigger
-        damage: 6000
+        damage: 8000
       behaviors:
       - !type:PlaySoundBehavior
         sound:

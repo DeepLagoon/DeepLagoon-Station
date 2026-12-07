@@ -145,11 +145,12 @@
   categories: [ HideSpawnMenu ]
   components:
   - type: Projectile
+    alwaysRaycast: true
     damage:
       types:
-        Structural: 500
-        Blunt: 100
-        Heat: 50
+        Structural: 718.75
+        Blunt: 143.75
+        Heat: 71.88
   - type: Sprite
     sprite: Objects/Weapons/Guns/Projectiles/projectiles2.rsi
     layers:
@@ -162,7 +163,7 @@
     scale: 4
     shape: triangle
   - type: TimedDespawn
-    lifetime: 18.9
+    lifetime: 16.434783
   - type: PointLight
     radius: 5
     color: orange
@@ -171,17 +172,23 @@
   - type: Explosive
     explosionType: Default
     totalIntensity: 200
+    damageMultiplier: 1.15
     intensitySlope: 4
     maxIntensity: 100
   - type: GatheringProjectile
   - type: MiningGatheringSoft
   - type: MiningGatheringHard
+  - type: BazookaFlight
   - type: TargetSeeking
-    acceleration: 72
-    detectionRange: 100
-    scanArc: 5
-    launchSpeed: 12
-    maxSpeed: 144
+    acceleration: 95.22
+    hostileShuttlesOnly: true
+    detectionRange: 400
+    scanArc: 120
+    acquisitionInterval: 0.1
+    turnRate: 225 rad
+    predictionTimeLimit: 4
+    launchSpeed: 13.8
+    maxSpeed: 165.6
 
 - type: entity
   id: BlanketFlare
@@ -353,6 +360,16 @@
   parent: 120mmBulletHE
   categories: [ HideSpawnMenu ]
   components:
+  - type: Projectile
+    damage:
+      types:
+        Piercing: 187.2
+        Blunt: 156
+        Structural: 780
+  - type: MechArmoredHullDamage
+    structuralBonus: 1664
+  - type: Explosive
+    damageMultiplier: 1.3
   - type: TimedDespawn
     lifetime: 12.38
 
@@ -361,13 +378,27 @@
   parent: MechMediumPlasmaProjectile
   categories: [ HideSpawnMenu ]
   components:
+  - type: Projectile
+    damage:
+      types:
+        Radiation: 56.55
+        Structural: 904.8
+        Heat: 113.1
+  - type: Explosive
+    damageMultiplier: 1.3
   - type: TimedDespawn
-    lifetime: 20.83
+    lifetime: 18.113043
 
 - type: entity
   id: MechTOWMissile
   parent: ShipMissileASM150
   categories: [ HideSpawnMenu ]
   components:
+  - type: Projectile
+    damage:
+      types:
+        Structural: 240
+        Blunt: 210
+        Heat: 60
   - type: TargetSeeking
     seekMechs: true

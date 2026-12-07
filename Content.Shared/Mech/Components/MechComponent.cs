@@ -50,6 +50,10 @@ public sealed partial class MechComponent : Component
     [DataField, AutoNetworkedField, ViewVariables(VVAccess.ReadWrite)]
     public FixedPoint2 MaxEnergy = 0;
 
+    /// <summary>Multiplier for the chassis energy transferred to mounted guns.</summary>
+    [DataField(serverOnly: true)]
+    public float WeaponEnergyUseMultiplier = 1f;
+
     [DataField(customTypeSerializer: typeof(TimeOffsetSerializer)), AutoNetworkedField]
     public TimeSpan PowerDisabledUntil;
 

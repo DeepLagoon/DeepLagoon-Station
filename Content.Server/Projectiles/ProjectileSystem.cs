@@ -216,7 +216,7 @@ public sealed partial class ProjectileSystem : SharedProjectileSystem
             }
 
             var velLen = travelVelocity.Length();
-            if (!ShouldRaycastProjectile(velLen) && comp.RaycastResetVelocity == null)
+            if (!comp.AlwaysRaycast && !ShouldRaycastProjectile(velLen) && comp.RaycastResetVelocity == null)
                 continue;
 
             var rayDistance = velLen * frameTime;

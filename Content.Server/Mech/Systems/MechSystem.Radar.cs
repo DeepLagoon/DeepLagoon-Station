@@ -1,5 +1,6 @@
 using System.Numerics;
 using Content.Server._DeepLagoon.Cleanup;
+using Content.Server._Mono.Projectiles.TargetSeeking;
 using Content.Server._Mono.Radar;
 using Content.Server.Weapons.Ranged.Systems;
 using Content.Shared._NF.Shipyard.Components;
@@ -16,6 +17,7 @@ using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Player;
+using Robust.Shared.Prototypes;
 using Robust.Shared.Timing;
 
 namespace Content.Server.Mech.Systems;
@@ -28,6 +30,8 @@ public sealed partial class MechSystem
     [Dependency] private MobStateSystem _radarMobState = default!;
     [Dependency] private IGameTiming _mechTiming = default!;
     [Dependency] private MechBallisticsSystem _ballistics = default!;
+    [Dependency] private TargetSeekingSystem _radarSeeking = default!;
+    private static readonly EntProtoId BazookaRocket = "280mmRocket";
     private readonly HashSet<Entity<ActorComponent>> _droneOccupants = new();
 
     private void OnMechRadarFire(EntityUid uid, MechSpaceFlightComponent flight, MechRadarFireMessage args)
@@ -54,7 +58,9 @@ public sealed partial class MechSystem
         var coordinates = new EntityCoordinates(mapUid, args.Target.Position);
         var target = _impactTransform.ToMapCoordinates(coordinates);
         var origin = _impactTransform.GetMapCoordinates(uid);
-        if (TryGetDroneAim(uid, gun, origin, target.Position, args.AimCandidate, out var assisted))
+        var cursor = target;
+        var bazooka = TryComp<ProjectileBatteryAmmoProviderComponent>(gun.Owner, out var ammo) && ammo.Prototype == BazookaRocket;
+        if (!bazooka && TryGetDroneAim(uid, gun, origin, target.Position, args.AimCandidate, out var assisted))
         {
             target = new MapCoordinates(assisted, origin.MapId);
             coordinates = _impactTransform.ToCoordinates(target);
@@ -80,6 +86,13 @@ public sealed partial class MechSystem
         flight.NextRadarFireAttempt = _mechTiming.CurTime + TimeSpan.FromSeconds(0.1);
         if (!_radarInteraction.InRangeUnobstructed(origin, target, maxRange, predicate: hit => hit == uid))
             return;
+
+        if (bazooka && TryComp<RadarConsoleComponent>(uid, out var radar) &&
+            _radarSeeking.GetPriorityShuttleTarget(uid, args.AimCandidate, origin, cursor, radar.MaxRange) is { } priority)
+        {
+            _radarSeeking.FireAtPriorityShuttle(uid, gun, coordinates, priority);
+            return;
+        }
 
         _radarGuns.AttemptShoot(uid, gun.Owner, gun.Comp, coordinates);
     }

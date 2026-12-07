@@ -815,6 +815,7 @@ sealed class Explosion : IDisposable
     ///     Whether this explosion can turn non-vacuum tiles into vacuum-tiles.
     /// </summary>
     private readonly bool _canCreateVacuum;
+    private readonly float _damageMultiplier;
 
     private readonly IEntityManager _entMan;
     private readonly ExplosionSystem _system;
@@ -839,6 +840,7 @@ sealed class Explosion : IDisposable
         float tileBreakScale,
         int maxTileBreak,
         bool canCreateVacuum,
+        float damageMultiplier,
         IEntityManager entMan,
         EntityUid visualEnt,
         EntityUid? cause,
@@ -857,6 +859,7 @@ sealed class Explosion : IDisposable
         _tileBreakScale = tileBreakScale;
         _maxTileBreak = maxTileBreak;
         _canCreateVacuum = canCreateVacuum;
+        _damageMultiplier = damageMultiplier;
         _entMan = entMan;
         _damageable = damageable;
         _tileCommit = new(entMan, mapSystem, system);
@@ -906,18 +909,19 @@ sealed class Explosion : IDisposable
         while (CurrentIteration < _tileSetIntensity.Count)
         {
             _currentIntensity = _tileSetIntensity[CurrentIteration];
+            var modifier = _currentIntensity
+                           * _damageable.UniversalExplosionDamageModifier
+                           * _damageable.UniversalAllDamageModifier
+                           * _damageMultiplier;
 
 #if DEBUG
             if (_expectedDamage != null)
             {
                 // Check that explosion processing hasn't somehow accidentally mutated the damage set.
                 DebugTools.Assert(_expectedDamage.Equals(_currentDamage));
-                _expectedDamage = ExplosionType.DamagePerIntensity * _currentIntensity;
+                _expectedDamage = ExplosionType.DamagePerIntensity * modifier;
             }
 #endif
-            var modifier = _currentIntensity
-                           * _damageable.UniversalExplosionDamageModifier
-                           * _damageable.UniversalAllDamageModifier;
             _currentDamage = ExplosionType.DamagePerIntensity * modifier;
 
             // only throw if either the explosion is small, or if this is the outer ring of a large explosion.
@@ -1074,6 +1078,7 @@ public sealed class QueuedExplosion
     public EntityCoordinates Epicenter;
     public ExplosionPrototype Proto = new();
     public float TotalIntensity, Slope, MaxTileIntensity, TileBreakScale;
+    public float DamageMultiplier = 1f;
     public int MaxTileBreak;
     public bool CanCreateVacuum;
     public EntityUid? Cause; // The entity that exploded, for logging purposes.

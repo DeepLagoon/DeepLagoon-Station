@@ -4,7 +4,9 @@ using Content.Shared.Mech.EntitySystems;
 using Content.Shared.Weapons.Ranged.Systems;
 using Robust.Client.Graphics;
 using Robust.Shared.Map;
+using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Systems;
+using Robust.Shared.Timing;
 
 namespace Content.Client.Shuttles.UI;
 
@@ -13,10 +15,11 @@ public partial class ShuttleNavControl
     private string _mechAimLabel = string.Empty;
     private float _mechAimRefresh;
     private readonly List<MechAimContact> _mechAimContacts = new();
-    private (NetEntity Entity, Vector2 Aim)? _mechLead;
+    private MechLead? _mechLead;
     private bool IsMechRadar => OnMechRadarFire != null;
 
     private readonly record struct MechAimContact(NetEntity Entity, Vector2 Position, Vector2? SampledVelocity);
+    private readonly record struct MechLead(NetEntity Entity, EntityUid Gun, Vector2 Aim, TimeSpan LastSolution);
 
     private Angle GetRadarHeading(EntityUid entity) => _transform.GetWorldRotation(entity) +
         (OnMechRadarFire != null ? Angle.FromDegrees(180) : Angle.Zero);
@@ -77,7 +80,7 @@ public partial class ShuttleNavControl
         handle.DrawString(Font, aim + new Vector2(cross + 3f, cross), _mechAimLabel, UIScale, Color.White);
     }
 
-    private MechAimContact? FindMechAimContact(Vector2 cursor, (NetEntity Entity, Vector2 Aim)? previous)
+    private MechAimContact? FindMechAimContact(Vector2 cursor, MechLead? previous)
     {
         MechAimContact? closest = null;
         var best = float.PositiveInfinity;
@@ -85,7 +88,7 @@ public partial class ShuttleNavControl
         {
             var distance = Vector2.DistanceSquared(cursor, contact.Position);
             if (previous is { } lead && lead.Entity == contact.Entity)
-                distance = MathF.Min(distance, Vector2.DistanceSquared(cursor, lead.Aim));
+                distance = 0.75f * MathF.Min(distance, Vector2.DistanceSquared(cursor, lead.Aim));
 
             if (distance >= best)
                 continue;
@@ -114,27 +117,69 @@ public partial class ShuttleNavControl
             !EntManager.System<SharedGunSystem>().TryGetGun(mech, out var gun))
             return;
 
+        if (previous?.Gun != gun.Owner)
+            previous = null;
+
         var coordinates = GetMouseCoordinatesFromCenter();
         if (!coordinates.IsValid(EntManager) ||
             FindMechAimContact(_transform.ToMapCoordinates(coordinates).Position, previous) is not { } contact)
             return;
 
+        var targetPosition = contact.Position;
         var velocity = contact.SampledVelocity;
-        if (velocity == null && EntManager.TryGetEntity(contact.Entity, out var entity))
-            velocity = EntManager.System<SharedPhysicsSystem>().GetMapLinearVelocity(entity.Value);
-        if (velocity == null || !EntManager.System<MechBallisticsSystem>()
-                .TryGetAim(mech, gun, contact.Position, velocity.Value, out var aim))
-            return;
+        if (EntManager.TryGetEntityData(contact.Entity, out var entity, out var metadata) &&
+            (metadata.Flags & MetaDataFlags.Detached) == 0 &&
+            EntManager.TryGetComponent<PhysicsComponent>(entity, out var body))
+        {
+            // Prefer the live physics state when the contact is in PVS. Distant contacts use radar extrapolation.
+            velocity = EntManager.System<SharedPhysicsSystem>().GetMapLinearVelocity(entity.Value, body);
+            if (contact.SampledVelocity != null)
+                targetPosition = _transform.GetWorldPosition(entity.Value);
+        }
 
-        _mechLead = (contact.Entity, aim);
-        var marker = Vector2.Transform(aim, worldToView);
-        if (Vector2.DistanceSquared(aim, contact.Position) <= 0.01f ||
-            !SignatureInView(marker, PixelSize, CircularRadar, ScaledMinimapRadius))
+        var timing = IoCManager.Resolve<IGameTiming>();
+        var now = timing.RealTime;
+        var continuing = previous is { } lead && lead.Entity == contact.Entity;
+        MechLead current;
+        if (velocity is { } speed && EntManager.System<MechBallisticsSystem>()
+                .TryGetAim(mech, gun, targetPosition, speed, out var aim))
+        {
+            // Resolve every render frame from the existing radar samples and soften small corrections.
+            if (continuing && previous is { } last)
+                aim = BlendMechLead(last.Aim, aim, (float) timing.RealFrameTime.TotalSeconds);
+            current = new(contact.Entity, gun.Owner, aim, now);
+        }
+        else if (continuing && previous is { } last && (now - last.LastSolution).TotalSeconds <= 0.15)
+        {
+            current = last;
+        }
+        else
+        {
             return;
+        }
 
-        var target = Vector2.Transform(contact.Position, worldToView);
+        _mechLead = current;
+        var marker = Vector2.Transform(current.Aim, worldToView);
+        var target = Vector2.Transform(targetPosition, worldToView);
         var color = Color.Cyan.WithAlpha(0.85f);
-        handle.DrawLine(target, marker, color.WithAlpha(0.55f));
-        handle.DrawCircle(marker, 5f * UIScale, color, false);
+        if (SignatureInView(marker, PixelSize, CircularRadar, ScaledMinimapRadius))
+        {
+            handle.DrawLine(target, marker, color.WithAlpha(0.55f));
+            handle.DrawCircle(marker, 5f * UIScale, color, false);
+        }
+        else if (TryGetOffscreenSignaturePoint(marker, PixelSize, SignatureViewportRadius, 4f * UIScale, out var edge))
+        {
+            // The arrow indicates the direction to the firing solution when it is outside the zoomed view.
+            var tail = edge - Vector2.Normalize(marker - (Vector2) PixelSize / 2f) * (10f * UIScale);
+            DrawArrowLine(handle, tail, edge, color, 5f * UIScale);
+        }
+    }
+
+    internal static Vector2 BlendMechLead(Vector2 previous, Vector2 solution, float frameTime)
+    {
+        var correction = (previous - solution) * MathF.Exp(-MathF.Max(0f, frameTime) / 0.05f);
+        var distance = correction.Length();
+        // Keep the displayed point within the tolerance of the server's current firing solution.
+        return solution + (distance > 3f ? correction * (3f / distance) : correction);
     }
 }

@@ -74,7 +74,7 @@ public sealed class RadarContactPlaybackTests
         var client = pair.Client.EntMan;
         var position = new Vector2(90, 101);
         var usingMechRadar = prototype == "AFInterceptor";
-        EntityUid actor = default, console = default, spyglass = default, secondSpyglass = default, flail = default;
+        EntityUid actor = default, console = default, spyglass = default, secondSpyglass = default, flail = default, distantFlail = default;
         Color secondColor = default;
         await pair.Server.WaitAssertion(() =>
         {
@@ -97,12 +97,14 @@ public sealed class RadarContactPlaybackTests
             spyglass = server.SpawnEntity("AFFlailE", new EntityCoordinates(map.MapUid, position));
             secondSpyglass = server.SpawnEntity("AFFlailEPDV", new EntityCoordinates(map.MapUid, 155, 101));
             flail = server.SpawnEntity("AFFlail", new EntityCoordinates(map.MapUid, position + new Vector2(12, 0)));
+            distantFlail = server.SpawnEntity("AFFlail", new EntityCoordinates(map.MapUid, 2700, 0));
         });
 
         var netConsole = server.GetNetEntity(console);
         var netSpyglass = server.GetNetEntity(spyglass);
         var netSecondSpyglass = server.GetNetEntity(secondSpyglass);
         var netFlail = server.GetNetEntity(flail);
+        var netDistantFlail = server.GetNetEntity(distantFlail);
         await pair.RunTicksSync(30);
         await pair.Client.WaitAssertion(() => client.System<RadarBlipsSystem>().RequestBlips(client.GetEntity(netConsole)));
         await pair.RunTicksSync(30);
@@ -113,6 +115,9 @@ public sealed class RadarContactPlaybackTests
             var flailContact = contacts.Single(b => b.NetUid == netFlail);
             Assert.That(flailContact.Config.Shape, Is.EqualTo(RadarBlipShape.Square));
             Assert.That(flailContact.Config.MechContact, Is.EqualTo(usingMechRadar));
+            Assert.That(contacts.Any(b => b.NetUid == netDistantFlail && b.Config.MechContact), Is.EqualTo(usingMechRadar));
+            if (!usingMechRadar)
+                Assert.That(contacts.Any(b => b.NetUid == netDistantFlail), Is.False);
             if (usingMechRadar)
                 Assert.That(flailContact.Config.Label, Is.Not.Null.And.Not.Empty);
             var noise = contacts.Where(b => b.Config.Shape == RadarBlipShape.Interference).ToArray();

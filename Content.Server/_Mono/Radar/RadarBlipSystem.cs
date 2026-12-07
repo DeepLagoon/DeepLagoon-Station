@@ -201,7 +201,9 @@ public sealed partial class RadarBlipSystem : EntitySystem
                 continue;
             }
 
-            if (!NearAnySources(position, _tempSourcePositions, blip.MaxDistance))
+            if (!NearAnySources(position, _tempSourcePositions, blip.MaxDistance) &&
+                (!mechScanner || !HasComp<MechComponent>(blipUid) ||
+                 !NearAnySources(position, _tempSourcePositions, MathF.Min(component.MaxRange, blip.MaxDistance * 1.7f))))
                 continue;
 
             var netBlipUid = GetNetEntity(blipUid);

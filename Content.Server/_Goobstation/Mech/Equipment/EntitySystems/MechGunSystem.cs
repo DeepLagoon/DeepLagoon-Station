@@ -1,9 +1,13 @@
+using Content.Server.Mech.Equipment.Components;
 using Content.Server.Mech.Systems;
 using Content.Server.Power.EntitySystems;
+using Content.Shared._Mono.ArmorPiercing;
+using Content.Shared.Damage;
 using Content.Shared.Mech.Components;
 using Content.Shared.Mech.EntitySystems;
 using Content.Shared.Mech.Equipment.Components;
 using Content.Shared.Power.Components;
+using Content.Shared.Projectiles;
 using Content.Shared.Weapons.Ranged.Events;
 using Robust.Shared.Physics.Systems;
 using Robust.Shared.Spawners;
@@ -20,6 +24,18 @@ public sealed partial class MechGunSystem : EntitySystem
         base.Initialize();
         SubscribeLocalEvent<MechEquipmentComponent, HandleMechEquipmentBatteryEvent>(OnHandleMechEquipmentBattery);
         SubscribeLocalEvent<MechEquipmentComponent, AmmoShotEvent>(OnAmmoShot);
+        SubscribeLocalEvent<MechArmoredHullDamageComponent, ProjectileHitEvent>(OnArmoredHullHit);
+    }
+
+    private void OnArmoredHullHit(EntityUid uid, MechArmoredHullDamageComponent component, ref ProjectileHitEvent args)
+    {
+        if (!TryComp<ArmorThicknessComponent>(args.Target, out var armor) || armor.CanBePierced ||
+            Transform(args.Target).GridUid == null || !args.Damage.DamageDict.TryGetValue("Structural", out var structural))
+            return;
+
+        var damage = new DamageSpecifier(args.Damage);
+        damage.DamageDict["Structural"] = structural + component.StructuralBonus;
+        args.Damage = damage;
     }
 
     private void OnAmmoShot(EntityUid uid, MechEquipmentComponent weapon, AmmoShotEvent args)
@@ -53,7 +69,7 @@ public sealed partial class MechGunSystem : EntitySystem
 
         var chargeDelta = maxCharge - currentCharge;
 
-        if (!_mech.TryChangeEnergy(component.EquipmentOwner.Value, -chargeDelta * 0.95f, mech))
+        if (!_mech.TryChangeEnergy(component.EquipmentOwner.Value, -chargeDelta * 0.95f * mech.WeaponEnergyUseMultiplier, mech))
             return;
 
         _battery.SetCharge(uid, battery.MaxCharge, battery);

@@ -82,6 +82,18 @@ public sealed partial class TargetSeekingComponent : Component
     [DataField]
     public float ScanArc = 90f;
 
+    /// <summary>Opt into a spatial search on this interval, in seconds.</summary>
+    [DataField]
+    public float AcquisitionInterval;
+
+    public TimeSpan NextAcquisition;
+
+    [DataField]
+    public float? PredictionTimeLimit;
+
+    [DataField]
+    public bool HostileShuttlesOnly;
+
     /// <summary>
     /// Whether seeking has been disabled (e.g., after entering an enemy grid).
     /// </summary>

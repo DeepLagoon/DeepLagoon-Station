@@ -10,6 +10,20 @@ namespace Content.Tests.Client;
 public sealed class RadarSignatureLayoutTests
 {
     [Test]
+    public void MechLeadSmoothsSmallCorrectionsWhileKeepingTheMarkerCloseToTheSolution()
+    {
+        var previous = new Vector2(3000f, 50f);
+        var solution = previous + new Vector2(2f, 0f);
+        var firstFrame = ShuttleNavControl.BlendMechLead(previous, solution, 0.01f);
+        var nextFrame = ShuttleNavControl.BlendMechLead(firstFrame, solution, 0.01f);
+        Assert.That(firstFrame.X, Is.GreaterThan(previous.X).And.LessThan(solution.X));
+        Assert.That(nextFrame.X, Is.EqualTo(ShuttleNavControl.BlendMechLead(previous, solution, 0.02f).X).Within(0.001f));
+
+        solution += new Vector2(40f, 0f);
+        Assert.That(Vector2.Distance(ShuttleNavControl.BlendMechLead(previous, solution, 0.01f), solution), Is.EqualTo(3f).Within(0.001f));
+    }
+
+    [Test]
     public void LabelsConnectedByAnOverlapFormOneGroup()
     {
         var signatures = new List<ShuttleNavControl.RadarSignature>

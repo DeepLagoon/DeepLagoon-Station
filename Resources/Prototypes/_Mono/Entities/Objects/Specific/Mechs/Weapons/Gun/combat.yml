@@ -221,6 +221,7 @@
     sprite: _Mono/Objects/Specific/Mech/tgmc_mecha_weapons.rsi
     state: rpg64x32
   - type: Gun
+    projectileSpeed: 28.75
     fireRate: 0.25
     selectedMode: SemiAuto
     availableModes:
@@ -249,7 +250,7 @@
     state: heavycannon64x32
   - type: Gun
     projectileSpeed: 210
-    fireRate: 4
+    fireRate: 3.06
     minAngle: 0
     maxAngle: 2.4
     angleIncrease: 0.2
@@ -280,7 +281,7 @@
     sprite: _Mono/Objects/Specific/Mech/tgmc_mecha_weapons.rsi
     state: flamer64x32
   - type: Gun
-    projectileSpeed: 96
+    projectileSpeed: 110.4
     minAngle: 0
     maxAngle: 30
     fireRate: 1.25

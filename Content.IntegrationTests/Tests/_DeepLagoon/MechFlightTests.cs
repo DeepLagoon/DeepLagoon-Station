@@ -1,9 +1,11 @@
 using System.Linq;
 using System.Numerics;
+using Content.Client.Mech.Ui;
 using Content.Server.Atmos.EntitySystems;
 using Content.Server.Mech.Systems;
 using Content.Shared.Atmos;
 using Content.Shared.CombatMode;
+using Content.Shared.Damage;
 using Content.Shared.Mech;
 using Content.Shared.Projectiles;
 using Content.Shared.Shuttles.BUIStates;
@@ -12,7 +14,10 @@ using Content.Server.Shuttles.Systems;
 using Content.Shared.Mech.Components;
 using Content.Shared.Mech.EntitySystems;
 using Content.Shared.Movement.Systems;
+using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Localization;
 using Robust.Shared.Map;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Events;
@@ -78,8 +83,8 @@ public sealed class MechFlightTests
         var prototypes = pair.Server.ResolveDependency<IPrototypeManager>();
         await pair.Server.WaitAssertion(() =>
         {
-            foreach (var (baseId, integrity) in new[] { ("AFFlail", 5000), ("AFFlailE", 6000),
-                         ("AFMace", 2500), ("AFInterceptorM", 3550), ("AFInterceptor", 1750) })
+            foreach (var (baseId, integrity) in new[] { ("AFFlail", 7000), ("AFFlailE", 8000),
+                         ("AFMace", 4500), ("AFInterceptorM", 3550), ("AFInterceptor", 1750) })
             {
                 foreach (var suffix in new[] { "", "TSF", "PDV" })
                 {
@@ -102,6 +107,89 @@ public sealed class MechFlightTests
             Assert.That(entities.GetComponent<MechComponent>(mace).EquipmentContainer.ContainedEntities,
                 Is.EquivalentTo(new[] { weapon1, weapon2 }));
         });
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase("AFFlail", 7000, 10000)]
+    [TestCase("AFFlailE", 8000, 12000)]
+    [TestCase("AFMace", 4500, 8000)]
+    public async Task S4ChassisSpawnAtFullIntegrityAndBreakAtTheNewThresholds(string chassis, int maximum, int destruction)
+    {
+        await using var pair = await PoolManager.GetServerClient();
+        var map = await pair.CreateTestMap();
+        var entities = pair.Server.EntMan;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var damage = entities.System<DamageableSystem>();
+            foreach (var suffix in new[] { "", "TSF", "PDV" })
+            {
+                var id = chassis + suffix;
+                var uid = entities.SpawnEntity(id, map.GridCoords);
+                var mech = entities.GetComponent<MechComponent>(uid);
+                Assert.That(mech.MaxIntegrity.Int(), Is.EqualTo(maximum), id);
+                Assert.That(mech.Integrity, Is.EqualTo(mech.MaxIntegrity), id);
+
+                void Damage(int amount)
+                {
+                    damage.TryChangeDamage(uid, new DamageSpecifier { DamageDict = new() { ["Structural"] = amount } },
+                        ignoreResistances: true, ignoreGlobalModifiers: true);
+                }
+
+                Damage(maximum - 1);
+                Assert.That(mech.Integrity.Int(), Is.EqualTo(1), id);
+                Assert.That(mech.Broken, Is.False, id);
+
+                Damage(1);
+                Assert.That(mech.Integrity.Int(), Is.Zero, id);
+                Assert.That(mech.Broken, Is.True, id);
+
+                Damage(destruction - maximum - 1);
+                Assert.That(entities.EntityExists(uid) && !entities.IsQueuedForDeletion(uid), Is.True, id);
+
+                Damage(1);
+                Assert.That(entities.Deleted(uid) || entities.IsQueuedForDeletion(uid), Is.True, id);
+            }
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task S4MechPanelShowsFullAndDamagedIntegrityFromTheServer()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
+        var map = await pair.CreateTestMap();
+        var server = pair.Server.EntMan;
+        var ui = pair.Client.ResolveDependency<IUserInterfaceManager>();
+        EntityUid mech = default;
+        await pair.Server.WaitAssertion(() =>
+        {
+            mech = server.SpawnEntity("AFFlailE", map.GridCoords);
+            var pilot = server.SpawnEntity("MobHuman", map.GridCoords);
+            pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), pilot);
+            Assert.That(server.System<MechSystem>().TryInsert(mech, pilot), Is.True);
+            server.EventBus.RaiseLocalEvent(mech, new MechOpenUiEvent { Performer = pilot });
+        });
+
+        async Task AssertHull(int current)
+        {
+            await pair.RunTicksSync(60);
+            await pair.Client.WaitAssertion(() =>
+            {
+                var panel = ui.WindowRoot.Children.OfType<MechMenu>().Single();
+                Assert.That(panel.FindControl<Label>("Hull").Text,
+                    Is.EqualTo(Loc.GetString("mech-panel-hull", ("value", current), ("max", 8000))));
+                Assert.That(panel.FindControl<ProgressBar>("HullBar").Value, Is.EqualTo(current / 8000f).Within(0.001f));
+            });
+        }
+
+        await AssertHull(8000);
+        await pair.Server.WaitAssertion(() =>
+        {
+            server.System<DamageableSystem>().TryChangeDamage(mech,
+                new DamageSpecifier { DamageDict = new() { ["Structural"] = 2000 } },
+                ignoreResistances: true, ignoreGlobalModifiers: true);
+        });
+        await AssertHull(6000);
         await pair.CleanReturnAsync();
     }
 
