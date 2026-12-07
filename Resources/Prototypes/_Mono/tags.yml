@@ -831,3 +831,6 @@
 - type: Tag
   id: SafetyDepositBlacklist
 
+- type: Tag
+  id: DroneBlackBox
+

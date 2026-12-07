@@ -705,6 +705,11 @@ public abstract partial class SharedStorageSystem : EntitySystem
         if (!ValidateInput(args, msg.StorageUid, msg.InteractedItemUid, out var player, out var storage, out var item))
             return;
 
+        var click = new StorageItemClickedEvent(player, item);
+        RaiseLocalEvent(storage, ref click);
+        if (click.Handled)
+            return;
+
         // If the user's active hand is empty, try pick up the item.
         if (player.Comp.ActiveHandEntity == null)
         {

@@ -72,3 +72,32 @@
       state: icon
     event: !type:MechRadarUiEvent
     useDelay: 0.5
+
+- type: entity
+  id: ActionMechToggleCargoMagnet
+  name: Cargo magnet
+  description: Toggle automatic collection of drone recorders into the cargo hold.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: _NF/Structures/Storage/magnetbox.rsi
+      state: controller
+    iconOn:
+      sprite: _NF/Structures/Storage/magnetbox.rsi
+      state: controller-on
+    event: !type:MechToggleCargoMagnetEvent
+    useDelay: 0.5
+
+- type: entity
+  id: ActionMechOpenCargo
+  name: Cargo hold
+  description: Open the cargo hold. Click a recorder to unload it outside the mech.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: _NF/Objects/Tools/bundles.rsi
+      state: engi-base
+    event: !type:MechOpenCargoEvent
+    useDelay: 0.5

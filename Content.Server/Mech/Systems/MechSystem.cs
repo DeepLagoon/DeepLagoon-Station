@@ -55,6 +55,7 @@ public sealed partial class MechSystem : SharedMechSystem
     {
         base.Initialize();
         InitializeImpacts();
+        InitializeCargo();
 
         SubscribeLocalEvent<MechComponent, InteractUsingEvent>(OnInteractUsing);
         SubscribeLocalEvent<MechComponent, EntInsertedIntoContainerMessage>(OnInsertBattery);
@@ -391,6 +392,7 @@ public sealed partial class MechSystem : SharedMechSystem
     public override void BreakMech(EntityUid uid, MechComponent? component = null)
     {
         base.BreakMech(uid, component);
+        EjectBrokenMechCargo(uid);
 
         _ui.CloseUi(uid, MechUiKey.Key);
         _actionBlocker.UpdateCanMove(uid);

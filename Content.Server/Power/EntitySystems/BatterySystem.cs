@@ -271,6 +271,9 @@ namespace Content.Server.Power.EntitySystems
             return true;
         }
 
+        public bool CanRecharge(EntityUid uid) =>
+            !HasComp<EmpDisabledComponent>(uid) && !IsRechargeBlocked(uid);
+
         /// <summary>
         /// Returns whether the battery is full.
         /// </summary>

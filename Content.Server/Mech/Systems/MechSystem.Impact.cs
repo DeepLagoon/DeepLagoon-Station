@@ -30,6 +30,7 @@ public sealed partial class MechSystem
         }
 
         _mechImpacts.Clear();
+        UpdateCargoMagnets(frameTime);
     }
 
     private void OnMechImpact(EntityUid uid, MechSpaceFlightComponent flight, ref StartCollideEvent args)

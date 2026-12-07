@@ -184,3 +184,19 @@
   - Flail
   - PortableFission
   position: 5, 11
+
+- type: technology
+  id: MechChargingStations
+  name: research-technology-mech-charging-stations
+  entityIcon: MechChargingStation
+  discipline: MechaEngineering
+  tier: 2
+  cost: 40000
+  allowRecipeDisks: false
+  position: 3, 10
+  technologyPrerequisites:
+  - Broadsword
+  recipeUnlocks:
+  - MechChargingStationCircuitboard
+  genericUnlocks:
+  - unlockDescription: research-unlock-mech-charging-stations

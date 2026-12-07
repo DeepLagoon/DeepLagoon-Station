@@ -267,6 +267,10 @@ namespace Content.Shared.Storage
     [ByRefEvent]
     public record struct StorageInteractAttemptEvent(bool Silent, bool Cancelled = false);
 
+    /// <summary>Lets a storage handle a validated click before the default hand interaction.</summary>
+    [ByRefEvent]
+    public record struct StorageItemClickedEvent(EntityUid User, EntityUid Item, bool Handled = false);
+
     [ByRefEvent]
     public record struct StorageInteractUsingAttemptEvent(bool Cancelled = false);
 
