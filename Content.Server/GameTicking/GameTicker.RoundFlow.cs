@@ -110,6 +110,10 @@ namespace Content.Server.GameTicking
             if (_map.MapExists(DefaultMap))
                 return;
 
+            // Restore last round snapshot after an unclean shutdown.
+            if (EntityManager.System<Content.Server.Worldgen.Systems.RoundSaveSystem>().TryRestoreLatestIfNeeded())
+                return;
+
             AddGamePresetRules();
 
             var maps = new List<GameMapPrototype>();
@@ -433,6 +437,35 @@ namespace Content.Server.GameTicking
             LoadMaps();
             var mapsDone = Stopwatch.GetTimestamp();
 
+            // Restored full round snapshot: resume loaded world without spawning a fresh round.
+            if (RoundRestoredFromSnapshot)
+            {
+                _sawmill.Info("Resuming round from restored snapshot.");
+                RoundRestoredFromSnapshot = false;
+
+                if (!_map.MapExists(DefaultMap))
+                {
+                    _sawmill.Error("Restored snapshot had no valid default map; falling back to normal round start.");
+                }
+                else
+                {
+                    _map.InitializeMap(DefaultMap);
+                    _roundStartDateTime = DateTime.UtcNow;
+                    RunLevel = GameRunLevel.InRound;
+                    RoundStartTimeSpan = _gameTiming.CurTime;
+                    RoundLengthMetric.Set(0);
+                    SendStatusToAll();
+                    ReqWindowAttentionAll();
+                    UpdateLateJoinStatus();
+                    UpdateInfoText();
+                    RaiseLocalEvent(new RoundStartedEvent(RoundId));
+                    var doneRestore = Stopwatch.GetTimestamp();
+                    _sawmill.Info($"Round resumed from snapshot in {Stopwatch.GetElapsedTime(start, doneRestore).TotalMilliseconds:F2} ms.");
+                    _startingRound = false;
+                    return;
+                }
+            }
+
             // map has been selected so update the lobby info text
             // applies to players who didn't ready up
             UpdateInfoText();
@@ -528,8 +561,9 @@ namespace Content.Server.GameTicking
             RoundEndForced = forced;
 
             // Persist the normal-end fence before post-round cleanup can invalidate player property.
-            EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>()
-                .CloseNormally(endRound: true).GetAwaiter().GetResult();
+            EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>().CloseNormally().GetAwaiter().GetResult();
+            // Save a final round snapshot and mark the round as cleanly ended.
+            EntityManager.System<Content.Server.Worldgen.Systems.RoundSaveSystem>().SaveAndMarkClean("roundend");
             RunLevel = GameRunLevel.PostRound;
 
             try
@@ -997,10 +1031,6 @@ namespace Content.Server.GameTicking
 
             ReplayEndRound();
 
-            // An update can exit without cleanup, so fence completed-round compensation first.
-            EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>()
-                .CloseNormally(endRound: RunLevel is GameRunLevel.InRound or GameRunLevel.PostRound).GetAwaiter().GetResult();
-
             // Handle restart for server update
             if (_serverUpdates.RoundEnded())
                 return;
@@ -1009,6 +1039,7 @@ namespace Content.Server.GameTicking
             TryResetPreset();
 
             _sawmill.Info("Restarting round!");
+            EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>().CloseNormally().GetAwaiter().GetResult();
 
             SendServerMessage(Loc.GetString("game-ticker-restart-round"));
 
