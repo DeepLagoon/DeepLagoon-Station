@@ -14,6 +14,7 @@ using Content.Shared.Mech.Equipment.Components;
 using Content.Shared.Movement.Components;
 using Content.Shared.Movement.Systems;
 using Content.Shared.Popups;
+using Content.Shared.Power.Components;
 using Content.Shared.Shuttles.BUIStates;
 using Content.Shared.Weapons.Melee;
 using Content.Shared.Whitelist;
@@ -545,11 +546,16 @@ public abstract partial class SharedMechSystem : EntitySystem
     // Goobstation: Prevent guns being used out of mechs if CCVAR is set.
     private void OnShotAttempted(EntityUid uid, MechEquipmentComponent component, ref ShotAttemptedEvent args)
     {
-        if (!component.EquipmentOwner.HasValue
-            || !HasComp<MechComponent>(component.EquipmentOwner.Value))
+        if (!TryComp<MechComponent>(component.EquipmentOwner, out var mech))
         {
             if (!_canUseMechGunOutside)
                 args.Cancel();
+            return;
+        }
+
+        if (mech.IsPowerDisabled(_timing.CurTime) && HasComp<BatteryComponent>(uid))
+        {
+            args.Cancel();
             return;
         }
 

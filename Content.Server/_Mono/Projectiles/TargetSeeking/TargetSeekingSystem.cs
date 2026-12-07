@@ -1,5 +1,6 @@
 using System.Numerics;
 using Content.Shared.Interaction;
+using Content.Shared.Mech.Components;
 using Content.Shared.Projectiles;
 using Robust.Server.GameObjects;
 using Robust.Shared.Physics.Components;
@@ -17,6 +18,8 @@ public sealed partial class TargetSeekingSystem : EntitySystem
     [Dependency] private RotateToFaceSystem _rotateToFace = null!;
     [Dependency] private PhysicsSystem _physics = null!;
     [Dependency] private IGameTiming _gameTiming = default!; // Mono
+    [Dependency] private EntityLookupSystem _lookup = default!;
+    private readonly HashSet<Entity<MechComponent>> _nearbyMechs = new();
 
     private EntityQuery<ProjectileComponent> _projectileQuery;
     private EntityQuery<PhysicsComponent> _physicsQuery;
@@ -126,7 +129,8 @@ public sealed partial class TargetSeekingSystem : EntitySystem
         var currentGridUid = args.Transform.GridUid;
 
         // If we've entered a different grid than the shooter's grid, disable seeking
-        if (currentGridUid != shooterGridUid)
+        if (currentGridUid != shooterGridUid &&
+            !(seekerEntity.Comp.SeekMechs && HasComp<MechComponent>(seekerEntity.Comp.CurrentTarget)))
             seekerEntity.Comp.SeekingDisabled = true;
     }
 
@@ -209,64 +213,49 @@ public sealed partial class TargetSeekingSystem : EntitySystem
     {
         var closestDistance = float.MaxValue;
         EntityUid? bestTarget = null;
-
-        // Look for shuttles to target
+        var source = _transform.GetMapCoordinates(uid, transform);
+        var rotation = _transform.GetWorldRotation(transform);
+        var shooter = _projectileQuery.TryGetComponent(uid, out var projectile) ? projectile.Shooter : null;
+        var shooterGrid = TryComp<TransformComponent>(shooter, out var shooterTransform) ? shooterTransform.GridUid : null;
         var shuttleQuery = EntityQueryEnumerator<TargetSeekingTargetComponent>();
-
         while (shuttleQuery.MoveNext(out var targetUid, out _))
         {
             var targetXform = Transform(targetUid);
-
-            // If this entity has a grid UID, use that as our actual target
-            // This targets the ship grid rather than just the console
-            var actualTarget = targetXform.GridUid ?? targetUid;
-
-            // Get angle to the target
-            var targetPos = _transform.ToMapCoordinates(targetXform.Coordinates).Position;
-            var sourcePos = _transform.ToMapCoordinates(transform.Coordinates).Position;
-            var angleToTarget = (targetPos - sourcePos).ToWorldAngle();
-
-            // Get current direction of the projectile
-            var currentRotation = _transform.GetWorldRotation(transform);
-
-            // Check if target is within field of view
-            var angleDifference = Angle.ShortestDistance(currentRotation, angleToTarget).Degrees;
-            if (MathF.Abs((float)angleDifference) > component.ScanArc / 2)
-            {
-                continue; // Target is outside our field of view
-            }
-
-            // Calculate distance to target
-            var distance = Vector2.Distance(sourcePos, targetPos);
-
-            // Skip if target is out of range
-            if (distance > component.DetectionRange)
+            if (targetXform.GridUid is { } grid && grid == shooterGrid)
                 continue;
+            Consider(targetXform.GridUid ?? targetUid, targetXform);
+        }
 
-            // Skip if the target is our own launcher (don't target our own ship)
-            if (_projectileQuery.TryGetComponent(uid, out var projectile) &&
-                TryComp(projectile.Shooter, out TransformComponent? shooterTransform))
+        if (component.SeekMechs)
+        {
+            _nearbyMechs.Clear();
+            _lookup.GetEntitiesInRange(source, component.DetectionRange, _nearbyMechs);
+            foreach (var mech in _nearbyMechs)
             {
-                var shooterGridUid = shooterTransform.GridUid;
-
-                // If the shooter is on the same grid as this potential target, skip it
-                if (targetXform.GridUid.HasValue && shooterGridUid == targetXform.GridUid)
-                {
-                    continue;
-                }
+                if (mech.Owner != shooter && !mech.Comp.Broken && _physicsQuery.HasComp(mech))
+                    Consider(mech, Transform(mech));
             }
-
-            // If this is closer than our previous best target, update
-            if (closestDistance > distance)
-            {
-                closestDistance = distance;
-                bestTarget = actualTarget;
-            }
+            _nearbyMechs.Clear();
         }
 
         // Set our new target
         if (bestTarget.HasValue)
             SetSeekerTarget((uid, component), bestTarget, transform);
+
+        void Consider(EntityUid target, TransformComponent targetTransform)
+        {
+            if (targetTransform.MapID != source.MapId)
+                return;
+
+            var delta = _transform.GetWorldPosition(targetTransform) - source.Position;
+            var distance = delta.Length();
+            if (distance >= closestDistance || distance > component.DetectionRange ||
+                Math.Abs(Angle.ShortestDistance(rotation, delta.ToWorldAngle()).Degrees) > component.ScanArc / 2)
+                return;
+
+            closestDistance = distance;
+            bestTarget = target;
+        }
     }
 
     /// <summary>

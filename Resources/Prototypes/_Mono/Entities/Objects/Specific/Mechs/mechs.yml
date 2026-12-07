@@ -42,6 +42,8 @@
     equipmentWhitelist:
       tags:
       - HeavyMechMount
+      - MediumMechMount
+      - LightMechMount
       - IFFMechMount
 
 - type: entity
@@ -600,7 +602,7 @@
   description: An EWAR variant of the Flail with advanced command and control systems. Its built-in jammer conceals the hull from radar, leaving only an area of interference.
   components:
   - type: RadarInterference
-    areaSize: 64
+    areaSize: 51.2
     intensity: 0.8
   - type: MechSpaceFlight
     maxSpeed: 76
@@ -719,7 +721,7 @@
     criticalPowerStateSpeedPenalty: 0.95
     maxEquipmentAmount: 2
     airtight: true
-    maxIntegrity: 4000
+    maxIntegrity: 2500
     pilotWhitelist:
       components:
         - HumanoidAppearance

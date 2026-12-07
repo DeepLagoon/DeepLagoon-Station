@@ -1,13 +1,19 @@
 using Content.Shared.Actions;
+using Content.Shared.Gravity;
 using Content.Shared.Movement.Components;
 using Robust.Shared.Physics.Events;
 using Content.Shared.Mech.Components;
 using Content.Shared.Movement.Systems;
+using Robust.Shared.Map;
+using Robust.Shared.Map.Components;
 
 namespace Content.Shared.Mech.EntitySystems;
 
 public abstract partial class SharedMechSystem
 {
+    [Dependency] private SharedGravitySystem _flightGravity = default!;
+    [Dependency] private SharedMapSystem _flightMap = default!;
+
     private void InitializeFlight()
     {
         SubscribeLocalEvent<MechComponent, PreventCollideEvent>(OnMechPreventCollide);
@@ -45,6 +51,9 @@ public abstract partial class SharedMechSystem
             return;
 
         args.Handled = true;
+        if (flight.Active && IsUnsupportedInSpace(Transform(uid)))
+            return;
+
         SetFlightMode(uid, flight, !flight.Active);
         UpdateMechZoom(args.Performer, mech, flight);
     }
@@ -63,6 +72,8 @@ public abstract partial class SharedMechSystem
 
     private void SetFlightMode(EntityUid uid, MechSpaceFlightComponent flight, bool active)
     {
+        if (!active)
+            flight.AutoActivated = false;
         if (flight.Active == active && flight.HeldButtons == ShuttleButtons.None)
             return;
 
@@ -71,6 +82,29 @@ public abstract partial class SharedMechSystem
         _mover.ClearMechMovementInput(uid);
         Dirty(uid, flight);
         _actions.SetToggled(flight.ModeActionEntity, active);
+    }
+
+    public bool IsUnsupportedInSpace(TransformComponent transform)
+    {
+        if (transform.GridUid is { } grid && TryComp<MapGridComponent>(grid, out var gridComp) &&
+            _flightMap.TryGetTileRef(grid, gridComp, transform.Coordinates, out var tile) && !tile.Tile.IsEmpty)
+            return false;
+
+        // Grid gravity alone supplies no footing over a missing tile.
+        // A planetary map can still support ordinary movement off-grid.
+        return transform.MapUid is { } map && !_flightGravity.EntityGridOrMapHaveGravity(map);
+    }
+
+    public bool UpdateFlightForSurface(EntityUid uid, MechComponent mech, MechSpaceFlightComponent flight, bool unsupported)
+    {
+        if (!_net.IsServer || mech.Broken || mech.PilotSlot.ContainedEntity is not { } pilot ||
+            (unsupported ? flight.Active : !flight.AutoActivated))
+            return false;
+
+        flight.AutoActivated = unsupported;
+        SetFlightMode(uid, flight, unsupported);
+        UpdateMechZoom(pilot, mech, flight);
+        return true;
     }
 
     public void UseFlightEnergy(EntityUid uid, MechComponent mech, MechSpaceFlightComponent flight, float frameTime)

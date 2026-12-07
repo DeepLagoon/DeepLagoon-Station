@@ -36,7 +36,7 @@
         Piercing: 150
         Shock: 0
   - type: EmpOnTrigger
-    range: 4
+    range: 4.4
     energyConsumption: 2700000
     disableDuration: 30
   - type: Sprite
@@ -47,7 +47,7 @@
     scale: 0.5
     shape: triangle
   - type: TimedDespawn
-    lifetime: 1
+    lifetime: 8.666667
 
 - type: entity
   id: Bullet45_ACPFMJ_Mech
@@ -287,7 +287,7 @@
   categories: [ HideSpawnMenu ]
   components:
   - type: TimedDespawn
-    lifetime: 4.2
+    lifetime: 14.375
   - type: PointLight
     radius: 3.5
     energy: 0.5
@@ -363,3 +363,11 @@
   components:
   - type: TimedDespawn
     lifetime: 20.83
+
+- type: entity
+  id: MechTOWMissile
+  parent: ShipMissileASM150
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: TargetSeeking
+    seekMechs: true

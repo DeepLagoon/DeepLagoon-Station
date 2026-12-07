@@ -43,9 +43,10 @@ public abstract partial class SharedEmpSystem : EntitySystem
     /// <param name="user">The player that caused the effect. Used for predicted audio.</param>
     public void EmpPulse(MapCoordinates mapCoordinates, float range, float energyConsumption, TimeSpan duration, EntityUid? user = null)
     {
+        var pulse = new EmpPulseContext();
         foreach (var uid in _lookup.GetEntitiesInRange(mapCoordinates, range))
         {
-            TryEmpEffects(uid, energyConsumption, duration, user);
+            TryEmpEffects(uid, energyConsumption, duration, user, pulse);
         }
         // TODO: replace with PredictedSpawn once it works with animated sprites
         if (_net.IsServer)
@@ -65,11 +66,12 @@ public abstract partial class SharedEmpSystem : EntitySystem
     /// <param name="user">The player that caused the effect. Used for predicted audio.</param>
     public void EmpPulse(EntityCoordinates coordinates, float range, float energyConsumption, TimeSpan duration, EntityUid? user = null)
     {
+        var pulse = new EmpPulseContext();
         _entSet.Clear();
         _lookup.GetEntitiesInRange(coordinates, range, _entSet);
         foreach (var uid in _entSet)
         {
-            TryEmpEffects(uid, energyConsumption, duration, user);
+            TryEmpEffects(uid, energyConsumption, duration, user, pulse);
         }
         // TODO: replace with PredictedSpawn once it works with animated sprites
         if (_net.IsServer)
@@ -87,13 +89,16 @@ public abstract partial class SharedEmpSystem : EntitySystem
     /// <param name="user">The player that caused the EMP. For prediction purposes.</param>
     /// <returns>If the entity was affected by the EMP.</returns>
     public bool TryEmpEffects(EntityUid uid, float energyConsumption, TimeSpan duration, EntityUid? user = null)
+        => TryEmpEffects(uid, energyConsumption, duration, user, new EmpPulseContext());
+
+    private bool TryEmpEffects(EntityUid uid, float energyConsumption, TimeSpan duration, EntityUid? user, EmpPulseContext pulse)
     {
         var attemptEv = new EmpAttemptEvent();
         RaiseLocalEvent(uid, ref attemptEv);
         if (attemptEv.Cancelled)
             return false;
 
-        return DoEmpEffects(uid, energyConsumption, duration, user);
+        return DoEmpEffects(uid, energyConsumption, duration, user, pulse);
     }
 
     /// <summary>
@@ -105,12 +110,15 @@ public abstract partial class SharedEmpSystem : EntitySystem
     /// <param name="user">The player that caused the EMP. For prediction purposes.</param>
     /// <returns>If the entity was affected by the EMP.</returns>
     public bool DoEmpEffects(EntityUid uid, float energyConsumption, TimeSpan duration, EntityUid? user = null)
+        => DoEmpEffects(uid, energyConsumption, duration, user, new EmpPulseContext());
+
+    private bool DoEmpEffects(EntityUid uid, float energyConsumption, TimeSpan duration, EntityUid? user, EmpPulseContext pulse)
     {
         if (HasComp<Content.Shared._DeepLagoon.Apartments.ApartmentProtectedGridComponent>(Transform(uid).GridUid) ||
             TryComp<ProtectedGridComponent>(Transform(uid).GridUid, out var protection) && protection.PreventEmpEvents)
             return false;
 
-        var ev = new EmpPulseEvent(energyConsumption, false, false, duration, user);
+        var ev = new EmpPulseEvent(energyConsumption, false, false, duration, user, pulse);
         RaiseLocalEvent(uid, ref ev);
 
         // TODO: replace with PredictedSpawn once it works with animated sprites
@@ -175,10 +183,18 @@ public record struct EmpAttemptEvent(bool Cancelled);
 /// <param name="User">The player that caused the EMP. For prediction purposes.</param>
 
 [ByRefEvent]
-public record struct EmpPulseEvent(float EnergyConsumption, bool Affected, bool Disabled, TimeSpan Duration, EntityUid? User);
+public record struct EmpPulseEvent(float EnergyConsumption, bool Affected, bool Disabled, TimeSpan Duration, EntityUid? User, EmpPulseContext? Context = null);
 
 /// <summary>
 /// Raised on an entity after <see cref="EmpDisabledComponent"/> is removed.
 /// </summary>
 [ByRefEvent]
 public record struct EmpDisabledRemovedEvent();
+
+/// <summary>Tracks indirect and direct applications of one pulse to the same component.</summary>
+public sealed class EmpPulseContext
+{
+    private HashSet<EntityUid>? _handled;
+
+    public bool TryHandle(EntityUid entity) => (_handled ??= new()).Add(entity);
+}

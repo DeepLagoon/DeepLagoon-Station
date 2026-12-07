@@ -15,6 +15,7 @@ using Content.Shared.Mech.EntitySystems;
 using Content.Shared.Mech.Equipment.Components; // Monolith
 using Content.Shared.Movement.Events;
 using Content.Shared.Popups;
+using Content.Shared.Power;
 using Content.Shared.Shuttles.BUIStates;
 using Content.Shared.Power.Components;
 using Content.Shared.Tools;
@@ -31,7 +32,6 @@ using Content.Shared.Whitelist;
 using Content.Shared.Mobs.Components; // Frontier
 using Content.Shared.Mobs;
 using Content.Shared.Movement.Systems;
-using Content.Shared.PowerCell.Components; // Frontier
 
 namespace Content.Server.Mech.Systems;
 
@@ -64,12 +64,14 @@ public sealed partial class MechSystem : SharedMechSystem
         SubscribeLocalEvent<MechComponent, MechOpenUiEvent>(OnOpenUi);
         SubscribeLocalEvent<MechComponent, MechOpenRadarEvent>(OnOpenRadar);
         SubscribeLocalEvent<MechComponent, RemoveBatteryEvent>(OnRemoveBattery);
-        SubscribeLocalEvent<MechComponent, PowerCellChangedEvent>(OnPowerCellChanged); // Mono
+        SubscribeLocalEvent<BatteryComponent, ChargeChangedEvent>(OnInstalledBatteryChargeChanged);
         SubscribeLocalEvent<MechComponent, MechEntryEvent>(OnMechEntry);
         SubscribeLocalEvent<MechComponent, MechExitEvent>(OnMechExit);
 
         SubscribeLocalEvent<MechComponent, DamageChangedEvent>(OnDamageChanged, before: [typeof(DestructibleSystem)]);
         SubscribeLocalEvent<MechComponent, EmpAttemptEvent>(OnEmpAttempt);
+        SubscribeLocalEvent<MechComponent, EmpPulseEvent>(OnMechFuelCellPulse);
+        SubscribeLocalEvent<MechFuelCellComponent, EmpPulseEvent>(OnFuelCellPulse);
         SubscribeLocalEvent<MechComponent, MechEquipmentRemoveMessage>(OnRemoveEquipmentMessage);
         SubscribeLocalEvent<MechComponent, MechEquipmentSelectMessage>(OnSelectEquipmentMessage);
         SubscribeLocalEvent<MechSpaceFlightComponent, MechRadarFireMessage>(OnMechRadarFire);
@@ -123,35 +125,16 @@ public sealed partial class MechSystem : SharedMechSystem
         }
     }
 
-    // Mono edit
-    private void OnPowerCellChanged(Entity<MechComponent> ent, ref PowerCellChangedEvent args)
+    private void OnInstalledBatteryChargeChanged(EntityUid uid, BatteryComponent battery, ref ChargeChangedEvent args)
     {
-        if (!TryComp<BatteryComponent>(ent.Comp.BatterySlot.ContainedEntity, out var battery))
-            return;
-
-        //ent.Comp.CriticalPowerState = battery.CurrentCharge / battery.MaxCharge <= 0.05f;
-        // Mono
-        var criticalState = battery.CurrentCharge / battery.MaxCharge <= 0.05f;
-        if (criticalState == ent.Comp.CriticalPowerState)
-            return;
-
-        ent.Comp.CriticalPowerState = criticalState;
-        // End Mono
-        Dirty(ent);
-        _movementSpeed.RefreshMovementSpeedModifiers(ent);
+        if (TryGetBatteryMech(uid, out var mech))
+            SyncBattery(mech, uid, battery);
     }
 
     private void OnInsertBattery(EntityUid uid, MechComponent component, EntInsertedIntoContainerMessage args)
     {
-        if (args.Container != component.BatterySlot || !TryComp<BatteryComponent>(args.Entity, out var battery))
-            return;
-
-        component.Energy = battery.CurrentCharge;
-        component.MaxEnergy = battery.MaxCharge;
-        component.CriticalPowerState = battery.CurrentCharge / battery.MaxCharge <= 0.05f; // Mono
-        Dirty(uid, component);
-
-        _movementSpeed.RefreshMovementSpeedModifiers(uid); // Mono
+        if (args.Container == component.BatterySlot && TryComp<BatteryComponent>(args.Entity, out var battery))
+            SyncBattery((uid, component), args.Entity, battery);
     }
 
     private void OnRemoveBattery(EntityUid uid, MechComponent component, RemoveBatteryEvent args)
@@ -178,7 +161,6 @@ public sealed partial class MechSystem : SharedMechSystem
 
         // TODO: this should just be damage and battery
         component.Integrity = component.MaxIntegrity;
-        component.Energy = component.MaxEnergy;
 
         _actionBlocker.UpdateCanMove(uid);
         Dirty(uid, component);
@@ -352,26 +334,10 @@ public sealed partial class MechSystem : SharedMechSystem
             !TryComp<BatteryComponent>(batteryUid, out var battery))
             return;
 
-        var protectedCell =
-            MetaData(batteryUid).EntityPrototype?.ID == "PowerCageMech";
-
-        var chargeDelta = MathF.Min(
-            battery.CurrentCharge,
-            battery.MaxCharge * (protectedCell ? 0.2f : 0.5f));
-
-        if (chargeDelta <= 0f)
+        if (HasComp<MechFuelCellComponent>(batteryUid))
             return;
 
-        _battery.SetCharge(
-            batteryUid,
-            battery.CurrentCharge - chargeDelta,
-            battery);
-
-        comp.Energy = battery.CurrentCharge;
-        Dirty(uid, comp);
-
-        if (protectedCell)
-            args.Cancelled = true;
+        _battery.SetCharge(batteryUid, battery.CurrentCharge - battery.MaxCharge * 0.5f, battery);
     }
 
     private void ToggleMechUi(EntityUid uid, MechComponent? component = null, EntityUid? user = null)
@@ -435,23 +401,17 @@ public sealed partial class MechSystem : SharedMechSystem
         if (!Resolve(uid, ref component))
             return false;
 
-        var battery = component.BatterySlot.ContainedEntity;
-        if (battery == null)
+        if (component.IsPowerDisabled(_mechTiming.CurTime) ||
+            component.BatterySlot.ContainedEntity is not { } battery ||
+            !TryComp<BatteryComponent>(battery, out var batteryComp))
             return false;
 
-        if (!TryComp<BatteryComponent>(battery, out var batteryComp))
+        var charge = batteryComp.CurrentCharge + delta.Float();
+        if (charge < 0 || delta > 0 && TryComp<MechFuelCellComponent>(battery, out var fuel) &&
+            _mechTiming.CurTime < fuel.RechargeBlockedUntil)
             return false;
 
-        // Mono
-        if (batteryComp.CurrentCharge + delta.Float() < 0)
-            return false;
-
-        _battery.SetCharge(battery!.Value, batteryComp.CurrentCharge + delta.Float(), batteryComp);
-        if (batteryComp.CurrentCharge != component.Energy) //if there's a discrepency, we have to resync them
-        {
-            component.Energy = batteryComp.CurrentCharge;
-            Dirty(uid, component);
-        }
+        _battery.SetCharge(battery, charge, batteryComp);
         return true;
     }
 
@@ -463,12 +423,8 @@ public sealed partial class MechSystem : SharedMechSystem
         if (!Resolve(toInsert, ref battery, false))
             return;
 
-        _container.Insert(toInsert, component.BatterySlot);
-        component.Energy = battery.CurrentCharge;
-        component.MaxEnergy = battery.MaxCharge;
-
-        Dirty(uid, component);
-        UpdateUserInterface(uid, component);
+        if (_container.Insert(toInsert, component.BatterySlot))
+            UpdateUserInterface(uid, component);
     }
 
     public void RemoveBattery(EntityUid uid, MechComponent? component = null)
@@ -486,6 +442,7 @@ public sealed partial class MechSystem : SharedMechSystem
 
         component.Energy = 0;
         component.MaxEnergy = 0;
+        component.PowerDisabledUntil = TimeSpan.Zero;
         component.CriticalPowerState = true; // Mono
         if (TryComp<MechSpaceFlightComponent>(uid, out var flight))
             flight.PendingEnergyUse = 0;

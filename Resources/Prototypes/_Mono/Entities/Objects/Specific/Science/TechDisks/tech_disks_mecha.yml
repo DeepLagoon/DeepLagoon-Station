@@ -177,7 +177,6 @@
     - FlailCentralElectronics
     - FlailPeripheralsElectronics
     - FlailTargetingElectronics
-    - PowerCageMech
 
 - type: entity
   parent: TechDiskBase
@@ -223,7 +222,6 @@
     - BroadswordCentralElectronics
     - BroadswordPeripheralsElectronics
     - BroadswordTargetingElectronics
-    - PowerCageMech
 
 - type: entity
   parent: TechDiskBase

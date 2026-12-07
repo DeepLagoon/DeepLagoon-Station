@@ -8,7 +8,11 @@ public sealed partial class RadarInterferenceComponent : Component
 {
     /// <summary>Width and height of the reported map cell, in metres.</summary>
     [DataField]
-    public float AreaSize = 64f;
+    public float AreaSize = 51.2f;
+
+    /// <summary>Assigned once on startup, then retained in saved component data.</summary>
+    [DataField]
+    public Color? Color;
 
     /// <summary>Opacity of the interference, from zero to one.</summary>
     [DataField]

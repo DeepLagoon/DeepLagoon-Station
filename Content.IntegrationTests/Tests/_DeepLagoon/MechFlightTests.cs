@@ -78,7 +78,7 @@ public sealed class MechFlightTests
         await pair.Server.WaitAssertion(() =>
         {
             foreach (var (baseId, integrity) in new[] { ("AFFlail", 5000), ("AFFlailE", 6000),
-                         ("AFMace", 4000), ("AFInterceptorM", 3550), ("AFInterceptor", 1750) })
+                         ("AFMace", 2500), ("AFInterceptorM", 3550), ("AFInterceptor", 1750) })
             {
                 foreach (var suffix in new[] { "", "TSF", "PDV" })
                 {

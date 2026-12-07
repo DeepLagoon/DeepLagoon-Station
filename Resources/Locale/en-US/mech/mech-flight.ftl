@@ -21,3 +21,6 @@ mech-panel-charge = Charge { $value } / { $max }
 mech-panel-no-battery = No battery installed
 mech-panel-remove = Remove module
 mech-equipment-slots-display = Слоты оборудования: { $used } / { $max }
+mech-fuel-cell-disabled = Fuel cell disabled for { $seconds } more s
+mech-fuel-cell-emp-offline = EMP disabled the mech fuel cell for 40 seconds.
+mech-fuel-cell-emp-lockout = EMP drained the fuel cell and blocked charging for 60 seconds.

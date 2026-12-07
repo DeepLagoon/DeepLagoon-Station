@@ -21,3 +21,6 @@ mech-panel-charge = Заряд { $value } / { $max }
 mech-panel-no-battery = Батарея снята
 mech-panel-remove = Снять модуль
 mech-equipment-slots-display = Слоты оборудования: { $used } / { $max }
+mech-fuel-cell-disabled = Топливный элемент заблокирован ещё { $seconds } с
+mech-fuel-cell-emp-offline = ЭМИ отключил топливный элемент меха на 40 секунд.
+mech-fuel-cell-emp-lockout = ЭМИ разрядил топливный элемент и заблокировал зарядку на 60 секунд.

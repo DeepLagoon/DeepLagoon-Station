@@ -7,6 +7,7 @@ using Robust.Client.Player;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Physics.Systems;
+using Robust.Shared.Timing;
 
 namespace Content.Client.Mech;
 
@@ -16,6 +17,7 @@ public sealed partial class MechSystem
     [Dependency] private IPlayerManager _players = default!;
     [Dependency] private IUserInterfaceManager _interface = default!;
     [Dependency] private SharedPhysicsSystem _hudPhysics = default!;
+    [Dependency] private IGameTiming _hudTiming = default!;
 
     private const string FlightContext = "mech-flight";
     private PanelContainer? _hud;
@@ -84,7 +86,7 @@ public sealed partial class MechSystem
             return;
 
         _hudRefresh = 0.1f;
-        var powered = mech.BatterySlot.ContainedEntity != null && mech.Energy > 0;
+        var powered = mech.BatterySlot.ContainedEntity != null && mech.Energy > 0 && !mech.IsPowerDisabled(_hudTiming.CurTime);
         var braking = powered && active && (flight!.HeldButtons & ShuttleButtons.Brake) != 0;
         _hudText!.Text = Loc.GetString("mech-pilot-hud",
             ("integrity", mech.Integrity.Int()), ("integrity-max", mech.MaxIntegrity.Int()),

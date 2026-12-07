@@ -4,20 +4,39 @@ using Content.Shared.Mech.Components;
 using Content.Shared.Mech.EntitySystems;
 using Content.Shared.Mech.Equipment.Components;
 using Content.Shared.Power.Components;
-using Content.Shared.Throwing;
-using Content.Shared.Weapons.Ranged.Components;
-using Robust.Shared.Random;
+using Content.Shared.Weapons.Ranged.Events;
+using Robust.Shared.Physics.Systems;
+using Robust.Shared.Spawners;
 
 namespace Content.Server.Mech.Equipment.EntitySystems;
 public sealed partial class MechGunSystem : EntitySystem
 {
     [Dependency] private MechSystem _mech = default!;
     [Dependency] private BatterySystem _battery = default!;
+    [Dependency] private SharedPhysicsSystem _physics = default!;
 
     public override void Initialize()
     {
         base.Initialize();
         SubscribeLocalEvent<MechEquipmentComponent, HandleMechEquipmentBatteryEvent>(OnHandleMechEquipmentBattery);
+        SubscribeLocalEvent<MechEquipmentComponent, AmmoShotEvent>(OnAmmoShot);
+    }
+
+    private void OnAmmoShot(EntityUid uid, MechEquipmentComponent weapon, AmmoShotEvent args)
+    {
+        if (weapon.ProjectileRange is not { } range)
+            return;
+
+        foreach (var projectile in args.FiredProjectiles)
+        {
+            if (!TryComp<TimedDespawnComponent>(projectile, out var despawn))
+                continue;
+
+            // Use launch speed in the map frame, including inherited mech velocity.
+            var speed = _physics.GetMapLinearVelocity(projectile).Length();
+            if (speed > 0.01f)
+                despawn.Lifetime = range / speed;
+        }
     }
 
     // Mono: changed
@@ -34,7 +53,7 @@ public sealed partial class MechGunSystem : EntitySystem
 
         var chargeDelta = maxCharge - currentCharge;
 
-        if (!_mech.TryChangeEnergy(component.EquipmentOwner.Value, -chargeDelta, mech))
+        if (!_mech.TryChangeEnergy(component.EquipmentOwner.Value, -chargeDelta * 0.95f, mech))
             return;
 
         _battery.SetCharge(uid, battery.MaxCharge, battery);

@@ -4,6 +4,7 @@ using Content.Shared.Whitelist;
 using Robust.Shared.Containers;
 using Robust.Shared.GameStates;
 using Robust.Shared.Prototypes;
+using Robust.Shared.Serialization.TypeSerializers.Implementations.Custom;
 using Content.Shared.Damage; //Monolith
 
 
@@ -48,6 +49,11 @@ public sealed partial class MechComponent : Component
     /// </summary>
     [DataField, AutoNetworkedField, ViewVariables(VVAccess.ReadWrite)]
     public FixedPoint2 MaxEnergy = 0;
+
+    [DataField(customTypeSerializer: typeof(TimeOffsetSerializer)), AutoNetworkedField]
+    public TimeSpan PowerDisabledUntil;
+
+    public bool IsPowerDisabled(TimeSpan now) => now < PowerDisabledUntil;
 
     /// <summary>
     /// Monolith - State that activates at 5% of mech battery remaining.

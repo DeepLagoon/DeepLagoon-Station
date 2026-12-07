@@ -99,7 +99,6 @@
   - LightMechaAutocannon
   - LightMechaSMG
   - LightMechaShotgun
-  - PowerCageMech
   #- IFFMechaBlueSquare
   #- IFFMechaBlueCircle
   #- IFFMechaBlueTriangle
@@ -171,3 +170,17 @@
   technologyPrerequisites:
   - Flail
   position: 4, 12
+
+- type: technology
+  id: MechFuelCells
+  name: research-technology-mech-fuel-cells
+  entityIcon: PowerCageMech
+  discipline: MechaEngineering
+  tier: 3
+  cost: 80000
+  recipeUnlocks:
+  - PowerCageMech
+  technologyPrerequisites:
+  - Flail
+  - PortableFission
+  position: 5, 11

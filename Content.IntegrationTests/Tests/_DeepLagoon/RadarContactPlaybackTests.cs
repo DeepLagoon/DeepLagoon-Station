@@ -10,6 +10,7 @@ using Content.Shared.Shuttles.BUIStates;
 using Content.Shared.Shuttles.Components;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
+using Robust.Shared.Maths;
 using Robust.Shared.Timing;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
@@ -73,7 +74,8 @@ public sealed class RadarContactPlaybackTests
         var client = pair.Client.EntMan;
         var position = new Vector2(90, 101);
         var usingMechRadar = prototype == "AFInterceptor";
-        EntityUid actor = default, console = default, spyglass = default, flail = default;
+        EntityUid actor = default, console = default, spyglass = default, secondSpyglass = default, flail = default;
+        Color secondColor = default;
         await pair.Server.WaitAssertion(() =>
         {
             actor = server.SpawnEntity("MobHuman", map.GridCoords);
@@ -93,11 +95,13 @@ public sealed class RadarContactPlaybackTests
             };
             server.System<SharedUserInterfaceSystem>().OpenUi(console, key, actor);
             spyglass = server.SpawnEntity("AFFlailE", new EntityCoordinates(map.MapUid, position));
+            secondSpyglass = server.SpawnEntity("AFFlailEPDV", new EntityCoordinates(map.MapUid, 155, 101));
             flail = server.SpawnEntity("AFFlail", new EntityCoordinates(map.MapUid, position + new Vector2(12, 0)));
         });
 
         var netConsole = server.GetNetEntity(console);
         var netSpyglass = server.GetNetEntity(spyglass);
+        var netSecondSpyglass = server.GetNetEntity(secondSpyglass);
         var netFlail = server.GetNetEntity(flail);
         await pair.RunTicksSync(30);
         await pair.Client.WaitAssertion(() => client.System<RadarBlipsSystem>().RequestBlips(client.GetEntity(netConsole)));
@@ -105,13 +109,18 @@ public sealed class RadarContactPlaybackTests
         await pair.Client.WaitAssertion(() =>
         {
             var contacts = client.System<RadarBlipsSystem>().GetCurrentBlips(client.GetEntity(netConsole));
-            Assert.That(contacts.Any(b => b.NetUid == netSpyglass), Is.False);
+            Assert.That(contacts.Any(b => b.NetUid == netSpyglass || b.NetUid == netSecondSpyglass), Is.False);
             Assert.That(contacts.Any(b => b.NetUid == netFlail && b.Config.Shape == RadarBlipShape.Square), Is.True);
-            var interference = contacts.Single(b => b.Config.Shape == RadarBlipShape.Interference);
+            var noise = contacts.Where(b => b.Config.Shape == RadarBlipShape.Interference).ToArray();
+            Assert.That(noise, Has.Length.EqualTo(2));
+            var interference = noise.MinBy(b => b.Position.X);
             Assert.That(interference.NetUid, Is.EqualTo(NetEntity.Invalid));
-            Assert.That(interference.Position.Position, Is.EqualTo(new Vector2(96, 96)));
+            Assert.That(Vector2.Distance(interference.Position.Position, new Vector2(76.8f, 76.8f)), Is.LessThan(0.001f));
+            Assert.That(interference.Config.Bounds.Width, Is.EqualTo(51.2f).Within(0.001f));
             Assert.That(interference.Config.Label, Is.Null);
             Assert.That(interference.GridUid, Is.Null);
+            secondColor = noise.MaxBy(b => b.Position.X).Config.Color;
+            Assert.That(secondColor, Is.Not.EqualTo(interference.Config.Color));
         });
 
         await pair.Server.WaitAssertion(() =>
@@ -131,7 +140,7 @@ public sealed class RadarContactPlaybackTests
             var ownContact = contacts.Single(b => b.NetUid == netSpyglass);
             Assert.That(ownContact.Config.Shape, Is.EqualTo(RadarBlipShape.Square));
             Assert.That(ownContact.Position.Position, Is.EqualTo(position));
-            Assert.That(contacts.Any(b => b.Config.Shape == RadarBlipShape.Interference), Is.False);
+            Assert.That(contacts.Single(b => b.Config.Shape == RadarBlipShape.Interference).Config.Color, Is.EqualTo(secondColor));
         });
         await pair.CleanReturnAsync();
     }

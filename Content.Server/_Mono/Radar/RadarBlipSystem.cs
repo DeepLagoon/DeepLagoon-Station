@@ -27,6 +27,13 @@ public sealed partial class RadarBlipSystem : EntitySystem
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private IPlayerManager _players = default!;
     [Dependency] private IServerNetManager _net = default!;
+    private int _nextInterferenceColor;
+    private static readonly Color[] InterferenceColors =
+    [
+        Color.FromHex("#FF707E"), Color.FromHex("#FFAB55"), Color.FromHex("#658BFF"),
+        Color.FromHex("#B7A6FF"), Color.FromHex("#75DF83"), Color.FromHex("#59DAED"),
+        Color.FromHex("#E984E3"), Color.FromHex("#F5DF64"),
+    ];
     private readonly Dictionary<(ICommonSession Session, EntityUid Radar), TimeSpan> _nextRequest = new();
     private static readonly BlipConfig DebrisContact = new()
     {
@@ -57,7 +64,17 @@ public sealed partial class RadarBlipSystem : EntitySystem
         });
         _net.RegisterNetMessage<MsgRadarSnapshot>();
         SubscribeLocalEvent<RadarBlipComponent, ComponentShutdown>(OnBlipShutdown);
+        SubscribeLocalEvent<RadarInterferenceComponent, ComponentStartup>(OnInterferenceStartup);
         _players.PlayerStatusChanged += OnPlayerStatusChanged;
+    }
+
+    private void OnInterferenceStartup(Entity<RadarInterferenceComponent> entity, ref ComponentStartup args)
+    {
+        if (entity.Comp.Color != null)
+            return;
+
+        entity.Comp.Color = InterferenceColors[_nextInterferenceColor];
+        _nextInterferenceColor = (_nextInterferenceColor + 1) % InterferenceColors.Length;
     }
 
     public override void Shutdown()
@@ -241,7 +258,7 @@ public sealed partial class RadarBlipSystem : EntitySystem
         {
             var netMissileUid = GetNetEntity(missile);
             var missileArc = MathHelper.DegreesToRadians(seeker.ScanArc);
-            if (seeker.ArcLines)
+            if (seeker.ArcLines && !HasComp<RadarInterferenceComponent>(seeker.CurrentTarget))
                 _tempMissileCache.Add(new(netMissileUid,
                     (float)(seeker.MaxSpeed * 0.2),
                     missileArc));
@@ -273,7 +290,7 @@ public sealed partial class RadarBlipSystem : EntitySystem
         {
             Bounds = new Box2(-radius, -radius, radius, radius),
             Shape = RadarBlipShape.Interference,
-            Color = Color.FromHex("#B7A6FF").WithAlpha(Math.Clamp(interference.Intensity, 0f, 1f)),
+            Color = (interference.Color ?? InterferenceColors[0]).WithAlpha(Math.Clamp(interference.Intensity, 0f, 1f)),
             RespectZoom = true,
         };
         var coordinates = GetNetCoordinates(new EntityCoordinates(map, center));

@@ -66,11 +66,14 @@ public sealed partial class MechMenu : FancyWindow
             !_ent.TryGetComponent<MechComponent>(_mech, out var mech))
             return;
 
-        _refresh = 0.15f;
+        _refresh = 0.5f;
+        var disabled = mech.IsPowerDisabled(_timing.CurTime);
         HullBar.Value = mech.MaxIntegrity > 0 ? mech.Integrity.Float() / mech.MaxIntegrity.Float() : 0;
         ChargeBar.Value = mech.MaxEnergy > 0 ? mech.Energy.Float() / mech.MaxEnergy.Float() : 0;
         Hull.Text = Loc.GetString("mech-panel-hull", ("value", mech.Integrity.Int()), ("max", mech.MaxIntegrity.Int()));
-        Charge.Text = mech.MaxEnergy > 0
+        Charge.Text = disabled
+            ? Loc.GetString("mech-fuel-cell-disabled", ("seconds", (int)Math.Ceiling((mech.PowerDisabledUntil - _timing.CurTime).TotalSeconds)))
+            : mech.MaxEnergy > 0
             ? Loc.GetString("mech-panel-charge", ("value", mech.Energy.Int()), ("max", mech.MaxEnergy.Int()))
             : Loc.GetString("mech-panel-no-battery");
 
@@ -116,7 +119,7 @@ public sealed partial class MechMenu : FancyWindow
                 cooldown = Math.Max(0d, (gun.NextFire - _timing.CurTime).TotalSeconds);
             }
 
-            row.UpdateStatus(mech.CurrentSelectedEquipment == uid, mech.Energy > 0 && !mech.Broken, ammo, cooldown);
+            row.UpdateStatus(mech.CurrentSelectedEquipment == uid, mech.Energy > 0 && !mech.Broken && !disabled, ammo, cooldown);
         }
     }
 }

@@ -18,7 +18,7 @@ public sealed partial class MechSystem
     [Dependency] private SharedCombatModeSystem _radarCombat = default!;
     [Dependency] private SharedInteractionSystem _radarInteraction = default!;
     [Dependency] private MobStateSystem _radarMobState = default!;
-    [Dependency] private IGameTiming _radarTiming = default!;
+    [Dependency] private IGameTiming _mechTiming = default!;
 
     private void OnMechRadarFire(EntityUid uid, MechSpaceFlightComponent flight, MechRadarFireMessage args)
     {
@@ -27,12 +27,12 @@ public sealed partial class MechSystem
             !TryComp<MechComponent>(uid, out var mech) || mech.Broken ||
             mech.PilotSlot.ContainedEntity != pilot || !_radarMobState.IsAlive(pilot) ||
             !_radarCombat.IsInCombatMode(pilot) || !_actionBlocker.CanAttack(pilot) ||
-            mech.Energy <= 0 || mech.BatterySlot.ContainedEntity == null ||
+            mech.Energy <= 0 || mech.IsPowerDisabled(_mechTiming.CurTime) || mech.BatterySlot.ContainedEntity == null ||
             mech.CurrentSelectedEquipment is not { } selected ||
             GetNetEntity(selected) != args.Equipment || !mech.EquipmentContainer.Contains(selected) ||
             !HasComp<GunComponent>(selected) ||
-            !_radarGuns.TryGetGun(uid, out var gun) || gun.Comp.NextFire > _radarTiming.CurTime ||
-            flight.NextRadarFireAttempt > _radarTiming.CurTime)
+            !_radarGuns.TryGetGun(uid, out var gun) || gun.Comp.NextFire > _mechTiming.CurTime ||
+            flight.NextRadarFireAttempt > _mechTiming.CurTime)
             return;
 
         var transform = Transform(uid);
@@ -50,11 +50,10 @@ public sealed partial class MechSystem
         if (!float.IsFinite(distanceSquared) || distanceSquared <= 0.01f || maxRange <= 0f)
             return;
 
+        // Check for near obstructions while keeping the actual cursor point for the gun.
+        // Projectile travel is limited by the ammunition rather than the interaction ray.
         if (distanceSquared > maxRange * maxRange)
-        {
             target = new MapCoordinates(origin.Position + Vector2.Normalize(aim) * (maxRange - 0.001f), origin.MapId);
-            coordinates = _impactTransform.ToCoordinates(target);
-        }
 
         var forward = _impactTransform.GetWorldRotation(transform).RotateVec(-Vector2.UnitY);
         if (flight.RadarFireArc < 360f &&
@@ -63,7 +62,7 @@ public sealed partial class MechSystem
             return;
 
         // The gun checks ammunition after its shot-attempt handlers can draw power from the chassis.
-        flight.NextRadarFireAttempt = _radarTiming.CurTime + TimeSpan.FromSeconds(0.1);
+        flight.NextRadarFireAttempt = _mechTiming.CurTime + TimeSpan.FromSeconds(0.1);
         if (!_radarInteraction.InRangeUnobstructed(origin, target, maxRange, predicate: hit => hit == uid))
             return;
 

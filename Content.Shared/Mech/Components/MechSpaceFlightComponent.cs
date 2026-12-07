@@ -10,6 +10,7 @@ namespace Content.Shared.Mech.Components;
 public sealed partial class MechSpaceFlightComponent : Component
 {
     [DataField, AutoNetworkedField] public bool Active;
+    [DataField] public bool AutoActivated;
     [AutoNetworkedField] public ShuttleButtons HeldButtons;
 
     [DataField] public float MaxSpeed = 78f;

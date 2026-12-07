@@ -14,11 +14,16 @@ public abstract class SharedBatterySystem : EntitySystem
 
     private void OnEmpPulse(EntityUid uid, BatteryComponent component, ref EmpPulseEvent args)
     {
+        if (HasCustomEmpResponse(uid))
+            return;
+
         args.Affected = true;
         UseCharge(uid, args.EnergyConsumption, component);
         // Apply a cooldown to the entity's self recharge if needed to avoid it immediately self recharging after an EMP.
         TrySetChargeCooldown(uid);
     }
+
+    protected virtual bool HasCustomEmpResponse(EntityUid uid) => false;
 
     public virtual float UseCharge(EntityUid uid, float value, BatteryComponent? battery = null)
     {

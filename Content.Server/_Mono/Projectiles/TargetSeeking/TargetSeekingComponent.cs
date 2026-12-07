@@ -12,6 +12,10 @@ public sealed partial class TargetSeekingComponent : Component
     [DataField]
     public float DetectionRange = 300f;
 
+    /// <summary>Allows acquisition of individual mech chassis in addition to ships.</summary>
+    [DataField]
+    public bool SeekMechs;
+
     /// <summary>
     /// Minimum angular deviation from directly facing the target.
     /// </summary>

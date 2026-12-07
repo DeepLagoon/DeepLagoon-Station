@@ -124,6 +124,7 @@
   components:
   - type: MechEquipment
     preventFireOnGrid: true
+    projectileRange: 2300
   - type: Sprite
     sprite: _Mono/Objects/Specific/Mech/tgmc_mecha_weapons.rsi
     state: sniper64x32
@@ -156,6 +157,7 @@
   components:
   - type: MechEquipment
     preventFireOnGrid: true
+    projectileRange: 1300
   - type: Sprite
     sprite: _Mono/Objects/Specific/Mech/tgmc_mecha_weapons.rsi
     state: laserrifle64x32
@@ -198,7 +200,7 @@
   - type: Battery
     maxCharge: 500
   - type: ProjectileBatteryAmmoProvider
-    proto: ShipMissileASM150
+    proto: MechTOWMissile
     fireCost: 300
   - type: Appearance
   - type: AmmoCounter

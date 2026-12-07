@@ -41,8 +41,22 @@ public abstract partial class SharedMoverController
     private bool HandleMechFlight(EntityUid uid, MechComponent mech, PhysicsComponent body,
         TransformComponent xform, float frameTime)
     {
-        if (!TryComp<MechSpaceFlightComponent>(uid, out var flight) || !flight.Active)
+        var unsupported = _mech.IsUnsupportedInSpace(xform);
+        if (!TryComp<MechSpaceFlightComponent>(uid, out var flight))
         {
+            // Off-grid, the normal mover allows pushing off actual colliders.
+            // A grid parent alone does not supply footing over a missing tile.
+            return unsupported && xform.GridUid != null || mech.IsPowerDisabled(Timing.CurTime);
+        }
+
+        if (_mech.UpdateFlightForSurface(uid, mech, flight, unsupported) || mech.IsPowerDisabled(Timing.CurTime))
+            return true;
+
+        if (!flight.Active)
+        {
+            if (unsupported)
+                return true;
+
             if (MechHasDrivePower(mech))
                 ApplyMechAngularDrive(uid, body, 0f, 80f * frameTime);
 
