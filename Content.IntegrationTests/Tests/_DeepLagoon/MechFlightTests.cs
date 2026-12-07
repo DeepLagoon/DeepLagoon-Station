@@ -2,10 +2,12 @@ using System.Linq;
 using System.Numerics;
 using Content.Client.Mech.Ui;
 using Content.Server.Atmos.EntitySystems;
+using Content.Server.Gravity;
 using Content.Server.Mech.Systems;
 using Content.Shared.Atmos;
 using Content.Shared.CombatMode;
 using Content.Shared.Damage;
+using Content.Shared.Gravity;
 using Content.Shared.Mech;
 using Content.Shared.Projectiles;
 using Content.Shared.Shuttles.BUIStates;
@@ -13,12 +15,14 @@ using Content.Shared.Weapons.Ranged.Components;
 using Content.Server.Shuttles.Systems;
 using Content.Shared.Mech.Components;
 using Content.Shared.Mech.EntitySystems;
+using Content.Shared.Movement.Components;
 using Content.Shared.Movement.Systems;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Localization;
 using Robust.Shared.Map;
+using Robust.Shared.Maths;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Events;
 using Robust.Shared.Physics.Systems;
@@ -262,6 +266,186 @@ public sealed class MechFlightTests
         await server.WaitRunTicks(tickRate / 2);
         await server.WaitAssertion(() => Assert.That(physics.GetMapLinearVelocity(mech).Length(), Is.GreaterThan(5f)));
 
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase("AFInterceptor", false)]
+    [TestCase("AFFlail", true)]
+    public async Task EjectingInGridGravityLocksTheHullAndClearsInput(string chassis, bool moving)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, Destructive = true });
+        var map = await pair.CreateTestMap();
+        var server = pair.Server.EntMan;
+        var client = pair.Client.EntMan;
+        var physics = server.System<SharedPhysicsSystem>();
+        var mechs = server.System<MechSystem>();
+        EntityUid mech = default, pilot = default;
+        Angle beforeMove = default;
+        Angle afterEject = default;
+        await pair.Server.WaitAssertion(() =>
+        {
+            server.System<GravitySystem>().EnableGravity(map.Grid);
+            var origin = map.GridCoords.Offset(new Vector2(0.5f, 0.5f));
+            mech = server.SpawnEntity(chassis, origin);
+            pilot = server.SpawnEntity("MobHuman", origin);
+            pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), pilot);
+            mechs.InsertBattery(mech, server.SpawnEntity("PowerCellHigh", origin));
+            Assert.That(mechs.TryInsert(mech, pilot), Is.True);
+            Assert.That(server.GetComponent<PhysicsComponent>(mech).FixedRotation, Is.True);
+            beforeMove = server.GetComponent<TransformComponent>(mech).LocalRotation;
+        });
+        var netMech = server.GetNetEntity(mech);
+        await pair.RunTicksSync(20);
+
+        if (moving)
+        {
+            await pair.Server.WaitAssertion(() =>
+                server.GetComponent<InputMoverComponent>(mech).HeldMoveButtons = MoveButtons.Right);
+            await pair.RunTicksSync(5);
+        }
+
+        await pair.Server.WaitAssertion(() =>
+        {
+            var flight = server.GetComponent<MechSpaceFlightComponent>(mech);
+            var body = server.GetComponent<PhysicsComponent>(mech);
+            var mover = server.GetComponent<InputMoverComponent>(mech);
+            Assert.That(flight.Active, Is.False);
+            afterEject = server.GetComponent<TransformComponent>(mech).LocalRotation;
+            if (moving)
+            {
+                Assert.That(afterEject, Is.Not.EqualTo(beforeMove), "Ground movement must still turn the chassis.");
+                Assert.That(body.LinearVelocity.Length(), Is.GreaterThan(0));
+                physics.SetAngularVelocity(mech, 1.5f);
+                flight.HeldButtons = ShuttleButtons.StrafeUp | ShuttleButtons.RotateLeft | ShuttleButtons.Brake;
+                mover.CurTickSprintMovement = Vector2.UnitX;
+            }
+
+            Assert.That(mechs.TryEject(mech), Is.True);
+            Assert.That(body.FixedRotation, Is.True);
+            Assert.That(body.AngularVelocity, Is.Zero);
+            Assert.That(flight.HeldButtons, Is.EqualTo(ShuttleButtons.None));
+            Assert.That(mover.HeldMoveButtons, Is.EqualTo(MoveButtons.None));
+            Assert.That(mover.CurTickSprintMovement, Is.EqualTo(Vector2.Zero));
+
+            var position = server.GetComponent<TransformComponent>(mech).Coordinates;
+            var other = server.SpawnEntity(chassis, position.Offset(new Vector2(-2.5f, 0.5f)));
+            physics.SetLinearVelocity(other, new Vector2(12f, 0f));
+            physics.ApplyLinearImpulse(mech, Vector2.UnitX * body.Mass, Vector2.UnitY);
+            Assert.That(body.AngularVelocity, Is.Zero, "An off-center impulse must not spin the hull.");
+        });
+
+        await pair.RunTicksSync(24);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(server.GetComponent<PhysicsComponent>(mech).AngularVelocity, Is.Zero);
+            Assert.That(server.GetComponent<TransformComponent>(mech).LocalRotation, Is.EqualTo(afterEject));
+            Assert.That(mechs.TryInsert(mech, pilot), Is.True);
+            Assert.That(server.GetComponent<MechSpaceFlightComponent>(mech).Active, Is.False);
+        });
+        await pair.Client.WaitAssertion(() =>
+        {
+            var body = client.GetComponent<PhysicsComponent>(client.GetEntity(netMech));
+            Assert.That(body.FixedRotation, Is.True);
+            Assert.That(body.AngularVelocity, Is.Zero);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task GravityChangesResetFlightAndSpaceEjectionPreservesMomentum()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, Destructive = true });
+        var map = await pair.CreateTestMap();
+        var server = pair.Server.EntMan;
+        var client = pair.Client.EntMan;
+        var physics = server.System<SharedPhysicsSystem>();
+        var mechs = server.System<MechSystem>();
+        var gravity = server.System<GravitySystem>();
+        EntityUid mech = default;
+        EntityUid observer = default;
+        EntityUid parked = default;
+        Angle rotationAtExit = default;
+        Angle serverRotation = default;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var space = new EntityCoordinates(map.MapUid, 50f, 50f);
+            mech = server.SpawnEntity("AFMace", space);
+            parked = server.SpawnEntity("AFInterceptor", map.GridCoords);
+            observer = server.SpawnEntity("MobHuman", space);
+            pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), observer);
+            Assert.That(mechs.TryInsert(mech, observer), Is.True);
+            server.EnsureComponent<GravityComponent>(map.MapUid);
+        });
+        var netMech = server.GetNetEntity(mech);
+        await pair.RunTicksSync(20);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var body = server.GetComponent<PhysicsComponent>(mech);
+            var flight = server.GetComponent<MechSpaceFlightComponent>(mech);
+            Assert.That(flight.Active, Is.True);
+            Assert.That(body.FixedRotation, Is.False);
+            var parkedBody = server.GetComponent<PhysicsComponent>(parked);
+            Assert.That(parkedBody.FixedRotation, Is.False);
+            physics.SetAngularVelocity(mech, 2f);
+            flight.HeldButtons = ShuttleButtons.RotateLeft | ShuttleButtons.StrafeUp | ShuttleButtons.Brake;
+
+            gravity.EnableGravity(map.MapUid);
+            Assert.Multiple(() =>
+            {
+                Assert.That(gravity.EntityGridOrMapHaveGravity(parked), Is.True);
+                Assert.That(parkedBody.FixedRotation, Is.True);
+                Assert.That(body.FixedRotation, Is.True, "The piloted mech is off-grid.");
+                Assert.That(body.AngularVelocity, Is.Zero);
+                Assert.That(flight.Active, Is.False);
+                Assert.That(flight.HeldButtons, Is.EqualTo(ShuttleButtons.None));
+            });
+        });
+        await pair.RunTicksSync(20);
+        await pair.Client.WaitAssertion(() =>
+        {
+            var uid = client.GetEntity(netMech);
+            Assert.That(client.GetComponent<PhysicsComponent>(uid).FixedRotation, Is.True);
+            Assert.That(client.GetComponent<MechSpaceFlightComponent>(uid).Active, Is.False);
+        });
+
+        await pair.Server.WaitAssertion(() =>
+        {
+            gravity.RefreshGravity(map.MapUid);
+            Assert.That(server.GetComponent<PhysicsComponent>(parked).FixedRotation, Is.False);
+            Assert.That(server.GetComponent<PhysicsComponent>(mech).FixedRotation, Is.False);
+            Assert.That(gravity.IsWeightless(mech), Is.True);
+        });
+        await pair.RunTicksSync(20);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var body = server.GetComponent<PhysicsComponent>(mech);
+            var flight = server.GetComponent<MechSpaceFlightComponent>(mech);
+            Assert.That(flight.Active, Is.True);
+            Assert.That(flight.HeldButtons, Is.EqualTo(ShuttleButtons.None));
+            physics.SetLinearVelocity(mech, new Vector2(4f, -2f));
+            physics.SetAngularVelocity(mech, 2f);
+            Assert.That(mechs.TryEject(mech), Is.True);
+            rotationAtExit = server.GetComponent<TransformComponent>(mech).LocalRotation;
+            Assert.That(flight.Active, Is.False);
+            Assert.That(body.LinearVelocity, Is.EqualTo(new Vector2(4f, -2f)));
+            Assert.That(body.AngularVelocity, Is.EqualTo(2f));
+        });
+        await pair.RunTicksSync(20);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var body = server.GetComponent<PhysicsComponent>(mech);
+            Assert.That(body.AngularVelocity, Is.EqualTo(2f).Within(0.15f));
+            Assert.That(body.LinearVelocity.X, Is.EqualTo(4f).Within(0.3f));
+            serverRotation = server.GetComponent<TransformComponent>(mech).LocalRotation;
+            Assert.That(Math.Abs(Angle.ShortestDistance(rotationAtExit, serverRotation).Theta), Is.GreaterThan(0.3));
+        });
+        await pair.Client.WaitAssertion(() =>
+        {
+            var uid = client.GetEntity(netMech);
+            var rotation = client.GetComponent<TransformComponent>(uid).LocalRotation;
+            Assert.That(client.GetComponent<PhysicsComponent>(uid).FixedRotation, Is.False);
+            Assert.That(Math.Abs(Angle.ShortestDistance(rotation, serverRotation).Theta), Is.LessThan(0.2));
+        });
         await pair.CleanReturnAsync();
     }
 

@@ -457,7 +457,10 @@ public abstract partial class SharedMechSystem : EntitySystem
             return false;
 
         if (TryComp<MechSpaceFlightComponent>(uid, out var flight))
+        {
             SetFlightMode(uid, flight, false);
+            UpdateGravityRotation(uid, flight);
+        }
         TryComp<MechPilotComponent>(pilot.Value, out var rider);
         RemoveUser(uid, pilot.Value);
         _container.RemoveEntity(uid, pilot.Value);

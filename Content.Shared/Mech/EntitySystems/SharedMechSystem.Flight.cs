@@ -1,11 +1,15 @@
 using Content.Shared.Actions;
+using Content.Shared.Clothing;
 using Content.Shared.Gravity;
 using Content.Shared.Movement.Components;
+using Content.Shared.Movement.Pulling.Events;
 using Robust.Shared.Physics.Events;
 using Content.Shared.Mech.Components;
 using Content.Shared.Movement.Systems;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
+using Robust.Shared.Physics.Components;
+using Robust.Shared.Physics.Systems;
 
 namespace Content.Shared.Mech.EntitySystems;
 
@@ -13,11 +17,67 @@ public abstract partial class SharedMechSystem
 {
     [Dependency] private SharedGravitySystem _flightGravity = default!;
     [Dependency] private SharedMapSystem _flightMap = default!;
+    [Dependency] private SharedPhysicsSystem _flightPhysics = default!;
 
     private void InitializeFlight()
     {
         SubscribeLocalEvent<MechComponent, PreventCollideEvent>(OnMechPreventCollide);
         SubscribeLocalEvent<MechSpaceFlightComponent, MechToggleFlightCameraEvent>(OnToggleFlightCamera);
+        SubscribeLocalEvent<MechSpaceFlightComponent, MapInitEvent>(OnFlightMapInit);
+        SubscribeLocalEvent<MechSpaceFlightComponent, GravityChangedEvent>(OnFlightGravityChanged);
+        SubscribeLocalEvent<MechSpaceFlightComponent, EntParentChangedMessage>(OnFlightParentChanged);
+        SubscribeLocalEvent<MechSpaceFlightComponent, IsWeightlessEvent>(OnFlightIsWeightless,
+            before: new[] { typeof(SharedMagbootsSystem) });
+        SubscribeLocalEvent<MechSpaceFlightComponent, PullStartedMessage>(OnFlightPullChanged);
+        SubscribeLocalEvent<MechSpaceFlightComponent, PullStoppedMessage>(OnFlightPullChanged);
+    }
+
+    private void OnFlightMapInit(EntityUid uid, MechSpaceFlightComponent flight, MapInitEvent args)
+    {
+        UpdateGravityRotation(uid, flight);
+    }
+
+    private void OnFlightGravityChanged(Entity<MechSpaceFlightComponent> entity, ref GravityChangedEvent args)
+    {
+        UpdateGravityRotation(entity, entity.Comp);
+    }
+
+    private void OnFlightParentChanged(Entity<MechSpaceFlightComponent> entity, ref EntParentChangedMessage args)
+    {
+        UpdateGravityRotation(entity, entity.Comp);
+    }
+
+    private void OnFlightIsWeightless(Entity<MechSpaceFlightComponent> entity, ref IsWeightlessEvent args)
+    {
+        var xform = Transform(entity);
+        if (args.Handled || !IsUnsupportedInSpace(xform) || _flightGravity.EntityGridOrMapHaveGravity((entity.Owner, xform)))
+            return;
+
+        // Built-in magboots still provide traction on tiles, but cannot grip in open space.
+        args.IsWeightless = true;
+        args.Handled = true;
+    }
+
+    private void OnFlightPullChanged(EntityUid uid, MechSpaceFlightComponent flight, PullMessage args)
+    {
+        // Pulling changes the body's rotation lock when the joint starts or ends.
+        if (uid == args.PulledUid)
+            UpdateGravityRotation(uid, flight);
+    }
+
+    private void UpdateGravityRotation(EntityUid uid, MechSpaceFlightComponent flight)
+    {
+        if (!_net.IsServer || TerminatingOrDeleted(uid) || !TryComp<PhysicsComponent>(uid, out var body))
+            return;
+
+        var hasGravity = _flightGravity.EntityGridOrMapHaveGravity(uid);
+        _flightPhysics.SetFixedRotation(uid, hasGravity, body: body);
+        if (!hasGravity)
+            return;
+
+        _flightPhysics.SetAngularVelocity(uid, 0f, body: body);
+        if (TryComp<MechComponent>(uid, out var mech))
+            UpdateFlightForSurface(uid, mech, flight, false);
     }
 
     private void OnMechPreventCollide(EntityUid uid, MechComponent mech, ref PreventCollideEvent args)
@@ -57,13 +117,14 @@ public abstract partial class SharedMechSystem
 
     private void SetFlightMode(EntityUid uid, MechSpaceFlightComponent flight, bool active)
     {
-        if (flight.Active == active && flight.HeldButtons == ShuttleButtons.None)
-            return;
+        if (flight.Active != active || flight.HeldButtons != ShuttleButtons.None)
+        {
+            flight.Active = active;
+            flight.HeldButtons = ShuttleButtons.None;
+            Dirty(uid, flight);
+        }
 
-        flight.Active = active;
-        flight.HeldButtons = ShuttleButtons.None;
         _mover.ClearMechMovementInput(uid);
-        Dirty(uid, flight);
     }
 
     public bool IsUnsupportedInSpace(TransformComponent transform)
@@ -79,8 +140,8 @@ public abstract partial class SharedMechSystem
 
     public bool UpdateFlightForSurface(EntityUid uid, MechComponent mech, MechSpaceFlightComponent flight, bool unsupported)
     {
-        if (!_net.IsServer || mech.Broken || mech.PilotSlot.ContainedEntity is not { } pilot ||
-            flight.Active == unsupported)
+        if (!_net.IsServer || flight.Active == unsupported || mech.Broken ||
+            mech.PilotSlot?.ContainedEntity is not { } pilot)
             return false;
 
         SetFlightMode(uid, flight, unsupported);

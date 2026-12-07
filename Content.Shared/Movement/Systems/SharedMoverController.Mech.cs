@@ -12,8 +12,14 @@ public abstract partial class SharedMoverController
 
     public void ClearMechMovementInput(EntityUid uid)
     {
-        if (MoverQuery.TryComp(uid, out var mover))
-            SetMoveInput((uid, mover), MoveButtons.None);
+        if (!MoverQuery.TryComp(uid, out var mover))
+            return;
+
+        SetMoveInput((uid, mover), MoveButtons.None);
+        mover.CurTickWalkMovement = Vector2.Zero;
+        mover.CurTickSprintMovement = Vector2.Zero;
+        mover.CurTickSpeedBoostTime = 0f;
+        SetWishDir((uid, mover), Vector2.Zero);
     }
 
     protected bool TryHandleMechFlightInput(EntityUid pilot, ShuttleButtons button, bool pressed)
@@ -49,16 +55,17 @@ public abstract partial class SharedMoverController
             return unsupported && xform.GridUid != null || mech.IsPowerDisabled(Timing.CurTime);
         }
 
+        unsupported &= !body.FixedRotation;
         if (_mech.UpdateFlightForSurface(uid, mech, flight, unsupported))
             return true;
 
         var powerDisabled = mech.IsPowerDisabled(Timing.CurTime);
-        if (!flight.Active)
+        if (!flight.Active || body.FixedRotation)
         {
             if (unsupported || powerDisabled)
                 return true;
 
-            if (MechHasDrivePower(mech))
+            if (!body.FixedRotation && MechHasDrivePower(mech))
                 ApplyMechAngularDrive(uid, body, 0f, 80f * frameTime);
 
             return false;
