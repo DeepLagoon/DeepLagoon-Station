@@ -5,6 +5,7 @@ using Content.Client.Parallax.Managers;
 using Content.IntegrationTests.Tests.Destructible;
 using Content.IntegrationTests.Tests.DeviceNetwork;
 using Content.Server.GameTicking;
+using Content.Server._DeepLagoon.CrashRecovery;
 using Content.Shared.CCVar;
 using Content.Shared.Players;
 using Robust.Shared.ContentPack;
@@ -42,7 +43,25 @@ public sealed partial class TestPair : RobustIntegrationTest.TestPair
         {
             var gameTicker = Server.System<GameTicker>();
             await Server.WaitPost(() => gameTicker.RestartRound());
+            await CompleteRoundStartup(settings);
         }
+    }
+
+    private async Task CompleteRoundStartup(PoolSettings settings)
+    {
+        if (settings.DummyTicker || settings.InLobby)
+            return;
+
+        // RestartRound may defer startup while the recovery journal opens in a worker.
+        // Wait within the fixture's tick budget, then retry the normal guarded startup.
+        var recovery = Server.System<CrashRecoverySystem>();
+        await PoolManager.WaitUntil(Server, () => recovery.Ready);
+        await Server.WaitPost(() =>
+        {
+            var ticker = Server.System<GameTicker>();
+            if (ticker.RunLevel == GameRunLevel.PreRoundLobby)
+                ticker.StartRound();
+        });
     }
 
     public override async Task RevertModifiedCvars()
