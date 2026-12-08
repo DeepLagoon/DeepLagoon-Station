@@ -56,6 +56,7 @@ public sealed partial class ModSystem : EntitySystem
         SubscribeLocalEvent<ModControlComponent, ActivateInWorldEvent>(OnActivateStorage);
         SubscribeLocalEvent<ModControlComponent, GetVerbsEvent<ActivationVerb>>(OnStorageVerbs);
         SubscribeLocalEvent<ModControlComponent, ClothingSealAttemptEvent>(OnSealAttempt);
+        SubscribeLocalEvent<ModControlComponent, GetVerbsEvent<EquipmentVerb>>(OnRescueVerb);
         SubscribeLocalEvent<ModControlComponent, ClothingControlSealCompleteEvent>(OnSealComplete);
         SubscribeLocalEvent<ModControlComponent, EntInsertedIntoContainerMessage>(OnContainerInserted);
         SubscribeLocalEvent<ModControlComponent, EntRemovedFromContainerMessage>(OnContainerRemoved);
@@ -215,7 +216,7 @@ public sealed partial class ModSystem : EntitySystem
         if (args.Cancelled)
             return;
 
-        if (!CanUse(suit, args.User))
+        if (!CanUse(suit, args.User) && !(IsSealed(suit) && CanRescueWearer(suit, args.User)))
         {
             args.Cancel();
             return;
