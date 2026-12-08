@@ -1,5 +1,7 @@
 ﻿using Robust.Shared.Serialization;
 
+using Robust.Shared.Map;
+
 namespace Content.Shared.Mech;
 
 [Serializable, NetSerializable]
@@ -41,6 +43,20 @@ public sealed class MechEquipmentRemoveMessage : BoundUserInterfaceMessage
     {
         Equipment = equipment;
     }
+}
+
+[Serializable, NetSerializable]
+public sealed class MechEquipmentSelectMessage(NetEntity equipment) : BoundUserInterfaceMessage
+{
+    public NetEntity Equipment = equipment;
+}
+
+[Serializable, NetSerializable]
+public sealed class MechRadarFireMessage(NetCoordinates target, NetEntity equipment, NetEntity? aimCandidate = null) : BoundUserInterfaceMessage
+{
+    public NetCoordinates Target = target;
+    public NetEntity Equipment = equipment;
+    public NetEntity? AimCandidate = aimCandidate;
 }
 
 /// <summary>

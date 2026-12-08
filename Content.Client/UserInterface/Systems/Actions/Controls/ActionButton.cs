@@ -267,6 +267,8 @@ public sealed class ActionButton : Control, IEntityControl
         {
             _bigActionIcon.Texture = texture;
             _bigActionIcon.Modulate = _action.IconColor;
+            _bigActionIcon.Margin = new Thickness(_action.IconPadding);
+            _bigActionIcon.Stretch = _action.IconPadding > 0 ? StretchMode.KeepAspectCentered : StretchMode.Scale;
             _bigActionIcon.Visible = true;
             _smallActionIcon.Texture = null;
             _smallActionIcon.Visible = false;

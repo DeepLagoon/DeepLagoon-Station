@@ -14,6 +14,7 @@ using Content.Shared.Mech.Equipment.Components;
 using Content.Shared.Movement.Components;
 using Content.Shared.Movement.Systems;
 using Content.Shared.Popups;
+using Content.Shared.Power.Components;
 using Content.Shared.Shuttles.BUIStates;
 using Content.Shared.Weapons.Melee;
 using Content.Shared.Whitelist;
@@ -62,6 +63,7 @@ public abstract partial class SharedMechSystem : EntitySystem
     /// <inheritdoc/>
     public override void Initialize()
     {
+        InitializeFlight();
         SubscribeLocalEvent<MechComponent, MechToggleEquipmentEvent>(OnToggleEquipmentAction);
         SubscribeLocalEvent<MechComponent, MechEjectPilotEvent>(OnEjectPilotEvent);
         SubscribeLocalEvent<MechComponent, MechRadarUiEvent>(OnOpenRadarUiEvent);
@@ -172,6 +174,11 @@ public abstract partial class SharedMechSystem : EntitySystem
         _mover.SetRelay(pilot, mech);
         _interaction.SetRelay(pilot, mech, irelay);
         rider.Mech = mech;
+        if (TryComp<ContentEyeComponent>(pilot, out var contentEye))
+        {
+            rider.PreviousTargetZoom = contentEye.TargetZoom;
+            rider.PreviousMaxZoom = contentEye.MaxZoom;
+        }
         Dirty(pilot, rider);
 
         if (_net.IsClient)
@@ -182,6 +189,11 @@ public abstract partial class SharedMechSystem : EntitySystem
         _actions.AddAction(pilot, ref component.MechEjectActionEntity, component.MechEjectAction, mech);
         _actions.AddAction(pilot, ref component.ToggleActionEntity, component.ToggleAction, mech); //Goobstation Mech Lights toggle action
         _actions.AddAction(pilot, ref component.MechRadarUiActionEntity, component.MechRadarUiAction, mech);
+        if (TryComp<MechSpaceFlightComponent>(mech, out var flight))
+        {
+            _actions.AddAction(pilot, ref flight.CameraActionEntity, flight.CameraAction, mech);
+            _actions.SetToggled(flight.CameraActionEntity, flight.LockCamera != flight.CameraUnlocked);
+        }
     }
 
     private void RemoveUser(EntityUid mech, EntityUid pilot)
@@ -331,7 +343,6 @@ public abstract partial class SharedMechSystem : EntitySystem
 
         component.Energy = FixedPoint2.Clamp(component.Energy + delta, 0, component.MaxEnergy);
         Dirty(uid, component);
-        UpdateUserInterface(uid, component);
         return true;
     }
 
@@ -359,7 +370,6 @@ public abstract partial class SharedMechSystem : EntitySystem
         }
 
         Dirty(uid, component);
-        UpdateUserInterface(uid, component);
     }
 
     /// <summary>
@@ -423,7 +433,8 @@ public abstract partial class SharedMechSystem : EntitySystem
         _container.Insert(toInsert.Value, component.PilotSlot);
         UpdateAppearance(uid, component);
         UpdateHands(toInsert.Value, uid, true); // Goobstation
-        UpdateMechZoom(toInsert.Value, component, false); // Mono
+        TryComp<MechSpaceFlightComponent>(uid, out var flight);
+        UpdateMechZoom(toInsert.Value, component, flight);
         return true;
     }
 
@@ -445,11 +456,21 @@ public abstract partial class SharedMechSystem : EntitySystem
         if (pilot == null)
             return false;
 
+        if (TryComp<MechSpaceFlightComponent>(uid, out var flight))
+        {
+            SetFlightMode(uid, flight, false);
+            UpdateGravityRotation(uid, flight);
+        }
+        TryComp<MechPilotComponent>(pilot.Value, out var rider);
         RemoveUser(uid, pilot.Value);
         _container.RemoveEntity(uid, pilot.Value);
         UpdateAppearance(uid, component);
         UpdateHands(pilot.Value, uid, false); // Goobstation
-        UpdateMechZoom(pilot.Value, component, true); // Mono
+        if (rider?.PreviousMaxZoom is { } maxZoom && rider.PreviousTargetZoom is { } zoom)
+        {
+            _eye.SetMaxZoom(pilot.Value, maxZoom);
+            _eye.SetZoom(pilot.Value, zoom, ignoreLimits: true);
+        }
         return true;
     }
 
@@ -526,11 +547,16 @@ public abstract partial class SharedMechSystem : EntitySystem
     // Goobstation: Prevent guns being used out of mechs if CCVAR is set.
     private void OnShotAttempted(EntityUid uid, MechEquipmentComponent component, ref ShotAttemptedEvent args)
     {
-        if (!component.EquipmentOwner.HasValue
-            || !HasComp<MechComponent>(component.EquipmentOwner.Value))
+        if (!TryComp<MechComponent>(component.EquipmentOwner, out var mech))
         {
             if (!_canUseMechGunOutside)
                 args.Cancel();
+            return;
+        }
+
+        if (mech.IsPowerDisabled(_timing.CurTime) && HasComp<BatteryComponent>(uid))
+        {
+            args.Cancel();
             return;
         }
 
@@ -573,20 +599,11 @@ public abstract partial class SharedMechSystem : EntitySystem
     }
 
     // Mono edit - Update pilot zoom when inserting/ejecting pilot from mech
-    private void UpdateMechZoom(EntityUid uid, MechComponent component, bool eject)
+    private void UpdateMechZoom(EntityUid uid, MechComponent component, MechSpaceFlightComponent? flight)
     {
-        if (!TryComp<EyeComponent>(uid, out var eye))
-            return;
-
-        if (eject)
-        {
-            _eye.ResetZoom(uid);
-            _eye.SetMaxZoom(uid, eye.Zoom);
-            return;
-        }
-
-        _eye.SetMaxZoom(uid, component.Zoom);
-        _eye.SetZoom(uid, component.Zoom);
+        var zoom = flight is { Active: true } ? flight.CameraZoom : component.Zoom;
+        _eye.SetMaxZoom(uid, zoom);
+        _eye.SetZoom(uid, zoom);
     }
     // Mono edit end
 

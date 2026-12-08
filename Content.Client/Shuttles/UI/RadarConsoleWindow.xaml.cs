@@ -13,19 +13,37 @@ using System.Numerics;
 namespace Content.Client.Shuttles.UI;
 
 [GenerateTypedNameReferences]
-public sealed partial class RadarConsoleWindow : FancyWindow,
+[Virtual]
+public partial class RadarConsoleWindow : FancyWindow,
     IComputerWindow<NavInterfaceState>
 {
     public ShipRadarConsoleHost? ConsoleHost { get; }
     private bool _online;
     private bool _handheld;
-    public RadarConsoleWindow()
+    private readonly bool _mechScanner;
+    public RadarConsoleWindow() : this(false)
+    {
+    }
+
+    protected RadarConsoleWindow(bool mechScanner)
     {
         RobustXamlLoader.Load(this);
+        _mechScanner = mechScanner;
 
     // Mono
         IFFToggle.OnToggled += OnIFFTogglePressed;
         IFFDetailedToggle.OnToggled += OnIFFDetailedTogglePressed;
+        if (mechScanner)
+        {
+            Title = Loc.GetString("mech-radar-title");
+            SetSize = new Vector2(490, 490);
+            RadarScreen.FitViewport = true;
+            var settings = IoCManager.Resolve<IEntityManager>().System<Content.Client.Mech.MechSystem>();
+            RadarScreen.ShowIFFDetailed = settings.RadarDetailed;
+            UpdateMechDisplayMode();
+            return;
+        }
+
         {
             var nativeMinimum = MinSize;
             var native = new List<Control>();
@@ -63,6 +81,11 @@ public sealed partial class RadarConsoleWindow : FancyWindow,
         RadarScreen.SetConsole(consoleEntity);
     }
 
+    public void SetMechFireHandler(Func<EntityCoordinates, NetEntity?, bool> handler)
+    {
+        RadarScreen.OnMechRadarFire = handler;
+    }
+
     public void SetHandheld(bool handheld)
     {
         _handheld = handheld;
@@ -92,6 +115,26 @@ public sealed partial class RadarConsoleWindow : FancyWindow,
     {
         RadarScreen.ShowIFFDetailed ^= true;
         args.Button.Pressed = RadarScreen.ShowIFFDetailed;
+        if (_mechScanner)
+        {
+            IoCManager.Resolve<IEntityManager>().System<Content.Client.Mech.MechSystem>().RadarDetailed = RadarScreen.ShowIFFDetailed;
+            UpdateMechDisplayMode();
+        }
+    }
+
+    private void UpdateMechDisplayMode()
+    {
+        var detailed = RadarScreen.ShowIFFDetailed;
+        IFFDetailedToggle.Pressed = detailed;
+        IFFDetailedToggle.Text = Loc.GetString(detailed ? "mech-radar-mode-detailed" : "mech-radar-mode-simple");
+        IFFDetailedToggle.ToolTip = Loc.GetString("mech-radar-mode-tooltip");
+    }
+}
+
+public sealed class MechRadarConsoleWindow : RadarConsoleWindow
+{
+    public MechRadarConsoleWindow() : base(true)
+    {
     }
 }
 

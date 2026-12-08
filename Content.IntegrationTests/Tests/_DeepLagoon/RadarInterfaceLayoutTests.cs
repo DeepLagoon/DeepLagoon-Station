@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Reflection;
 using Content.Client._DeepLagoon.WebUI;
 using Content.Client.Shuttles.UI;
 using Content.Client.UserInterface.Controls;
@@ -10,6 +11,8 @@ using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.CustomControls;
 using Robust.Shared.Configuration;
+using Robust.Shared.Input;
+using Robust.Shared.Localization;
 using Robust.Shared.Maths;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
@@ -17,6 +20,38 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class RadarInterfaceLayoutTests
 {
+    [Test]
+    public async Task MechRadarOpensSimpleAndRemembersTheSelectedDisplayMode()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        await pair.Client.WaitAssertion(() =>
+        {
+            using var mech = new MechRadarConsoleWindow();
+            using var ship = new RadarConsoleWindow();
+            var screen = mech.FindControl<ShuttleNavControl>("RadarScreen");
+            var toggle = mech.FindControl<Button>("IFFDetailedToggle");
+            var shipScreen = ship.FindControl<ShuttleNavControl>("RadarScreen");
+            Assert.That(screen.ShowIFFDetailed, Is.False);
+            Assert.That(screen.FitViewport, Is.True);
+            Assert.That(toggle.Text, Is.EqualTo(Loc.GetString("mech-radar-mode-simple")));
+            Assert.That(shipScreen.ShowIFFDetailed, Is.True);
+
+            var buttonInput = typeof(BaseButton).GetMethod("KeyBindDown", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            toggle.Mode = BaseButton.ActionMode.Press;
+            var click = new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Down, default,
+                true, Vector2.Zero, Vector2.Zero);
+            buttonInput.Invoke(toggle, [click]);
+            Assert.That(screen.ShowIFFDetailed, Is.True);
+            Assert.That(toggle.Text, Is.EqualTo(Loc.GetString("mech-radar-mode-detailed")));
+            Assert.That(shipScreen.ShowIFFDetailed, Is.True);
+
+            using var reopened = new MechRadarConsoleWindow();
+            Assert.That(reopened.FindControl<ShuttleNavControl>("RadarScreen").ShowIFFDetailed, Is.True);
+            Assert.That(reopened.FindControl<Button>("IFFDetailedToggle").Pressed, Is.True);
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task ClassicShuttleTabsKeepRadarsInsideTheirContentRow()
     {

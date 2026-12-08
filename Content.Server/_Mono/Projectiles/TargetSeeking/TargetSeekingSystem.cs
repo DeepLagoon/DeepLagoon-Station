@@ -1,6 +1,9 @@
 using System.Numerics;
 using Content.Shared.Interaction;
+using Content.Shared.Mech.Components;
+using Content.Shared.Mech.Equipment.Components;
 using Content.Shared.Projectiles;
+using Content.Shared.Weapons.Ranged.Systems;
 using Robust.Server.GameObjects;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Timing;
@@ -17,6 +20,9 @@ public sealed partial class TargetSeekingSystem : EntitySystem
     [Dependency] private RotateToFaceSystem _rotateToFace = null!;
     [Dependency] private PhysicsSystem _physics = null!;
     [Dependency] private IGameTiming _gameTiming = default!; // Mono
+    [Dependency] private EntityLookupSystem _lookup = default!;
+    private readonly HashSet<Entity<MechComponent>> _nearbyMechs = new();
+    private readonly HashSet<Entity<TargetSeekingTargetComponent>> _nearbyTargets = new();
 
     private EntityQuery<ProjectileComponent> _projectileQuery;
     private EntityQuery<PhysicsComponent> _physicsQuery;
@@ -32,6 +38,7 @@ public sealed partial class TargetSeekingSystem : EntitySystem
         SubscribeLocalEvent<TargetSeekingComponent, EntParentChangedMessage>(OnParentChanged);
 
         SubscribeLocalEvent<TargetSeekingComponent, ComponentShutdown>(OnTargetSeekingShutdown);
+        SubscribeLocalEvent<MechEquipmentComponent, GunShotEvent>(OnDesignatedRadarShot);
     }
 
     private void OnTargetSeekingShutdown(Entity<TargetSeekingComponent> seekerEntity, ref ComponentShutdown args)
@@ -117,6 +124,10 @@ public sealed partial class TargetSeekingSystem : EntitySystem
         if (args.Transform.GridUid == null)
             return;
 
+        // R3 keeps searching in empty grid tiles as well as open space.
+        if (seekerEntity.Comp.HostileShuttlesOnly)
+            return;
+
         // Get the shooter's grid to compare
         if (!_projectileQuery.TryGetComponent(seekerEntity.Owner, out var projectile) ||
             !TryComp(projectile.Shooter, out TransformComponent? shooterTransform))
@@ -126,7 +137,8 @@ public sealed partial class TargetSeekingSystem : EntitySystem
         var currentGridUid = args.Transform.GridUid;
 
         // If we've entered a different grid than the shooter's grid, disable seeking
-        if (currentGridUid != shooterGridUid)
+        if (currentGridUid != shooterGridUid &&
+            !(seekerEntity.Comp.SeekMechs && HasComp<MechComponent>(seekerEntity.Comp.CurrentTarget)))
             seekerEntity.Comp.SeekingDisabled = true;
     }
 
@@ -134,26 +146,25 @@ public sealed partial class TargetSeekingSystem : EntitySystem
     {
         base.Update(frameTime);
 
-        var ticktime = _gameTiming.TickPeriod;
-
         var query = EntityQueryEnumerator<TargetSeekingComponent, PhysicsComponent, TransformComponent>();
         while (query.MoveNext(out var uid, out var seekingComp, out var body, out var xform))
         {
-            var acceleration = seekingComp.Acceleration * frameTime;
-            // Initialize launch speed.
-            if (seekingComp.Launched == false)
+            var bazooka = HasComp<BazookaFlightComponent>(uid);
+            if (!bazooka)
             {
-                acceleration += seekingComp.LaunchSpeed;
-                seekingComp.Launched = true;
+                var acceleration = seekingComp.Acceleration * frameTime;
+                if (!seekingComp.Launched)
+                {
+                    acceleration += seekingComp.LaunchSpeed;
+                    seekingComp.Launched = true;
+                }
+
+                var forward = _transform.GetWorldRotation(xform).ToWorldVec();
+                _physics.SetLinearVelocity(uid, body.LinearVelocity + forward * acceleration, body: body);
+                var speed = body.LinearVelocity.Length();
+                if (speed > seekingComp.MaxSpeed)
+                    _physics.SetLinearVelocity(uid, body.LinearVelocity * (seekingComp.MaxSpeed / speed), body: body);
             }
-
-            // Apply acceleration in the direction the projectile is facing
-            _physics.SetLinearVelocity(uid, body.LinearVelocity + _transform.GetWorldRotation(xform).ToWorldVec() * acceleration, body: body);
-
-            var velLen = body.LinearVelocity.Length();
-            // cut off velocity above max
-            if (velLen > seekingComp.MaxSpeed)
-                _physics.SetLinearVelocity(uid, body.LinearVelocity * (seekingComp.MaxSpeed / velLen), body: body);
 
             // Skip seeking behavior if disabled (e.g., after entering an enemy grid)
             if (seekingComp.SeekingDisabled)
@@ -166,8 +177,18 @@ public sealed partial class TargetSeekingSystem : EntitySystem
             }
 
             // If we have a target, track it using the selected algorithm
+            if (seekingComp.HostileShuttlesOnly && seekingComp.CurrentTarget is { } locked &&
+                !TryGetHostileShuttle(locked, GetShooter(uid), xform.MapID, out _, out _))
+            {
+                SetSeekerTarget((uid, seekingComp), null, xform);
+                seekingComp.NextAcquisition = default;
+            }
+
             if (seekingComp.CurrentTarget.HasValue && !TerminatingOrDeleted(seekingComp.CurrentTarget))
             {
+                if (bazooka)
+                    continue;
+
                 var target = seekingComp.CurrentTarget.Value;
                 if (!_physicsQuery.TryGetComponent(target, out var targetBody))
                     continue;
@@ -197,6 +218,14 @@ public sealed partial class TargetSeekingSystem : EntitySystem
             else
             {
                 // Try to acquire a new target
+                if (seekingComp.AcquisitionInterval > 0f)
+                {
+                    var now = _gameTiming.CurTime;
+                    // TickPeriod is truncated to whole TimeSpan ticks. Do not wait an extra physics tick for that rounding.
+                    if (now + TimeSpan.FromTicks(10) < seekingComp.NextAcquisition)
+                        continue;
+                    seekingComp.NextAcquisition = now + TimeSpan.FromSeconds(seekingComp.AcquisitionInterval);
+                }
                 AcquireTarget(uid, seekingComp, xform);
             }
         }
@@ -207,66 +236,70 @@ public sealed partial class TargetSeekingSystem : EntitySystem
     /// </summary>
     public void AcquireTarget(EntityUid uid, TargetSeekingComponent component, TransformComponent transform)
     {
+        if (component.HostileShuttlesOnly)
+        {
+            AcquireHostileShuttle(uid, component, transform);
+            return;
+        }
+
         var closestDistance = float.MaxValue;
         EntityUid? bestTarget = null;
-
-        // Look for shuttles to target
-        var shuttleQuery = EntityQueryEnumerator<TargetSeekingTargetComponent>();
-
-        while (shuttleQuery.MoveNext(out var targetUid, out _))
+        var source = _transform.GetMapCoordinates(uid, transform);
+        var rotation = _transform.GetWorldRotation(transform);
+        var shooter = _projectileQuery.TryGetComponent(uid, out var projectile) ? projectile.Shooter : null;
+        var shooterGrid = TryComp<TransformComponent>(shooter, out var shooterTransform) ? shooterTransform.GridUid : null;
+        if (component.AcquisitionInterval > 0f)
         {
-            var targetXform = Transform(targetUid);
+            _nearbyTargets.Clear();
+            _lookup.GetEntitiesInRange(source, component.DetectionRange, _nearbyTargets);
+            foreach (var target in _nearbyTargets)
+                ConsiderShuttle(target);
+            _nearbyTargets.Clear();
+        }
+        else
+        {
+            var shuttleQuery = EntityQueryEnumerator<TargetSeekingTargetComponent>();
+            while (shuttleQuery.MoveNext(out var target, out _))
+                ConsiderShuttle(target);
+        }
 
-            // If this entity has a grid UID, use that as our actual target
-            // This targets the ship grid rather than just the console
-            var actualTarget = targetXform.GridUid ?? targetUid;
-
-            // Get angle to the target
-            var targetPos = _transform.ToMapCoordinates(targetXform.Coordinates).Position;
-            var sourcePos = _transform.ToMapCoordinates(transform.Coordinates).Position;
-            var angleToTarget = (targetPos - sourcePos).ToWorldAngle();
-
-            // Get current direction of the projectile
-            var currentRotation = _transform.GetWorldRotation(transform);
-
-            // Check if target is within field of view
-            var angleDifference = Angle.ShortestDistance(currentRotation, angleToTarget).Degrees;
-            if (MathF.Abs((float)angleDifference) > component.ScanArc / 2)
+        if (component.SeekMechs)
+        {
+            _nearbyMechs.Clear();
+            _lookup.GetEntitiesInRange(source, component.DetectionRange, _nearbyMechs);
+            foreach (var mech in _nearbyMechs)
             {
-                continue; // Target is outside our field of view
+                if (mech.Owner != shooter && !mech.Comp.Broken && _physicsQuery.HasComp(mech))
+                    Consider(mech, Transform(mech));
             }
-
-            // Calculate distance to target
-            var distance = Vector2.Distance(sourcePos, targetPos);
-
-            // Skip if target is out of range
-            if (distance > component.DetectionRange)
-                continue;
-
-            // Skip if the target is our own launcher (don't target our own ship)
-            if (_projectileQuery.TryGetComponent(uid, out var projectile) &&
-                TryComp(projectile.Shooter, out TransformComponent? shooterTransform))
-            {
-                var shooterGridUid = shooterTransform.GridUid;
-
-                // If the shooter is on the same grid as this potential target, skip it
-                if (targetXform.GridUid.HasValue && shooterGridUid == targetXform.GridUid)
-                {
-                    continue;
-                }
-            }
-
-            // If this is closer than our previous best target, update
-            if (closestDistance > distance)
-            {
-                closestDistance = distance;
-                bestTarget = actualTarget;
-            }
+            _nearbyMechs.Clear();
         }
 
         // Set our new target
         if (bestTarget.HasValue)
             SetSeekerTarget((uid, component), bestTarget, transform);
+
+        void ConsiderShuttle(EntityUid target)
+        {
+            var xform = Transform(target);
+            if (xform.GridUid is not { } grid || grid != shooterGrid)
+                Consider(xform.GridUid ?? target, xform);
+        }
+
+        void Consider(EntityUid target, TransformComponent targetTransform)
+        {
+            if (targetTransform.MapID != source.MapId)
+                return;
+
+            var delta = _transform.GetWorldPosition(targetTransform) - source.Position;
+            var distance = delta.Length();
+            if (distance >= closestDistance || distance > component.DetectionRange ||
+                Math.Abs(Angle.ShortestDistance(rotation, delta.ToWorldAngle()).Degrees) > component.ScanArc / 2)
+                return;
+
+            closestDistance = distance;
+            bestTarget = target;
+        }
     }
 
     /// <summary>
@@ -281,6 +314,8 @@ public sealed partial class TargetSeekingSystem : EntitySystem
         // Calculate current distance
         var toTargetVec = currentTargetPosition - sourcePosition;
         var currentDistance = toTargetVec.Length();
+        if (ent.Comp1.PredictionTimeLimit != null && currentDistance <= 0.001f)
+            return _transform.GetWorldRotation(ent.Comp3);
 
         var targetVelocity = _physics.GetMapLinearVelocity(target, target.Comp1, target.Comp2);
         var ourVelocity = _physics.GetMapLinearVelocity(ent, ent.Comp2, ent.Comp3);
@@ -288,10 +323,9 @@ public sealed partial class TargetSeekingSystem : EntitySystem
 
         // Calculate time to intercept (using closing rate)
         var closingRate = Vector2.Dot(relVel, toTargetVec) / toTargetVec.Length();
-        var timeToIntercept = currentDistance / closingRate;
-
-        // Prevent negative or very small intercept times that could cause erratic behavior
-        timeToIntercept = MathF.Max(timeToIntercept, 0.1f);
+        var timeToIntercept = ent.Comp1.PredictionTimeLimit is { } predictionLimit
+            ? MathF.Min(predictionLimit, currentDistance / MathF.Max(closingRate, ent.Comp1.MaxSpeed * 0.5f))
+            : MathF.Max(currentDistance / closingRate, 0.1f);
 
         // Predict where the target will be when we reach it
         var predictedPosition = currentTargetPosition + (targetVelocity * timeToIntercept);

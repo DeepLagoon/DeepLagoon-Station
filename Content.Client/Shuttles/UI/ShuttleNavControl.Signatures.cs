@@ -19,24 +19,30 @@ public partial class ShuttleNavControl
     private readonly List<RadarSignature> _crowdedSignatures = new();
     private readonly List<PlacedSignature> _placedSignatures = new();
     private readonly List<UIBox2> _occupiedLabelBounds = new();
-    private readonly List<(Vector2 Point, string Name, Color Color)> _offscreenSignatures = new();
+    private readonly List<(Vector2 Point, string Name, Color Color, string? Distance)> _offscreenSignatures = new();
     private readonly List<bool> _assignedSignatures = new();
     private readonly List<int> _signatureOrder = new();
     private readonly List<int> _signatureGroupEnds = new();
     private readonly List<SignatureButton> _signatureButtons = new();
     private readonly List<string> _popupNames = new();
-    private EntityUid? _pressedSignature;
-    private EntityUid _openSignature;
+    private SignatureKey? _pressedSignature;
+    private SignatureKey _openSignature;
     private Popup? _signaturePopup;
     private Label? _signaturePopupLabel;
 
     internal readonly record struct RadarSignature(EntityUid Entity, Vector2 Point, string Name, string Main,
-        string? Affiliation, string? Coordinates, string? Track, Color Color, UIBox2 Bounds, Vector2 NameSize);
+        string? Affiliation, string? Coordinates, string? Track, Color Color, UIBox2 Bounds, Vector2 NameSize, NetEntity? Remote = null);
 
     private readonly record struct PlacedSignature(RadarSignature Signature, UIBox2 Bounds, bool NameOnly);
-    private readonly record struct SignatureButton(EntityUid Entity, UIBox2 Bounds, int Start, int Count);
+    private readonly record struct SignatureKey(EntityUid Entity, NetEntity? Remote)
+    {
+        public bool IsOffscreen => Entity == EntityUid.Invalid && Remote == null;
+    }
+
+    private readonly record struct SignatureButton(SignatureKey Key, UIBox2 Bounds, int Start, int Count);
 
     private float? SignatureViewportRadius => CircularRadar ? ScaledMinimapRadius : null;
+    private float SignatureTitleScale => IsMechRadar ? 0.76f : SignatureNameScale;
 
     internal static bool SignatureInView(Vector2 point, Vector2 size, bool circular, float radius)
     {
@@ -46,27 +52,50 @@ public partial class ShuttleNavControl
     }
 
     private void CollectSignature(DrawingHandleScreen handle, EntityUid uid, Vector2 point, Vector2 worldPosition,
-        float distance, string label, Color color, bool hidden, IFFComponent? iff, bool beacon)
+        float distance, string label, Color color, bool hidden, IFFComponent? iff, bool beacon, NetEntity? remote = null)
     {
         var newline = label.IndexOf('\n');
         var name = newline < 0 ? label : label[..newline];
+        string? compactDistance = null;
+        if (IsMechRadar)
+        {
+            name = ShortenMechLabel(name, 23);
+            compactDistance = distance < 1000f
+                ? Loc.GetString("mech-radar-distance", ("distance", $"{distance:0}"))
+                : Loc.GetString("mech-radar-distance-km", ("distance", $"{distance / 1000f:0.0}"));
+        }
         if (!SignatureInView(point, PixelSize, CircularRadar, ScaledMinimapRadius))
         {
-            _offscreenSignatures.Add((point, name, color));
+            _offscreenSignatures.Add((point, name, color, compactDistance));
             return;
         }
 
-        var displayedDistance = distance < 50f ? $"{distance:0.0}" : distance < 1000 ? $"{distance:0}" : $"{distance / 1000:0.0}k";
-        var distanceLabel = Loc.GetString("shuttle-console-iff-label", ("name", newline < 0 ? name : label[(newline + 1)..]),
-            ("distance", displayedDistance));
-        var main = newline < 0 ? distanceLabel : name;
-        var affiliation = ShowIFFDetailed
-            ? hidden ? Loc.GetString("shuttle-console-company-unknown") : newline < 0 ? null : distanceLabel
-            : null;
+        var main = name;
+        string? affiliation = null;
         var coordinates = ShowIFFDetailed ? $"({worldPosition.X:0.0}, {worldPosition.Y:0.0})" : null;
         var track = ShowIFFDetailed && !beacon && iff != null ? Loc.GetString("shuttle-console-track-label") + iff.Address : null;
+        if (IsMechRadar)
+        {
+            main = $"{name} · {compactDistance}";
+            if (ShowIFFDetailed)
+                affiliation = hidden ? Loc.GetString("shuttle-console-company-unknown") :
+                    newline >= 0 ? ShortenMechLabel(label[(newline + 1)..], 26) : null;
+            if (track != null && !string.IsNullOrWhiteSpace(iff?.Address))
+                coordinates += $" · {ShortenMechLabel(track, 22)}";
+            track = null;
+            name = main;
+        }
+        else
+        {
+            var displayedDistance = distance < 50f ? $"{distance:0.0}" : distance < 1000 ? $"{distance:0}" : $"{distance / 1000:0.0}k";
+            var distanceLabel = Loc.GetString("shuttle-console-iff-label", ("name", newline < 0 ? name : label[(newline + 1)..]),
+                ("distance", displayedDistance));
+            main = newline < 0 ? distanceLabel : name;
+            if (ShowIFFDetailed)
+                affiliation = hidden ? Loc.GetString("shuttle-console-company-unknown") : newline < 0 ? null : distanceLabel;
+        }
 
-        var dimensions = handle.GetDimensions(Font, main, SignatureNameScale * UIScale);
+        var dimensions = handle.GetDimensions(Font, main, SignatureTitleScale * UIScale);
         var size = dimensions;
         AddDetailSize(affiliation);
         AddDetailSize(coordinates);
@@ -80,8 +109,8 @@ public partial class ShuttleNavControl
         if (Vector2.DistanceSquared(leftBounds.TopLeft, left) < Vector2.DistanceSquared(labelBounds.TopLeft, right))
             labelBounds = leftBounds;
 
-        var nameSize = name == main ? dimensions : handle.GetDimensions(Font, name, SignatureNameScale * UIScale);
-        _signatures.Add(new RadarSignature(uid, point, name, main, affiliation, coordinates, track, color, labelBounds, nameSize));
+        var nameSize = name == main ? dimensions : handle.GetDimensions(Font, name, SignatureTitleScale * UIScale);
+        _signatures.Add(new RadarSignature(uid, point, name, main, affiliation, coordinates, track, color, labelBounds, nameSize, remote));
 
         void AddDetailSize(string? detail)
         {
@@ -93,6 +122,9 @@ public partial class ShuttleNavControl
             size.Y += detailSize.Y;
         }
     }
+
+    private static string ShortenMechLabel(string label, int length) =>
+        label.Length > length ? label[..(length - 1)] + "…" : label;
 
     private UIBox2 PlaceSignature(Vector2 position, Vector2 size)
     {
@@ -190,7 +222,7 @@ public partial class ShuttleNavControl
                 return vertical;
 
             var horizontal = a.Bounds.Left.CompareTo(b.Bounds.Left);
-            return horizontal != 0 ? horizontal : a.Entity.CompareTo(b.Entity);
+            return horizontal != 0 ? horizontal : CompareSignatureIds(a, b);
         });
         order.Clear();
         ends.Clear();
@@ -237,11 +269,11 @@ public partial class ShuttleNavControl
                 point + new Vector2(0.5f, 2f / 3f) * markerScale));
         }
 
-        if (!ShowIFFDetailed && _offscreenSignatures.Count > 0)
+        if (!IsMechRadar && !ShowIFFDetailed && _offscreenSignatures.Count > 0)
             DrawSignatureButton(handle, EntityUid.Invalid, new Vector2(PixelSize.X / 2f, PixelSize.Y), 0, _offscreenSignatures.Count);
 
         // Keep the placement order stable as markers move with the map.
-        _signatures.Sort(static (a, b) => a.Entity.CompareTo(b.Entity));
+        _signatures.Sort(CompareSignatureIds);
         foreach (var signature in _signatures)
         {
             if (!PlaceLabel(signature, nameOnly: false))
@@ -271,19 +303,20 @@ public partial class ShuttleNavControl
         foreach (var end in _signatureGroupEnds)
         {
             var first = _crowdedSignatures[_signatureOrder[start]];
-            var entity = first.Entity;
+            var representative = first;
             for (var i = start + 1; i < end; i++)
             {
-                var candidate = _crowdedSignatures[_signatureOrder[i]].Entity;
-                if (candidate.Id < entity.Id)
-                    entity = candidate;
+                var candidate = _crowdedSignatures[_signatureOrder[i]];
+                if (CompareSignatureIds(candidate, representative) < 0)
+                    representative = candidate;
             }
 
-            DrawSignatureButton(handle, entity, first.Bounds.TopLeft, start, end - start, first.Point, markerRadius);
+            DrawSignatureButton(handle, representative.Entity, first.Bounds.TopLeft, start, end - start,
+                first.Point, markerRadius, representative.Remote);
             start = end;
         }
 
-        if (ShowIFFDetailed)
+        if (ShowIFFDetailed || IsMechRadar)
             DrawOffscreenSignatureNames(handle);
 
         bool PlaceLabel(RadarSignature signature, bool nameOnly)
@@ -297,6 +330,12 @@ public partial class ShuttleNavControl
             _occupiedLabelBounds.Add(bounds);
             return true;
         }
+    }
+
+    private static int CompareSignatureIds(RadarSignature a, RadarSignature b)
+    {
+        var local = a.Entity.CompareTo(b.Entity);
+        return local != 0 ? local : Nullable.Compare(a.Remote, b.Remote);
     }
 
     internal static bool TryGetOffscreenSignaturePoint(Vector2 point, Vector2 viewport, float? radius, float inset,
@@ -320,11 +359,11 @@ public partial class ShuttleNavControl
     private void DrawOffscreenSignatureNames(DrawingHandleScreen handle)
     {
         var scale = UIScale;
-        var fontScale = SignatureNameScale * scale;
+        var fontScale = SignatureTitleScale * scale;
         var arrowLength = 6 * scale;
         var viewport = (Vector2) PixelSize;
         var radius = SignatureViewportRadius;
-        foreach (var (point, name, color) in _offscreenSignatures)
+        foreach (var (point, name, color, distance) in _offscreenSignatures)
         {
             if (!TryGetOffscreenSignaturePoint(point, viewport, radius, 2 * scale, out var edge))
                 continue;
@@ -334,17 +373,28 @@ public partial class ShuttleNavControl
             var arrowBounds = new UIBox2(Vector2.Min(edge, tail) - arrowMargin, Vector2.Max(edge, tail) + arrowMargin);
             _occupiedLabelBounds.Add(arrowBounds);
 
-            var size = handle.GetDimensions(Font, name, fontScale);
+            var label = distance == null ? name : $"{ShortenMechLabel(name, 12)} · {distance}";
+            var size = handle.GetDimensions(Font, label, fontScale);
             if (!TryFindLabelBounds(edge, size, size.Y, arrowLength, viewport, radius, scale, _occupiedLabelBounds, out var bounds))
             {
-                _occupiedLabelBounds.RemoveAt(_occupiedLabelBounds.Count - 1);
-                continue;
+                if (distance != null)
+                {
+                    label = distance;
+                    size = handle.GetDimensions(Font, label, fontScale);
+                }
+                if (distance == null || !TryFindLabelBounds(edge, size, size.Y, arrowLength, viewport, radius, scale, _occupiedLabelBounds, out bounds))
+                {
+                    if (distance != null)
+                        DrawArrowLine(handle, tail, edge, color, 4 * scale);
+                    _occupiedLabelBounds.RemoveAt(_occupiedLabelBounds.Count - 1);
+                    continue;
+                }
             }
 
             _occupiedLabelBounds.Add(bounds);
             DrawLabelConnector(handle, tail, bounds, color);
             DrawArrowLine(handle, tail, edge, color, 4 * scale);
-            handle.DrawString(Font, bounds.TopLeft, name, fontScale, color);
+            handle.DrawString(Font, bounds.TopLeft, label, fontScale, color);
         }
     }
 
@@ -379,11 +429,11 @@ public partial class ShuttleNavControl
         var signature = placed.Signature;
         var position = placed.Bounds.TopLeft;
         var title = placed.NameOnly ? signature.Name : signature.Main;
-        handle.DrawString(Font, position, title, SignatureNameScale * UIScale, signature.Color);
+        handle.DrawString(Font, position, title, SignatureTitleScale * UIScale, signature.Color);
         if (placed.NameOnly)
             return;
 
-        position.Y += Font.GetLineHeight(SignatureNameScale * UIScale);
+        position.Y += Font.GetLineHeight(SignatureTitleScale * UIScale);
         DrawDetail(signature.Affiliation);
         DrawDetail(signature.Coordinates);
         DrawDetail(signature.Track);
@@ -399,14 +449,15 @@ public partial class ShuttleNavControl
     }
 
     private void DrawSignatureButton(DrawingHandleScreen handle, EntityUid entity, Vector2 position, int start, int count,
-        Vector2? marker = null, float markerRadius = 0)
+        Vector2? marker = null, float markerRadius = 0, NetEntity? remote = null)
     {
-        var arrow = _signaturePopup != null && _openSignature == entity ? " ▴" : " ▾";
+        var key = new SignatureKey(entity, remote);
+        var arrow = _signaturePopup != null && _openSignature == key ? " ▴" : " ▾";
         var text = Loc.GetString("shuttle-radar-signatures", ("count", count)) + arrow;
         var scale = SignatureNameScale * UIScale;
         var padding = new Vector2(6, 3) * UIScale;
         var size = handle.GetDimensions(Font, text, scale) + 2 * padding;
-        if (entity == EntityUid.Invalid)
+        if (key.IsOffscreen)
             position -= new Vector2(size.X / 2, size.Y + 8 * UIScale);
 
         if (marker is not { } point || !TryFindLabelBounds(point, size, size.Y, markerRadius, PixelSize,
@@ -419,7 +470,7 @@ public partial class ShuttleNavControl
         handle.DrawRect(bounds, hovered ? SignatureBorderColor : SignatureButtonColor);
         handle.DrawRect(bounds, SignatureBorderColor, filled: false);
         handle.DrawString(Font, bounds.TopLeft + padding, text, scale, Color.White);
-        _signatureButtons.Add(new SignatureButton(entity, bounds, start, count));
+        _signatureButtons.Add(new SignatureButton(key, bounds, start, count));
     }
 
     protected bool IsSignatureGroupAt(Vector2 position) => GetSignatureButton(position).HasValue;
@@ -429,7 +480,7 @@ public partial class ShuttleNavControl
         if (args.Function != EngineKeyFunctions.UIClick)
             return false;
 
-        _pressedSignature = GetSignatureButton(args.RelativePosition)?.Entity;
+        _pressedSignature = GetSignatureButton(args.RelativePosition)?.Key;
         if (_pressedSignature == null)
             return false;
 
@@ -446,7 +497,7 @@ public partial class ShuttleNavControl
         var pressed = _pressedSignature;
         _pressedSignature = null;
         args.Handle();
-        if (GetSignatureButton(args.RelativePosition) is { } button && button.Entity == pressed)
+        if (GetSignatureButton(args.RelativePosition) is { } button && button.Key == pressed)
             ToggleSignaturePopup(button);
 
         return true;
@@ -460,7 +511,7 @@ public partial class ShuttleNavControl
         for (var i = _signatureButtons.Count - 1; i >= 0; i--)
         {
             var button = _signatureButtons[i];
-            if (ShowIFFDetailed && button.Entity == EntityUid.Invalid)
+            if (ShowIFFDetailed && button.Key.IsOffscreen)
                 continue;
 
             if (button.Bounds.Contains(position * UIScale))
@@ -471,12 +522,12 @@ public partial class ShuttleNavControl
 
     private void ToggleSignaturePopup(SignatureButton button)
     {
-        var close = _signaturePopup != null && _openSignature == button.Entity;
+        var close = _signaturePopup != null && _openSignature == button.Key;
         _signaturePopup?.Close();
         if (close)
             return;
 
-        _openSignature = button.Entity;
+        _openSignature = button.Key;
         var popup = new Popup { MouseFilter = MouseFilterMode.Pass, CloseOnClick = false };
         var label = new Label();
         var scroll = new ScrollContainer
@@ -524,7 +575,7 @@ public partial class ShuttleNavControl
         if (_signaturePopupLabel == null)
             return;
 
-        if (ShowIFFDetailed && _openSignature == EntityUid.Invalid)
+        if (ShowIFFDetailed && _openSignature.IsOffscreen)
         {
             _signaturePopup?.Close();
             return;
@@ -532,13 +583,13 @@ public partial class ShuttleNavControl
 
         foreach (var button in _signatureButtons)
         {
-            if (button.Entity != _openSignature)
+            if (button.Key != _openSignature)
                 continue;
 
             _popupNames.Clear();
-            if (button.Entity == EntityUid.Invalid)
+            if (button.Key.IsOffscreen)
             {
-                foreach (var (_, name, _) in _offscreenSignatures)
+                foreach (var (_, name, _, _) in _offscreenSignatures)
                     _popupNames.Add(name);
             }
             else

@@ -25,6 +25,13 @@ public sealed partial class MechEquipmentComponent : Component
     /// </summary>
     [DataField]
     public bool PreventFireOnGrid = false;
+
+    /// <summary>Optional maximum map travel distance for ballistic shots.</summary>
+    [DataField]
+    public float? ProjectileRange;
+
+    [DataField]
+    public bool BallisticLead = true;
 }
 
 /// <summary>

@@ -40,3 +40,12 @@
   - S4Mechs
   result: FlailTargetingElectronics
 
+- type: latheRecipe
+  id: MechChargingStationCircuitboard
+  result: MechChargingStationCircuitboard
+  completetime: 4
+  materials:
+    Steel: 1000
+    Glass: 500
+    Plasma: 500
+    Gold: 200

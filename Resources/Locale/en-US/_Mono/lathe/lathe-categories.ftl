@@ -12,11 +12,11 @@ lathe-category-altrecipes = Alternative Recipes
 lathe-category-tradecrates = Trade Crates
 
 # Mechs
-lathe-category-mech-weapons-s2s4 = S2/4 Mech Equipment
+lathe-category-mech-weapons-s2s4 = S3/4 Mech Equipment
 lathe-category-mono-mech-weapons-light = Light Mech Weaponry
 lathe-category-mono-mech-weapons-medium = Medium Mech Weaponry
 lathe-category-mono-mech-weapons-heavy = Heavy Mech Weaponry
-lathe-category-s2-mechs = S2 Mechs
+lathe-category-s2-mechs = S3 Mechs
 lathe-category-s4-mechs = S4 Mechs
 lathe-category-combat-eva = Combat Hardsuits
 lathe-category-faction-gear = Faction Equipment

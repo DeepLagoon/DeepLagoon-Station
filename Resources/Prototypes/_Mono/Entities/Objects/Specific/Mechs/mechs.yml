@@ -42,6 +42,8 @@
     equipmentWhitelist:
       tags:
       - HeavyMechMount
+      - MediumMechMount
+      - LightMechMount
       - IFFMechMount
 
 - type: entity
@@ -167,7 +169,7 @@
     shape: square
 
 
-# S2 Mechas
+# S3 Mechas
 - type: entity
   id: BaseAFInterceptor
   parent: [ BaseMech, LightMechMount ]
@@ -238,13 +240,15 @@
         acts: ["Destruction"]
   - type: RadarConsole
     followEntity: true
+    maxRange: 5220
+    maxIffRange: 5100
   - type: Appearance
   - type: GenericVisualizer
   # EXTREMELY slow in gravity. Only really good to taxi, and that's about it.
   - type: MovementSpeedModifier
     baseWalkSpeed: 0.75
     baseSprintSpeed: 1.33
-    baseWeightlessModifier: 30 # DeepLagoon: scale S2/S4 to the shuttle flight limits.
+    baseWeightlessModifier: 30 # DeepLagoon: scale S3/S4 to the shuttle flight limits.
   - type: RadarBlip
     radarColor: "#E3E3E3"
     scale: 3
@@ -272,6 +276,24 @@
   id: AFInterceptor
   parent: BaseAFInterceptor
   components:
+  - type: MechSpaceFlight
+    maxSpeed: 78
+    forwardAcceleration: 43
+    reverseAcceleration: 38
+    strafeAcceleration: 43
+    brakeAcceleration: 75
+    maxAngularSpeed: 3.8
+    angularAcceleration: 19
+    angularBrakeAcceleration: 28
+    energyPerSecond: 3
+    cameraZoom: 3, 3
+    safeImpactSpeed: 18
+    criticalImpactSpeed: 78
+    criticalImpactDamage: 8750
+  - type: Physics
+    bodyType: Dynamic
+    fixedRotation: false
+    angularDamping: 0
   - type: CanMoveInAir
   - type: MovementAlwaysTouching
 
@@ -335,7 +357,7 @@
     criticalPowerStateSpeedPenalty: 0.85
     maxEquipmentAmount: 3
     airtight: true
-    maxIntegrity: 2150
+    maxIntegrity: 3550
     pilotWhitelist:
       components:
         - HumanoidAppearance
@@ -345,7 +367,7 @@
     thresholds:
     - trigger:
         !type:DamageTrigger
-        damage: 3000
+        damage: 4400
       behaviors:
       - !type:PlaySoundBehavior
         sound:
@@ -409,6 +431,38 @@
   name: ASF-59 "Flail"
   description: Newest mech on the market, the Armored Strike Frame is built to tackle ship-sized foes with it's oversized weapon mounts. Slow as a pig however, it tacks on generous armor plating to survive it's runs.
   components:
+  - type: MechCargo
+  - type: Storage
+    grid:
+    - 0,0,9,3
+    openOnActivate: false
+    clickInsert: false
+    whitelist:
+      tags:
+      - DroneBlackBox
+  - type: UserInterface
+    interfaces:
+      enum.StorageUiKey.Key:
+        type: StorageBoundUserInterface
+  # Frontier light T3 shuttle (50–300 mass): cap 65 units/s.
+  - type: MechSpaceFlight
+    maxSpeed: 78
+    forwardAcceleration: 43
+    reverseAcceleration: 38
+    strafeAcceleration: 43
+    brakeAcceleration: 75
+    maxAngularSpeed: 3.8
+    angularAcceleration: 19
+    angularBrakeAcceleration: 28
+    energyPerSecond: 3
+    cameraZoom: 3, 3
+    safeImpactSpeed: 18
+    criticalImpactSpeed: 78
+    criticalImpactDamage: 8750
+  - type: Physics
+    bodyType: Dynamic
+    fixedRotation: false
+    angularDamping: 0
   - type: Fixtures
     fixtures: # Custom hitbox
       fix1:
@@ -424,7 +478,7 @@
         - MachineLayer
   - type: Sprite
     drawdepth: Mobs
-    noRot: true
+    noRot: false
     sprite: _Mono/Objects/Specific/Mech/mechaS4.rsi
     layers:
     - map: [ "enum.MechVisualLayers.Base" ]
@@ -436,14 +490,15 @@
     footstepSoundCollection:
       path: /Audio/Mecha/sound_mecha_powerloader_step.ogg
   - type: Mech
+    weaponEnergyUseMultiplier: 0.7
     baseState: flail
     openState: flail-open
     brokenState: flail-broken
-    mechToPilotDamageMultiplier: 0
+    mechToPilotDamageMultiplier: 0.008
     criticalPowerStateSpeedPenalty: 0.85
     maxEquipmentAmount: 3
     airtight: true
-    maxIntegrity: 3000
+    maxIntegrity: 7000
     pilotWhitelist:
       components:
         - HumanoidAppearance
@@ -460,7 +515,7 @@
     thresholds:
     - trigger:
         !type:DamageTrigger
-        damage: 6000
+        damage: 10000
       behaviors:
       - !type:PlaySoundBehavior
         sound:
@@ -471,11 +526,13 @@
         acts: ["Destruction"]
   - type: RadarConsole
     followEntity: true
+    maxRange: 5220
+    maxIffRange: 5100
   - type: Appearance
   - type: GenericVisualizer
   - type: CanMoveInAir
   - type: MovementAlwaysTouching
-  # EXTREMELY slow in gravity. Only really good to taxi, and that's about it. Even worse than S2s
+  # EXTREMELY slow in gravity. Only really good to taxi, and that's about it. Even worse than S3s
   - type: MovementSpeedModifier
     baseWalkSpeed: 0.5
     baseSprintSpeed: 1
@@ -512,7 +569,7 @@
   components:
   - type: Sprite
     drawdepth: Mobs
-    noRot: true
+    noRot: false
     sprite: _Mono/Objects/Specific/Mech/mechaS4.rsi
     layers:
     - map: [ "enum.MechVisualLayers.Base" ]
@@ -538,7 +595,7 @@
   components:
   - type: Sprite
     drawdepth: Mobs
-    noRot: true
+    noRot: false
     sprite: _Mono/Objects/Specific/Mech/mechaS4.rsi
     layers:
     - map: [ "enum.MechVisualLayers.Base" ]
@@ -560,17 +617,34 @@
   id: AFFlailE
   parent: [EWARMechMount, AFFlail]
   name: ASF-59-E "Spyglass"
-  description: An extremely specialized mech based off the Flail Chassis. Uses sophisticated radar systems to provide command and control capabilities, in addition to employing advanced EWAR weaponry.
+  description: An EWAR variant of the Flail with advanced command and control systems. Its built-in jammer conceals the hull from radar, leaving only an area of interference.
   components:
+  - type: RadarInterference
+    areaSize: 51.2
+    intensity: 0.8
+  - type: MechSpaceFlight
+    maxSpeed: 76
+    forwardAcceleration: 40
+    reverseAcceleration: 35
+    strafeAcceleration: 40
+    brakeAcceleration: 72
+    maxAngularSpeed: 3.6
+    angularAcceleration: 18
+    angularBrakeAcceleration: 26
+    energyPerSecond: 3.4
+    cameraZoom: 3, 3
+    safeImpactSpeed: 18
+    criticalImpactSpeed: 76
+    criticalImpactDamage: 12500
   - type: Mech
     baseState: flail
     openState: flail-open
     brokenState: flail-broken
-    mechToPilotDamageMultiplier: 0
+    mechToPilotDamageMultiplier: 0.008
     criticalPowerStateSpeedPenalty: 0.85
     maxEquipmentAmount: 3
     airtight: true
-    maxIntegrity: 4000
+    maxIntegrity: 8000
     pilotWhitelist:
       components:
         - HumanoidAppearance
@@ -579,7 +653,7 @@
     thresholds:
     - trigger:
         !type:DamageTrigger
-        damage: 8000
+        damage: 12000
       behaviors:
       - !type:PlaySoundBehavior
         sound:
@@ -593,7 +667,7 @@
   - type: DetectionRangeMultiplier #In exchange for its otherwise completely ass stats and the tradeoff of needing someone *in* the mech to use it, this is an overwatch computer.
     infraredMultiplier: 2
     visualMultiplier: 4
-  # EXTREMELY slow in gravity. Only really good to taxi, and that's about it. Even worse than S2s
+  # EXTREMELY slow in gravity. Only really good to taxi, and that's about it. Even worse than S3s
   - type: MovementSpeedModifier
     baseWalkSpeed: 0.4
     baseSprintSpeed: 0.8
@@ -609,7 +683,7 @@
   id: AFFlailETSF
   parent: AFFlailE
   name: TSF ASF-59-E "Spyglass"
-  description: An extremely specialized mech based off the Flail Chassis. Uses sophisticated radar systems to provide command and control capabilities, in addition to employing advanced EWAR weaponry.
+  description: An EWAR variant of the Flail with advanced command and control systems. Its built-in jammer conceals the hull from radar, leaving only an area of interference.
   components:
   - type: Mech
     baseState: tsfflail
@@ -625,7 +699,7 @@
   id: AFFlailEPDV
   parent: AFFlailE
   name: PDV ASF-59-E "Spyglass"
-  description: An extremely specialized mech based off the Flail Chassis. Uses sophisticated radar systems to provide command and control capabilities, in addition to employing advanced EWAR weaponry.
+  description: An EWAR variant of the Flail with advanced command and control systems. Its built-in jammer conceals the hull from radar, leaving only an area of interference.
   components:
   - type: Mech
     baseState: pdvflail
@@ -641,17 +715,31 @@
   id: AFMace
   parent: AFFlail
   name: ASF-59-B "Mace"
-  description: A haphazard refit, armor plating is stripped off to add oversized boosters to the machine. Due to the power constraints, it can only equip a single weapon, limiting versatilty. Fits Heavy Mounts.
+  description: A Flail refit with oversized thrusters, the highest top speed and quickest acceleration of any mech. It carries two heavy weapons and consumes 50% more power than the Flail in space flight.
   components:
+  - type: MechSpaceFlight
+    maxSpeed: 130
+    forwardAcceleration: 100
+    reverseAcceleration: 90
+    strafeAcceleration: 100
+    brakeAcceleration: 95
+    maxAngularSpeed: 3.8
+    angularAcceleration: 19
+    angularBrakeAcceleration: 28
+    energyPerSecond: 4.5
+    cameraZoom: 3, 3
+    safeImpactSpeed: 18
+    criticalImpactSpeed: 82
+    criticalImpactDamage: 7000
   - type: Mech
     baseState: flail
     openState: flail-open
     brokenState: flail-broken
-    mechToPilotDamageMultiplier: 0
+    mechToPilotDamageMultiplier: 0.008
     criticalPowerStateSpeedPenalty: 0.95
-    maxEquipmentAmount: 1
+    maxEquipmentAmount: 2
     airtight: true
-    maxIntegrity: 2000
+    maxIntegrity: 4500
     pilotWhitelist:
       components:
         - HumanoidAppearance
@@ -660,7 +748,7 @@
     thresholds:
     - trigger:
         !type:DamageTrigger
-        damage: 4000
+        damage: 8000
       behaviors:
       - !type:PlaySoundBehavior
         sound:
@@ -684,7 +772,7 @@
   id: AFMaceTSF
   parent: AFMace
   name: TSF ASF-59-B "Mace"
-  description: A haphazard refit, armor plating is stripped off to add oversized boosters to the machine. Due to the power constraints, it can only equip a single weapon, limiting versatilty. Fits Heavy Mounts.
+  description: A Flail refit with oversized thrusters, the highest top speed and quickest acceleration of any mech. It carries two heavy weapons and consumes 50% more power than the Flail in space flight.
   components:
   - type: Mech
     baseState: tsfflail
@@ -700,7 +788,7 @@
   id: AFMacePDV
   parent: AFMace
   name: PDV ASF-59-B "Mace"
-  description: A haphazard refit, armor plating is stripped off to add oversized boosters to the machine. Due to the power constraints, it can only equip a single weapon, limiting versatilty. Fits Heavy Mounts.
+  description: A Flail refit with oversized thrusters, the highest top speed and quickest acceleration of any mech. It carries two heavy weapons and consumes 50% more power than the Flail in space flight.
   components:
   - type: Mech
     baseState: pdvflail

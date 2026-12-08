@@ -1,4 +1,5 @@
 using System.Numerics;
+using Content.Shared.Mech.Components;
 using Content.Shared.Movement.Components;
 using Content.Shared.Movement.Systems;
 using JetBrains.Annotations;
@@ -199,6 +200,31 @@ public sealed partial class EyeLerpingSystem : EntitySystem
             // This needs to be recomputed every frame, as if this is simply the grid rotation, then we need to account for grid angle lerping.
             lerpInfo.TargetRotation = GetRotation(entity, xform, mover);
 
+            if (TryComp<MechPilotComponent>(entity, out var pilot) &&
+                TryComp<MechSpaceFlightComponent>(pilot.Mech, out var flight) && flight.Active &&
+                flight.LockCamera != flight.CameraUnlocked &&
+                TryComp<TransformComponent>(pilot.Mech, out var mechTransform))
+            {
+                // Mob sprites face south at zero rotation. Put that direction at screen north.
+                var heading = Angle.FromDegrees(180) - _transform.GetRenderWorldRotation((pilot.Mech, mechTransform));
+                _eye.SetRotation(entity, SmoothRotation(eye.Rotation, heading, flight.CameraRotationSpeed, frameTime), eye);
+                lerpInfo.ReturningFromMechCamera = true;
+                continue;
+            }
+
+            if (lerpInfo.ReturningFromMechCamera)
+            {
+                var target = lerpInfo.TargetRotation;
+                if (Math.Abs(Angle.ShortestDistance(eye.Rotation, target).Theta) > 0.005)
+                {
+                    _eye.SetRotation(entity, SmoothRotation(eye.Rotation, target, 14f, frameTime), eye);
+                    continue;
+                }
+
+                lerpInfo.ReturningFromMechCamera = false;
+                lerpInfo.LastRotation = target;
+            }
+
             if (!NeedsLerp(mover))
             {
                 _eye.SetRotation(entity, lerpInfo.TargetRotation, eye);
@@ -216,4 +242,7 @@ public sealed partial class EyeLerpingSystem : EntitySystem
             _eye.SetRotation(entity, shortest * tickFraction + lerpInfo.LastRotation, eye);
         }
     }
+
+    private static Angle SmoothRotation(Angle current, Angle target, float speed, float frameTime) =>
+        current + Angle.ShortestDistance(current, target) * (1f - MathF.Exp(-speed * frameTime));
 }

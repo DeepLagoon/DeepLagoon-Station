@@ -248,7 +248,8 @@ public sealed partial class ExplosionSystem : SharedExplosionSystem
             explosive.TileBreakScale,
             explosive.MaxTileBreak,
             explosive.CanCreateVacuum,
-            user);
+            user,
+            damageMultiplier: explosive.DamageMultiplier);
 
         if (explosive.DeleteAfterExplosion ?? delete)
             QueueDel(uid);
@@ -318,7 +319,8 @@ public sealed partial class ExplosionSystem : SharedExplosionSystem
         int maxTileBreak = int.MaxValue,
         bool canCreateVacuum = true,
         EntityUid? user = null,
-        bool addLog = true)
+        bool addLog = true,
+        float damageMultiplier = 1f)
     {
         var pos = Transform(uid);
 
@@ -331,8 +333,8 @@ public sealed partial class ExplosionSystem : SharedExplosionSystem
             return;
 
         // Mono - MapCoordinates -> EntityCoordinates
-        if (!TryQueueMicroExplosion(gridPos!.Value, typeId, totalIntensity, slope, maxTileIntensity, tileBreakScale, maxTileBreak, canCreateVacuum, uid))
-            QueueExplosion(gridPos!.Value, typeId, totalIntensity, slope, maxTileIntensity, uid, tileBreakScale, maxTileBreak, canCreateVacuum, addLog: false);
+        if (!TryQueueMicroExplosion(gridPos!.Value, typeId, totalIntensity, slope, maxTileIntensity, tileBreakScale, maxTileBreak, canCreateVacuum, uid, damageMultiplier))
+            QueueExplosion(gridPos!.Value, typeId, totalIntensity, slope, maxTileIntensity, uid, tileBreakScale, maxTileBreak, canCreateVacuum, addLog: false, damageMultiplier: damageMultiplier);
 
         if (!addLog)
             return;
@@ -387,7 +389,8 @@ public sealed partial class ExplosionSystem : SharedExplosionSystem
         float tileBreakScale = 1f,
         int maxTileBreak = int.MaxValue,
         bool canCreateVacuum = true,
-        bool addLog = true)
+        bool addLog = true,
+        float damageMultiplier = 1f)
     {
         if (totalIntensity <= 0 || slope <= 0)
             return;
@@ -404,8 +407,8 @@ public sealed partial class ExplosionSystem : SharedExplosionSystem
         // try to combine explosions on the same tile if they are the same type
         foreach (var queued in _queuedExplosions)
         {
-            // ignore different types or those on different maps
-            if (queued.Proto.ID != type.ID)
+            // Combining different damage multipliers would transfer the bonus to nearby explosives.
+            if (queued.Proto.ID != type.ID || queued.DamageMultiplier != damageMultiplier)
                 continue;
 
             var dst = CombineDistance(queued, epicenter, totalIntensity, queued.Proto.MaxCombineDistance);
@@ -424,6 +427,7 @@ public sealed partial class ExplosionSystem : SharedExplosionSystem
             Epicenter = epicenter,
             Proto = type,
             TotalIntensity = totalIntensity,
+            DamageMultiplier = damageMultiplier,
             Slope = slope,
             MaxTileIntensity = maxTileIntensity,
             TileBreakScale = tileBreakScale,
@@ -516,6 +520,7 @@ public sealed partial class ExplosionSystem : SharedExplosionSystem
             queued.TileBreakScale,
             queued.MaxTileBreak,
             queued.CanCreateVacuum,
+            queued.DamageMultiplier,
             EntityManager,
             visualEnt,
             queued.Cause,

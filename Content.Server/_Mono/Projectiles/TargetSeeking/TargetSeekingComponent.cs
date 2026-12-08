@@ -12,6 +12,10 @@ public sealed partial class TargetSeekingComponent : Component
     [DataField]
     public float DetectionRange = 300f;
 
+    /// <summary>Allows acquisition of individual mech chassis in addition to ships.</summary>
+    [DataField]
+    public bool SeekMechs;
+
     /// <summary>
     /// Minimum angular deviation from directly facing the target.
     /// </summary>
@@ -77,6 +81,18 @@ public sealed partial class TargetSeekingComponent : Component
     /// </summary>
     [DataField]
     public float ScanArc = 90f;
+
+    /// <summary>Opt into a spatial search on this interval, in seconds.</summary>
+    [DataField]
+    public float AcquisitionInterval;
+
+    public TimeSpan NextAcquisition;
+
+    [DataField]
+    public float? PredictionTimeLimit;
+
+    [DataField]
+    public bool HostileShuttlesOnly;
 
     /// <summary>
     /// Whether seeking has been disabled (e.g., after entering an enemy grid).

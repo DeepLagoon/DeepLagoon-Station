@@ -57,7 +57,7 @@ public partial class ShipShieldsSystem
 
         if (TryComp<ExplosiveComponent>(args.Deflected, out var exp) && _prototypeManager.TryIndex(exp.ExplosionType, out var type))
         {
-            component.Damage += exp.TotalIntensity * (float)type.DamagePerIntensity.GetTotal();
+            component.Damage += exp.TotalIntensity * (float)type.DamagePerIntensity.GetTotal() * exp.DamageMultiplier;
         }
 
         component.Damage += (float)args.Projectile.Damage.GetTotal();

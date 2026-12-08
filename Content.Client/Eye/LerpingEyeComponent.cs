@@ -19,6 +19,8 @@ public sealed partial class LerpingEyeComponent : Component
     [ViewVariables]
     public Angle TargetRotation;
 
+    public bool ReturningFromMechCamera;
+
     [ViewVariables]
     public Vector2 LastZoom;
 

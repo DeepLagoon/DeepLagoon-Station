@@ -20,6 +20,9 @@ public abstract partial class BaseActionComponent : Component
     /// </summary>
     [DataField("icon")] public SpriteSpecifier? Icon;
 
+    /// <summary>Padding around the primary action icon in the action bar.</summary>
+    [DataField] public float IconPadding;
+
     /// <summary>
     ///     For toggle actions only, icon to show when toggled on. If omitted, the action will simply be highlighted
     ///     when turned on.

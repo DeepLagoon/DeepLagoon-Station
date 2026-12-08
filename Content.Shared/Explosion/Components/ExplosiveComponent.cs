@@ -61,6 +61,10 @@ public sealed partial class ExplosiveComponent : Component
     [DataField]
     public float TotalIntensity = 10;
 
+    /// <summary>Scales damage dealt by the explosion independently of its intensity and propagation.</summary>
+    [DataField]
+    public float DamageMultiplier = 1f;
+
     /// <summary>
     ///     Factor used to scale the explosion intensity when calculating tile break chances. Allows for stronger
     ///     explosives that don't space tiles, without having to create a new explosion-type prototype.

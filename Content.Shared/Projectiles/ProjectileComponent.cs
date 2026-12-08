@@ -76,6 +76,10 @@ public sealed partial class ProjectileComponent : Component
     [DataField]
     public bool OnlyCollideWhenShot = false;
 
+    /// <summary>Use swept collision checks even while this projectile is travelling slowly.</summary>
+    [DataField(serverOnly: true)]
+    public bool AlwaysRaycast;
+
     /// <summary>
     ///     If true, the projectile has hit enough targets and should no longer interact with further collisions pending deletion.
     /// </summary>

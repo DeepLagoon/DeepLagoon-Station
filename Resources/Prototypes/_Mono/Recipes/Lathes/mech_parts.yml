@@ -182,15 +182,16 @@
   - MonoMechGear
   completetime: 25
   materials:
-    Plasteel: 1000
-    Glass: 500
-    Steel: 500
-    Uranium: 500
-    Plastic: 500
-    Silver: 500
-    Gold: 500
-    UraniumFissile: 100
-    Diamond: 100
+    Plasteel: 3000
+    Plastitanium: 1500
+    Glass: 1500
+    Steel: 1500
+    Uranium: 1500
+    Plastic: 1500
+    Silver: 1500
+    Gold: 1500
+    UraniumFissile: 300
+    Diamond: 300
 
 #IFFs
 

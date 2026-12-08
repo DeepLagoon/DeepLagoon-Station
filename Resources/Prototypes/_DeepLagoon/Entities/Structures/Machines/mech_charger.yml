@@ -1,0 +1,52 @@
+- type: entity
+  id: MechChargingStation
+  parent: [BaseMachinePowered, ConstructibleMachine]
+  name: mech charging station
+  description: A contactless power station for mechs. Recharges the installed cell while the pilot stays aboard.
+  placement:
+    mode: SnapgridCenter
+  components:
+  - type: Transform
+    anchored: true
+  - type: Sprite
+    sprite: Structures/Power/borg_charger.rsi
+    layers:
+    - state: borgcharger-u1
+      color: "#B8CADC"
+    - state: borgcharger3
+      map: ["charging-light"]
+      shader: unshaded
+      visible: false
+  - type: Appearance
+  - type: GenericVisualizer
+    visuals:
+      enum.MechChargerVisuals.State:
+        charging-light:
+          "Off": { visible: false }
+          Unpowered: { visible: true, state: borgcharger2 }
+          Idle: { visible: true, state: borgcharger3 }
+          Charging: { visible: true, state: borgcharger1 }
+  - type: ApcPowerReceiver
+    powerLoad: 200
+  - type: PowerSwitch
+  - type: Machine
+    board: MechChargingStationCircuitboard
+  - type: MechCharger
+
+- type: entity
+  id: MechChargingStationCircuitboard
+  parent: BaseMachineCircuitboard
+  name: mech charging station machine board
+  description: A printed circuit board for a contactless mech charging station.
+  components:
+  - type: Sprite
+    sprite: Objects/Misc/module.rsi
+    state: charger_APC
+  - type: MachineBoard
+    prototype: MechChargingStation
+    flatpackable: true
+    requirements:
+      Capacitor: 2
+      Manipulator: 1
+    stackRequirements:
+      Cable: 5

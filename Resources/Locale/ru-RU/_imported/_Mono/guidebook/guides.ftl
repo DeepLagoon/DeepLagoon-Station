@@ -30,6 +30,6 @@ guide-entry-mechs = Мехи
 
 guide-entry-s1mechs = Мехи 1 серии
 
-guide-entry-s2mechs = Мехи 2 серии
+guide-entry-s2mechs = Мехи 3 серии
 
 guide-entry-s4mechs = Мехи 4 серии

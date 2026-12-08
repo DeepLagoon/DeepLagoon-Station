@@ -37,6 +37,18 @@
     event: !type:MechEjectPilotEvent
 
 - type: entity
+  id: ActionMechToggleFlightCamera
+  name: Flight camera lock
+  description: Toggles whether the flight camera follows the heading of the mech.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: Objects/Tools/handheld_mass_scanner.rsi
+      state: icon
+    event: !type:MechToggleFlightCameraEvent
+
+- type: entity
   id: ActionRadarUiButton
   name: Mass Scanner
   description: Scans the surrounding area for mass signatures
@@ -47,4 +59,34 @@
       sprite: Objects/Tools/handheld_mass_scanner.rsi
       state: icon
     event: !type:MechRadarUiEvent
+    useDelay: 0.5
+
+- type: entity
+  id: ActionMechToggleCargoMagnet
+  name: Cargo magnet
+  description: Toggle automatic collection of drone recorders into the cargo hold.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: _DeepLagoon/Modsuits/modules.rsi
+      state: magnet
+    backgroundOn:
+      sprite: _DeepLagoon/Modsuits/actions.rsi
+      state: bg_tech_blue_on
+    event: !type:MechToggleCargoMagnetEvent
+    useDelay: 0.5
+
+- type: entity
+  id: ActionMechOpenCargo
+  name: Cargo hold
+  description: Open the cargo hold. Click a recorder to unload it outside the mech.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    iconPadding: 12
+    icon:
+      sprite: _NF/Objects/Tools/bundles.rsi
+      state: engi-base
+    event: !type:MechOpenCargoEvent
     useDelay: 0.5

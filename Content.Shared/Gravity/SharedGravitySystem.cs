@@ -1,6 +1,7 @@
 using Content.Shared.Alert;
 using Content.Shared.Inventory;
 using Robust.Shared.Map;
+using Robust.Shared.Map.Components;
 using Robust.Shared.Physics;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Events;
@@ -176,15 +177,17 @@ public abstract partial class SharedGravitySystem : EntitySystem
         if (!TryComp<TransformComponent>(args.ChangedGridIndex, out var root))
             return;
 
-        // A generator only affects its own grid. Walking the hierarchy includes items
-        // inside containers without scanning gravity-affected entities across the world.
+        // A grid generator affects its own grid. Map gravity also affects entities on its grids.
+        // Walking the hierarchy includes items inside containers without a global scan.
         // Collect first: weightlessness callbacks may reparent or delete other entities.
+        var mapGravity = HasComp<MapComponent>(args.ChangedGridIndex);
+        var gravitySource = args.ChangedGridIndex;
         var pending = new Stack<TransformComponent>();
         var affected = new List<EntityUid>();
         pending.Push(root);
         while (pending.TryPop(out var xform))
         {
-            if (xform.GridUid != args.ChangedGridIndex)
+            if (!mapGravity && xform.GridUid != gravitySource)
                 continue;
 
             if (_weightlessQuery.HasComp(xform.Owner))
@@ -198,8 +201,12 @@ public abstract partial class SharedGravitySystem : EntitySystem
         foreach (var uid in affected)
         {
             if (!TerminatingOrDeleted(uid) && TryComp<TransformComponent>(uid, out var xform)
-                && xform.GridUid == args.ChangedGridIndex)
+                && (mapGravity ? xform.MapID == root.MapID : xform.GridUid == gravitySource))
+            {
+                // Some systems respond to the gravity source even if the cached weightlessness stays the same.
                 RefreshWeightless(uid, !args.HasGravity);
+                RaiseLocalEvent(uid, ref args);
+            }
         }
     }
 

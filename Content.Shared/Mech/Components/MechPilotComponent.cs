@@ -1,5 +1,7 @@
 ﻿using Robust.Shared.GameStates;
 
+using System.Numerics;
+
 namespace Content.Shared.Mech.Components;
 
 /// <summary>
@@ -16,4 +18,7 @@ public sealed partial class MechPilotComponent : Component
     /// </summary>
     [ViewVariables(VVAccess.ReadWrite), AutoNetworkedField]
     public EntityUid Mech;
+
+    [AutoNetworkedField] public Vector2? PreviousTargetZoom;
+    [AutoNetworkedField] public Vector2? PreviousMaxZoom;
 }

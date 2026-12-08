@@ -4,6 +4,7 @@ using Content.Server._DeepLagoon.SpaceEnvironment;
 using Content.Server._Mono.Projectiles.TargetGuided;
 using Content.Server._Mono.Projectiles.TargetSeeking;
 using Content.Shared._Mono.Radar;
+using Content.Shared.Mech.Components;
 using Content.Shared.Projectiles;
 using Content.Shared.Shuttles.Components;
 using Robust.Shared.Map;
@@ -26,6 +27,13 @@ public sealed partial class RadarBlipSystem : EntitySystem
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private IPlayerManager _players = default!;
     [Dependency] private IServerNetManager _net = default!;
+    private int _nextInterferenceColor;
+    private static readonly Color[] InterferenceColors =
+    [
+        Color.FromHex("#FF707E"), Color.FromHex("#FFAB55"), Color.FromHex("#658BFF"),
+        Color.FromHex("#B7A6FF"), Color.FromHex("#75DF83"), Color.FromHex("#59DAED"),
+        Color.FromHex("#E984E3"), Color.FromHex("#F5DF64"),
+    ];
     private readonly Dictionary<(ICommonSession Session, EntityUid Radar), TimeSpan> _nextRequest = new();
     private static readonly BlipConfig DebrisContact = new()
     {
@@ -56,7 +64,17 @@ public sealed partial class RadarBlipSystem : EntitySystem
         });
         _net.RegisterNetMessage<MsgRadarSnapshot>();
         SubscribeLocalEvent<RadarBlipComponent, ComponentShutdown>(OnBlipShutdown);
+        SubscribeLocalEvent<RadarInterferenceComponent, ComponentStartup>(OnInterferenceStartup);
         _players.PlayerStatusChanged += OnPlayerStatusChanged;
+    }
+
+    private void OnInterferenceStartup(Entity<RadarInterferenceComponent> entity, ref ComponentStartup args)
+    {
+        if (entity.Comp.Color != null)
+            return;
+
+        entity.Comp.Color = InterferenceColors[_nextInterferenceColor];
+        _nextInterferenceColor = (_nextInterferenceColor + 1) % InterferenceColors.Length;
     }
 
     public override void Shutdown()
@@ -116,7 +134,7 @@ public sealed partial class RadarBlipSystem : EntitySystem
             else
                 _tempSourcesCache.Add(radarUid.Value);
 
-            AssembleBlipsReport((EntityUid)radarUid, _tempSourcesCache, radar);
+            AssembleBlipsReport((EntityUid)radarUid, actor, _tempSourcesCache, radar);
             AssembleHitscanReport((EntityUid)radarUid, _tempSourcesCache, radar);
 
             var giveEv = new GiveBlipsEvent(_tempPaletteCache, _tempBlipsCache, _tempMissileCache, _tempHitscansCache,
@@ -147,7 +165,7 @@ public sealed partial class RadarBlipSystem : EntitySystem
         RaiseNetworkEvent(removalEv);
     }
 
-    private void AssembleBlipsReport(EntityUid uid, List<EntityUid> sources, RadarConsoleComponent? component = null)
+    private void AssembleBlipsReport(EntityUid uid, EntityUid observer, List<EntityUid> sources, RadarConsoleComponent? component = null)
     {
         if (!Resolve(uid, ref component))
             return;
@@ -155,6 +173,7 @@ public sealed partial class RadarBlipSystem : EntitySystem
         var radarXform = Transform(uid);
         var radarGrid = radarXform.GridUid;
         var radarMapId = radarXform.MapID;
+        var mechScanner = HasComp<MechSpaceFlightComponent>(uid);
         ReadSourcePositions(sources);
         _reportGridPoses.Clear();
 
@@ -168,15 +187,24 @@ public sealed partial class RadarBlipSystem : EntitySystem
                 continue;
 
             var (position, rotation) = _xform.GetWorldPositionRotation(blipXform);
-            if (!NearAnySources(position, _tempSourcePositions, blip.MaxDistance))
-                continue;
-
             var blipGrid = blipXform.GridUid;
 
             if (blip.RequireNoGrid && blipGrid != null // if we want no grid but we are on a grid
                 || !blip.VisibleFromOtherGrids && blipGrid != radarGrid // or if we don't want to be visible from other grids but we're on another grid
             )
                 continue; // don't show this blip
+
+            if (TryComp<RadarInterferenceComponent>(blipUid, out var interference) &&
+                (!TryComp<MechComponent>(blipUid, out var mech) || mech.PilotSlot.ContainedEntity != observer))
+            {
+                AppendInterference(blipXform.MapUid!.Value, position, blip.MaxDistance, interference);
+                continue;
+            }
+
+            if (!NearAnySources(position, _tempSourcePositions, blip.MaxDistance) &&
+                (!mechScanner || !HasComp<MechComponent>(blipUid) ||
+                 !NearAnySources(position, _tempSourcePositions, MathF.Min(component.MaxRange, blip.MaxDistance * 1.7f))))
+                continue;
 
             var netBlipUid = GetNetEntity(blipUid);
 
@@ -211,7 +239,14 @@ public sealed partial class RadarBlipSystem : EntitySystem
                 }
             }
 
-            var configIdx = GetOrAddConfig(blip.Config);
+            var config = blip.Config;
+            if (mechScanner && uid != blipUid && HasComp<MechComponent>(blipUid))
+            {
+                config.MechContact = true;
+                config.Label = MetaData(blipUid).EntityName;
+            }
+
+            var configIdx = GetOrAddConfig(config);
             ushort? gridConfigIdx = gridCfg is { } gridCf ? GetOrAddConfig(gridCf) : null;
 
             // ideally we would handle blips being culled by detection on server but detection grid culling is already clientside so might as well
@@ -233,7 +268,7 @@ public sealed partial class RadarBlipSystem : EntitySystem
         {
             var netMissileUid = GetNetEntity(missile);
             var missileArc = MathHelper.DegreesToRadians(seeker.ScanArc);
-            if (seeker.ArcLines)
+            if (seeker.ArcLines && !HasComp<RadarInterferenceComponent>(seeker.CurrentTarget))
                 _tempMissileCache.Add(new(netMissileUid,
                     (float)(seeker.MaxSpeed * 0.2),
                     missileArc));
@@ -248,6 +283,28 @@ public sealed partial class RadarBlipSystem : EntitySystem
                     (float)(seeker.CurrentSpeed * 0.2),
                     0));
         }
+    }
+
+    private void AppendInterference(EntityUid map, Vector2 position, float maxDistance, RadarInterferenceComponent interference)
+    {
+        var size = Math.Clamp(interference.AreaSize, 8f, 256f);
+        var radius = size * 0.5f;
+        // All observers and repeated polls get the same cell. Independent offsets
+        // around the true position would let observers recover it by averaging.
+        var center = new Vector2(MathF.Floor(position.X / size), MathF.Floor(position.Y / size)) * size
+            + new Vector2(radius);
+        if (!NearAnySources(center, _tempSourcePositions, maxDistance))
+            return;
+
+        var config = new BlipConfig
+        {
+            Bounds = new Box2(-radius, -radius, radius, radius),
+            Shape = RadarBlipShape.Interference,
+            Color = (interference.Color ?? InterferenceColors[0]).WithAlpha(Math.Clamp(interference.Intensity, 0f, 1f)),
+            RespectZoom = true,
+        };
+        var coordinates = GetNetCoordinates(new EntityCoordinates(map, center));
+        _tempBlipsCache.Add(new(NetEntity.Invalid, coordinates, Vector2.Zero, Angle.Zero, GetOrAddConfig(config), null));
     }
 
     /// <summary>

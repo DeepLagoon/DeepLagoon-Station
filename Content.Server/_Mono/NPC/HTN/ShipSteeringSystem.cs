@@ -368,7 +368,7 @@ public sealed partial class ShipSteeringSystem : EntitySystem
                     threat += config.EmpThreat * emp.DisableDuration * emp.Range * emp.Range;
 
                 if (_explosiveQuery.TryComp(ent, out var exp))
-                    threat += exp.TotalIntensity * (float)_proto.Index(exp.ExplosionType).DamagePerIntensity.GetTotal();
+                    threat += exp.TotalIntensity * (float)_proto.Index(exp.ExplosionType).DamagePerIntensity.GetTotal() * exp.DamageMultiplier;
 
                 // untagged ship weapon projectile? avoid it anyway just in case
                 if (threat == 0f)

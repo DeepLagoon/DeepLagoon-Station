@@ -1,6 +1,5 @@
 using Content.Client.UserInterface.Fragments;
 using Content.Shared.Mech;
-using Content.Shared.Mech.Components;
 using JetBrains.Annotations;
 using Robust.Client.GameObjects;
 using Robust.Client.UserInterface;
@@ -12,6 +11,8 @@ public sealed class MechBoundUserInterface : BoundUserInterface
 {
     [ViewVariables]
     private MechMenu? _menu;
+    private MechBoundUiState? _equipmentState;
+    private readonly Dictionary<EntityUid, UIFragment> _fragments = new();
 
     public MechBoundUserInterface(EntityUid owner, Enum uiKey) : base(owner, uiKey)
     {
@@ -22,11 +23,16 @@ public sealed class MechBoundUserInterface : BoundUserInterface
         base.Open();
 
         _menu = this.CreateWindowCenteredLeft<MechMenu>();
-        _menu.SetEntity(Owner);
+        _menu.SetEntity(Owner, CreateEquipmentFragment);
+        _menu.OnEquipmentRemoved += uid => _fragments.Remove(uid);
 
         _menu.OnRemoveButtonPressed += uid =>
         {
             SendMessage(new MechEquipmentRemoveMessage(EntMan.GetNetEntity(uid)));
+        };
+        _menu.OnSelectButtonPressed += uid =>
+        {
+            SendMessage(new MechEquipmentSelectMessage(EntMan.GetNetEntity(uid)));
         };
     }
 
@@ -36,34 +42,26 @@ public sealed class MechBoundUserInterface : BoundUserInterface
 
         if (state is not MechBoundUiState msg)
             return;
-        UpdateEquipmentControls(msg);
-        _menu?.UpdateMechStats();
-        _menu?.UpdateEquipmentView();
-    }
-
-    public void UpdateEquipmentControls(MechBoundUiState state)
-    {
-        if (!EntMan.TryGetComponent<MechComponent>(Owner, out var mechComp))
-            return;
-
-        foreach (var ent in mechComp.EquipmentContainer.ContainedEntities)
+        _equipmentState = msg;
+        foreach (var (netUid, equipmentState) in msg.EquipmentStates)
         {
-            var ui = GetEquipmentUi(ent);
-            if (ui == null)
-                continue;
-            foreach (var (attached, estate) in state.EquipmentStates)
-            {
-                if (ent == EntMan.GetEntity(attached))
-                    ui.UpdateState(estate);
-            }
+            if (EntMan.TryGetEntity(netUid, out var uid) && _fragments.TryGetValue(uid.Value, out var fragment))
+                fragment.UpdateState(equipmentState);
         }
     }
 
-    public UIFragment? GetEquipmentUi(EntityUid? uid)
+    private Control? CreateEquipmentFragment(EntityUid uid)
     {
-        var component = EntMan.GetComponentOrNull<UIFragmentComponent>(uid);
-        component?.Ui?.Setup(this, uid);
-        return component?.Ui;
+        var fragment = EntMan.GetComponentOrNull<UIFragmentComponent>(uid)?.Ui;
+        if (fragment == null)
+            return null;
+
+        var netUid = EntMan.GetNetEntity(uid);
+        fragment.Setup(this, uid);
+        _fragments[uid] = fragment;
+        if (_equipmentState?.EquipmentStates.TryGetValue(netUid, out var state) == true)
+            fragment.UpdateState(state);
+        return fragment.GetUIFragmentRoot();
     }
 }
 

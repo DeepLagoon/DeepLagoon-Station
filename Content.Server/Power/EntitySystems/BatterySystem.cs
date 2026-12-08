@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Content.Server.Cargo.Systems;
+using Content.Server.Mech.Components;
 using Content.Shared.Emp;
 using Content.Server.Power.Components;
 using Content.Shared.Examine;
@@ -144,7 +145,7 @@ namespace Content.Server.Power.EntitySystems
 
         public override float UseCharge(EntityUid uid, float value, BatteryComponent? battery = null)
         {
-            if (value <= 0 || !Resolve(uid, ref battery) || battery.CurrentCharge == 0)
+            if (value <= 0 || !Resolve(uid, ref battery) || battery.CurrentCharge == 0 || IsDischargeBlocked(uid))
                 return 0;
 
             var newValue = Math.Clamp(0, battery.CurrentCharge - value, battery.MaxCharge);
@@ -176,7 +177,7 @@ namespace Content.Server.Power.EntitySystems
 
         public void SetCharge(EntityUid uid, float value, BatteryComponent? battery = null)
         {
-            if (!Resolve(uid, ref battery))
+            if (!Resolve(uid, ref battery) || value > battery.CurrentCharge && IsRechargeBlocked(uid))
                 return;
 
             var old = battery.CurrentCharge;
@@ -197,6 +198,9 @@ namespace Content.Server.Power.EntitySystems
         public override float ChangeCharge(EntityUid uid, float value, BatteryComponent? battery = null)
         {
             if (!Resolve(uid, ref battery))
+                return 0;
+
+            if (value > 0 && IsRechargeBlocked(uid) || value < 0 && IsDischargeBlocked(uid))
                 return 0;
 
             var newValue = Math.Clamp(battery.CurrentCharge + value, 0, battery.MaxCharge);
@@ -247,7 +251,7 @@ namespace Content.Server.Power.EntitySystems
         /// </summary>
         public override bool TryUseCharge(EntityUid uid, float value, BatteryComponent? battery = null)
         {
-            if (!Resolve(uid, ref battery, false) || value > battery.CurrentCharge)
+            if (!Resolve(uid, ref battery, false) || value > battery.CurrentCharge || IsDischargeBlocked(uid))
                 return false;
 
             UseCharge(uid, value, battery);
@@ -259,12 +263,16 @@ namespace Content.Server.Power.EntitySystems
         /// </summary>
         public bool TrySetCharge(EntityUid uid, float value, BatteryComponent? battery = null) // Frontier: Upstream - #28984
         {
-            if (!Resolve(uid, ref battery, false) || HasComp<EmpDisabledComponent>(uid))
+            if (!Resolve(uid, ref battery, false) || HasComp<EmpDisabledComponent>(uid) ||
+                value > battery.CurrentCharge && IsRechargeBlocked(uid))
                 return false;
 
             SetCharge(uid, value, battery);
             return true;
         }
+
+        public bool CanRecharge(EntityUid uid) =>
+            !HasComp<EmpDisabledComponent>(uid) && !IsRechargeBlocked(uid);
 
         /// <summary>
         /// Returns whether the battery is full.
@@ -287,7 +295,7 @@ namespace Content.Server.Power.EntitySystems
         }
         public float AddCharge(EntityUid uid, float value, BatteryComponent? battery = null)
         {
-            if (value <= 0 || !Resolve(uid, ref battery))
+            if (value <= 0 || !Resolve(uid, ref battery) || IsRechargeBlocked(uid))
                 return 0;
 
             var newValue = Math.Clamp(battery.CurrentCharge + value, 0, battery.MaxCharge);
@@ -296,6 +304,14 @@ namespace Content.Server.Power.EntitySystems
             RaiseLocalEvent(uid, ref ev);
             return newValue;
         }
+
+        protected override bool HasCustomEmpResponse(EntityUid uid) => HasComp<MechFuelCellComponent>(uid);
+
+        private bool IsDischargeBlocked(EntityUid uid) =>
+            TryComp<MechFuelCellComponent>(uid, out var fuel) && Timing.CurTime < fuel.DisabledUntil;
+
+        private bool IsRechargeBlocked(EntityUid uid) =>
+            TryComp<MechFuelCellComponent>(uid, out var fuel) && Timing.CurTime < fuel.RechargeBlockedUntil;
             // WD EDIT START
         public bool TryGetBatteryComponent(EntityUid uid, [NotNullWhen(true)] out BatteryComponent? battery,
             [NotNullWhen(true)] out EntityUid? batteryUid)

@@ -102,6 +102,12 @@ public sealed partial class RadarBlipsSystem : EntitySystem
             if (!coord.IsValid(EntityManager)) continue;
             var predicted = new EntityCoordinates(coord.EntityId, coord.Position + blip.Vel * age);
             var config = state.Palette[blip.ConfigIndex];
+            if (config.Shape == RadarBlipShape.Interference)
+            {
+                state.DrawBlips.Add(new(blip.Uid, coord, Angle.Zero, null, config));
+                continue;
+            }
+
             var rotation = blip.Rotation;
             _map.TryFindGridAt(_xform.ToMapCoordinates(predicted), out var grid, out _);
             // Mounted equipment belongs to its hull. A map-space sample plus linear velocity
@@ -117,7 +123,7 @@ public sealed partial class RadarBlipsSystem : EntitySystem
                 }
             }
             if (grid != EntityUid.Invalid && blip.OnGridConfigIndex is { } index && index < state.Palette.Count) config = state.Palette[index];
-            state.DrawBlips.Add(new(blip.Uid, predicted, rotation, grid != EntityUid.Invalid ? grid : null, config));
+            state.DrawBlips.Add(new(blip.Uid, predicted, rotation, grid != EntityUid.Invalid ? grid : null, config, blip.Vel));
         }
         return state.DrawBlips;
     }
@@ -160,7 +166,8 @@ public record struct BlipData
     EntityCoordinates Position,
     Angle Rotation,
     EntityUid? GridUid,
-    BlipConfig Config
+    BlipConfig Config,
+    Vector2 Velocity = default
 );
 
 public record struct MissileVectorData

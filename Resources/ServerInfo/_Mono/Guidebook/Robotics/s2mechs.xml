@@ -1,9 +1,9 @@
 <Document>
-  # Series 2 Combat Mechs
+  # Series 3 Combat Mechs
 
-  An expensive and adaptable selection, the S2 Armored Frames provide a stronger and faster combat platform compared to S1 mechs but find it difficult to maneuver indoors.
+  An expensive and adaptable selection, the S3 Armored Frames provide a stronger and faster combat platform compared to S1 mechs but find it difficult to maneuver indoors.
 
-  All S2 mechs are space insulated and provide breathable atmosphere, but the Sabre lacks maneuvering jets.
+  All S3 mechs are space insulated and provide breathable atmosphere, but the Sabre lacks maneuvering jets.
 
   <Box>
     <GuideEntityEmbed Entity="AFInterceptor"/>
@@ -12,7 +12,7 @@
 
 ##Broadsword
 
-The Broadsword is the standard S2 platform, capable of mounting "Light" mech weapons. It moves very fast in space, and is primarily useful for contesting lighter combat frames and spaceborn infantry.
+The Broadsword is the standard S3 platform, capable of mounting "Light" mech weapons. It moves very fast in space, and is primarily useful for contesting lighter combat frames and spaceborn infantry.
 
 ##Halberd
 
