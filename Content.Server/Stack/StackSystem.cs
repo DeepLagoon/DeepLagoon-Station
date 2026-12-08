@@ -91,19 +91,63 @@ namespace Content.Server.Stack
             return entity;
         }
 
-        protected override bool CanCombineStacks(EntityUid donor, EntityUid recipient)
+        protected override bool CanCombineStacks(
+            EntityUid donor, EntityUid recipient)
         {
-            return _pricing.GetCraftedUnitLimit(donor) == _pricing.GetCraftedUnitLimit(recipient)
+            var donorLimit = _pricing.GetCraftedUnitLimit(donor);
+            var recipientLimit = _pricing.GetCraftedUnitLimit(recipient);
+
+            var compatibleLimits = donorLimit == recipientLimit;
+
+            // DeepLagoon: allow engineering borgs to collect crafted rods.
+            if (!compatibleLimits &&
+                IsBorgRodMerge(donor, recipient))
+            {
+                compatibleLimits =
+                    (donorLimit == null ||
+                     donorLimit == PricingSystem.MaxCraftedItemPrice) &&
+                    (recipientLimit == null ||
+                     recipientLimit == PricingSystem.MaxCraftedItemPrice);
+            }
+
+            return compatibleLimits
                 && _industrialParts.CanMerge(donor, recipient)
                 && _cryptoFarms.CanMergeInto(donor, recipient);
         }
 
-        protected override void TransferUnits(EntityUid donor, StackComponent donorStack,
-            EntityUid recipient, StackComponent recipientStack, int amount)
+        private bool IsBorgRodMerge(
+            EntityUid donor, EntityUid recipient)
         {
+            return MetaData(recipient).EntityPrototype?.ID ==
+                   "PartRodMetalLingering0"
+                && TryComp<StackComponent>(donor, out var donorStack)
+                && donorStack.StackTypeId == "MetalRod";
+        }
+
+        protected override void TransferUnits(
+            EntityUid donor,
+            StackComponent donorStack,
+            EntityUid recipient,
+            StackComponent recipientStack,
+            int amount)
+        {
+            // Preserve the crafted price limit when refilling borg rods.
+            if (amount > 0 &&
+                IsBorgRodMerge(donor, recipient) &&
+                _pricing.GetCraftedUnitLimit(donor) is { } limit &&
+                _pricing.GetCraftedUnitLimit(recipient) == null)
+            {
+                _pricing.MarkCraftedProduct(recipient, limit);
+            }
+
             var origins = CashOrigins(donor, amount);
-            _driftingPrices.MergeUnitPrice(donor, recipient, recipientStack.Count, amount);
-            base.TransferUnits(donor, donorStack, recipient, recipientStack, amount);
+
+            _driftingPrices.MergeUnitPrice(
+                donor, recipient, recipientStack.Count, amount);
+
+            base.TransferUnits(
+                donor, donorStack, recipient, recipientStack, amount);
+
             AppendCashOrigins(recipient, origins);
         }
 
