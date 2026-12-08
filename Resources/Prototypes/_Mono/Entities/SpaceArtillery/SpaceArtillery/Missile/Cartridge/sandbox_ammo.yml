@@ -158,10 +158,9 @@
   - type: ExplodeOnTrigger
   - type: Explosive
     explosionType: HardBomb
-    maxIntensity: 5000
-    intensitySlope: 30
-    totalIntensity: 500000
-    detonationAlert: "delta"
+    totalIntensity: 50000
+    intensitySlope: 15
+    maxIntensity: 2000
     tileBreakScale: 3
   - type: MiningGatheringSoft
   - type: MiningGatheringHard
