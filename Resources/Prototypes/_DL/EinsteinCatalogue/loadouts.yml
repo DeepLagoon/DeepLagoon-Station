@@ -14696,7 +14696,7 @@
   personalHeirloom: false
   personalRequirements:
   - jobs:
-    - ForensicMantis
+    - TsfMantis
     kind: CharacterJobRequirement
 - type: loadout
   id: DLEELoadoutPsionicMantisEquipmentCandlesSmall
@@ -14712,7 +14712,7 @@
   personalHeirloom: false
   personalRequirements:
   - jobs:
-    - ForensicMantis
+    - TsfMantis
     kind: CharacterJobRequirement
 - type: loadout
   id: DLEELoadoutPsionicMantisPillCanisterCryptobiolin
@@ -14728,7 +14728,7 @@
   personalHeirloom: false
   personalRequirements:
   - jobs:
-    - ForensicMantis
+    - TsfMantis
     kind: CharacterJobRequirement
 - type: loadout
   id: DLEELoadoutPsionicMantisPillCanisterSpaceDrugs
@@ -14744,7 +14744,7 @@
   personalHeirloom: false
   personalRequirements:
   - jobs:
-    - ForensicMantis
+    - TsfMantis
     kind: CharacterJobRequirement
 - type: loadout
   id: DLEELoadoutPsionicMantisUniformSkirt
@@ -14760,7 +14760,7 @@
   personalHeirloom: false
   personalRequirements:
   - jobs:
-    - ForensicMantis
+    - TsfMantis
     kind: CharacterJobRequirement
 - type: loadout
   id: DLEELoadoutPsionicMantisUniformSuit
@@ -14776,7 +14776,7 @@
   personalHeirloom: false
   personalRequirements:
   - jobs:
-    - ForensicMantis
+    - TsfMantis
     kind: CharacterJobRequirement
 - type: loadout
   id: DLEELoadoutPsychologistJumpskirt
@@ -15760,7 +15760,7 @@
   personalHeirloom: false
   personalRequirements:
   - jobs:
-    - ForensicMantis
+    - TsfMantis
     kind: CharacterJobRequirement
 - type: loadout
   id: DLEELoadoutScienceOuterWinterSci

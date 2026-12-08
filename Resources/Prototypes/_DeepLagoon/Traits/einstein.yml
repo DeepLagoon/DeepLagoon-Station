@@ -378,7 +378,7 @@
     - kind: Job
       values:
       - ResearchDirector
-      - ForensicMantis
+      - TsfMantis
       - Chaplain
       - Librarian
   - kind: Any
@@ -417,7 +417,7 @@
     - kind: Job
       values:
       - ResearchDirector
-      - ForensicMantis
+      - TsfMantis
       - Chaplain
       - Librarian
   - kind: Any
@@ -459,7 +459,7 @@
     - Borg
     - MedicalBorg
     - ResearchDirector
-    - ForensicMantis
+    - TsfMantis
     - Chaplain
     - Librarian
     - Prisoner
@@ -500,7 +500,7 @@
     - Borg
     - MedicalBorg
     - ResearchDirector
-    - ForensicMantis
+    - TsfMantis
     - Chaplain
     - Librarian
   - kind: Any
@@ -550,7 +550,7 @@
     - Borg
     - MedicalBorg
     - ResearchDirector
-    - ForensicMantis
+    - TsfMantis
     - Chaplain
     - Librarian
     - Prisoner
