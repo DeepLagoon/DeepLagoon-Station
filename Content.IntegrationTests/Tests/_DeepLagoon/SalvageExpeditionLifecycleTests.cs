@@ -156,10 +156,19 @@ public sealed class SalvageExpeditionLifecycleTests
             // Keep the returning ship clear of the outpost's delivery tile.
             entities.System<SharedTransformSystem>().SetCoordinates(ship, new EntityCoordinates(home, new Vector2(100f, 0f)));
             entities.GetComponent<SalvageExpeditionComponent>(expeditionMap).Completed = completed;
-            entities.DeleteEntity(expeditionMap);
+            var arrival = new FTLCompletedEvent(ship, home);
+            entities.EventBus.RaiseLocalEvent(ship, ref arrival, true);
 
             var rewards = entities.EntityQuery<MetaDataComponent>().Where(m => m.EntityPrototype?.ID == rewardPrototype).ToArray();
             Assert.That(rewards, Has.Length.EqualTo(issued > 0 ? 1 : 0));
+            Assert.Multiple(() =>
+            {
+                Assert.That(entities.GetComponent<SalvageExpeditionDataComponent>(
+                    entities.GetComponent<SalvageExpeditionComponent>(expeditionMap).Station).Claimed, Is.False);
+                Assert.That(entities.GetComponent<SalvageExpeditionDataComponent>(
+                    entities.GetComponent<SalvageExpeditionComponent>(expeditionMap).Station).Cooldown, Is.True);
+                Assert.That(entities.GetComponent<SalvageExpeditionComponent>(expeditionMap).Settled, Is.True);
+            });
             if (issued > 0)
             {
                 var reward = rewards.Single().Owner;
@@ -169,6 +178,11 @@ public sealed class SalvageExpeditionLifecycleTests
                     : (int) entities.GetComponent<StaticPriceComponent>(reward).Price;
                 Assert.That(value, Is.EqualTo(issued));
             }
+
+            entities.DeleteEntity(expeditionMap);
+            Assert.That(entities.EntityQuery<MetaDataComponent>()
+                .Count(m => m.EntityPrototype?.ID == rewardPrototype), Is.EqualTo(issued > 0 ? 1 : 0),
+                "Deleting a settled map must not issue its rewards a second time.");
         });
 
         await pair.RunTicksSync(20);
@@ -204,6 +218,8 @@ public sealed class SalvageExpeditionLifecycleTests
             expedition.Completed = completed;
             expedition.Rewards = [];
 
+            var home = maps.CreateMap(out var homeId);
+            var returnLocation = new EntityCoordinates(home, Vector2.Zero);
             // Both debris and another station's ship have ShuttleComponent.
             var debris = maps.CreateGridEntity(expeditionId);
             var foreignShip = maps.CreateGridEntity(expeditionId);
@@ -214,11 +230,13 @@ public sealed class SalvageExpeditionLifecycleTests
             var destination = maps.CreateMap(out var destinationId);
             var departed = maps.CreateGridEntity(destinationId);
             stations.AddGridToStation(station, departed.Owner);
+            expedition.ReturnLocations[departed.Owner] = (returnLocation, Angle.Zero);
             EntityUid? remaining = null;
             if (anotherStationShuttle)
             {
                 remaining = maps.CreateGridEntity(expeditionId).Owner;
                 stations.AddGridToStation(station, remaining.Value);
+                expedition.ReturnLocations[remaining.Value] = (returnLocation, Angle.Zero);
             }
 
             void Depart(EntityUid shuttle)
@@ -231,23 +249,119 @@ public sealed class SalvageExpeditionLifecycleTests
             Depart(departed.Owner);
             bool Retiring() => entities.IsQueuedForDeletion(expeditionMap)
                 || entities.System<StagedMapDeletionSystem>().IsPending(expeditionMap);
-            Assert.That(Retiring(), Is.EqualTo(!anotherStationShuttle));
+            Assert.That(Retiring(), Is.False, "Map cleanup must wait for actual shuttle returns.");
+            Assert.That(entities.GetComponent<MetaDataComponent>(expeditionMap).EntityPaused,
+                Is.EqualTo(!anotherStationShuttle));
+
+            void Arrive(EntityUid shuttle)
+            {
+                entities.System<SharedTransformSystem>().SetCoordinates(shuttle, returnLocation);
+                var arrival = new FTLCompletedEvent(shuttle, home);
+                entities.EventBus.RaiseLocalEvent(shuttle, ref arrival, true);
+            }
+
             if (remaining != null)
             {
                 Assert.That(data.Claimed, Is.True, "Another ship of the expedition's station is still present.");
+                Arrive(departed.Owner);
+                Assert.That(data.Claimed, Is.True, "The mission remains active until every expedition shuttle returns.");
                 entities.System<SharedTransformSystem>().SetCoordinates(remaining.Value,
                     new EntityCoordinates(destination, Vector2.Zero));
                 Depart(remaining.Value);
+                Assert.That(Retiring(), Is.False, "A second departure must also wait for arrival.");
+                Arrive(remaining.Value);
             }
+            else
+                Arrive(departed.Owner);
 
             Assert.That(Retiring(), Is.True,
-                "Debris and another station's ship must not keep the expedition active.");
+                "The expedition settles and begins cleanup after all shuttles return.");
             entities.DeleteEntity(expeditionMap);
             Assert.Multiple(() =>
             {
                 Assert.That(data.Claimed, Is.False);
                 Assert.That(data.CanFinish, Is.False);
                 Assert.That(data.Cooldown, Is.True);
+            });
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task CooldownExpiresAndRefreshesOffersAfterReturnSettlement()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = false });
+        EntityUid station = default;
+        EntityUid expeditionMap = default;
+        EntityUid ship = default;
+        EntityUid home = default;
+
+        await pair.Server.WaitAssertion(() =>
+        {
+            var entities = pair.Server.EntMan;
+            var config = pair.Server.ResolveDependency<IConfigurationManager>();
+            config.SetCVar(CCVars.SalvageExpeditionCooldown, 0.1f);
+            config.SetCVar(NFCCVars.SalvageExpeditionRewardsEnabled, false);
+            config.SetCVar(Content.Shared._DeepLagoon.Voyages.SectorExpeditionCVars.Enabled, false);
+
+            var maps = entities.System<SharedMapSystem>();
+            station = entities.SpawnEntity(null, MapCoordinates.Nullspace);
+            entities.AddComponent<StationDataComponent>(station);
+            var data = entities.AddComponent<SalvageExpeditionDataComponent>(station);
+            data.ActiveMission = 1;
+            data.Missions.Add(1, new SalvageMissionParams { Index = 1, MissionType = SalvageMissionType.Elimination });
+
+            home = maps.CreateMap(out var homeId);
+            var shipGrid = maps.CreateGridEntity(homeId);
+            ship = shipGrid.Owner;
+            entities.AddComponent<Content.Server.Shuttles.Components.ShuttleComponent>(ship);
+            entities.System<StationSystem>().AddGridToStation(station, ship);
+            var console = entities.SpawnEntity(null, new EntityCoordinates(ship, Vector2.Zero));
+            entities.AddComponent<SalvageExpeditionConsoleComponent>(console).Debug = true;
+            expeditionMap = maps.CreateMap(out _);
+            var expedition = entities.AddComponent<SalvageExpeditionComponent>(expeditionMap);
+            expedition.Station = station;
+            expedition.MissionParams = new SalvageMissionParams { Index = 1, MissionType = SalvageMissionType.Elimination };
+            expedition.Completed = true;
+            expedition.Rewards = [];
+            expedition.ReturnLocations[ship] = (new EntityCoordinates(home, Vector2.Zero), Angle.Zero);
+
+            var departure = new FTLStartedEvent(ship, new EntityCoordinates(expeditionMap, Vector2.Zero),
+                home, Matrix3x2.Identity, Angle.Zero);
+            entities.EventBus.RaiseLocalEvent(ship, ref departure, true);
+            entities.System<SharedTransformSystem>().SetCoordinates(ship, new EntityCoordinates(expeditionMap, Vector2.Zero));
+            var hyperspace = maps.CreateMap(out _);
+            entities.System<SharedTransformSystem>().SetCoordinates(ship, new EntityCoordinates(hyperspace, Vector2.Zero));
+            var returnFlight = new FTLStartedEvent(ship, new EntityCoordinates(home, Vector2.Zero),
+                expeditionMap, Matrix3x2.Identity, Angle.Zero);
+            entities.EventBus.RaiseLocalEvent(ship, ref returnFlight, true);
+            Assert.That(entities.GetComponent<MetaDataComponent>(expeditionMap).EntityPaused, Is.True);
+            entities.System<SharedTransformSystem>().SetCoordinates(ship, new EntityCoordinates(home, Vector2.Zero));
+            var arrival = new FTLCompletedEvent(ship, home);
+            entities.EventBus.RaiseLocalEvent(ship, ref arrival, true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(data.Claimed, Is.False);
+                Assert.That(data.Cooldown, Is.True);
+                Assert.That(data.Missions, Contains.Key(1));
+            });
+
+            var claim = new ClaimSalvageMessage { Index = 1 };
+            entities.EventBus.RaiseLocalEvent(console, claim);
+            Assert.That(data.Claimed, Is.False, "The server must reject claims while cooldown is active.");
+        });
+
+        await pair.RunTicksSync(30);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var data = pair.Server.EntMan.GetComponent<SalvageExpeditionDataComponent>(station);
+            Assert.Multiple(() =>
+            {
+                Assert.That(data.Claimed, Is.False);
+                Assert.That(data.Cooldown, Is.False);
+                Assert.That(data.Missions, Is.Not.Empty, "Offers must be regenerated when the cooldown expires.");
+                Assert.That(data.NextIndex, Is.GreaterThan(1));
             });
         });
         await pair.CleanReturnAsync();

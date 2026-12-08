@@ -34,6 +34,8 @@ public sealed partial class SectorExpeditionSystem
         _retainedPlanets.Add(map); return true;
     }
 
+    public bool IsRetainedSectorPlanet(EntityUid map) => _retainedPlanets.Contains(map);
+
     private int PrunePlanetVisits(EntityUid map, List<Visit> visits)
     {
         // Keep the original lease owner until settlement; failed/revisit history cannot grow with every landing.
