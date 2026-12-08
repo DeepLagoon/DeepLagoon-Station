@@ -82,6 +82,7 @@ public sealed partial class WoundSystem
         }
 
         if (severity > 0
+            && !IsApplyingChemicalWoundDamage(holdingWoundable)
             && wound.MangleSeverity != null
             && HasWoundsExceedingMangleSeverity(wound.HoldingWoundable))
             _trauma.ApplyMangledTraumas(wound.HoldingWoundable, uid, severity, woundable);

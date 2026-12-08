@@ -172,7 +172,8 @@ namespace Content.Server.EntityEffects.Effects
                 // Shitmed Change Start
                 targetPart: TargetBodyPart.All,
                 partMultiplier: 1.00f, // Mono, 0.5f->1.00f
-                canSever: false);
+                canSever: false,
+                originFlag: args is EntityEffectReagentArgs ? DamageableSystem.DamageOriginFlag.Chemical : null);
             // Shitmed Change End
         }
     }

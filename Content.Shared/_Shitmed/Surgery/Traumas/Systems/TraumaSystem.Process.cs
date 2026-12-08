@@ -191,6 +191,7 @@ public partial class TraumaSystem
         ref WoundSeverityPointChangedEvent args)
     {
         if (_net.IsClient
+            || _wound.IsApplyingChemicalWoundDamage(args.Component.HoldingWoundable)
             || HasComp<GodmodeComponent>(args.Component.HoldingWoundable))
             return;
 

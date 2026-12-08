@@ -267,6 +267,7 @@ public partial class SharedBodySystem
         // Roll once for each positive damage change on the actual struck head,
         // not for wound creation/severity events (which may be capped or merged).
         if (_net.IsServer && args.DamageIncreased && delta != null
+            && args.OriginFlag != DamageableSystem.DamageOriginFlag.Chemical
             && partEnt.Comp.PartType == BodyPartType.Head)
             TryFractureJaw(partEnt, delta);
 
