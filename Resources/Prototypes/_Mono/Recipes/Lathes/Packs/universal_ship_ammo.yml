@@ -48,6 +48,7 @@
   - ASM220TorpedoECMUniversal
   - ASM220TorpedoLOSATUniversal
   - SandboxHEMissileUniversal
+  - SandboxNuclearMissileUniversal
 
 - type: latheRecipePack
   id: UniversalRailgunAmmo

@@ -5296,6 +5296,7 @@ research-technology-tsfmc-tier-three-vouchers = Судостроительное
 research-technology-tsfmc-tier-two-vouchers = Судостроительное производство 2-го класса
 research-technology-universal-90mm-ammo = Производство снарядов 90×630 мм
 research-technology-universal-sandbox-missiles = Крылатые ракеты SS-N-40 «Песочница»
+research-technology-universal-sandbox-nuclear-missiles = Ядерные крылатые ракеты SS-N-40 «Песочница»
 selectable-set-cap-hardsuit-desc = Скафандр для владельцев шаттлов. Оснащён лёгкими пулестойкими пластинами.
 selectable-set-cap-hardsuit-name = бронированный скафандр капитана
 selectable-set-cap-modsuit-desc = МОД-скафандр для владельцев шаттлов. Украшен роскошными драгоценными камнями.

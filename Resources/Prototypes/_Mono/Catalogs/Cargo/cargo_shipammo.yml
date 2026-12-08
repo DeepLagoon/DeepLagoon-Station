@@ -11,6 +11,16 @@
   category: cargoproduct-category-name-shipammo
   group: market
 
+- type: cargoProduct
+  id: ArmoryShipAmmoSandboxNuclearMissile
+  icon:
+    sprite: _Mono/Objects/Weapons/Guns/Ammunition/Explosives/sandbox.rsi
+    state: atlant
+  product: SandboxNuclearMissile
+  cost: 250000
+  category: cargoproduct-category-name-shipammo
+  group: market
+
 # Charon slugs
 - type: cargoProduct
   id: ArmoryShipAmmoCharon
