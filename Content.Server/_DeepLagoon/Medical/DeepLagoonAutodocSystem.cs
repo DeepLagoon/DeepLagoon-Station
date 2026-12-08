@@ -560,6 +560,8 @@ public sealed class DeepLagoonAutodocSystem : EntitySystem
         {
             if (organ.Body != null || organ.SlotId is not ("heart" or "lungs" or "liver" or "stomach" or "eyes" or "kidneys"))
                 return false;
+            if (organ.SlotId == "lungs" && !_body.CanTransplantLungs(body, donor))
+                return false;
             slot = "organ:" + organ.SlotId;
             foreach (var (part, bp) in _body.GetBodyChildren(body))
             {

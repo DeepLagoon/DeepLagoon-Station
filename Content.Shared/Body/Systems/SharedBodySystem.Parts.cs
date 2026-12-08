@@ -200,20 +200,20 @@ public partial class SharedBodySystem
 
     protected virtual void DropPart(Entity<BodyPartComponent> partEnt)
     {
-        DropSlotContents(partEnt);
-        // I don't know if this can cause issues, since any part that's being detached HAS to have a Body.
-        // though I really just want the compiler to shut the fuck up.
-        var body = partEnt.Comp.Body.GetValueOrDefault();
-        if (TryComp(partEnt, out TransformComponent? transform) && _timing.IsFirstTimePredicted)
-        {
-            var enableEvent = new BodyPartEnableChangedEvent(false);
-            RaiseLocalEvent(partEnt, ref enableEvent);
-            var droppedEvent = new BodyPartDroppedEvent(partEnt);
-            RaiseLocalEvent(body, ref droppedEvent);
-            SharedTransform.AttachToGridOrMap(partEnt, transform);
-            _randomHelper.RandomOffset(partEnt, 0.5f);
-        }
+        // Body topology and random drop positions are authoritative on the server.
+        if (!_net.IsServer || _timing.ApplyingState || !_timing.IsFirstTimePredicted
+            || partEnt.Comp.Body is not { Valid: true } body
+            || TerminatingOrDeleted(partEnt) || TerminatingOrDeleted(body)
+            || !TryComp(partEnt, out TransformComponent? transform))
+            return;
 
+        DropSlotContents(partEnt);
+        var enableEvent = new BodyPartEnableChangedEvent(false);
+        RaiseLocalEvent(partEnt, ref enableEvent);
+        var droppedEvent = new BodyPartDroppedEvent(partEnt);
+        RaiseLocalEvent(body, ref droppedEvent);
+        SharedTransform.AttachToGridOrMap(partEnt, transform);
+        _randomHelper.RandomOffset(partEnt, 0.5f);
     }
 
     private void OnAmputateAttempt(Entity<BodyPartComponent> partEnt, ref AmputateAttemptEvent args) =>
@@ -235,8 +235,7 @@ public partial class SharedBodySystem
             RecursiveBodyUpdate((insertedUid, part), ent.Comp.Body.Value);
             CheckBodyPart((insertedUid, part), GetTargetBodyPart(part), false); // Shitmed Change
             var body = ent.Comp.Body.GetValueOrDefault();
-            EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>()
-                .RefreshAnatomy(part.Body ?? body);
+            RefreshDeepLagoonAnatomy(part.Body ?? body);
             NotifyFootTopologyChanged(body, ent, (insertedUid, part));
         }
 
@@ -266,8 +265,7 @@ public partial class SharedBodySystem
                 var oldBody = part.Body.Value;
                 RemovePart(oldBody, (removedUid, part), slotId);
                 RecursiveBodyUpdate((removedUid, part), null);
-                EntityManager.System<global::Content.Shared._DeepLagoon.Medical.DeepLagoonNerveEffectsSystem>()
-                    .RefreshAnatomy(oldBody);
+                RefreshDeepLagoonAnatomy(oldBody);
                 NotifyFootTopologyChanged(oldBody, ent, (removedUid, part));
             }
         }

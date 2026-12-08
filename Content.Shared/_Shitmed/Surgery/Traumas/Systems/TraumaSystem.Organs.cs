@@ -202,8 +202,16 @@ public partial class TraumaSystem
             || organ.OrganIntegrity < organ.IntegrityCap * 0.9f || TerminatingOrDeleted(uid))
             return;
 
-        var remaining = FixedPoint2.Min(organ.IntegrityCap - organ.OrganIntegrity,
-            FixedPoint2.Max(FixedPoint2.New(0.01f), organ.IntegrityCap * 0.005f));
+        HealOrganicOrganDamage(uid, organ, FixedPoint2.Max(FixedPoint2.New(0.01f), organ.IntegrityCap * 0.005f));
+    }
+
+    public void HealOrganicOrganDamage(EntityUid uid, OrganComponent organ, FixedPoint2 amount)
+    {
+        if (!_net.IsServer || !_dlNerveEffects.IsOrganicOrgan(uid) || organ.OrganIntegrity <= 0
+            || organ.OrganIntegrity >= organ.IntegrityCap || amount <= 0)
+            return;
+
+        var remaining = FixedPoint2.Min(organ.IntegrityCap - organ.OrganIntegrity, amount);
         // Removing a modifier may remove its associated trauma; take a snapshot.
         foreach (var (key, value) in organ.IntegrityModifiers.ToArray())
         {
@@ -211,9 +219,9 @@ public partial class TraumaSystem
                 break;
             if (value <= 0)
                 continue;
-            var amount = FixedPoint2.Min(value, remaining);
-            if (TryChangeOrganDamageModifier(uid, -amount, key.Item2, key.Item1, organ))
-                remaining -= amount;
+            var healed = FixedPoint2.Min(value, remaining);
+            if (TryChangeOrganDamageModifier(uid, -healed, key.Item2, key.Item1, organ))
+                remaining -= healed;
         }
     }
 

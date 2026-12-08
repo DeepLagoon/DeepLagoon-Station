@@ -10,6 +10,12 @@ public sealed class SurgeryCVars : CVars
     #region Medical CVars
 
     /// <summary>
+    /// Allows new automatic DeepLagoon anatomy injuries. Existing injuries remain treatable.
+    /// </summary>
+    public static readonly CVarDef<bool> DeepLagoonSurgeryEnabled =
+        CVarDef.Create("surgery.deeplagoon_enabled", true, CVar.SERVER | CVar.REPLICATED);
+
+    /// <summary>
     /// Whether or not players can operate on themselves.
     /// </summary>
     public static readonly CVarDef<bool> CanOperateOnSelf =

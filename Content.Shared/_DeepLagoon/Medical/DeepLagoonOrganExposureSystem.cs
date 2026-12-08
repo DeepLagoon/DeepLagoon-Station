@@ -1,4 +1,6 @@
 using Content.Shared._Shitmed.Medical.Surgery.Traumas.Systems;
+using Content.Shared._Shitmed.CCVar;
+using Robust.Shared.Configuration;
 using System.Linq;
 using Content.Shared.Atmos.Rotting;
 using Content.Shared.Body.Organ;
@@ -23,6 +25,7 @@ namespace Content.Shared._DeepLagoon.Medical;
 public sealed class DeepLagoonOrganExposureSystem : EntitySystem
 {
     public const string ExposureModifier = "DeepLagoonOrganExposure";
+    [Dependency] private IConfigurationManager _deepLagoonSurgeryConfig = default!;
     [Dependency] private INetManager _net = default!;
     [Dependency] private SharedBodySystem _body = default!;
     [Dependency] private TraumaSystem _trauma = default!;
@@ -65,21 +68,31 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
     private void OnExplosionDamageApplied(Entity<DeepLagoonOrganicPhysiologyComponent> ent,
         ref DeepLagoonExplosionDamageAppliedEvent args)
     {
+        if (!_deepLagoonSurgeryConfig.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled))
+            return;
+
         var body = ent.Owner;
         if (!_net.IsServer || args.IsProjectile || TerminatingOrDeleted(body)
             || EntityManager.IsQueuedForDeletion(body) || _mob.IsDead(body)
             || HasComp<GodmodeComponent>(body))
             return;
 
-        var damage = args.Damage.GetTotal().Float();
-        if (damage < 4f)
-            return;
-
-        var chance = Math.Clamp(0.55f + damage * 0.0125f, 0f, 0.98f);
         foreach (var (part, _) in _body.GetBodyChildren(body))
         {
             if (!_organic.IsOrganicPart(part) || HasComp<GodmodeComponent>(part))
                 continue;
+
+            var damage = args.Damage.GetTotal().Float();
+            if (args.PartDamage is { } affected)
+            {
+                if (!affected.TryGetValue(part, out var local))
+                    continue;
+                // The untargeted splash applies half damage to each individual part.
+                damage = local.GetTotal().Float() * 2f;
+            }
+            if (damage < 4f)
+                continue;
+            var chance = Math.Clamp(0.55f + damage * 0.0125f, 0f, 0.98f);
 
             foreach (var (id, organ) in _body.GetPartOrgans(part))
             {
@@ -105,7 +118,8 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
 
     private bool ApplyOrganDamage(EntityUid id, OrganComponent organ, float amount)
     {
-        if (!_organic.CanTakeOrganTrauma(id))
+        if (!_deepLagoonSurgeryConfig.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled)
+            || !_organic.CanTakeOrganTrauma(id))
             return false;
         var change = FixedPoint2.Min(FixedPoint2.New(MathF.Max(0.01f, amount)), organ.OrganIntegrity);
         if (change <= 0)
@@ -117,7 +131,8 @@ public sealed class DeepLagoonOrganExposureSystem : EntitySystem
 
     public bool DamageSlot(EntityUid body, string slot, float amount)
     {
-        if (_net.IsClient || amount <= 0 || !float.IsFinite(amount)
+        if (!_deepLagoonSurgeryConfig.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled)
+            || _net.IsClient || amount <= 0 || !float.IsFinite(amount)
             || TerminatingOrDeleted(body) || EntityManager.IsQueuedForDeletion(body)
             || !HasComp<DeepLagoonOrganicPhysiologyComponent>(body) || _mob.IsDead(body)
             || HasComp<GodmodeComponent>(body))

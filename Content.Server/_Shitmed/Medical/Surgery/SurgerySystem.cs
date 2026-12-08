@@ -103,7 +103,8 @@ public sealed partial class SurgerySystem : SharedSurgerySystem
             origin: user,
             canSever: false,
             partMultiplier: partMultiplier,
-            targetPart: _body.GetTargetBodyPart(partComp));
+            targetPart: _body.GetTargetBodyPart(partComp),
+            treatmentPart: part);
     }
 
     private void AttemptStartSurgery(Entity<SurgeryToolComponent> ent, EntityUid user, EntityUid target)

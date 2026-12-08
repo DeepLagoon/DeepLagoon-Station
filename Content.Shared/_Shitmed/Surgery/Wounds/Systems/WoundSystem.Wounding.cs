@@ -1,4 +1,5 @@
 using System.Linq;
+using Content.Shared._Shitmed.CCVar;
 using Content.Shared._Shitmed.DoAfter;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas.Components;
@@ -10,6 +11,7 @@ using Content.Shared.Damage;
 using Content.Shared.Damage.Components;
 using Content.Shared.Damage.Prototypes;
 using Content.Shared.Damage.Systems;
+using Content.Shared.FixedPoint;
 using Content.Shared.Gibbing.Events;
 using Robust.Shared.Audio;
 using Robust.Shared.Containers;
@@ -23,10 +25,20 @@ public sealed partial class WoundSystem
 
     // Scoped to the synchronous wound application, never stored on the patient.
     // Existing wounds can still be healed and can suffer later physical trauma.
-    private EntityUid? _chemicalWoundTarget;
+    private EntityUid? _nonImpactWoundTarget;
+    private (EntityUid Part, DamageChangedEvent Event)? _activeWoundHit;
 
-    public bool IsApplyingChemicalWoundDamage(EntityUid woundable)
-        => _chemicalWoundTarget == woundable;
+    public FixedPoint2 ApplyEyeWoundArmor(EntityUid body, EntityUid part, string damageType, FixedPoint2 severity)
+    {
+        if (_activeWoundHit is not { } hit || hit.Part != part || hit.Event.IgnoreResistances)
+            return severity;
+
+        return EntityManager.System<Content.Shared.Armor.SharedArmorSystem>()
+            .ApplyEyeOnlyArmor(body, damageType, severity, hit.Event.ArmorPenetration, hit.Event.Tool);
+    }
+
+    public bool IsApplyingNonImpactWoundDamage(EntityUid woundable)
+        => _nonImpactWoundTarget == woundable;
 
     private void InitWounding()
     {
@@ -69,6 +81,8 @@ public sealed partial class WoundSystem
         comp.Wounds = _container.EnsureContainer<Container>(uid, WoundContainerId);
         comp.Bone = _container.EnsureContainer<Container>(uid, BoneContainerId);
         comp.SortedThresholds = comp.Thresholds.OrderByDescending(kv => kv.Value).ToArray();
+        if (_net.IsServer && comp.AllowWounds && comp.Wounds.ContainedEntities.Count == 0)
+            comp.WoundableIntegrity = comp.IntegrityCap;
     }
 
     private void OnWoundableMapInit(EntityUid uid, WoundableComponent comp, MapInitEvent args)
@@ -230,6 +244,11 @@ public sealed partial class WoundSystem
             }
             else
             {
+                // Preserve treatment of existing wounds and non-organic damage.
+                if (component.DamageContainerID?.Id == "OrganicPart"
+                    && !_cfg.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled))
+                    continue;
+
                 if (!IsWoundPrototypeValid(damageType))
                     continue;
 
@@ -248,8 +267,10 @@ public sealed partial class WoundSystem
                     }
                 }
 
-                var previousChemicalTarget = _chemicalWoundTarget;
-                _chemicalWoundTarget = args.OriginFlag == DamageableSystem.DamageOriginFlag.Chemical
+                var previousNonImpactTarget = _nonImpactWoundTarget;
+                var previousHit = _activeWoundHit;
+                _activeWoundHit = (woundTarget, args);
+                _nonImpactWoundTarget = args.OriginFlag is DamageableSystem.DamageOriginFlag.Chemical or DamageableSystem.DamageOriginFlag.Barotrauma
                     ? woundTarget : null;
                 try
                 {
@@ -262,7 +283,8 @@ public sealed partial class WoundSystem
                 }
                 finally
                 {
-                    _chemicalWoundTarget = previousChemicalTarget;
+                    _nonImpactWoundTarget = previousNonImpactTarget;
+                    _activeWoundHit = previousHit;
                 }
             }
         }

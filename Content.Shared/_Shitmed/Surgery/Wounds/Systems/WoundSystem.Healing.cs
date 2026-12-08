@@ -294,6 +294,8 @@ public sealed partial class WoundSystem
 
         foreach (var (key, value) in damage.DamageDict)
         {
+            if (value >= 0)
+                continue;
             if (HealWoundsCore(woundable, -value, key, out var tempHealed, component, ignoreMultipliers, ignoreBlockers))
                 healed.Add(key, tempHealed);
         }
@@ -319,13 +321,15 @@ public sealed partial class WoundSystem
         bool ignoreBlockers = false)
     {
         healed = 0;
+        if (healAmount <= 0)
+            return false;
 
         var woundsToHeal = new List<(Entity<WoundComponent> Wound, FixedPoint2 Floor)>();
         foreach (var wound in component.Wounds.ContainedEntities)
         {
-            var woundComp = Comp<WoundComponent>(wound);
-            if (CanHealWound(wound, out var floor, woundComp, ignoreBlockers)
-                && damageType == woundComp.DamageType)
+            if (!TerminatingOrDeleted(wound) && !EntityManager.IsQueuedForDeletion(wound)
+                && TryComp<WoundComponent>(wound, out var woundComp) && !woundComp.IsScar
+                && damageType == woundComp.DamageType && CanHealWound(wound, out var floor, woundComp, ignoreBlockers))
                 woundsToHeal.Add(((wound, woundComp), floor));
         }
 

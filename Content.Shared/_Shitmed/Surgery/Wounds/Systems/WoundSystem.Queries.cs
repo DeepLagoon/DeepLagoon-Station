@@ -15,6 +15,42 @@ namespace Content.Shared._Shitmed.Medical.Surgery.Wounds.Systems;
 
 public sealed partial class WoundSystem
 {
+    public bool TryGetPartIntegrity(EntityUid uid, out FixedPoint2 current, out FixedPoint2 maximum)
+    {
+        if (TryComp<WoundableComponent>(uid, out var woundable) && woundable.AllowWounds && woundable.IntegrityCap > 0)
+        {
+            maximum = woundable.IntegrityCap;
+            current = woundable.WoundableIntegrity;
+            return true;
+        }
+
+        // Inorganic parts disable through the same threshold used by CheckBodyPart.
+        if (TryComp<BodyPartComponent>(uid, out var part) && TryComp<DamageableComponent>(uid, out var damageable)
+            && part.IntegrityThresholds.TryGetValue(TargetIntegrity.CriticallyWounded, out var threshold) && threshold > 0)
+        {
+            maximum = FixedPoint2.New(threshold);
+            current = FixedPoint2.Clamp(maximum - damageable.TotalDamage, 0, maximum);
+            return true;
+        }
+
+        current = maximum = FixedPoint2.Zero;
+        return false;
+    }
+
+    public FixedPoint2 GetHealableIntegrityDamage(EntityUid part, IReadOnlyCollection<string> damageTypes)
+    {
+        var total = FixedPoint2.Zero;
+        foreach (var (id, wound) in GetWoundableWounds(part))
+        {
+            if (wound.IsScar || TerminatingOrDeleted(id) || EntityManager.IsQueuedForDeletion(id)
+                || !damageTypes.Contains(wound.DamageType.Id) || !CanHealWound(id, out var floor, wound))
+                continue;
+
+            total += FixedPoint2.Max(FixedPoint2.Zero, wound.WoundIntegrityDamage - floor);
+        }
+        return total;
+    }
+
     /// <summary>
     /// Retrieves all wounds associated with a specified entity.
     /// </summary>

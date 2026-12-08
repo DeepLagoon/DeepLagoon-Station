@@ -25,6 +25,7 @@ using Robust.Shared.Audio;
 
 // Shitmed Change
 using Content.Shared._Shitmed.Targeting;
+using Content.Shared._Shitmed.Medical.Surgery.Wounds.Systems;
 using Content.Shared.Body.Components;
 using System.Linq;
 
@@ -125,7 +126,7 @@ public sealed partial class HealingSystem : EntitySystem
         _audio.PlayPvs(healing.HealingEndSound, entity.Owner);
 
         // Logic to determine the whether or not to repeat the healing action
-        args.Repeat = HasDamage(entity.Comp, healing) && !dontRepeat || IsPartDamaged(args.User, entity); // Shitmed Change
+        args.Repeat = !dontRepeat && (HasDamage(entity.Comp, healing) || IsPartDamaged(args.User, entity, healing));
         if (!args.Repeat && !dontRepeat)
             _popupSystem.PopupEntity(Loc.GetString("medical-item-finished-using", ("item", args.Used)), entity.Owner, args.User);
         args.Handled = true;
@@ -137,7 +138,7 @@ public sealed partial class HealingSystem : EntitySystem
         var healingDict = healing.Damage.DamageDict;
         foreach (var type in healingDict)
         {
-            if (damageableDict[type.Key].Value > 0)
+            if (type.Value < 0 && damageableDict.GetValueOrDefault(type.Key) > 0)
             {
                 return true;
             }
@@ -147,15 +148,18 @@ public sealed partial class HealingSystem : EntitySystem
     }
 
     // Shitmed Change Start
-    private bool IsPartDamaged(EntityUid user, EntityUid target)
+    private bool IsPartDamaged(EntityUid user, EntityUid target, HealingComponent healing)
     {
         if (!TryComp(user, out TargetingComponent? targeting))
             return false;
 
         var (targetType, targetSymmetry) = _bodySystem.ConvertTargetBodyPart(targeting.Target);
+        var woundSystem = EntityManager.System<WoundSystem>();
+        var healableTypes = healing.Damage.DamageDict.Where(entry => entry.Value < 0).Select(entry => entry.Key).ToArray();
         foreach (var part in _bodySystem.GetBodyChildrenOfType(target, targetType, symmetry: targetSymmetry))
-            if (TryComp<DamageableComponent>(part.Id, out var damageable)
-                && damageable.TotalDamage > part.Component.MinIntegrity)
+            if (woundSystem.GetHealableIntegrityDamage(part.Id, healableTypes) > 0
+                || TryComp<DamageableComponent>(part.Id, out var damageable)
+                && damageable.TotalDamage > part.Component.MinIntegrity && HasDamage(damageable, healing))
                 return true;
 
         return false;
@@ -201,7 +205,7 @@ public sealed partial class HealingSystem : EntitySystem
 
         var anythingToDo =
             HasDamage(targetDamage, component) ||
-            IsPartDamaged(user, target) || // Shitmed Change
+            IsPartDamaged(user, target, component) || // Shitmed Change
             component.ModifyBloodLevel > 0 // Special case if healing item can restore lost blood...
                 && TryComp<BloodstreamComponent>(target, out var bloodstream)
                 && _solutionContainerSystem.ResolveSolution(target, bloodstream.BloodSolutionName, ref bloodstream.BloodSolution, out var bloodSolution)

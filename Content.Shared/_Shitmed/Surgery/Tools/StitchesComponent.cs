@@ -8,7 +8,7 @@ namespace Content.Shared._Shitmed.Medical.Surgery.Tools;
 [RegisterComponent, NetworkedComponent]
 public sealed partial class StitchesComponent : Component, ISurgeryToolComponent
 {
-    public string ToolName => "surgical stitches";
+    public string ToolName => Loc.GetString("dl-surgery-tool-stitches");
 
     [DataField]
     public bool? Used { get; set; }

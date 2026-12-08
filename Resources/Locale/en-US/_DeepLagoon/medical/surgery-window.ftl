@@ -5,6 +5,33 @@ dl-surgery-select-part = Select a body part.
 dl-surgery-select-operation = Select an operation.
 dl-surgery-tools-hint = Hold the required tool and select the next step.
 dl-surgery-part-integrity = Integrity: { $current } / { $max }
+dl-surgery-current-step =
+    { $operation }
+    Next step: { $action }
+    Tools: { $tools }
+dl-surgery-operation-complete = { $operation } complete.
+dl-surgery-step-no-tool = none required
+dl-surgery-step-tool-alternative = { $tool } or { $alternative }
+dl-surgery-step-missing-tool = This step requires { $tool }.
+dl-surgery-tool-scalpel = scalpel
+dl-surgery-tool-hemostat = hemostat
+dl-surgery-tool-retractor = retractor
+dl-surgery-tool-cautery = cautery
+dl-surgery-tool-drill = surgical drill
+dl-surgery-tool-bonesaw = bone saw
+dl-surgery-tool-bonesetter = bone setter
+dl-surgery-tool-bonegel = bone gel
+dl-surgery-tool-tweezers = tweezers
+dl-surgery-tool-tending = wound treatment tool
+dl-surgery-tool-stitches = surgical sutures
+ent-MedicalStitches = surgical sutures
+    .desc = A curved needle threaded with absorbable surgical suture.
+dl-surgery-tool-defibrillator = defibrillator
+dl-surgery-tool-bodypart = compatible body part
+dl-surgery-tool-organ = compatible organ
+dl-surgery-compatible-lungs = This step requires lungs compatible with the patient's anatomy.
+dl-surgery-open-incision-pain = You feel excruciating pain! Close the wound!
+dl-reagent-heal-organ-integrity = Gradually restores integrity of the affected biological organ.
 dl-surgery-part-bleeding-yes = Bleeding: yes
 dl-surgery-part-bleeding-no = Bleeding: no
 dl-surgery-part-bone = Bone: { $status }

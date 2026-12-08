@@ -6,6 +6,7 @@ using Content.Shared.Verbs;
 using Robust.Shared.GameStates;
 using Robust.Shared.Utility;
 using Content.Shared.Explosion;
+using Content.Shared.FixedPoint;
 
 namespace Content.Shared.Armor;
 
@@ -54,6 +55,9 @@ public abstract partial class SharedArmorSystem : EntitySystem
         if (args.Args.Tool is {} tool && TryComp<DamageArmorOverrideComponent>(tool, out armorOverride) && armorOverride.IgnoreArmor)
             return;
         var modifiers = component.Modifiers;
+        if (component.Coverage == null && args.Args.AnatomicalHit && args.Args.TargetPart is { } part
+            && (GetArmorSlotCoverage(uid) & part) == 0)
+            return;
         if (component.Coverage != null)
         {
             if (args.Args.CoveredArmorApplied) return;
@@ -80,6 +84,27 @@ public abstract partial class SharedArmorSystem : EntitySystem
         ref BorgModuleRelayedEvent<DamageModifyEvent> args)
     {
         args.Args.Damage = DamageSpecifier.ApplyModifierSet(args.Args.Damage, DamageSpecifier.PenetrateArmor(component.Modifiers, args.Args.ArmorPenetration)); // Goob edit
+    }
+
+    /// <summary>Applies eyewear that was excluded from the general head hit.</summary>
+    public FixedPoint2 ApplyEyeOnlyArmor(EntityUid wearer, string damageType, FixedPoint2 damage, float penetration, EntityUid? tool)
+    {
+        var equipment = _coveredInventory.GetSlotEnumerator(wearer, SlotFlags.EYES);
+        DamageModifyEvent? hit = null;
+        while (equipment.NextItem(out var item))
+        {
+            if (!TryComp<ArmorComponent>(item, out var armor) || armor.Coverage != null)
+                continue;
+
+            if (hit == null)
+            {
+                var input = new DamageSpecifier();
+                input.DamageDict.Add(damageType, damage);
+                hit = new DamageModifyEvent(input, armorPenetration: penetration, tool: tool);
+            }
+            OnDamageModify(item, armor, new InventoryRelayedEvent<DamageModifyEvent>(hit));
+        }
+        return hit?.Damage.DamageDict.GetValueOrDefault(damageType) ?? damage;
     }
 
     private void OnArmorVerbExamine(EntityUid uid, ArmorComponent component, GetVerbsEvent<ExamineVerb> args)

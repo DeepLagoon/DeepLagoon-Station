@@ -304,6 +304,16 @@ public abstract partial class SharedSurgerySystem
         if (args.Invalid != StepInvalidReason.None)
             return;
 
+        var recipient = args.Body;
+        if (MetaData(ent).EntityPrototype?.ID == "SurgeryStepInsertLungs"
+            && !args.Tools.Any(tool => TryComp<OrganComponent>(tool, out var organ) && organ.SlotId == "lungs"
+                && _body.CanTransplantLungs(recipient, tool)))
+        {
+            args.Invalid = StepInvalidReason.MissingTool;
+            args.Popup = Loc.GetString("dl-surgery-compatible-lungs");
+            return;
+        }
+
         if (ent.Comp.Tool != null)
         {
             args.ValidTools ??= new Dictionary<EntityUid, float>();
@@ -314,8 +324,7 @@ public abstract partial class SharedSurgerySystem
                 {
                     args.Invalid = StepInvalidReason.MissingTool;
 
-                    if (reg.Component is ISurgeryToolComponent required)
-                        args.Popup = $"You need {required.ToolName} to perform this step!";
+                    args.Popup = Loc.GetString("dl-surgery-step-missing-tool", ("tool", GetToolName(reg.Component)));
 
                     return;
                 }
@@ -353,7 +362,10 @@ public abstract partial class SharedSurgerySystem
     {
         var bodyDamage = GetTendDamageTotal(body, group);
         var partDamage = GetTendDamageTotal(part, group);
-        return Content.Shared.FixedPoint.FixedPoint2.Max(bodyDamage, partDamage);
+        var woundDamage = EntityManager.System<Content.Shared._Shitmed.Medical.Surgery.Wounds.Systems.WoundSystem>()
+            .GetHealableIntegrityDamage(part, group);
+        return Content.Shared.FixedPoint.FixedPoint2.Max(bodyDamage,
+            Content.Shared.FixedPoint.FixedPoint2.Max(partDamage, woundDamage));
     }
 
     private Content.Shared.FixedPoint.FixedPoint2 GetTendDamageTotal(EntityUid uid, string[] group)
@@ -471,12 +483,18 @@ public abstract partial class SharedSurgerySystem
 
     private void OnAddPartStep(Entity<SurgeryAddPartStepComponent> ent, ref SurgeryStepEvent args)
     {
-        if (!TryComp(args.Surgery, out SurgeryPartRemovedConditionComponent? removedComp))
+        if (!_net.IsServer || _timing.ApplyingState
+            || !TryComp(args.Surgery, out SurgeryPartRemovedConditionComponent? removedComp))
+            return;
+
+        if (!TryComp(args.Part, out BodyPartComponent? parent) || parent.Body != args.Body)
             return;
 
         foreach (var tool in args.Tools)
         {
-            if (TryComp(tool, out BodyPartComponent? partComp)
+            if (!TerminatingOrDeleted(tool) && !EntityManager.IsQueuedForDeletion(tool)
+                && TryComp(tool, out BodyPartComponent? partComp)
+                && partComp.Body == null
                 && partComp.PartType == removedComp.Part
                 && (removedComp.Symmetry == null || partComp.Symmetry == removedComp.Symmetry))
             {
@@ -484,17 +502,21 @@ public abstract partial class SharedSurgerySystem
                     ? $"{removedComp.Symmetry?.ToString().ToLower()} {removedComp.Part.ToString().ToLower()}"
                     : removedComp.Part.ToString().ToLower();
                 _body.TryCreatePartSlot(args.Part, slotName, partComp.PartType, out var _);
-                _body.AttachPart(args.Part, slotName, tool);
+                if (!_body.AttachPart(args.Part, slotName, tool))
+                    continue;
+
                 EnsureComp<BodyPartReattachedComponent>(tool);
                 var ev = new BodyPartAttachedEvent((tool, partComp));
                 RaiseLocalEvent(args.Body, ref ev);
+                return;
             }
         }
     }
 
     private void OnAffixPartStep(Entity<SurgeryAffixPartStepComponent> ent, ref SurgeryStepEvent args)
     {
-        if (!TryComp(args.Surgery, out SurgeryPartRemovedConditionComponent? removedComp))
+        if (!_net.IsServer || _timing.ApplyingState
+            || !TryComp(args.Surgery, out SurgeryPartRemovedConditionComponent? removedComp))
             return;
 
         var targetPart = _body.GetBodyChildrenOfType(args.Body, removedComp.Part, symmetry: removedComp.Symmetry).FirstOrDefault();
@@ -549,13 +571,15 @@ public abstract partial class SharedSurgerySystem
 
     private void OnRemovePartStep(Entity<SurgeryRemovePartStepComponent> ent, ref SurgeryStepEvent args)
     {
-        if (!TryComp(args.Part, out BodyPartComponent? partComp)
+        if (!_net.IsServer || _timing.ApplyingState
+            || !TryComp(args.Part, out BodyPartComponent? partComp)
             || partComp.Body != args.Body)
             return;
 
         var ev = new AmputateAttemptEvent(args.Part);
         RaiseLocalEvent(args.Part, ref ev);
-        _hands.TryPickupAnyHand(args.User, args.Part);
+        if (partComp.Body == null && !TerminatingOrDeleted(args.Part))
+            _hands.TryPickupAnyHand(args.User, args.Part);
     }
 
     private void OnRemovePartCheck(Entity<SurgeryRemovePartStepComponent> ent, ref SurgeryStepCompleteCheckEvent args)
@@ -952,6 +976,32 @@ public abstract partial class SharedSurgerySystem
         var ev = new SurgeryStepCompleteCheckEvent(body, part, surgery);
         RaiseLocalEvent(stepEnt, ref ev);
         return !ev.Cancelled;
+    }
+
+    public string GetStepToolRequirements(EntityUid step)
+    {
+        if (!TryComp<SurgeryStepComponent>(step, out var data) || data.Tool is not { Count: > 0 } tools)
+            return Loc.GetString("dl-surgery-step-no-tool");
+
+        _prototypes.TryIndex<EntityPrototype>("OmnimedTool", out var multitool);
+        var names = new List<string>(tools.Count);
+        foreach (var (key, entry) in tools)
+        {
+            var name = GetToolName(entry.Component);
+            if (multitool?.Components.ContainsKey(key) == true)
+                name = Loc.GetString("dl-surgery-step-tool-alternative", ("tool", name), ("alternative", multitool.Name));
+            names.Add(name);
+        }
+
+        return string.Join(", ", names);
+    }
+
+    private string GetToolName(IComponent tool)
+    {
+        var name = _compFactory.GetComponentName(tool.GetType());
+        return Loc.TryGetString($"dl-surgery-tool-{name.ToLowerInvariant()}", out var localized)
+            ? localized
+            : (tool as ISurgeryToolComponent)?.ToolName ?? name;
     }
 
     private bool AnyHaveComp(List<EntityUid> tools, IComponent component, out EntityUid withComp, out float speed)
