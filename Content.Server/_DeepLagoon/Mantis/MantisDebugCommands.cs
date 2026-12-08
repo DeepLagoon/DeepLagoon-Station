@@ -140,14 +140,14 @@ public sealed partial class MantisLoadoutReportCommand : IConsoleCommand
 
     public string Command => "mantisloadout";
 
-    public string Description => "Report the resolved loadout and starting gear of the Mantis postings.";
+    public string Description => "Report the resolved loadout and starting gear of the Mantis posting.";
 
-    public string Help => "mantisloadout [Mantis|TsfMantis] - omit the job to report both";
+    public string Help => "mantisloadout [TsfMantis] - omit the job to report the posting";
 
     public void Execute(IConsoleShell shell, string argStr, string[] args)
     {
 
-        var jobs = args.Length == 0 ? new[] { "Mantis", "TsfMantis" } : args;
+        var jobs = args.Length == 0 ? new[] { "TsfMantis" } : args;
 
         foreach (var jobId in jobs)
             Report(shell, jobId);

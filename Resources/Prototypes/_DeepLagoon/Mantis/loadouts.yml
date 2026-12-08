@@ -1,19 +1,4 @@
 - type: loadoutGroup
-  id: MantisEars
-  name: loadout-group-contractor-ears
-  hidden: true
-  minLimit: 1
-  loadouts:
-  - MantisHeadsetScience
-  fallbacks:
-  - MantisHeadsetScience
-
-- type: loadout
-  id: MantisHeadsetScience
-  equipment:
-    ears: ClothingHeadsetScience
-
-- type: loadoutGroup
   id: TsfMantisEars
   name: loadout-group-contractor-ears
   hidden: true
@@ -27,41 +12,6 @@
   id: TsfMantisHeadset
   equipment:
     ears: ClothingHeadsetTsfmc
-
-- type: loadoutGroup
-  id: MantisEyes
-  name: loadout-group-contractor-glasses
-  minLimit: 1
-  loadouts:
-  - MantisSunglasses
-  - MantisGlassesClear
-  fallbacks:
-  - MantisSunglasses
-
-- type: loadout
-  id: MantisSunglasses
-  equipment:
-    eyes: ClothingEyesGlassesSunglasses
-
-- type: loadout
-  id: MantisGlassesClear
-  equipment:
-    eyes: ClothingEyesGlasses
-
-- type: loadoutGroup
-  id: MantisGloves
-  name: loadout-group-contractor-gloves
-  hidden: true
-  minLimit: 1
-  loadouts:
-  - MantisGlovesWhite
-  fallbacks:
-  - MantisGlovesWhite
-
-- type: loadout
-  id: MantisGlovesWhite
-  equipment:
-    gloves: ClothingHandsGlovesColorWhite
 
 - type: loadoutGroup
   id: TsfMantisGloves
@@ -93,21 +43,6 @@
   - TsfmcClothingBackpack
 
 - type: loadoutGroup
-  id: MantisPDA
-  name: loadout-group-contractor-id
-  hidden: true
-  minLimit: 1
-  loadouts:
-  - MantisPDALoadout
-  fallbacks:
-  - MantisPDALoadout
-
-- type: loadout
-  id: MantisPDALoadout
-  equipment:
-    id: MantisPDA
-
-- type: loadoutGroup
   id: TsfMantisPDA
   name: loadout-group-contractor-id
   hidden: true
@@ -121,26 +56,6 @@
   id: TsfMantisPDALoadout
   equipment:
     id: TsfMantisPDA
-
-- type: loadoutGroup
-  id: MantisTorso
-  name: loadout-group-contractor-jumpsuit
-  minLimit: 1
-  loadouts:
-  - MantisUniformSuit
-  - MantisUniformSkirt
-  fallbacks:
-  - MantisUniformSuit
-
-- type: loadout
-  id: MantisUniformSuit
-  equipment:
-    jumpsuit: ClothingUniformJumpsuitMantis
-
-- type: loadout
-  id: MantisUniformSkirt
-  equipment:
-    jumpsuit: ClothingUniformSkirtMantis
 
 - type: loadoutGroup
   id: TsfMantisTorso
@@ -179,35 +94,6 @@
   - TsfmcCombatBoots
 
 - type: loadoutGroup
-  id: MantisShoes
-  name: loadout-group-contractor-shoes
-  minLimit: 1
-  loadouts:
-  - MantisBootsLaceup
-  - TsfmcCombatBoots
-  fallbacks:
-  - MantisBootsLaceup
-
-- type: loadout
-  id: MantisBootsLaceup
-  equipment:
-    shoes: ClothingShoesBootsLaceup
-
-- type: loadoutGroup
-  id: MantisOuterClothing
-  name: loadout-group-contractor-outerclothing
-  minLimit: 1
-  loadouts:
-  - MantisWinterCoat
-  fallbacks:
-  - MantisWinterCoat
-
-- type: loadout
-  id: MantisWinterCoat
-  equipment:
-    outerClothing: ClothingOuterWinterCoatMantis
-
-- type: loadoutGroup
   id: TsfMantisOuterClothing
   name: loadout-group-contractor-outerclothing
   minLimit: 1
@@ -228,6 +114,11 @@
   equipment:
     outerClothing: ClothingOuterArmorBPVestMedium
 
+- type: loadout
+  id: MantisWinterCoat
+  equipment:
+    outerClothing: ClothingOuterWinterCoatMantis
+
 - type: loadoutGroup
   id: MantisBelt
   name: loadout-group-contractor-belt
@@ -243,30 +134,6 @@
   id: MantisBeltWebbing
   equipment:
     belt: ClothingBeltSecurity
-
-- type: roleLoadout
-  id: JobMantis
-  points: 3
-  groups:
-  - MantisTorso
-  - MantisShoes
-  - MantisBackpack
-  - MantisOuterClothing
-  - MantisBelt
-  - MantisEars
-  - MantisEyes
-  - MantisGloves
-  - NfsdBoxSurvival
-  - MantisPDA
-  - ContractorWallet
-  - ContractorCartridge
-  - ContractorEncryptionKey
-  - ContractorUtility
-  - ContractorFun
-  - ContractorTrinkets
-  - ContractorBureaucracy
-  - NFSpeciesSpecific
-  canCustomizeName: true
 
 - type: roleLoadout
   id: JobTsfMantis
