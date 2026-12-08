@@ -21,7 +21,7 @@
     Steel: 3000
     Plasteel: 4000 # penetrator head
     Plasma: 3000 # ionized plasma gas for heavier weight
-    UraniumFissile: 200 # payload is nuclear - with economy update should take a special nuclear armament component
+    UraniumFissile: 1000 # payload is nuclear - with economy update should take a special nuclear armament component
 
 - type: latheRecipe
   id: ASM220TorpedoHEUniversal
@@ -63,6 +63,21 @@
     Silver: 500
     Copper: 800
     Lithium: 800
+  reagents:
+    ChlorineTrifluoride: 20
+
+- type: latheRecipe
+  id: SandboxNuclearMissileUniversal
+  parent: SandboxHEMissileUniversal
+  result: SandboxNuclearMissile
+  materials: # You will fucking feel it when you launch this and it misses.
+    Steel: 4000
+    Plasteel: 6000
+    Gold: 1000
+    Silver: 1000
+    Copper: 1600
+    Lithium: 1600
+    UraniumFissile: 1000
   reagents:
     ChlorineTrifluoride: 20
 
