@@ -29,6 +29,9 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Robust.Shared.Audio;
 using Content.Shared.StationRecords;
+using Content.Shared.Hands.EntitySystems;
+using Content.Shared.Silicons.Borgs.Components;
+
 
 // Mono
 using System.Numerics;
@@ -41,6 +44,7 @@ namespace Content.Shared.RCD.Systems;
 [Virtual]
 public partial class RCDSystem : EntitySystem
 {
+    [Dependency] private SharedHandsSystem _hands = default!;
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private INetManager _net = default!;
     [Dependency] private ISharedAdminLogManager _adminLogger = default!;
@@ -87,16 +91,32 @@ public partial class RCDSystem : EntitySystem
     }
 
     private void OnShuttleDeedSwipe(
-    EntityUid uid,
-    StationRecordKeyStorageComponent component,
-    AfterInteractEvent args)
+     EntityUid uid,
+     StationRecordKeyStorageComponent component,
+     AfterInteractEvent args)
     {
         if (args.Handled || !args.CanReach)
             return;
 
-        if (args.Target is not { } target ||
-            !TryComp<RCDComponent>(target, out var rcd))
+        if (args.Target is not { } target)
             return;
+
+        var interactionTarget = target;
+
+        // DeepLagoon: authorize the RCD held by a cyborg.
+        if (!TryComp<RCDComponent>(target, out var rcd))
+        {
+            if (!HasComp<BorgChassisComponent>(target))
+                return;
+
+            if (!_hands.TryGetActiveItem(target, out var activeItem))
+                return;
+
+            target = activeItem.Value;
+
+            if (!TryComp<RCDComponent>(target, out rcd))
+                return;
+        }
 
         if (!rcd.RequireGridAccess || rcd.IsRpd)
             return;
@@ -106,27 +126,25 @@ public partial class RCDSystem : EntitySystem
         if (!_net.IsServer)
             return;
 
-        // The ID card must have a registered shuttle.
         if (!TryComp<ShuttleDeedComponent>(uid, out var deed) ||
             deed.ShuttleUid is not { } shuttleUid ||
             !HasComp<MapGridComponent>(shuttleUid))
         {
             _popup.PopupEntity(
                 Loc.GetString("rcd-grid-access-missing-deed"),
-                target,
+                interactionTarget,
                 args.User);
 
             return;
         }
 
-        // Swiping the same card removes the authorization.
         if (rcd.LinkedShuttleUid == shuttleUid)
         {
             rcd.LinkedShuttleUid = null;
 
             _popup.PopupEntity(
                 Loc.GetString("rcd-grid-access-removed"),
-                target,
+                interactionTarget,
                 args.User);
         }
         else
@@ -135,7 +153,7 @@ public partial class RCDSystem : EntitySystem
 
             _popup.PopupEntity(
                 Loc.GetString("rcd-grid-access-accepted"),
-                target,
+                interactionTarget,
                 args.User);
         }
 
