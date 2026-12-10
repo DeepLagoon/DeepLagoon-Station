@@ -110,6 +110,9 @@ namespace Content.Server.GameTicking
                             }
                         }
 
+                        if (EntityManager.System<Worldgen.Systems.RoundSaveSystem>().TryReattachRestoredPlayer(session, mindId, mind))
+                            break;
+
                         if (mind == null)
                         {
                             if (LobbyEnabled)

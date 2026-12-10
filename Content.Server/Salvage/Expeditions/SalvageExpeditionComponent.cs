@@ -44,6 +44,8 @@ public sealed partial class SalvageExpeditionComponent : SharedSalvageExpedition
 
     [ViewVariables] public bool Completed = false;
 
+    [ViewVariables] public bool Settled;
+
     /// <summary>
     /// Countdown audio stream.
     /// </summary>

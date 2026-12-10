@@ -1,15 +1,27 @@
 // Mono - Refactored into smaller subsystems
+using Content.Shared.CCVar;
 using Content.Shared.Parallax.Biomes;
 using Content.Shared.Parallax.Biomes.Layers;
+using Robust.Shared;
 using Robust.Shared.Prototypes;
 
 namespace Content.Server.Parallax;
 
 public sealed partial class BiomeSystem
 {
+    private int _biomeLoadRadiusChunks;
+    private float _pvsLoadRange = DefaultLoadRange;
+
     private void InitializeConfigManager()
     {
         // ConfigManager methods are now part of this partial class
+        Subs.CVar(_configManager, CCVars.BiomeLoadRadiusChunks, OnBiomeLoadRadiusChanged, true);
+    }
+
+    private void OnBiomeLoadRadiusChanged(int value)
+    {
+        _biomeLoadRadiusChunks = value;
+        UpdateLoadRange();
     }
 
     private void ProtoReload(PrototypesReloadedEventArgs obj)
@@ -31,8 +43,16 @@ public sealed partial class BiomeSystem
 
     private void SetLoadRange(float obj)
     {
-        // Round it up
-        _loadRange = MathF.Ceiling(obj / ChunkSize) * ChunkSize;
+        _pvsLoadRange = obj;
+        UpdateLoadRange();
+    }
+
+    private void UpdateLoadRange()
+    {
+        // 0 means "use PVS range" for backward compatibility.
+        _loadRange = _biomeLoadRadiusChunks > 0
+            ? _biomeLoadRadiusChunks * ChunkSize
+            : MathF.Ceiling(_pvsLoadRange / ChunkSize) * ChunkSize;
         _loadArea = new Box2(-_loadRange, -_loadRange, _loadRange, _loadRange);
     }
 

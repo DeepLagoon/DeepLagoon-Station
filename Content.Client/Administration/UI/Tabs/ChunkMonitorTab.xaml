@@ -1,0 +1,37 @@
+<Control xmlns="https://spacestation14.io"
+         xmlns:tabs="clr-namespace:Content.Client.Administration.UI.Tabs"
+         Margin="4">
+    <BoxContainer Orientation="Vertical" SeparationOverride="6">
+        <BoxContainer Orientation="Horizontal" SeparationOverride="8">
+            <Button Name="RefreshButton" Text="Обновить" />
+            <Label Name="SummaryLabel" Text="Карты: 0 | Загруженные чанки: 0" />
+        </BoxContainer>
+        <BoxContainer Orientation="Horizontal" SeparationOverride="6">
+            <Label Text="Радиус (чанки): игроки" />
+            <LineEdit Name="PlayerRadiusEdit" MinSize="45 0" />
+            <Label Text="призраки" />
+            <LineEdit Name="GhostRadiusEdit" MinSize="45 0" />
+            <Label Text="lookahead(с)" />
+            <LineEdit Name="LookaheadEdit" MinSize="55 0" />
+            <Label Text="биом" />
+            <LineEdit Name="BiomeRadiusEdit" MinSize="45 0" />
+            <Button Name="ApplyRadiusButton" Text="Применить" />
+            <Label Name="RadiusStatusLabel" Text="" />
+        </BoxContainer>
+        <BoxContainer Orientation="Horizontal" VerticalExpand="True" SeparationOverride="8">
+            <BoxContainer Orientation="Vertical" MinSize="260 0" VerticalExpand="True">
+                <Label Text="Карты" />
+                <ScrollContainer VerticalExpand="True">
+                    <ItemList Name="MapList" SelectMode="Single" VerticalExpand="True" />
+                </ScrollContainer>
+            </BoxContainer>
+            <BoxContainer Orientation="Vertical" HorizontalExpand="True" VerticalExpand="True">
+                <Label Name="ChunksLabel" Text="Прогруженные чанки (радар)" />
+                <tabs:ChunkRadarControl Name="ChunkRadar" HorizontalExpand="True" VerticalExpand="True" MinSize="320 320" />
+                <ScrollContainer MinSize="0 110" VerticalExpand="False">
+                    <ItemList Name="ChunkList" SelectMode="None" VerticalExpand="True" />
+                </ScrollContainer>
+            </BoxContainer>
+        </BoxContainer>
+    </BoxContainer>
+</Control>

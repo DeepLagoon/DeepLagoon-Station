@@ -112,7 +112,7 @@ public sealed partial class SalvageSystem
         var station = GetExpeditionSource(uid, component);
 
         // Frontier
-        if (!TryComp<SalvageExpeditionDataComponent>(station, out var data) || !data.Enabled || data.Claimed ||
+        if (!TryComp<SalvageExpeditionDataComponent>(station, out var data) || !data.Enabled || data.Claimed || data.Cooldown ||
             HasComp<SalvageExpeditionComponent>(Transform(uid).MapUid) ||
             component.DispatchByDisk && !_expeditionAccess.IsAllowed(args.Actor, uid))
             return;

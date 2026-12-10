@@ -46,20 +46,20 @@ public sealed partial class SalvageSystem
     private readonly Content.Server._DeepLagoon.Performance.AdaptiveJobQueue _salvageQueue = new();
     private readonly HashSet<EntityUid> _settledSectorSurfaces = new();
 
-    internal bool IsSettledSectorSurface(EntityUid map) => _settledSectorSurfaces.Contains(map);
+    internal bool IsSettledSectorSurface(EntityUid map) =>
+        _settledSectorSurfaces.Contains(map) || TryComp<SalvageExpeditionComponent>(map, out var expedition) && expedition.Settled;
     internal void RestoreSettledSectorSurface(EntityUid map, bool settled)
     {
         if (settled) _settledSectorSurfaces.Add(map);
         else _settledSectorSurfaces.Remove(map);
+        if (TryComp<SalvageExpeditionComponent>(map, out var expedition))
+            expedition.Settled = settled;
     }
 
     private bool RetainSectorSurface(EntityUid map, SalvageExpeditionComponent expedition)
     {
         var sectors = EntityManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>();
         if (!sectors.RetainSectorPlanet(map)) return false;
-        if (expedition.Completed && SectorSurfaceCanReward(map) &&
-            TryComp<SalvageExpeditionDataComponent>(expedition.Station, out var data) && _settledSectorSurfaces.Add(map))
-            FinishExpedition(data, map, expedition, expedition.Station, updateSource: false);
         // Explicit evacuation ends this visit, not the physical planet or its remaining loot.
         if (expedition.Stream != null || expedition.Stage != ExpeditionStage.Running)
         {
@@ -70,7 +70,6 @@ public sealed partial class SalvageSystem
         sectors.PauseEmptySectorPlanet(map);
         return true;
     }
-    private bool SectorSurfaceCanReward(EntityUid map) => EntityManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().SectorRewardAllowed(map);
     private readonly List<(SpawnSalvageMissionJob Job, CancellationTokenSource CancelToken)> _salvageJobs = new();
     private readonly List<DifficultyRating> _missionDifficulties = [DifficultyRating.Moderate, DifficultyRating.Hazardous, DifficultyRating.Extreme]; // Frontier
     private const double SalvageJobTime = 0.002;
@@ -171,12 +170,27 @@ public sealed partial class SalvageSystem
             }
         }
 
-        if (_settledSectorSurfaces.Remove(uid)) { sectors.ForgetRetainedPlanet(uid); return; }
+        if (_settledSectorSurfaces.Remove(uid))
+        {
+            sectors.ForgetRetainedPlanet(uid);
+            return;
+        }
         if (Deleted(component.Station))
         {
             sectors.SectorPlanetFinished(uid, false); sectors.ForgetRetainedPlanet(uid);
             return;
         }
+
+        if (component.Settled)
+        {
+            if (sectors.IsRetainedSectorPlanet(uid))
+                sectors.ForgetRetainedPlanet(uid);
+            return;
+        }
+
+        // A mission with tracked shuttles is settled by their return arrival, not map teardown.
+        if (component.ReturnLocations.Count > 0)
+            return;
 
         // Finish mission
         if (TryComp<SalvageExpeditionDataComponent>(component.Station, out var data))
@@ -240,6 +254,11 @@ public sealed partial class SalvageSystem
 
     private void FinishExpedition(SalvageExpeditionDataComponent component, EntityUid uid, SalvageExpeditionComponent expedition, EntityUid? shuttle, bool updateSource = true)
     {
+        if (expedition.Settled)
+            return;
+
+        expedition.Settled = true;
+
         // Finish mission cleanup.
         switch (expedition.MissionParams.MissionType)
         {
@@ -292,7 +311,7 @@ public sealed partial class SalvageSystem
             component.ActiveMission = 0;
             component.CanFinish = false;
             component.Cooldown = true;
-            if (shuttle != null) UpdateConsoles(shuttle.Value, component);
+            UpdateConsoles(component.Owner, component);
         }
     }
 
@@ -478,7 +497,7 @@ public sealed partial class SalvageSystem
 
         if (issued > 0)
         {
-            // The last shuttle has usually already entered hyperspace when the expedition map shuts down.
+            // Returning shuttle crews may no longer be on the expedition map.
             var recipients = Filter.BroadcastMap(Comp<MapComponent>(expedition).MapId).SendReliably();
             foreach (var shuttle in comp.ReturnLocations.Keys)
                 recipients.AddInGrid(shuttle);

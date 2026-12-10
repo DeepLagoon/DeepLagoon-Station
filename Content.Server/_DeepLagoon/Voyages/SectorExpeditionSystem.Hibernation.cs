@@ -167,7 +167,7 @@ public sealed partial class SectorExpeditionSystem
         var mission = Comp<SalvageExpeditionComponent>(work.Map);
         var state = new PlanetMission(mission.MissionParams with { }, mission.Completed, mission.ObjectivesTotal,
             mission.ObjectivesCompleted, mission.RewardAmount, mission.DispatchedFromOutpost, mission.MissionDuration,
-            _salvage.IsSettledSectorSurface(work.Map), PlanetSong.Capture(mission.SelectedSong));
+            mission.Settled || _salvage.IsSettledSectorSurface(work.Map), PlanetSong.Capture(mission.SelectedSong));
         HashSet<EntityUid> roots = [work.Map];
         RaiseLocalEvent(new BeforeSerializationEvent(roots, [Transform(work.Map).MapID], FileCategory.Map));
         var serializer = new EntitySerializer(_planetDependencies, new SerializationOptions
@@ -393,6 +393,7 @@ public sealed partial class SectorExpeditionSystem
         mission.ObjectivesTotal = state.ObjectivesTotal; mission.ObjectivesCompleted = state.ObjectivesCompleted;
         mission.RewardAmount = state.RewardAmount; mission.DispatchedFromOutpost = state.DispatchedFromOutpost;
         mission.MissionDuration = state.Duration; mission.Station = EntityUid.Invalid; mission.Stream = null;
+        mission.Settled = state.Settled;
         mission.SelectedSong = state.Song?.Restore()!;
         mission.ReturnLocations.Clear(); mission.DispatchConsole = null; mission.DispatchDisk = null; mission.DispatchExpiresAt = null;
         _salvage.RestoreSettledSectorSurface(map, state.Settled);
