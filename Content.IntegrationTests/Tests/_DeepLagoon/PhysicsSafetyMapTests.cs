@@ -25,7 +25,7 @@ public sealed class PhysicsSafetyMapTests
     }
 
     [TestCase("/Maps/_Mono/Outpost/caelestinus_central.yml", false)]
-    [TestCase("/Maps/_DeepLagoon/Apartments/residential_stop.yml", true)]
+    [TestCase("/Maps/_DeepLagoon/Apartments/apartment_hub.yml", true)]
     public async Task MapLoadsWithoutQuarantiningValidEntities(string path, bool isGrid)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });

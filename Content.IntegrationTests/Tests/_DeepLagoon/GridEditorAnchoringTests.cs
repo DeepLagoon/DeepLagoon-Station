@@ -131,7 +131,7 @@ public sealed class GridEditorAnchoringTests
             if (residentialMap)
             {
                 Assert.That(entities.System<MapLoaderSystem>().TryLoadGrid(mapId,
-                    new ResPath("/Maps/_DeepLagoon/Apartments/residential_stop.yml"), out var loaded), Is.True);
+                    new ResPath("/Maps/_DeepLagoon/Apartments/apartment_hub.yml"), out var loaded), Is.True);
                 mapGrid = loaded!.Value;
             }
             else mapGrid = map.CreateGridEntity(mapId);
