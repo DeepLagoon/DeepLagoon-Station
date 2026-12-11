@@ -8,6 +8,7 @@ using Content.Server.Shuttles.Components;
 using Content.Server.StationEvents.Components;
 using Content.Server.Worldgen.Components.Debris;
 using Content.Shared.Mind.Components;
+using Content.Shared.Damage;
 using Robust.Shared.Audio.Components;
 using Robust.Shared.EntitySerialization;
 using Robust.Shared.Map.Components;
@@ -149,6 +150,8 @@ public sealed partial class SpaceChunkSystem
         foreach (var uid in work.Graph)
         {
             if (HasComp<MapGridComponent>(uid)) foreach (var _ in writer.PrepareGridComponentSteps(uid)) yield return true;
+            if (TryComp<DamageableComponent>(uid, out var damaged) && damaged.Damage.DamageDict.Values.Any(value => value != 0))
+                foreach (var _ in writer.PrepareComponentSteps(uid, "Damageable", context => PrepareDamageSnapshot(uid, context))) yield return true;
             if (HasComp<OwnedDebrisComponent>(uid))
             {
                 var owned = _debris.ReadPersistenceOwner(uid);
