@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+using Content.Shared._DeepLagoon.Medical;
 using Content.Shared._Shitmed.Medical.Surgery.Consciousness;
 using Content.Shared._Shitmed.Medical.Surgery.Consciousness.Components;
 using Content.Shared._Shitmed.Medical.Surgery.Pain.Components;
@@ -749,6 +750,14 @@ public partial class PainSystem
         }
     }
 
+    public void RefreshReducedPainSensitivity(EntityUid body)
+    {
+        if (!_net.IsServer || !_consciousness.TryGetNerveSystem(body, out var nerveSys))
+            return;
+        UpdateNerveSystemPain(nerveSys.Value.Owner, nerveSys.Value.Comp);
+        Dirty(nerveSys.Value.Owner, nerveSys.Value.Comp);
+    }
+
     private void UpdateNerveSystemPain(EntityUid uid, NerveSystemComponent? nerveSys = null)
     {
         if (!Resolve(uid, ref nerveSys, false)
@@ -768,6 +777,8 @@ public partial class PainSystem
         }
 
         var newPain = FixedPoint2.Clamp(woundPain, 0, nerveSys.SoftPainCap) + totalPain - woundPain;
+        if (HasComp<DeepLagoonReducedPainSensitivityComponent>(organ.Body.Value))
+            newPain *= DeepLagoonReducedPainSensitivityComponent.Multiplier;
 
         nerveSys.UpdateTime = _timing.CurTime + nerveSys.ThresholdUpdateTime;
         if (nerveSys.Pain != newPain)

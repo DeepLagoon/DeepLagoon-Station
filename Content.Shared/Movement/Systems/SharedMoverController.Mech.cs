@@ -55,8 +55,7 @@ public abstract partial class SharedMoverController
             return unsupported && xform.GridUid != null || mech.IsPowerDisabled(Timing.CurTime);
         }
 
-        unsupported &= !body.FixedRotation;
-        if (_mech.UpdateFlightForSurface(uid, mech, flight, unsupported))
+        if (_mech.UpdateFlightForSurface(uid, mech, flight, body, unsupported))
             return true;
 
         var powerDisabled = mech.IsPowerDisabled(Timing.CurTime);

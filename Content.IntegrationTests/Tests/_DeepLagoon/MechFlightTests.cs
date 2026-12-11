@@ -7,6 +7,7 @@ using Content.Server.Mech.Systems;
 using Content.Shared.Atmos;
 using Content.Shared.CombatMode;
 using Content.Shared.Damage;
+using Content.Shared.Damage.Components;
 using Content.Shared.Gravity;
 using Content.Shared.Mech;
 using Content.Shared.Projectiles;
@@ -23,6 +24,7 @@ using Robust.Shared.GameObjects;
 using Robust.Shared.Localization;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
+using Robust.Shared.Physics;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Events;
 using Robust.Shared.Physics.Systems;
@@ -34,6 +36,100 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture]
 public sealed class MechFlightTests
 {
+    [Test]
+    public async Task HullDamageDoesNotReachPilotAndBreakingTheHullEjectsThem()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false });
+        var map = await pair.CreateTestMap();
+        var entities = pair.Server.EntMan;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var hull = entities.SpawnEntity("MechRipley", map.GridCoords);
+            var pilot = entities.SpawnEntity("MobHuman", map.GridCoords);
+            Assert.That(entities.System<MechSystem>().TryInsert(hull, pilot), Is.True);
+            var damage = entities.System<DamageableSystem>();
+            var pilotDamage = entities.GetComponent<DamageableComponent>(pilot);
+            var integrity = entities.GetComponent<MechComponent>(hull).Integrity;
+            foreach (var (projectile, type) in new[] { ("BulletPistol", "Piercing"), ("BulletLaser", "Heat"), ("BulletRocket", "Blunt") })
+            {
+                var tool = entities.SpawnEntity(projectile, MapCoordinates.Nullspace);
+                var hit = new DamageSpecifier { DamageDict = { [type] = 8 } };
+                damage.TryChangeDamage(hull, hit, true, tool: tool);
+                Assert.That(damage.TryChangeDamage(pilot, hit, true, tool: tool), Is.Null);
+                entities.DeleteEntity(tool);
+            }
+            var explosion = new DamageSpecifier { DamageDict = { ["Blunt"] = 8 } };
+            damage.TryChangeDamage(hull, explosion, true, originFlag: DamageableSystem.DamageOriginFlag.Explosion);
+            damage.TryChangeDamage(hull, explosion, true); // The impact system applies untagged blunt damage.
+            Assert.That(entities.GetComponent<MechComponent>(hull).Integrity, Is.LessThan(integrity));
+            Assert.That(damage.TryChangeDamage(pilot, explosion, true,
+                originFlag: DamageableSystem.DamageOriginFlag.Explosion), Is.Null);
+            Assert.That(pilotDamage.TotalDamage.Float(), Is.Zero);
+
+            damage.TryChangeDamage(pilot, new DamageSpecifier { DamageDict = { ["Poison"] = 4 } }, true);
+            var ownDamage = pilotDamage.TotalDamage;
+            Assert.That(ownDamage.Float(), Is.GreaterThan(0));
+            damage.TryChangeDamage(hull, new DamageSpecifier { DamageDict = { ["Structural"] = 2000 } }, true);
+            Assert.That(entities.HasComponent<MechPilotComponent>(pilot), Is.False);
+            Assert.That(pilotDamage.TotalDamage, Is.EqualTo(ownDamage));
+            damage.TryChangeDamage(pilot, explosion, true, originFlag: DamageableSystem.DamageOriginFlag.Explosion);
+            Assert.That(pilotDamage.TotalDamage, Is.GreaterThan(ownDamage));
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase("AFInterceptor")]
+    [TestCase("AFFlail")]
+    public async Task RepeatedLandingOnAMovingDeckKeepsGroundInput(string chassis)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false });
+        var map = await pair.CreateTestMap();
+        var entities = pair.Server.EntMan;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var physics = entities.System<SharedPhysicsSystem>();
+            var transform = entities.System<SharedTransformSystem>();
+            var maps = entities.System<SharedMapSystem>();
+            var gravity = entities.System<GravitySystem>();
+            var gridBody = entities.GetComponent<PhysicsComponent>(map.Grid);
+            physics.SetBodyType(map.Grid, BodyType.Kinematic, body: gridBody);
+            physics.SetLinearVelocity(map.Grid, new Vector2(4, 1), body: gridBody);
+            gravity.EnableGravity(map.Grid);
+
+            var otherGrid = maps.CreateGridEntity(map.MapId);
+            transform.SetCoordinates(otherGrid, new EntityCoordinates(map.MapUid, 20f, 20f));
+            var otherDeck = new EntityCoordinates(otherGrid, 0.5f, 0.5f);
+            maps.SetTile(otherGrid, otherGrid.Comp, otherDeck, map.Tile.Tile);
+            physics.SetBodyType(otherGrid, BodyType.Kinematic);
+            physics.SetLinearVelocity(otherGrid, new Vector2(-3, 2));
+            gravity.EnableGravity(otherGrid);
+            var mech = entities.SpawnEntity(chassis, map.GridCoords);
+            var pilot = entities.SpawnEntity("MobHuman", map.GridCoords);
+            Assert.That(entities.System<MechSystem>().TryInsert(mech, pilot), Is.True);
+            var body = entities.GetComponent<PhysicsComponent>(mech);
+            var flight = entities.GetComponent<MechSpaceFlightComponent>(mech);
+            var mover = entities.GetComponent<InputMoverComponent>(mech);
+            mover.HeldMoveButtons = MoveButtons.Right;
+            Assert.That(body.FixedRotation, Is.True);
+
+            for (var i = 0; i < 3; i++)
+            {
+                transform.SetCoordinates(mech, new EntityCoordinates(map.MapUid, 50, 50));
+                Assert.That(flight.Active, Is.True);
+                Assert.That(body.FixedRotation, Is.False);
+                physics.SetBodyStatus(mech, body, BodyStatus.InAir);
+                physics.SetAngularVelocity(mech, 2f);
+                transform.SetCoordinates(mech, i % 2 == 0 ? otherDeck : map.GridCoords);
+                Assert.That(flight.Active, Is.False);
+                Assert.That(body.FixedRotation, Is.True);
+                Assert.That(body.BodyStatus, Is.EqualTo(BodyStatus.OnGround));
+                Assert.That(body.AngularVelocity, Is.Zero);
+                Assert.That(mover.HeldMoveButtons, Is.EqualTo(MoveButtons.Right));
+            }
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task FlightCapabilityAndSpeedAreDefinedByChassis()
     {
@@ -387,6 +483,7 @@ public sealed class MechFlightTests
             var parkedBody = server.GetComponent<PhysicsComponent>(parked);
             Assert.That(parkedBody.FixedRotation, Is.False);
             physics.SetAngularVelocity(mech, 2f);
+            physics.SetBodyStatus(mech, body, BodyStatus.InAir);
             flight.HeldButtons = ShuttleButtons.RotateLeft | ShuttleButtons.StrafeUp | ShuttleButtons.Brake;
 
             gravity.EnableGravity(map.MapUid);
@@ -395,6 +492,7 @@ public sealed class MechFlightTests
                 Assert.That(gravity.EntityGridOrMapHaveGravity(parked), Is.True);
                 Assert.That(parkedBody.FixedRotation, Is.True);
                 Assert.That(body.FixedRotation, Is.True, "The piloted mech is off-grid.");
+                Assert.That(body.BodyStatus, Is.EqualTo(BodyStatus.OnGround));
                 Assert.That(body.AngularVelocity, Is.Zero);
                 Assert.That(flight.Active, Is.False);
                 Assert.That(flight.HeldButtons, Is.EqualTo(ShuttleButtons.None));

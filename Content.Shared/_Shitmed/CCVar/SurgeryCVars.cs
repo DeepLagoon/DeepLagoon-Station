@@ -15,6 +15,9 @@ public sealed class SurgeryCVars : CVars
     public static readonly CVarDef<bool> DeepLagoonSurgeryEnabled =
         CVarDef.Create("surgery.deeplagoon_enabled", true, CVar.SERVER | CVar.REPLICATED);
 
+    public static readonly CVarDef<bool> TraceIntegrity =
+        CVarDef.Create("surgery.trace_integrity", false, CVar.SERVER);
+
     /// <summary>
     /// Whether or not players can operate on themselves.
     /// </summary>

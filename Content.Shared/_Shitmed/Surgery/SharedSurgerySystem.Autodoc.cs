@@ -22,7 +22,7 @@ public abstract partial class SharedSurgerySystem
         if (!_net.IsServer || !HasComp<DeepLagoonAutodocComponent>(machine)
             || !TryComp<SurgeryTargetComponent>(body, out var target) || !target.CanOperate
             || !TryComp<BodyPartComponent>(part, out var bp) || bp.Body != body
-            || GetSingleton(root) is not { } rootEntity || !HasComp<SurgeryComponent>(rootEntity))
+            || GetSingleton(root) is not { } rootEntity || !TryComp<SurgeryComponent>(rootEntity, out var rootSurgery))
             return false;
 
         var rootCheck = new SurgeryValidEvent(body, part);
@@ -65,7 +65,8 @@ public abstract partial class SharedSurgerySystem
                 speed *= toolSpeed;
             }
         }
-        duration = Math.Clamp(GetSurgeryDuration(step, machine, body, speed), 0.5f, 120f);
+        duration = Math.Clamp(GetSurgeryDuration(step, machine, body, speed), 0.25f, 60f)
+            * SurgeryDurationMultiplier(rootSurgery);
         return true;
     }
 
@@ -81,7 +82,7 @@ public abstract partial class SharedSurgerySystem
             return false;
 
         var ev = new SurgeryStepEvent(machine, body, part, GetTools(machine), surgery);
-        RaiseLocalEvent(step, ref ev);
+        ApplySurgeryStep(step, ref ev);
         RefreshUI(body);
 
         // A tissue operation closes its incision as its final step. Re-running GetNextStep
