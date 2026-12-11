@@ -25,6 +25,12 @@ public sealed partial class EmoteOnDamageComponent : Component
     public HashSet<ProtoId<EmotePrototype>> Emotes = new();
 
     /// <summary>
+    /// Optional involuntary vocal emote when the entity enters critical condition.
+    /// </summary>
+    [DataField]
+    public ProtoId<EmotePrototype>? CriticalEmote;
+
+    /// <summary>
     /// Also send the emote in chat.
     /// <summary>
     [DataField("withChat"), ViewVariables(VVAccess.ReadWrite)]

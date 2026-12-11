@@ -2,17 +2,27 @@
 using System.Linq;
 using System.Text.Json;
 using Content.Client._Mono.Company;
+using Content.Client.Humanoid;
 using Content.Client.Lobby;
 using Content.Client.Lobby.UI;
 using Content.Client.Players.PlayTimeTracking;
+using Content.Server.Administration.Systems;
+using Content.Server.Preferences.Managers;
+using Content.Server.Station.Systems;
 using Content.Shared.Humanoid;
 using Content.Shared.Humanoid.Markings;
+using Content.Shared.Inventory;
+using Content.Shared.Mobs;
+using Content.Shared.Mobs.Systems;
 using Content.Shared.Preferences;
+using Content.Shared.Speech.Components;
 using Content.Shared.Traits;
 using Robust.Client.GameObjects;
 using Robust.Client.Player;
 using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface;
+using Robust.Shared.Audio;
+using Robust.Shared.Audio.Components;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Log;
@@ -25,6 +35,141 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture]
 public sealed class SpeciesAppearanceTests
 {
+    [TestCase(Sex.Male, "m", "Male", "MaleArachnid")]
+    [TestCase(Sex.Female, "f", "Female", "FemaleArachnid")]
+    [TestCase(Sex.Unsexed, "m", "Male", "UnisexArachnid")]
+    public async Task ArachnidSexIsSavedAndAppliedToPreviewAndSpawn(Sex sex, string spriteSuffix, string voice, string voiceId)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { InLobby = true, Destructive = true });
+        var map = await pair.CreateTestMap();
+        var client = pair.Client;
+        var server = pair.Server;
+        var userId = pair.Player!.UserId;
+        var serverPrefs = server.ResolveDependency<IServerPreferencesManager>();
+        int slot = 0;
+        NetEntity networked = default;
+
+        await client.WaitAssertion(() =>
+        {
+            using var editor = Editor(client);
+            editor.SetProfile(HumanoidCharacterProfile.DefaultWithSpecies("Arachnid").WithSex(Sex.Unsexed), 0);
+            using var state = JsonDocument.Parse(editor.CreateTguiProfileState("appearance").ToString());
+            var options = state.RootElement.GetProperty("sexOptions").EnumerateArray()
+                .Select(option => option.GetProperty("id").GetString());
+            Assert.That(options, Is.EquivalentTo(new[] { ((int) Sex.Male).ToString(), ((int) Sex.Female).ToString(), ((int) Sex.Unsexed).ToString() }));
+            Assert.That(editor.HandleTguiProfileAction("sex", JsonSerializer.Serialize(new { value = (int) sex })), Is.True);
+            Assert.That(editor.Profile!.Sex, Is.EqualTo(sex));
+            AssertBodySprite(editor.PreviewDummy);
+
+            var clientPrefs = client.ResolveDependency<IClientPreferencesManager>();
+            clientPrefs.CreateCharacter(editor.Profile);
+            slot = clientPrefs.Preferences!.IndexOfCharacter(editor.Profile);
+        });
+
+        await pair.RunTicksSync(10);
+        await PoolManager.WaitUntil(server, () => serverPrefs.GetPreferences(userId).Characters.ContainsKey(slot), maxTicks: 120);
+        await server.WaitAssertion(() =>
+        {
+            var entities = server.EntMan;
+            var profile = (HumanoidCharacterProfile) serverPrefs.GetPreferences(userId).Characters[slot];
+            Assert.That(profile.Sex, Is.EqualTo(sex));
+            var mob = entities.System<StationSpawningSystem>().SpawnPlayerMob(map.GridCoords, null, profile, null);
+            var humanoid = entities.GetComponent<HumanoidAppearanceComponent>(mob);
+            var vocal = entities.GetComponent<VocalComponent>(mob);
+            Assert.That(humanoid.Sex, Is.EqualTo(sex));
+            Assert.That(vocal.EmoteSounds!.ID, Is.EqualTo(voiceId));
+            var sounds = vocal.EmoteSounds.Sounds;
+            Assert.That(((SoundCollectionSpecifier) sounds["Gasp"]).Collection?.Id, Is.EqualTo(voice + "Gasp"));
+            Assert.That(sounds["Click"], Is.TypeOf<SoundPathSpecifier>());
+            Assert.That(sounds["Chitter"], Is.TypeOf<SoundPathSpecifier>());
+            if (sex != Sex.Unsexed)
+            {
+                Assert.That(((SoundCollectionSpecifier) sounds["Scream"]).Collection?.Id, Is.EqualTo(voice + "Screams"));
+                Assert.That(((SoundCollectionSpecifier) sounds["Laugh"]).Collection?.Id, Is.EqualTo(voice + "Laugh"));
+                Assert.That(((SoundCollectionSpecifier) sounds["Cough"]).Collection?.Id, Is.EqualTo(voice + "Coughs"));
+                Assert.That(((SoundCollectionSpecifier) sounds["Sigh"]).Collection?.Id, Is.EqualTo(voice + "Sigh"));
+            }
+            Assert.That(((SoundCollectionSpecifier) sounds["PainCry"]).Collection?.Id, Is.EqualTo("PainScreamsShort" + voice));
+            var whimpers = (SoundCollectionSpecifier) sounds["CriticalWhimper"];
+            Assert.That(whimpers.Collection?.Id, Is.EqualTo("CritWhimpers" + voice));
+
+            server.PlayerMan.SetAttachedEntity(pair.Player!, mob);
+            var mobState = entities.System<MobStateSystem>();
+            mobState.ChangeMobState(mob, MobState.Critical);
+            var whimperFiles = server.ResolveDependency<IPrototypeManager>().Index(whimpers.Collection!.Value)
+                .PickFiles.Select(path => path.ToString()).ToHashSet();
+            Assert.That(entities.EntityQuery<AudioComponent>().Any(audio => whimperFiles.Contains(audio.FileName)), Is.True);
+            mobState.ChangeMobState(mob, MobState.Dead);
+            Assert.That(mobState.IsDead(mob), Is.True);
+            entities.System<RejuvenateSystem>().PerformRejuvenate(mob);
+            Assert.That(mobState.IsAlive(mob), Is.True);
+            Assert.That(humanoid.Sex, Is.EqualTo(sex));
+            Assert.That(vocal.EmoteSounds.ID, Is.EqualTo(voiceId));
+            networked = entities.GetNetEntity(mob);
+        });
+        await pair.RunTicksSync(30);
+        await client.WaitAssertion(() => AssertBodySprite(client.EntMan.GetEntity(networked)));
+        await pair.CleanReturnAsync();
+
+        void AssertBodySprite(EntityUid uid)
+        {
+            var sprite = client.EntMan.GetComponent<SpriteComponent>(uid);
+            Assert.That(((SpriteComponent.Layer) sprite[sprite.LayerMapGet(HumanoidVisualLayers.Head)]).ActualState!.StateId.Name,
+                Is.EqualTo("head_" + spriteSuffix));
+            Assert.That(((SpriteComponent.Layer) sprite[sprite.LayerMapGet(HumanoidVisualLayers.Chest)]).ActualState!.StateId.Name,
+                Is.EqualTo("torso_" + spriteSuffix));
+        }
+    }
+
+    [TestCase(Sex.Male)]
+    [TestCase(Sex.Female)]
+    public async Task ArachnidEquipmentKeepsNativeSpriteLayers(Sex sex)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { InLobby = true });
+        await pair.Client.WaitAssertion(() =>
+        {
+            var entities = pair.Client.EntMan;
+            var dummy = entities.SpawnEntity("MobArachnidDummy", MapCoordinates.Nullspace);
+            try
+            {
+                entities.System<HumanoidAppearanceSystem>().LoadProfile(dummy,
+                    HumanoidCharacterProfile.DefaultWithSpecies("Arachnid").WithSex(sex));
+                var sprite = entities.GetComponent<SpriteComponent>(dummy);
+                Assert.That(sprite.LayerMapTryGet("ArachnidAppendagesDefault-long_primary", out _), Is.True);
+                Assert.That(sprite.LayerMapTryGet("ArachnidCheliceraeDownwards-downwards", out _), Is.True);
+                Assert.That(((SpriteComponent.Layer) sprite[sprite.LayerMapGet(HumanoidVisualLayers.LArm)]).ActualState!.StateId.Name,
+                    Is.EqualTo("l_arm"));
+                var inventory = entities.System<InventorySystem>();
+                foreach (var (prototype, slot) in new[]
+                {
+                    ("ClothingUniformJumpsuitEngineering", "jumpsuit"),
+                    ("ClothingOuterArmorBasic", "outerClothing"),
+                    ("ClothingOuterHardsuitEngineering", "outerClothing"),
+                    ("ClothingHeadHelmetHardsuitEngineering", "head"),
+                })
+                {
+                    var item = entities.SpawnEntity(prototype, MapCoordinates.Nullspace);
+                    try
+                    {
+                        Assert.That(inventory.TryEquip(dummy, item, slot, force: true), Is.True, prototype);
+                        Assert.That(sprite.LayerMapTryGet(slot + "-0", out var layer), Is.True, prototype);
+                        Assert.That(sprite[layer].Visible, Is.True, prototype);
+                        Assert.That(inventory.TryUnequip(dummy, slot, force: true, reparent: false), Is.True, prototype);
+                    }
+                    finally
+                    {
+                        entities.DeleteEntity(item);
+                    }
+                }
+            }
+            finally
+            {
+                entities.DeleteEntity(dummy);
+            }
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task CatalogueTypesSeparateEarsFromOtherHeadFeatures()
     {
