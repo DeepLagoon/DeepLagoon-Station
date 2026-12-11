@@ -25,7 +25,7 @@ public sealed partial class DashActionSystem : EntitySystem
 
         SubscribeLocalEvent<DashActionEvent>(OnDashAction);
 
-        SubscribeLocalEvent<DashActionComponent, ComponentInit>(OnComponentInit);
+        SubscribeLocalEvent<DashActionComponent, ComponentStartup>(OnComponentStartup);
         SubscribeLocalEvent<DashActionComponent, ComponentShutdown>(OnComponentShutdown);
     }
 
@@ -61,8 +61,23 @@ public sealed partial class DashActionSystem : EntitySystem
         }
     }
 
-    private void OnComponentInit(EntityUid uid, DashActionComponent comp, ref ComponentInit args)
+    private void OnComponentStartup(EntityUid uid, DashActionComponent comp, ref ComponentStartup args)
     {
+        // A saved action is already present when a space region is restored. All
+        // components on this entity have been initialized by startup, including
+        // its action container; during ComponentInit that container may not exist.
+        if (comp.ActionProto != null && TryComp<ActionsContainerComponent>(uid, out var container))
+        {
+            foreach (var action in container.Container.ContainedEntities)
+            {
+                if (MetaData(action).EntityPrototype?.ID != comp.ActionProto)
+                    continue;
+
+                comp.ActionUid = action;
+                return;
+            }
+        }
+
         comp.ActionUid = _actions.AddAction(uid, comp.ActionProto);
     }
 

@@ -362,7 +362,7 @@ public sealed partial class ParkingStore : IDisposable
             if (target.PreserveUpgrades != preserveUpgrades) throw new InvalidOperationException("Завершите выкуп с ранее выбранными условиями.");
             return target;
         }
-        if (target.Ship.FreeReturnDeadline(shift) is { } deadline)
+        if (!preserveUpgrades && target.Ship.FreeReturnDeadline(shift) is { } deadline)
         {
             if (now < deadline)
                 throw new InvalidOperationException($"Бесплатный возврат будет доступен через {Math.Ceiling((deadline - now).TotalSeconds):0} сек.");

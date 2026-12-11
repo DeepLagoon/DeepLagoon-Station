@@ -14,6 +14,8 @@ using Content.Server._DeepLagoon.SpaceChunks;
 using Content.Server.Shuttles.Components;
 using Content.Server.Shuttles.Systems;
 using Content.Shared._DeepLagoon.SpaceEnvironment;
+using Content.Shared._Goobstation.Dash;
+using Content.Shared.Actions;
 using Content.Shared.Doors;
 using Content.Shared.Doors.Components;
 using Content.Shared.Doors.Systems;
@@ -172,6 +174,39 @@ public sealed class SpaceChunkPersistenceTests : RobustIntegrationTest
     {
         await disk.DisposeAsync();
         await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task RestoredDashMobReusesItsSavedAction()
+    {
+        await using var pair = await StartHarness();
+        await using var disk = await UseDisk(pair);
+        var map = await pair.CreateTestMap(); var em = pair.Server.EntMan;
+        EntityUid moth = default;
+        await pair.Server.WaitAssertion(() =>
+        {
+            em.DeleteEntity(map.Grid);
+            em.EnsureComponent<SpaceEnvironmentComponent>(map.MapUid);
+            moth = em.SpawnEntity("MobMothroach", new EntityCoordinates(map.MapUid, new Vector2(500, 500)));
+            em.System<MetaDataSystem>().SetEntityName(moth, "DL-restored-dash-moth");
+            em.System<MetaDataSystem>().SetEntityPaused(moth, true);
+            Assert.That(em.GetComponent<DashActionComponent>(moth).ActionUid, Is.Not.Null);
+            ExpireIdle(em);
+        });
+        await Pump(pair, () => !em.EntityExists(moth) && em.System<SpaceChunkSystem>().SleepingRegions == 1);
+        await pair.Server.WaitAssertion(() =>
+            Assert.That(em.System<SpaceChunkSystem>().PrepareArrival(new EntityCoordinates(map.MapUid, new Vector2(500, 500)), 64), Is.False));
+        await Pump(pair, () => em.System<SpaceChunkSystem>().SleepingRegions == 0);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var restored = Named(em, "DL-restored-dash-moth");
+            var dash = em.GetComponent<DashActionComponent>(restored);
+            var actions = em.GetComponent<ActionsContainerComponent>(restored).Container.ContainedEntities;
+            var saved = actions.Where(action => em.GetComponent<MetaDataComponent>(action).EntityPrototype?.ID == dash.ActionProto).ToArray();
+            Assert.That(saved, Has.Length.EqualTo(1));
+            Assert.That(dash.ActionUid, Is.EqualTo(saved[0]));
+        });
+        await Finish(pair, disk);
     }
 
     [Test]
