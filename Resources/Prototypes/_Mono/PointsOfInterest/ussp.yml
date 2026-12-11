@@ -11,7 +11,7 @@
 - type: pointOfInterest
   id: USSPCamelot
   parent: [BasePOI, BaseRepairablePOI]
-  name: 'Freeport Camelot'
+  name: 'Baikal Station'
   minimumDistance: 10650
   maximumDistance: 12400
   spawnGamePreset: [ NFAdventure, NFPirate, MonoStandard, MonoRogueUSSP, MonoTSFUSSP, MonoADS, MonoChimera, MonoMixed, MonoAllAtOnce, MonoChimeraTsf, MonoChimeraPdv ]
@@ -30,7 +30,7 @@
 
 - type: gameMap
   id: USSPCamelot
-  mapName: 'Freeport Camelot'
+  mapName: 'Baikal Station'
   mapPath: /Maps/_Mono/POI/usspbaikal.yml
   minPlayers: 0
   stations:
@@ -44,7 +44,7 @@
         - type: DeleteNearbyDrones
       components:
         - type: StationNameSetup
-          mapNameTemplate: 'Freeport Camelot'
+          mapNameTemplate: 'Baikal Station'
         - type: ExtraStationInformation
           icon:
             sprite: _NF/Structures/Storage/Crates/secure_ammo.rsi
