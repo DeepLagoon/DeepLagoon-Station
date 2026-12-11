@@ -275,7 +275,8 @@ public sealed partial class ShuttleSystem
         // Check if the shuttle is in an expedition
         if (TryComp(shuttleUid, out TransformComponent? xform) &&
             xform.MapUid != null &&
-            HasComp<SalvageExpeditionComponent>(xform.MapUid))
+            HasComp<SalvageExpeditionComponent>(xform.MapUid) &&
+            !TryGetOutpostExpeditionReturn(shuttleUid, out _, out _))
         {
             reason = Loc.GetString("shuttle-console-in-expedition");
             return false;

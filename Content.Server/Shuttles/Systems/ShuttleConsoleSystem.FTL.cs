@@ -188,7 +188,23 @@ public sealed partial class ShuttleConsoleSystem
             return;
         }
 
-        targetCoordinates = _shuttle.ClampCoordinatesToFTLRange(shuttleUid.Value, targetCoordinates);
+        var expeditionReturn = _shuttle.TryGetOutpostExpeditionReturn(shuttleUid.Value, out var returnCoordinates, out var returnAngle);
+        if (expeditionReturn)
+        {
+            // A normal-map request is an early return, not a way to select a new landing point.
+            if (_transform.GetMap(returnCoordinates) != _mapSystem.GetMap(targetMap))
+                return;
+
+            if (_shuttle.GetFTLRange(shuttleUid.Value) <= 0f)
+                return;
+
+            targetCoordinates = returnCoordinates;
+            targetAngle = returnAngle;
+        }
+        else
+        {
+            targetCoordinates = _shuttle.ClampCoordinatesToFTLRange(shuttleUid.Value, targetCoordinates);
+        }
 
         var sectorDestination = _transform.ToMapCoordinates(targetCoordinates);
         if (_mapSystem.TryGetMap(sectorDestination.MapId, out var sectorMap)
@@ -202,7 +218,8 @@ public sealed partial class ShuttleConsoleSystem
         List<ShuttleExclusionObject>? exclusions = null;
         GetExclusions(ref exclusions);
 
-        if (!_shuttle.FTLFree(shuttleUid.Value, targetCoordinates, targetAngle, exclusions))
+        // Expedition returns use the same hull-aware arrival search as timed evacuation.
+        if (!expeditionReturn && !_shuttle.FTLFree(shuttleUid.Value, targetCoordinates, targetAngle, exclusions))
         {
             return;
         }
@@ -247,7 +264,9 @@ public sealed partial class ShuttleConsoleSystem
         }
 
         // Client sends the "adjusted" coordinates and we adjust it back to get the actual transform coordinates.
-        var adjustedCoordinates = targetCoordinates.Offset(targetAngle.RotateVec(-shuttlePhysics.LocalCenter));
+        var adjustedCoordinates = expeditionReturn
+            ? targetCoordinates
+            : targetCoordinates.Offset(targetAngle.RotateVec(-shuttlePhysics.LocalCenter));
 
         var tagEv = new FTLTagEvent();
         RaiseLocalEvent(shuttleUid.Value, ref tagEv);
@@ -260,7 +279,8 @@ public sealed partial class ShuttleConsoleSystem
                 drive,
                 out var massAdjustedStartupTime,
                 out var massAdjustedHyperSpaceTime);
-            _shuttle.FTLToCoordinates(shuttleUid.Value, shuttleComp, adjustedCoordinates, targetAngle, massAdjustedStartupTime, massAdjustedHyperSpaceTime);
+            _shuttle.FTLToCoordinates(shuttleUid.Value, shuttleComp, adjustedCoordinates, targetAngle, massAdjustedStartupTime, massAdjustedHyperSpaceTime,
+                safeExpeditionReturn: expeditionReturn);
         }
     }
 
