@@ -108,14 +108,16 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
     private void OnChunkUnloaded(EntityUid uid, DebrisFeaturePlacerControllerComponent component,
         ref WorldChunkUnloadedEvent args)
     {
+        // Retaining live debris/snapshots must not retain the one-shot spawn
+        // gate: cleanup may permanently delete that debris while we are away.
+        // On the next load, existing owners and DeferWorldgen prevent duplicates.
+        component.DoSpawns = true;
         if (EntityManager.System<Content.Server._DeepLagoon.SpaceChunks.SpaceChunkSystem>().RetainWorldgen(args.Chunk)) return;
         foreach (var (_, debris) in component.OwnedDebris) // Mono Re-add
         {
             if (debris is not null)
                 _gc.TryGCEntity(debris.Value); // gonb.
         }
-
-        component.DoSpawns = true;
     }
 
     /// <summary>
@@ -237,14 +239,21 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
                 }
             }
 
-            var ent = Spawn(debrisFeatureEv.DebrisProto, coords);
-            component.OwnedDebris.Add(point, ent);
+            var spawned = Spawn(debrisFeatureEv.DebrisProto, coords);
+            foreach (var ent in ResolveSpawnedDebris(spawned))
+            {
+                // A table can emit several grids at the same position. Each
+                // result needs its own slot for cleanup and snapshot ownership.
+                var key = point;
+                while (component.OwnedDebris.ContainsKey(key)) key.X = MathF.BitIncrement(key.X);
+                component.OwnedDebris.Add(key, ent);
 
-            var owned = EnsureComp<OwnedDebrisComponent>(ent);
-            owned.OwningController = uid;
-            owned.LastKey = point;
+                var owned = EnsureComp<OwnedDebrisComponent>(ent);
+                owned.OwningController = uid;
+                owned.LastKey = key;
 
-            EnsureComp<SpaceDebrisComponent>(ent); // Frontier
+                EnsureComp<SpaceDebrisComponent>(ent); // Frontier
+            }
         }
 
         if (failures > 0)

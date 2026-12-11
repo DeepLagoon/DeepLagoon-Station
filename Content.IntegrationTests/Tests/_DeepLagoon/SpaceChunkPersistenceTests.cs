@@ -42,7 +42,7 @@ using Robust.UnitTesting;
 namespace Content.IntegrationTests.Tests._DeepLagoon;
 
 [TestFixture, NonParallelizable]
-public sealed class SpaceChunkPersistenceTests : RobustIntegrationTest
+public sealed partial class SpaceChunkPersistenceTests : RobustIntegrationTest
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
@@ -268,6 +268,83 @@ public sealed class SpaceChunkPersistenceTests : RobustIntegrationTest
             var placer = em.GetComponent<Content.Server.Worldgen.Components.Debris.DebrisFeaturePlacerControllerComponent>(controller);
             Assert.That(placer.OwnedDebris[point], Is.EqualTo(restored));
             Assert.That(placer.DoSpawns, Is.False, "A restored wreck must not be generated a second time.");
+        });
+        await Finish(pair, disk);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task WorldgenCleanupAllowsSpawningOnNextLoad(bool unloadBeforeCleanup)
+    {
+        await using var pair = await StartHarness();
+        await using var disk = await UseDisk(pair);
+        var map = await pair.CreateTestMap(); var em = pair.Server.EntMan;
+        EntityUid chunk = default;
+        EntityUid[] original = [];
+        await pair.Server.WaitAssertion(() =>
+        {
+            // Use the real placement/spawn path, with cancellation disabled so
+            // this checks regeneration rather than relying on a lucky roll.
+            const string chunkProto = "DLSpaceChunkCleanupTest";
+            var prototypes = pair.Server.ResolveDependency<Robust.Shared.Prototypes.IPrototypeManager>();
+            if (!prototypes.HasIndex<Robust.Shared.Prototypes.EntityPrototype>(chunkProto))
+            {
+                prototypes.LoadString("""
+                    - type: entity
+                      id: DLSpaceChunkCleanupTest
+                      parent: WorldChunk
+                      components:
+                      - type: DebrisFeaturePlacerController
+                        densityNoiseChannel: DensityHigh
+                        randomCancelChance: 0
+                        safetyZoneRadius: 0
+                      - type: SimpleDebrisSelector
+                        debrisTable:
+                        - id: NFAsteroidDebrisSmall
+                    """);
+                prototypes.ResolveResults();
+            }
+            em.DeleteEntity(map.Grid);
+            var world = em.AddComponent<Content.Server.Worldgen.Components.WorldControllerComponent>(map.MapUid);
+#pragma warning disable RA0002
+            world.ChunkProto = chunkProto;
+#pragma warning restore RA0002
+            chunk = em.System<Content.Server.Worldgen.Systems.WorldControllerSystem>()
+                .GetOrCreateChunk(Vector2i.Zero, map.MapUid)!.Value;
+            em.AddComponent<Content.Server.Worldgen.Components.LoadedChunkComponent>(chunk);
+            var placer = em.GetComponent<Content.Server.Worldgen.Components.Debris.DebrisFeaturePlacerControllerComponent>(chunk);
+            original = placer.OwnedDebris.Values.Select(uid => uid!.Value).ToArray();
+            Assert.That(original, Is.Not.Empty);
+            if (unloadBeforeCleanup)
+                em.RemoveComponent<Content.Server.Worldgen.Components.LoadedChunkComponent>(chunk);
+
+            // Administrative grid cleanup isolates grids before staged deletion.
+            // Exercise that path as well as the ordinary ownership shutdown.
+            var retired = em.System<SharedMapSystem>().CreateMap(out var retiredId);
+            em.System<SharedMapSystem>().SetPaused(retiredId, true);
+            foreach (var uid in original)
+                em.System<SharedTransformSystem>().SetCoordinates(uid, new EntityCoordinates(retired, Vector2.Zero));
+            em.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(retired);
+        });
+        await Pump(pair, () => original.All(uid => !em.EntityExists(uid)));
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(em.System<SpaceChunkSystem>().SleepingRegions, Is.Zero);
+            var placer = em.GetComponent<Content.Server.Worldgen.Components.Debris.DebrisFeaturePlacerControllerComponent>(chunk);
+            Assert.That(placer.OwnedDebris, Is.Empty);
+            if (em.HasComponent<Content.Server.Worldgen.Components.LoadedChunkComponent>(chunk))
+                em.RemoveComponent<Content.Server.Worldgen.Components.LoadedChunkComponent>(chunk);
+            em.AddComponent<Content.Server.Worldgen.Components.LoadedChunkComponent>(chunk);
+            var regenerated = placer.OwnedDebris.Values.Select(uid => uid!.Value).ToHashSet();
+            Assert.That(regenerated, Is.Not.Empty, "Cleaning a generated cell must not leave spawning disabled forever.");
+            Assert.That(regenerated.All(uid => em.EntityExists(uid)), Is.True);
+            Assert.That(regenerated.Intersect(original), Is.Empty);
+
+            // A subsequent visit must reuse survivors, including mined/modified
+            // asteroids, rather than filling the cell with duplicates.
+            em.RemoveComponent<Content.Server.Worldgen.Components.LoadedChunkComponent>(chunk);
+            em.AddComponent<Content.Server.Worldgen.Components.LoadedChunkComponent>(chunk);
+            Assert.That(placer.OwnedDebris.Values.Select(uid => uid!.Value), Is.EquivalentTo(regenerated));
         });
         await Finish(pair, disk);
     }

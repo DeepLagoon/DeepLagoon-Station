@@ -43,6 +43,7 @@ public sealed partial class GridSpawnerSystem : EntitySystem
             }
 
             EntityManager.AddComponents(grid.Value, ent.Comp.AddComponents);
+            ent.Comp.SpawnedGrid = grid.Value.Owner;
         }
     }
 }
