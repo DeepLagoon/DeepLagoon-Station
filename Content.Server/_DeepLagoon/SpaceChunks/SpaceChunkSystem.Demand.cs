@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Content.Shared.Projectiles;
 using Content.Shared.Shuttles.Components;
 using Content.Shared.Shuttles.Systems;
@@ -27,6 +28,17 @@ public sealed partial class SpaceChunkSystem
     private readonly Dictionary<EntityUid, (EntityUid Map, Box2 Bounds)> _held = new();
     private readonly HashSet<Guid> _candidates = new();
     private readonly List<EntityUid> _movingFrame = new();
+
+    // One bit per Y cell in a 64-cell column. A completed cell cannot add another
+    // request during this pass. A partially intersected bucket must be revisited.
+    private struct DemandStrip
+    {
+        public ulong Complete;
+        public ulong Partial;
+    }
+
+    private readonly Dictionary<(EntityUid Map, int X, int StripY), DemandStrip> _demandStrips = new();
+    private readonly Dictionary<(EntityUid Map, Vector2i Cell), HashSet<Guid>> _partialDemandCells = new();
 
     private void CollectDemand()
     {
@@ -75,13 +87,18 @@ public sealed partial class SpaceChunkSystem
         var max = Content.Server.Worldgen.WorldGen.WorldToChunkCoords(box.TopRight).Floored();
         for (var x = min.X; x <= max.X; x++) for (var y = min.Y; y <= max.Y; y++) yield return new(x, y);
     }
+
+    private bool ScanRegionsDirectly(Box2 area, out Vector2i min, out Vector2i max)
+    {
+        min = Content.Server.Worldgen.WorldGen.WorldToChunkCoords(area.BottomLeft).Floored();
+        max = Content.Server.Worldgen.WorldGen.WorldToChunkCoords(area.TopRight).Floored();
+        return ((long)max.X - min.X + 1) * ((long)max.Y - min.Y + 1) > _cold.Count;
+    }
+
     private void FindCold(EntityUid map, Box2 area)
     {
         _candidates.Clear();
-        var min = Content.Server.Worldgen.WorldGen.WorldToChunkCoords(area.BottomLeft).Floored();
-        var max = Content.Server.Worldgen.WorldGen.WorldToChunkCoords(area.TopRight).Floored();
-        var count = ((long)max.X - min.X + 1) * ((long)max.Y - min.Y + 1);
-        if (count > _cold.Count)
+        if (ScanRegionsDirectly(area, out _, out _))
         {
             foreach (var (id, region) in _cold) if (region.Map == map && region.Bounds.Intersects(area)) _candidates.Add(id);
             return;
@@ -91,11 +108,86 @@ public sealed partial class SpaceChunkSystem
                 foreach (var id in regions)
                     if (_cold.TryGetValue(id, out var region) && region.Bounds.Intersects(area)) _candidates.Add(id);
     }
+
     private void RequestDemandedRegions()
     {
-        foreach (var (map, area) in _demand)
-        { FindCold(map, area); foreach (var id in _candidates) RequestRegion(id); }
+        if (_cold.Count == 0)
+            return;
+
+        try
+        {
+            foreach (var (map, area) in _demand)
+                RequestArea(map, area);
+        }
+        finally
+        {
+            _demandStrips.Clear();
+            _partialDemandCells.Clear();
+        }
     }
+
+    private void RequestArea(EntityUid map, Box2 area)
+    {
+        if (ScanRegionsDirectly(area, out var min, out var max))
+        {
+            foreach (var (id, region) in _cold)
+                if (region.Map == map && region.Bounds.Intersects(area))
+                    RequestRegion(id);
+            return;
+        }
+
+        // Preserve the X-then-Y traversal and the order within each bucket.
+        var firstStrip = min.Y >> 6;
+        var lastStrip = max.Y >> 6;
+        for (var x = min.X; x <= max.X; x++)
+        {
+            for (var stripY = firstStrip; stripY <= lastStrip; stripY++)
+            {
+                var first = stripY == firstStrip ? min.Y & 63 : 0;
+                var last = stripY == lastStrip ? max.Y & 63 : 63;
+                var mask = (ulong.MaxValue << first) & (ulong.MaxValue >> (63 - last));
+                RequestDemandStrip(map, area, x, stripY, mask);
+            }
+        }
+    }
+
+    private void RequestDemandStrip(EntityUid map, Box2 area, int x, int stripY, ulong mask)
+    {
+        ref var strip = ref CollectionsMarshal.GetValueRefOrAddDefault(_demandStrips, (map, x, stripY), out _);
+        var pending = mask & ~strip.Complete;
+        while (pending != 0)
+        {
+            var offset = BitOperations.TrailingZeroCount(pending);
+            var bit = 1UL << offset;
+            pending &= pending - 1;
+            var cell = (map, new Vector2i(x, (stripY << 6) + offset));
+            var partial = (strip.Partial & bit) != 0;
+            var bucket = partial ? _partialDemandCells[cell] : _coldCells.GetValueOrDefault(cell);
+            if (bucket == null || RequestCell(bucket, area))
+                strip.Complete |= bit;
+            else if (!partial)
+            {
+                _partialDemandCells.Add(cell, bucket);
+                strip.Partial |= bit;
+            }
+        }
+    }
+
+    private bool RequestCell(HashSet<Guid> bucket, Box2 area)
+    {
+        var complete = true;
+        foreach (var id in bucket)
+        {
+            if (!_cold.TryGetValue(id, out var region))
+                continue;
+            if (region.Bounds.Intersects(area))
+                RequestRegion(id);
+            else if (!_requested.Contains(id))
+                complete = false;
+        }
+        return complete;
+    }
+
     private void RequestRegion(Guid id) { if (_requested.Add(id)) _requestQueue.Enqueue(id); }
     private void RequestAll() { foreach (var id in _cold.Keys) RequestRegion(id); }
 
