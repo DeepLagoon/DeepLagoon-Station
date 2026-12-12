@@ -60,6 +60,8 @@ public sealed partial class MoverController : SharedMoverController
     {
         base.Initialize();
         InitializeMovementDiagnostics();
+        EntityManager.ComponentAdded += OnSleepComponentAdded;
+        EntityManager.ComponentRemoved += OnSleepComponentRemoved;
 
         SubscribeLocalEvent<ActiveInputMoverComponent, EntityPausedEvent>(OnEntityPaused);
         SubscribeLocalEvent<InputMoverComponent, EntityUnpausedEvent>(OnEntityUnpaused);
@@ -72,6 +74,14 @@ public sealed partial class MoverController : SharedMoverController
         SubscribeLocalEvent<PilotComponent, GetShuttleInputsEvent>(OnPilotGetInputs); // Mono
 
         SubscribeLocalEvent<PilotedShuttleComponent, StartCollideEvent>(PilotedShuttleRelayEvent<StartCollideEvent>); // Mono
+    }
+
+    public override void Shutdown()
+    {
+        EntityManager.ComponentAdded -= OnSleepComponentAdded;
+        EntityManager.ComponentRemoved -= OnSleepComponentRemoved;
+        _sleepingMovers.Clear();
+        base.Shutdown();
     }
 
     private void OnEntityPaused(Entity<ActiveInputMoverComponent> ent, ref EntityPausedEvent args)
@@ -239,8 +249,11 @@ public sealed partial class MoverController : SharedMoverController
                 !RelayQuery.HasComp(uid) && !RelayTargetQuery.HasComp(uid))
                 continue;
 
-            _seenRelayMovers.Clear(); // O(1) if already empty
-            QueueRelaySources(activeComp.RelayedFrom);
+            if (activeComp.RelayedFrom is {} source)
+            {
+                _seenRelayMovers.Clear();
+                QueueRelaySources(source);
+            }
 
             // If it's already inserted, that's fineвЂ”that means it'll still be
             // handled before its child movers
@@ -260,7 +273,22 @@ public sealed partial class MoverController : SharedMoverController
         try
         {
             foreach (var ent in _moversToUpdate)
-                HandleMobMovement(ent, frameTime);
+            {
+                if (!CanRemainSleeping(ent))
+                {
+                    HandleMobMovement(ent, frameTime);
+                    continue;
+                }
+
+                // Tile friction and conveyors consult this for the current substep.
+                UsedMobMovement[ent] = true;
+                if (captureBranches)
+                {
+                    MoverBranches.Entered++;
+                    MoverBranches.SleepingIdle++;
+                    _fastSleepingSamples++;
+                }
+            }
             if (captureBranches) branchCounts = MoverBranches;
         }
         finally
@@ -322,19 +350,6 @@ public sealed partial class MoverController : SharedMoverController
         if (_actorQuery.HasComp(step.Uid)) MoverBranches.Actors++;
         if (_activeNpcQuery.HasComp(step.Uid)) MoverBranches.ActiveNpcs++;
         if (_brainQuery.HasComp(step.Uid)) MoverBranches.Brains++;
-    }
-
-    protected override bool ShouldSkipSleepingMovement(Entity<InputMoverComponent> entity,
-        PhysicsComponent body, EntityUid? relaySource)
-    {
-        var mover = entity.Comp;
-        return !body.Awake && body.LinearVelocity == Vector2.Zero && body.AngularVelocity == 0f
-               && relaySource == null && mover.HeldMoveButtons == MoveButtons.None
-               && mover.WishDir == Vector2.Zero && !mover.SpeedBoostActive
-               && (Timing.CurTick > mover.LastInputTick
-                   || mover.CurTickWalkMovement == Vector2.Zero
-                   && mover.CurTickSprintMovement == Vector2.Zero
-                   && mover.CurTickSpeedBoostTime == 0f);
     }
 
     // Mono: make ShuttleInput
