@@ -7,6 +7,7 @@ using Robust.Shared.Player;
 using Content.Server.Preferences.Managers;
 using Content.Server._NF.CryoSleep;
 using Content.Shared.Preferences;
+using Content.Shared.DetailExaminable;
 using Robust.Shared.Network;
 
 namespace Content.Server._DeepLagoon.InteractionPanel;
@@ -113,6 +114,13 @@ public sealed partial class InteractionPanelSystem
             else return;
 
             preferences.Profile = live;
+            if (args.Operation == "consent" && TryComp<DetailExaminableComponent>(user, out var details))
+            {
+                details.Erp = (byte)live.ERPConsent;
+                details.NonCon = (byte)live.NonConConsent;
+                details.Vore = (byte)live.VoreConsent;
+                Dirty(user, details);
+            }
             if (args.Operation == "visibility") body.SetVisibility(user, args.Part, args.Value);
             body.ApplySizeSettings(user);
             RefreshAvailability(user);
