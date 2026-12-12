@@ -8,6 +8,7 @@ using Content.Server.Preferences.Managers;
 using Content.Server._NF.CryoSleep;
 using Content.Shared.Preferences;
 using Content.Shared.DetailExaminable;
+using Content.Shared.Database;
 using Robust.Shared.Network;
 
 namespace Content.Server._DeepLagoon.InteractionPanel;
@@ -71,6 +72,7 @@ public sealed partial class InteractionPanelSystem
         }
         try
         {
+            var previousLive = preferences.Profile;
             var live = preferences.Profile;
             if (args.Operation == "consent" && int.TryParse(args.Part, out var category) && category is >= 0 and <= 2
                 && args.Value is >= 0 and <= 2)
@@ -114,6 +116,15 @@ public sealed partial class InteractionPanelSystem
             else return;
 
             preferences.Profile = live;
+            if (args.Operation == "consent")
+            {
+                var consentCategory = (InteractionPanelCategory)int.Parse(args.Part);
+                var before = previousLive.GetInteractionPanelConsent(consentCategory);
+                var after = live.GetInteractionPanelConsent(consentCategory);
+                if (before != after)
+                    _adminLog.Add(LogType.Chat, LogImpact.Low,
+                        $"InteractionPanelConsent changed by {session:Player} ({session.UserId}, {session.Name}) for {ToPrettyString(user)}: category={consentCategory}; before={before}; after={after}; source=interaction panel");
+            }
             if (args.Operation == "consent" && TryComp<DetailExaminableComponent>(user, out var details))
             {
                 details.Erp = (byte)live.ERPConsent;

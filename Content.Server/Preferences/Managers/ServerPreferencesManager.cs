@@ -3,6 +3,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Content.Server.Database;
+using Content.Server.Administration.Logs;
+using Content.Shared._DeepLagoon.InteractionPanel;
+using Content.Shared.Database;
 using Content.Shared.CCVar;
 using Content.Shared.Preferences;
 using Robust.Server.Player;
@@ -29,6 +32,7 @@ namespace Content.Server.Preferences.Managers
         [Dependency] private ILogManager _log = default!;
         [Dependency] private UserDbDataManager _userDb = default!;
         [Dependency] private IEntityManager _entityManager = default!;
+        [Dependency] private IAdminLogManager _adminLog = default!;
 
         // Cache player prefs on the server so we don't need as much async hell related to them.
         private readonly Dictionary<NetUserId, PlayerPrefData> _cachedPlayerPrefs =
@@ -151,6 +155,24 @@ namespace Content.Server.Preferences.Managers
             };
 
             prefsData.Prefs = new PlayerPreferences(profiles, curPrefs.SelectedCharacterIndex, curPrefs.AdminOOCColor, curPrefs.ChatPanelSettings);
+
+            // In-round panel changes are logged where they take effect on the live body.
+            // Only compare existing profiles: creating a character is not a consent change.
+            if (!authoritative && profile is HumanoidCharacterProfile updated
+                && curPrefs.Characters.TryGetValue(slot, out var previousProfile)
+                && previousProfile is HumanoidCharacterProfile previousConsentProfile)
+            {
+                foreach (var category in new[] { InteractionPanelCategory.Erotic, InteractionPanelCategory.NonCon, InteractionPanelCategory.Vore })
+                {
+                    var before = previousConsentProfile.GetInteractionPanelConsent(category);
+                    var after = updated.GetInteractionPanelConsent(category);
+                    if (before == after)
+                        continue;
+
+                    _adminLog.Add(LogType.Chat, LogImpact.Low,
+                        $"InteractionPanelConsent changed by {session:Player} ({userId}, {session.Name}) for character {updated.Name} (slot {slot}): category={category}; before={before}; after={after}; source=character editor");
+                }
+            }
 
             // Bank transactions already saved the character balance atomically.
             if (persist && ShouldStorePrefs(session.Channel.AuthType))
