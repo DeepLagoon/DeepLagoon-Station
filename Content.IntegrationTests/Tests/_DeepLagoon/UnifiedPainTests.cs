@@ -3,6 +3,7 @@ using Content.Server._DeepLagoon.Medical;
 using Content.Server.Body.Components;
 using Content.Server.Body.Systems;
 using Content.Shared._DeepLagoon.Medical;
+using Content.Shared._Shitmed.CCVar;
 using Content.Shared._Shitmed.Medical.Surgery.Consciousness.Components;
 using Content.Shared._Shitmed.Medical.Surgery.Consciousness.Systems;
 using Content.Shared._Shitmed.Medical.Surgery.Pain;
@@ -26,6 +27,62 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture]
 public sealed class UnifiedPainTests
 {
+    [Test]
+    public async Task LegacyModeRestoresWoundPainAndClearsNewSymptomsInRound()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true });
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var e = pair.Server.EntMan;
+            Assert.That(pair.Server.CfgMan.GetCVar(SurgeryCVars.DeepLagoonPainEnabled), Is.True);
+            var patient = e.SpawnEntity("MobHuman", map.GridCoords);
+            pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), patient);
+            var leg = e.System<BodySystem>().GetBodyChildrenOfType(patient, BodyPartType.Leg).First().Id;
+            var bone = e.GetComponent<WoundableComponent>(leg).Bone!.ContainedEntities.Single();
+            e.System<TraumaSystem>().SetBoneIntegrity(bone, 0);
+            var fractureSpeed = e.GetComponent<DeepLagoonNerveEffectsComponent>(patient).SpeedMultiplier;
+            var nerve = e.System<ConsciousnessSystem>().GetNerveSystem(patient)!.Value;
+            var pain = e.System<PainSystem>();
+            pain.TryAddPainModifier(nerve, leg, "ModeTest", 40);
+            var baseline = nerve.Comp.Pain;
+            var symptoms = e.System<DeepLagoonTraumaPainSystem>();
+            symptoms.Process(patient);
+            Assert.That(e.GetComponent<DeepLagoonTraumaPainComponent>(patient).Intensity, Is.Positive);
+            e.EnsureComponent<DeepLagoonAnalgesiaComponent>(patient).PainRelief = 0.5f;
+            e.AddComponent<DeepLagoonReducedPainSensitivityComponent>(patient);
+            pain.RefreshPainRelief(patient);
+            Assert.That(nerve.Comp.Pain.Float(), Is.EqualTo(baseline.Float() * 0.25f).Within(0.01));
+            var acute = e.EnsureComponent<DeepLagoonAcutePainComponent>(patient);
+            acute.ShockUntil = pair.Server.Timing.CurTime + TimeSpan.FromSeconds(60);
+            acute.SpeedMultiplier = 0.85f;
+            pain.RefreshPainRelief(patient);
+            Assert.That(nerve.Comp.Pain.Float(), Is.Zero);
+
+            pair.Server.CfgMan.SetCVar(SurgeryCVars.DeepLagoonPainEnabled, false);
+            Assert.That(nerve.Comp.Pain, Is.EqualTo(baseline));
+            Assert.That(e.HasComponent<DeepLagoonAcutePainComponent>(patient), Is.False);
+            Assert.That(e.HasComponent<DeepLagoonTraumaPainComponent>(patient), Is.False);
+            Assert.That(e.GetComponent<DeepLagoonNerveEffectsComponent>(patient).SpeedMultiplier, Is.EqualTo(fractureSpeed));
+            symptoms.Process(patient);
+            pain.RefreshPainRelief(patient);
+            Assert.That(e.HasComponent<DeepLagoonTraumaPainComponent>(patient), Is.False);
+            Assert.That(nerve.Comp.Pain, Is.EqualTo(baseline));
+            // Legacy mode also ignores the new universal numbness multiplier.
+            e.AddComponent<PainNumbnessComponent>(patient);
+            pain.RefreshPainRelief(patient);
+            Assert.That(pain.GetPainMultiplier(patient), Is.EqualTo(1f));
+            e.RemoveComponent<PainNumbnessComponent>(patient);
+
+            pair.Server.CfgMan.SetCVar(SurgeryCVars.DeepLagoonPainEnabled, true);
+            Assert.That(nerve.Comp.Pain.Float(), Is.EqualTo(baseline.Float() * 0.25f).Within(0.01));
+            symptoms.Process(patient);
+            Assert.That(e.GetComponent<DeepLagoonTraumaPainComponent>(patient).Intensity, Is.Positive);
+            e.DeleteEntity(patient);
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [TestCase("DLIbuprofen", 0.625f, false)]
     [TestCase("DLTramadol", 0.3125f, false)]
     [TestCase("DLMorphine", 0f, false)]

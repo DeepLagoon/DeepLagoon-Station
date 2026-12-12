@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Content.Shared._DeepLagoon.Medical;
+using Content.Shared._Shitmed.CCVar;
 using Content.Shared._Shitmed.Medical.Surgery.Consciousness;
 using Content.Shared._Shitmed.Medical.Surgery.Consciousness.Components;
 using Content.Shared._Shitmed.Medical.Surgery.Pain.Components;
@@ -778,7 +779,8 @@ public partial class PainSystem
         }
 
         var newPain = FixedPoint2.Clamp(woundPain, 0, nerveSys.SoftPainCap) + totalPain - woundPain;
-        if (TryComp<PainDecayComponent>(uid, out var decay))
+        if (_cfg.GetCVar(SurgeryCVars.DeepLagoonPainEnabled)
+            && TryComp<PainDecayComponent>(uid, out var decay))
         {
             var elapsed = (_timing.CurTime - decay.StartTime).TotalSeconds;
             var remaining = decay.DecayDuration.TotalSeconds > 0

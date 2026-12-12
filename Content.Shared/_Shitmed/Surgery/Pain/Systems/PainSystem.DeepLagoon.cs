@@ -1,4 +1,5 @@
 using Content.Shared._DeepLagoon.Medical;
+using Content.Shared._Shitmed.CCVar;
 using Content.Shared._Shitmed.Medical.Surgery.Pain.Components;
 using Content.Shared.Body.Organ;
 using Content.Shared.Traits.Assorted;
@@ -11,6 +12,9 @@ public sealed partial class PainSystem
     // Physical injury, blood loss and fracture movement penalties are independent.
     public float GetPainMultiplier(EntityUid body)
     {
+        if (!_cfg.GetCVar(SurgeryCVars.DeepLagoonPainEnabled))
+            return 1f;
+
         if (HasComp<PainNumbnessComponent>(body)
             || TryComp<DeepLagoonAcutePainComponent>(body, out var acute) && _timing.CurTime < acute.ShockUntil)
             return 0f;
@@ -24,7 +28,8 @@ public sealed partial class PainSystem
 
     public void RefreshPainRelief(EntityUid body)
     {
-        if (!_net.IsServer || !_consciousness.TryGetNerveSystem(body, out var nerve))
+        if (!_net.IsServer || !_cfg.GetCVar(SurgeryCVars.DeepLagoonPainEnabled)
+            || !_consciousness.TryGetNerveSystem(body, out var nerve))
             return;
 
         UpdateNerveSystemPain(nerve.Value.Owner, nerve.Value.Comp);
@@ -33,6 +38,22 @@ public sealed partial class PainSystem
         if (nerve.Value.Comp.PainReliefMultiplier == 0f)
             CleanupSounds(nerve.Value.Comp);
         Dirty(nerve.Value.Owner, nerve.Value.Comp);
+    }
+
+    private void RefreshPainMode()
+    {
+        if (!_net.IsServer)
+            return;
+
+        var query = EntityQueryEnumerator<NerveSystemComponent, OrganComponent>();
+        while (query.MoveNext(out var uid, out var nerve, out var organ))
+        {
+            if (TerminatingOrDeleted(uid) || organ.Body == null)
+                continue;
+            UpdateNerveSystemPain(uid, nerve);
+            nerve.LastPainThreshold = nerve.Pain;
+            Dirty(uid, nerve);
+        }
     }
 
     private float GetNervePainMultiplier(EntityUid nerve) =>

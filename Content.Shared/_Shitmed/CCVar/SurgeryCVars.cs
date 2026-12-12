@@ -114,6 +114,10 @@ public sealed class SurgeryCVars : CVars
 
     #region Pain CVars
 
+    /// <summary>Enables the December 12 pain rework. Disable for the previous Woundmed pain behavior.</summary>
+    public static readonly CVarDef<bool> DeepLagoonPainEnabled =
+        CVarDef.Create("pain.deeplagoon_enabled", true, CVar.SERVER | CVar.REPLICATED);
+
     public static readonly CVarDef<bool> PainScreams =
         CVarDef.Create("pain.screams", true, CVar.SERVER | CVar.REPLICATED);
 

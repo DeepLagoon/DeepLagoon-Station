@@ -41,6 +41,7 @@ public sealed class DeepLagoonTraumaPainSystem : EntitySystem
     private bool CanFeel(EntityUid body) => HasComp<ActorComponent>(body)
         && HasComp<DeepLagoonOrganicPhysiologyComponent>(body)
         && _cfg.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled)
+        && _cfg.GetCVar(SurgeryCVars.DeepLagoonPainEnabled)
         && _mob.IsAlive(body) && !HasComp<PainNumbnessComponent>(body)
         && (!TryComp<ConsciousnessComponent>(body, out var c) || c.IsConscious);
 
@@ -50,6 +51,33 @@ public sealed class DeepLagoonTraumaPainSystem : EntitySystem
     {
         base.Initialize();
         SubscribeLocalEvent<DeepLagoonReducedPainSensitivityComponent, ComponentStartup>(OnSensitivityStartup);
+        Subs.CVar(_cfg, SurgeryCVars.DeepLagoonPainEnabled, OnPainModeChanged);
+    }
+
+    private void OnPainModeChanged(bool enabled)
+    {
+        if (enabled)
+            return;
+
+        var acuteQuery = EntityQueryEnumerator<DeepLagoonAcutePainComponent>();
+        while (acuteQuery.MoveNext(out var uid, out var acute))
+        {
+            if (TerminatingOrDeleted(uid))
+                continue;
+            SetAcuteSpeed(uid, acute, 1f);
+            RemComp<DeepLagoonAcutePainComponent>(uid);
+        }
+        _activeAcute.Clear();
+        var query = EntityQueryEnumerator<DeepLagoonTraumaPainComponent>();
+        while (query.MoveNext(out var uid, out var pain))
+        {
+            if (TerminatingOrDeleted(uid))
+                continue;
+            SetIntensity(uid, pain, 0f);
+            SetSkullDizziness(uid, pain, 0f);
+            SetPersistentSpeed(uid, pain, 1f);
+            RemComp<DeepLagoonTraumaPainComponent>(uid);
+        }
     }
 
     private void OnSensitivityStartup(EntityUid uid, DeepLagoonReducedPainSensitivityComponent component, ComponentStartup args)
@@ -186,7 +214,8 @@ public sealed class DeepLagoonTraumaPainSystem : EntitySystem
     public void Process(EntityUid body)
     {
         if (!HasComp<ActorComponent>(body) || !HasComp<DeepLagoonOrganicPhysiologyComponent>(body)
-            || !_cfg.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled))
+            || !_cfg.GetCVar(SurgeryCVars.DeepLagoonSurgeryEnabled)
+            || !_cfg.GetCVar(SurgeryCVars.DeepLagoonPainEnabled))
         {
             if (TryComp<DeepLagoonTraumaPainComponent>(body, out var previous))
             {
