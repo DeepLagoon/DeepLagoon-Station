@@ -44,6 +44,9 @@ public sealed partial class PersonalStorageSystem
         if (InAnotherActorsInventory(root, work.Context.Actor)) throw new InvalidOperationException("storage_graph_changed");
         var capture = new PersonalStorageCapture(EntityManager, _dependencies);
         foreach (var step in capture.Discover(root, work.Graph)) yield return step;
+        // Once the live graph is deleted, blueprint references cannot recover a missing lineage.
+        foreach (var step in EntityManager.System<Content.Server._Mono.ShipRepair.ShipRepairLineageSystem>()
+                     .BindStorageOriginsSteps(work.Graph)) yield return step;
         RequireTransporterAccess(work.Context);
         var contained = _containers.TryGetContainingContainer(root, out var currentContainer);
         if (!StillValid(work.Context) || !_interaction.InRangeUnobstructed(work.Context.Actor, root) ||
@@ -157,7 +160,10 @@ public sealed partial class PersonalStorageSystem
         var capture = new PersonalStorageCapture(EntityManager, _dependencies);
         foreach (var step in capture.Discover(root, work.Graph)) yield return step;
         if (work.Graph.Count != snapshot.Item.Entities) throw new InvalidOperationException("storage_graph_changed");
-        foreach (var step in EntityManager.System<Content.Server._Mono.ShipRepair.ShipRepairLineageSystem>().PurgeObsoleteSteps(root))
+        var repairAudit = new Content.Server._Mono.ShipRepair.ShipRepairAuditContext("personal-storage", work.Context.Actor,
+            work.Context.Console, work.Context.User, $"stored_item={item} withdrawal={work.Request} storage_root={root}");
+        foreach (var step in EntityManager.System<Content.Server._Mono.ShipRepair.ShipRepairLineageSystem>()
+                     .PurgeObsoleteSteps(root, auditContext: repairAudit))
             yield return step;
         work.Graph.RemoveAll(uid => TerminatingOrDeleted(uid));
         work.InvalidatedEntities = snapshot.Item.Entities - work.Graph.Count;
@@ -186,6 +192,9 @@ public sealed partial class PersonalStorageSystem
                 while (_timing.RealTime < retry) yield return true;
             }
         }
+        if (work.InvalidatedEntities > 0)
+            EntityManager.System<Content.Server._Mono.ShipRepair.ShipRepairAuditSystem>().Write("storage-cleaned", null, null,
+                $"invalidated_entities={work.InvalidatedEntities} snapshot_consumed=true", repairAudit);
         if (work.CancelRequested) yield break;
         if (delivery != null) _recovery.AcceptExternalDelivery(delivery, work.Graph);
         work.BridgeAccepted = true;

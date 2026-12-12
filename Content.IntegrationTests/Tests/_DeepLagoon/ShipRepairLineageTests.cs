@@ -19,6 +19,8 @@ using System.Collections.Generic;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
+using Robust.Shared.Console;
+using Robust.Shared.Log;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
 
@@ -26,8 +28,41 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 public sealed class ShipRepairLineageTests : InteractionTest
 {
     [Test]
+    public async Task AdministrativeRepairCannotCreateAnUntrackedBluespaceGenerator()
+    {
+        await Server.WaitAssertion(() =>
+        {
+            const string prototype = "MachineOutpostCore";
+            var original = SEntMan.SpawnEntity(prototype, MapData.GridCoords);
+            var repairs = SEntMan.System<ShipRepairSystem>();
+            var lineages = SEntMan.System<ShipRepairLineageSystem>();
+            repairs.GenerateRepairData(MapData.Grid);
+            var spec = Specification(MapData.Grid, prototype);
+            var identity = spec.RepairLineage;
+            var other = NewGrid(20);
+            Transform.Unanchor(original);
+            Transform.SetCoordinates(original, new EntityCoordinates(other, new Vector2(.5f)));
+
+            Server.ResolveDependency<IConsoleHost>().ExecuteCommand($"repairgrid {MapData.Grid.Owner}");
+
+            Assert.That(spec.OriginalEntity, Is.Not.Null);
+            var replacement = SEntMan.GetEntity(spec.OriginalEntity!.Value);
+            Assert.That(replacement, Is.Not.EqualTo(original));
+            Assert.That(SEntMan.Deleted(original), Is.True);
+            var origin = SEntMan.GetComponent<ShipRepairOriginComponent>(replacement);
+            Assert.That(origin.Identity, Is.EqualTo(identity));
+            Assert.That(origin.Generation, Is.EqualTo(1));
+            Assert.That(origin.Restored, Is.True);
+            Assert.That(lineages.TryReconstruct(MapData.Grid, spec, prototype, out var latest, out var error), Is.True, error);
+            Assert.That(SEntMan.Deleted(replacement), Is.True);
+            Assert.That(SEntMan.GetComponent<ShipRepairOriginComponent>(latest).Generation, Is.EqualTo(2));
+        });
+    }
+
+    [Test]
     public async Task ParkingRoundTripMustNotDuplicateAnOriginalMovedToAnotherShip()
     {
+        using var audit = new ShipRepairAuditCapture(Server.ResolveDependency<ILogManager>());
         EntityUid original = default, restored = default;
         await Server.WaitAssertion(() =>
         {
@@ -71,6 +106,11 @@ public sealed class ShipRepairLineageTests : InteractionTest
             var text = SEntMan.System<ExamineSystem>().GetExamineText(item, SPlayer).ToString();
             Assert.That(text, Does.Contain("Было восстановлено при помощи СРК."));
             Assert.That(text, Does.Not.Contain("UTC").And.Not.Contain(ServerSession.Name));
+            var restoredLog = audit.Messages.Single(m => m.Contains("event=entity-restored "));
+            Assert.That(restoredLog, Does.Contain("source=tool").And.Contain("prototype=WallShuttle")
+                .And.Contain("user=" + ServerSession.UserId.UserId).And.Contain("uid=" + SPlayer));
+            Assert.That(audit.Messages.Single(m => m.Contains("event=tool-completed ")),
+                Does.Contain("charges_spent=").And.Contain("reason=completed"));
         });
     }
 
@@ -149,6 +189,7 @@ public sealed class ShipRepairLineageTests : InteractionTest
     [TestCase("cancelled")]
     public async Task RejectedHandheldReconstructionKeepsOriginalAndCharges(string reason)
     {
+        using var audit = new ShipRepairAuditCapture(Server.ResolveDependency<ILogManager>());
         EntityUid original = default;
         ShipRepairLineageStore? healthyStore = null;
         await Server.WaitAssertion(() =>
@@ -202,6 +243,16 @@ public sealed class ShipRepairLineageTests : InteractionTest
                 Assert.That(SEntMan.GetComponent<LimitedChargesComponent>(ToServer(tool)).Charges, Is.EqualTo(charges));
                 Assert.That(SEntMan.System<SharedMapSystem>().GetAnchoredEntities(MapData.Grid, new Vector2i(1, 0)).Any(), Is.False);
                 if (reason == "cancelled") Assert.That(SEntMan.GetComponent<ShipRepairToolComponent>(ToServer(tool)).DoAfters, Is.Empty);
+                Assert.That(audit.Messages.Any(m => m.Contains("event=entity-restored ")), Is.False);
+                var rejection = reason switch
+                {
+                    "cancelled" => "event=cancelled",
+                    "no-charges" => "reason=insufficient-charges",
+                    "unknown" => "reason=unknown-lineage",
+                    _ => "reason=ship-repair-lineage-unavailable"
+                };
+                Assert.That(audit.Messages.Any(m => m.Contains(rejection) && m.Contains("source=tool") && m.Contains("charges_spent=0")),
+                    Is.True, string.Join("\n", audit.Messages));
             });
         }
         finally
@@ -263,6 +314,7 @@ public sealed class ShipRepairLineageTests : InteractionTest
     [Test]
     public async Task DiscardingAnUnfinishedPaidRepairPlanKeepsAllOriginals()
     {
+        using var audit = new ShipRepairAuditCapture(Server.ResolveDependency<ILogManager>());
         await Server.WaitAssertion(() =>
         {
             var original = SEntMan.SpawnEntity("WallShuttle", MapData.GridCoords);
@@ -281,6 +333,8 @@ public sealed class ShipRepairLineageTests : InteractionTest
             Assert.That(SEntMan.Deleted(original), Is.False);
             Assert.That(lineages.Generation(spec.RepairLineage), Is.Zero);
             Assert.That(spec.OriginalEntity, Is.EqualTo(SEntMan.GetNetEntity(original)));
+            Assert.That(audit.Messages.Any(m => m.Contains("event=entity-restored ") || m.Contains("event=obsolete-deleted ")), Is.False,
+                "A rolled-back repair plan must not leave successful audit records");
         });
     }
 

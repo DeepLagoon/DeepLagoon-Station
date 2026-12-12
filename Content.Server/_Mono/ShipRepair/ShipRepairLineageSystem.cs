@@ -106,12 +106,44 @@ public sealed partial class ShipRepairLineageSystem : EntitySystem
 
     public bool Bind(ShipRepairEntitySpecifier spec)
     {
-        if (spec.RepairLineage != Guid.Empty) return true;
+        if (spec.RepairLineage != Guid.Empty)
+        {
+            // Older/admin-created originals may have a blueprint identity but no marker.
+            // Repair the physical end of the link before it can enter an unloaded snapshot.
+            if (spec.OriginalEntity is { } reference && TryGetEntity(reference, out var original) &&
+                original is { } entity && !TerminatingOrDeleted(entity) &&
+                (!TryComp<ShipRepairOriginComponent>(entity, out var origin) || origin.Identity == Guid.Empty))
+                Identify(entity, spec.RepairLineage);
+            return true;
+        }
         if (spec.OriginalEntity is { } net && TryGetEntity(net, out var found) && found is { } uid && !TerminatingOrDeleted(uid))
             spec.RepairLineage = Identify(uid, spec.ParkingOriginalIdentity).Identity;
         else if (spec.ParkingOriginalIdentity != Guid.Empty)
             spec.RepairLineage = spec.ParkingOriginalIdentity;
         return spec.RepairLineage != Guid.Empty;
+    }
+
+    /// <summary>Bind legacy originals while their live blueprint references still resolve.</summary>
+    public IEnumerable<bool> BindStorageOriginsSteps(IReadOnlyCollection<EntityUid> graph)
+    {
+        var untracked = graph.Where(uid => HasComp<ShipRepairableComponent>(uid) &&
+            (!TryComp<ShipRepairOriginComponent>(uid, out var origin) || origin.Identity == Guid.Empty)).ToHashSet();
+        if (untracked.Count == 0) yield break;
+        // Include paused ships. A stolen original may have left its source grid long ago.
+        foreach (var blueprint in EntityQuery<ShipRepairDataComponent>(true).ToArray())
+        {
+            foreach (var spec in blueprint.Chunks.Values.SelectMany(chunk => chunk.Entities.Values))
+            {
+                if (spec.OriginalEntity is { } reference && TryGetEntity(reference, out var original) &&
+                    original is { } entity && untracked.Contains(entity))
+                {
+                    if (!Bind(spec) || Comp<ShipRepairOriginComponent>(entity).Identity != spec.RepairLineage)
+                        throw new InvalidOperationException(Loc.GetString("ship-repair-lineage-conflict"));
+                    Dirty(blueprint.Owner, blueprint);
+                }
+                yield return true;
+            }
+        }
     }
 
     public void BindBlueprint(EntityUid uid)
@@ -159,7 +191,8 @@ public sealed partial class ShipRepairLineageSystem : EntitySystem
         return removed;
     }
 
-    public IEnumerable<bool> PurgeObsoleteSteps(EntityUid root, Action<int>? completed = null)
+    public IEnumerable<bool> PurgeObsoleteSteps(EntityUid root, Action<int>? completed = null,
+        ShipRepairAuditContext? auditContext = null)
     {
         if (_store == null) throw new InvalidOperationException(Loc.GetString("ship-repair-lineage-unavailable"));
         var removed = 0;
@@ -172,7 +205,11 @@ public sealed partial class ShipRepairLineageSystem : EntitySystem
             if (TryComp<ShipRepairOriginComponent>(uid, out var origin))
             {
                 Remember(uid, origin);
-                if (IsObsolete(origin)) { Del(uid); removed++; yield return true; continue; }
+                if (IsObsolete(origin))
+                {
+                    DeleteObsolete(uid, origin, "obsolete-snapshot", auditContext ?? new("snapshot-load"));
+                    removed++; yield return true; continue;
+                }
             }
             var children = Transform(uid).ChildEnumerator;
             while (children.MoveNext(out var child)) pending.Push(child);
@@ -191,7 +228,8 @@ public sealed partial class ShipRepairLineageSystem : EntitySystem
         {
             if (!_pending.Remove(uid) || TerminatingOrDeleted(uid)) continue;
             if (MetaData(uid).EntityPaused) { _pausedPending.Add(uid); continue; }
-            if (TryComp<ShipRepairOriginComponent>(uid, out var origin) && IsObsolete(origin)) Del(uid);
+            if (TryComp<ShipRepairOriginComponent>(uid, out var origin) && IsObsolete(origin))
+                DeleteObsolete(uid, origin, "obsolete-live-instance", new("background-check"));
         }
     }
 
@@ -220,13 +258,34 @@ public sealed partial class ShipRepairLineageSystem : EntitySystem
                 var origin = EnsureComp<ShipRepairOriginComponent>(created);
                 origin.Identity = spec.RepairLineage; origin.Generation = checked(generation + 1); origin.Restored = true;
                 Dirty(created, origin); Remember(created, origin);
-                batch.Entries.Add(new(created, origin.Identity, generation, spec, spec.OriginalEntity));
+                var audit = EntityManager.System<ShipRepairAuditSystem>();
+                var previous = spec.OriginalEntity is { } reference && TryGetEntity(reference, out var old) ? old : null;
+                batch.Entries.Add(new(created, origin.Identity, generation, spec, spec.OriginalEntity, grid,
+                    audit.Current ?? new("internal"), audit.Describe(previous)));
             }
             catch { Del(created); throw; }
             if (implicitBatch != null) implicitBatch.Commit();
             entity = created;
             return true;
         }
-        catch (Exception failure) { Log.Warning($"Equipment reconstruction rejected: {failure.Message}"); return false; }
+        catch (Exception failure)
+        {
+            EntityManager.System<ShipRepairAuditSystem>().Write("reconstruction-failed", grid, null,
+                $"prototype={prototype} lineage={spec.RepairLineage} reason={ShipRepairAuditSystem.Quote(failure.Message)}");
+            Log.Warning($"Equipment reconstruction rejected: {failure.Message}");
+            return false;
+        }
+    }
+
+    private void DeleteObsolete(EntityUid uid, ShipRepairOriginComponent origin, string reason, ShipRepairAuditContext context)
+    {
+        var audit = EntityManager.System<ShipRepairAuditSystem>();
+        var description = audit.Describe(uid);
+        var grid = Transform(uid).GridUid;
+        var identity = origin.Identity;
+        var generation = origin.Generation;
+        Del(uid);
+        audit.Write("obsolete-deleted", grid, uid,
+            $"deleted=[{description}] lineage={identity} obsolete_generation={generation} current_generation={Generation(identity)} reason={reason} contents=deleted-with-parent", context);
     }
 }

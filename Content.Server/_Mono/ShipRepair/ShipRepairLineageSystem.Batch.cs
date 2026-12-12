@@ -7,7 +7,8 @@ namespace Content.Server._Mono.ShipRepair;
 public sealed partial class ShipRepairLineageSystem
 {
     internal sealed record Replacement(EntityUid Entity, Guid Identity, long PreviousGeneration,
-        ShipRepairEntitySpecifier Specifier, NetEntity? PreviousReference);
+        ShipRepairEntitySpecifier Specifier, NetEntity? PreviousReference, EntityUid Grid,
+        ShipRepairAuditContext Audit, string PreviousDescription);
 
     /// <summary>Prepares every object before durably replacing any original. Disposing an uncommitted plan rolls it back.</summary>
     public sealed class ReconstructionBatch : IDisposable
@@ -32,6 +33,9 @@ public sealed partial class ShipRepairLineageSystem
             {
                 _owner._generations[entry.Identity] = checked(entry.PreviousGeneration + 1);
                 entry.Specifier.OriginalEntity = _owner.GetNetEntity(entry.Entity);
+                _owner.EntityManager.System<ShipRepairAuditSystem>().Write("entity-restored", entry.Grid, entry.Entity,
+                    $"lineage={entry.Identity} generation_before={entry.PreviousGeneration} generation_after={entry.PreviousGeneration + 1} " +
+                    $"previous_reference={entry.PreviousReference} previous=[{entry.PreviousDescription}] blueprint_position={entry.Specifier.LocalPosition}", entry.Audit);
             }
             // The journal is authoritative before deleting old objects, including their ammunition and contents.
             foreach (var entry in Entries)
@@ -41,8 +45,14 @@ public sealed partial class ShipRepairLineageSystem
                 {
                     if (uid == entry.Entity || _owner.TerminatingOrDeleted(uid) ||
                         !_owner.TryComp<ShipRepairOriginComponent>(uid, out var origin) || !_owner.IsObsolete(origin)) continue;
-                    try { _owner.Del(uid); }
-                    catch (Exception error) { _owner.QueueCheck(uid); _owner.Log.Warning($"Obsolete repair object {uid} removal deferred: {error.Message}"); }
+                    try { _owner.DeleteObsolete(uid, origin, "replaced-by-repair", entry.Audit); }
+                    catch (Exception error)
+                    {
+                        _owner.QueueCheck(uid);
+                        _owner.EntityManager.System<ShipRepairAuditSystem>().Write("obsolete-deletion-deferred", entry.Grid, uid,
+                            $"lineage={entry.Identity} reason={ShipRepairAuditSystem.Quote(error.Message)}", entry.Audit);
+                        _owner.Log.Warning($"Obsolete repair object {uid} removal deferred: {error.Message}");
+                    }
                 }
             }
         }
