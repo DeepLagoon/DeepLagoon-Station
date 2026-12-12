@@ -182,7 +182,6 @@
     baseState: ripley
     openState: ripley-open
     brokenState: ripley-broken
-    mechToPilotDamageMultiplier: 0.4 # Mono
     pilotWhitelist:
       components:
         - HumanoidAppearance
@@ -241,7 +240,6 @@
     baseState: honker
     openState: honker-open
     brokenState: honker-broken
-    mechToPilotDamageMultiplier: 0.5
     airtight: true # Goobstation - Space Honk is real.
     pilotWhitelist:
       components:
@@ -287,7 +285,6 @@
     baseState: hamtr
     openState: hamtr-open
     brokenState: hamtr-broken
-    mechToPilotDamageMultiplier: 0.2
     maxEquipmentAmount: 2
     airtight: true
     pilotWhitelist:
@@ -356,7 +353,6 @@
     brokenState: vim-broken
     maxEquipmentAmount: 2 # Frontier 0<2
     # keep mouse safe
-    mechToPilotDamageMultiplier: 0.1
     airtight: true
     equipmentWhitelist: # Frontier
       tags: # Frontier

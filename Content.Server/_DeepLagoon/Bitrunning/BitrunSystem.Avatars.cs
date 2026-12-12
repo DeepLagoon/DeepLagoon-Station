@@ -8,6 +8,7 @@ using Content.Shared.Buckle.Components;
 using Content.Shared.Damage;
 using Content.Shared.Damage.Prototypes;
 using Content.Shared.DragDrop;
+using Content.Shared.FixedPoint;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Mind;
 using Content.Shared.Ghost;
@@ -333,11 +334,12 @@ public sealed partial class BitrunSystem
             {
                 _mind.TransferTo(link.Mind, link.Body, ghostCheckOverride: true, mind: mind);
                 if (shock)
-                {
                     _stun.TryParalyze(link.Body, TimeSpan.FromSeconds(2), true);
+                if (defeated)
+                {
                     _damage.TryChangeDamage(link.Body,
-                        new DamageSpecifier(_prototypes.Index<DamageTypePrototype>("Blunt"), 5),
-                        ignoreResistances: true);
+                        new DamageSpecifier(_prototypes.Index<DamageTypePrototype>("Blunt"), FixedPoint2.New(7.5f)),
+                        ignoreResistances: true, canSever: false, partMultiplier: 0f);
                 }
             }
             else
@@ -396,21 +398,9 @@ public sealed partial class BitrunSystem
 
     private void OnAvatarDamaged(EntityUid uid, BitrunAvatarComponent component, DamageChangedEvent args)
     {
-        if (!args.DamageIncreased || args.DamageDelta == null || TerminatingOrDeleted(component.Body))
-            return;
-
-        var linked = new DamageSpecifier();
-        foreach (var (type, amount) in args.DamageDelta.DamageDict)
-        {
-            if (amount > 0 && type is not ("Asphyxiation" or "Bloodloss"))
-                linked.DamageDict[type] = amount;
-        }
-
-        if (linked.GetTotal() <= 0)
-            return;
-
-        component.TookDamage = true;
-        _damage.TryChangeDamage(component.Body, linked * 0.5f, ignoreResistances: true);
+        if (args.DamageIncreased && args.DamageDelta != null && args.DamageDelta.DamageDict.Any(
+                damage => damage.Value > 0 && damage.Key is not ("Asphyxiation" or "Bloodloss")))
+            component.TookDamage = true;
     }
 
     private void OnDisconnectAction(EntityUid uid, BitrunAvatarComponent component, BitrunDisconnectEvent args)

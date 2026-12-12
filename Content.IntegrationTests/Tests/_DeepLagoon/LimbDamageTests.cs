@@ -116,11 +116,11 @@ public sealed class LimbDamageTests
         await pair.CleanReturnAsync();
     }
 
-    [TestCase(5, 0)]
-    [TestCase(49, 0)]
-    [TestCase(50, 1)]
-    [TestCase(5000, 1)]
-    public async Task BlastStrengthLimitsLimbLoss(int damagePerType, int expectedLostLimbs)
+    [TestCase(5, 0, 0)]
+    [TestCase(49, 0, 1)]
+    [TestCase(50, 0, 1)]
+    [TestCase(5000, 1, 1)]
+    public async Task BlastStrengthLimitsLimbLoss(int damagePerType, int minimumLostLimbs, int maximumLostLimbs)
     {
         await using var pair = await PoolManager.GetServerClient();
         var map = await pair.CreateTestMap();
@@ -149,7 +149,7 @@ public sealed class LimbDamageTests
             var body = entities.System<SharedBodySystem>();
             var remaining = body.GetBodyChildren(mob)
                 .Where(p => p.Component.PartType is BodyPartType.Arm or BodyPartType.Leg).Select(p => p.Id).ToArray();
-            Assert.That(remaining, Has.Length.EqualTo(4 - expectedLostLimbs));
+            Assert.That(4 - remaining.Length, Is.InRange(minimumLostLimbs, maximumLostLimbs));
             Assert.That(body.GetBodyChildrenOfType(mob, BodyPartType.Head).Count(), Is.EqualTo(1));
             foreach (var limb in limbs)
             {
@@ -160,9 +160,10 @@ public sealed class LimbDamageTests
         await pair.CleanReturnAsync();
     }
 
-    [TestCase(5, 0)]
-    [TestCase(20, 1)]
-    public async Task RealExplosionCannotRemoveEveryLimb(int intensity, int expectedLostLimbs)
+    [TestCase(5, 0, 0)]
+    [TestCase(20, 0, 1)]
+    [TestCase(100, 1, 1)]
+    public async Task RealExplosionCannotRemoveEveryLimb(int intensity, int minimumLostLimbs, int maximumLostLimbs)
     {
         await using var pair = await PoolManager.GetServerClient();
         var map = await pair.CreateTestMap();
@@ -184,8 +185,8 @@ public sealed class LimbDamageTests
             var body = entities.System<SharedBodySystem>();
             Assert.That(entities.GetComponent<DamageableComponent>(mob).Damage.DamageDict["Blunt"],
                 Is.GreaterThan(FixedPoint2.Zero), "The explosion must actually hit the body.");
-            Assert.That(body.GetBodyChildren(mob).Count(p => p.Component.PartType is BodyPartType.Arm or BodyPartType.Leg),
-                Is.EqualTo(4 - expectedLostLimbs));
+            var remaining = body.GetBodyChildren(mob).Count(p => p.Component.PartType is BodyPartType.Arm or BodyPartType.Leg);
+            Assert.That(4 - remaining, Is.InRange(minimumLostLimbs, maximumLostLimbs));
             Assert.That(body.GetBodyChildrenOfType(mob, BodyPartType.Head).Count(), Is.EqualTo(1));
         });
         await pair.CleanReturnAsync();

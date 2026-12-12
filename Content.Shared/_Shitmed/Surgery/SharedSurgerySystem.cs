@@ -102,9 +102,18 @@ public abstract partial class SharedSurgerySystem : EntitySystem
 
         args.Repeat = (HasComp<SurgeryRepeatableStepComponent>(step) && !IsStepComplete(ent, part, args.Step, surgery));
         var ev = new SurgeryStepEvent(args.User, ent, part, GetTools(args.User), surgery);
-        RaiseLocalEvent(step, ref ev);
+        ApplySurgeryStep(step, ref ev);
         RefreshUI(ent);
     }
+
+    private void ApplySurgeryStep(EntityUid step, ref SurgeryStepEvent args)
+    {
+        TraceIntegrity(step, args, before: true);
+        RaiseLocalEvent(step, ref args);
+        TraceIntegrity(step, args, before: false);
+    }
+
+    protected virtual void TraceIntegrity(EntityUid step, SurgeryStepEvent args, bool before) { }
 
     private void OnCloseIncisionValid(Entity<SurgeryCloseIncisionConditionComponent> ent, ref SurgeryValidEvent args)
     {
@@ -126,7 +135,7 @@ public abstract partial class SharedSurgerySystem : EntitySystem
             args.Cancelled = true;
             return;
         }
-        if (prototype is "DeepLagoonSurgeryTendWoundsBurnAdvanced" or "DeepLagoonSurgeryTendWoundsBurnExperimental")
+        if (prototype == "DeepLagoonSurgeryTendWoundsBurnExperimental")
         {
             args.Cancelled = true;
             return;
@@ -135,12 +144,15 @@ public abstract partial class SharedSurgerySystem : EntitySystem
         {
             "DeepLagoonSurgeryTendWounds" => BruteDamageTypes,
             "DeepLagoonSurgeryTendWoundsAdvanced" or "DeepLagoonSurgeryTendWoundsExperimental" => CombinedDamageTypes,
-            "DeepLagoonSurgeryTendWoundsBurn" => BurnDamageTypes,
+            "DeepLagoonSurgeryTendWoundsBurn" or "DeepLagoonSurgeryTendWoundsBurnAdvanced" => BurnDamageTypes,
             _ => null,
         };
         if (group != null)
         {
-            args.Cancelled |= GetTendDamageTotal(args.Body, args.Part, group) <= 0
+            var complex = TryComp<SurgeryComponent>(ent.Owner, out var surgery) && surgery.Complex;
+            args.Cancelled |= !_dlNerveEffects.IsOrganicPart(args.Part)
+                || complex && (!TryComp<BodyPartComponent>(args.Part, out var site) || site.PartType != BodyPartType.Torso)
+                || (complex ? GetWholeBodyTendDamageTotal(args.Body, group) : GetLocalTendDamageTotal(args.Body, args.Part, group)) <= 0
                 && !HasComp<IncisionOpenComponent>(args.Part);
             return;
         }

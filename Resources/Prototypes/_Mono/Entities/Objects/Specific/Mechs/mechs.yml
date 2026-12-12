@@ -208,7 +208,6 @@
     baseState: broadsword
     openState: broadsword-open
     brokenState: broadsword-broken
-    mechToPilotDamageMultiplier: 0
     criticalPowerStateSpeedPenalty: 0.75
     maxEquipmentAmount: 3
     airtight: true
@@ -353,7 +352,6 @@
     baseState: broadsword
     openState: broadsword-open
     brokenState: broadsword-broken
-    mechToPilotDamageMultiplier: 0
     criticalPowerStateSpeedPenalty: 0.85
     maxEquipmentAmount: 3
     airtight: true
@@ -494,7 +492,6 @@
     baseState: flail
     openState: flail-open
     brokenState: flail-broken
-    mechToPilotDamageMultiplier: 0.008
     criticalPowerStateSpeedPenalty: 0.85
     maxEquipmentAmount: 3
     airtight: true
@@ -640,7 +637,6 @@
     baseState: flail
     openState: flail-open
     brokenState: flail-broken
-    mechToPilotDamageMultiplier: 0.008
     criticalPowerStateSpeedPenalty: 0.85
     maxEquipmentAmount: 3
     airtight: true
@@ -735,7 +731,6 @@
     baseState: flail
     openState: flail-open
     brokenState: flail-broken
-    mechToPilotDamageMultiplier: 0.008
     criticalPowerStateSpeedPenalty: 0.95
     maxEquipmentAmount: 2
     airtight: true
