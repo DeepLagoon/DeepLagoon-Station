@@ -25,7 +25,7 @@ using Robust.Shared.Log;
 namespace Content.IntegrationTests.Tests._DeepLagoon;
 
 [TestFixture, NonParallelizable]
-public sealed class ShipRepairLineageTests : InteractionTest
+public sealed partial class ShipRepairLineageTests : InteractionTest
 {
     [Test]
     public async Task AdministrativeRepairCannotCreateAnUntrackedBluespaceGenerator()

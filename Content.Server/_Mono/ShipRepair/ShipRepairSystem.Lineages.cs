@@ -1,3 +1,4 @@
+using System;
 using Content.Shared._Mono.ShipRepair.Components;
 using Robust.Shared.Prototypes;
 
@@ -5,6 +6,9 @@ namespace Content.Server._Mono.ShipRepair;
 
 public sealed partial class ShipRepairSystem
 {
+    protected override IDisposable BeginOriginalLookup()
+        => EntityManager.System<ShipRepairLineageSystem>().BeginOriginalLookup();
+
     protected override bool CanReconstruct(ShipRepairEntitySpecifier spec)
         => EntityManager.System<ShipRepairLineageSystem>().Bind(spec);
 

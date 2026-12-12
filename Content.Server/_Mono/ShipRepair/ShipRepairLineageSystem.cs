@@ -22,6 +22,10 @@ public sealed partial class ShipRepairLineageSystem : EntitySystem
     private readonly HashSet<EntityUid> _pausedPending = new();
     private readonly Queue<EntityUid> _pendingQueue = new();
     private ReconstructionBatch? _batch;
+    private int _lookupDepth;
+    private Dictionary<Guid, List<EntityUid>>? _legacyLookup;
+    /// <summary>Full legacy scans, for diagnosing expensive repair queries.</summary>
+    public long LegacyLookupScans { get; private set; }
 
     public override void Initialize()
     {
@@ -33,6 +37,8 @@ public sealed partial class ShipRepairLineageSystem : EntitySystem
         }
         catch (Exception error) { _store?.Dispose(); _store = null; Log.Warning($"Ship repair tracking unavailable: {error.Message}"); }
         SubscribeLocalEvent<ShipRepairOriginComponent, ComponentStartup>((uid, component, _) => Remember(uid, component));
+        SubscribeLocalEvent<ParkingOriginalComponent, ComponentStartup>((_, _, _) => _legacyLookup = null);
+        SubscribeLocalEvent<ParkingOriginalComponent, ComponentShutdown>((_, _, _) => _legacyLookup = null);
         SubscribeLocalEvent<ShipRepairOriginComponent, ComponentShutdown>((uid, component, _) =>
         {
             if (_instances.TryGetValue(component.Identity, out var set) && set.Remove(uid) && set.Count == 0)
@@ -163,10 +169,44 @@ public sealed partial class ShipRepairLineageSystem : EntitySystem
         if (!Bind(spec)) return false;
         if (TryFindIndexed(spec.RepairLineage, out uid)) return true;
         // This is also the migration route for originals whose first snapshot predates lineage components.
+        var lookup = _lookupDepth > 0 ? _legacyLookup ??= BuildLegacyLookup() : BuildLegacyLookup();
+        if (lookup.TryGetValue(spec.RepairLineage, out var candidates))
+            foreach (var candidate in candidates)
+                if (!TerminatingOrDeleted(candidate) && TryComp<ParkingOriginalComponent>(candidate, out var original) &&
+                    original.Identity == spec.RepairLineage) Identify(candidate, original.Identity);
+        return TryFindIndexed(spec.RepairLineage, out uid);
+    }
+
+    /// <summary>
+    /// Share a legacy index within one synchronous repair-list calculation, including missing originals.
+    /// Discard it afterwards so later restoration, deletion and lineage changes are visible immediately.
+    /// </summary>
+    public IDisposable BeginOriginalLookup() => new OriginalLookup(this);
+
+    private Dictionary<Guid, List<EntityUid>> BuildLegacyLookup()
+    {
+        LegacyLookupScans++;
+        var lookup = new Dictionary<Guid, List<EntityUid>>();
         var legacy = EntityQueryEnumerator<ParkingOriginalComponent>();
         while (legacy.MoveNext(out var candidate, out var original))
-            if (original.Identity == spec.RepairLineage && !TerminatingOrDeleted(candidate)) Identify(candidate, original.Identity);
-        return TryFindIndexed(spec.RepairLineage, out uid);
+        {
+            if (original.Identity == Guid.Empty || TerminatingOrDeleted(candidate)) continue;
+            if (!lookup.TryGetValue(original.Identity, out var candidates)) lookup[original.Identity] = candidates = new();
+            candidates.Add(candidate);
+        }
+        return lookup;
+    }
+
+    private sealed class OriginalLookup : IDisposable
+    {
+        private ShipRepairLineageSystem? _owner;
+        public OriginalLookup(ShipRepairLineageSystem owner) { _owner = owner; owner._lookupDepth++; }
+        public void Dispose()
+        {
+            if (_owner is not { } owner) return;
+            _owner = null;
+            if (--owner._lookupDepth == 0) owner._legacyLookup = null;
+        }
     }
 
     private bool TryFindIndexed(Guid identity, out EntityUid uid)

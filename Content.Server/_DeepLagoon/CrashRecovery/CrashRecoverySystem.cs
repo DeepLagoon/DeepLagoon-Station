@@ -478,6 +478,15 @@ public sealed partial class CrashRecoverySystem : EntitySystem
             ContainerStore = TryComp<Content.Shared._WF.SafetyDepositBox.Components.SafetyDepositBoxComponent>(uid, out var box) ? box.BoxId : old.ContainerStore };
         _assets[uid] = current;
         if (owner == null) { Stage(current); return; }
+        if (MetaData(uid).EntityPrototype?.MapSavable == false)
+        {
+            // Contained bees and pets are tracked by ownership, but their prototypes forbid map serialization.
+            // Keep the existing default-prototype recovery path and location journal without throwing every minute.
+            Stage(current);
+            _capturedTicks[uid] = MetaData(uid).EntityLastModifiedTick;
+            _failedUntil.Remove(uid);
+            return;
+        }
         var captureStarted = Stopwatch.GetTimestamp();
         var collections = GC.CollectionCount(0);
         try

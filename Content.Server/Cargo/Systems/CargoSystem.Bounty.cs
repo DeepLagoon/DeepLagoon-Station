@@ -33,6 +33,7 @@ public sealed partial class CargoSystem
     [Dependency] private NameIdentifierSystem _nameIdentifier = default!;
 
     private static readonly ProtoId<NameIdentifierGroupPrototype> BountyNameIdentifierGroup = "Bounty";
+    private long _nextOverflowBountyIdentifier = 1000;
 
     private EntityQuery<StackComponent> _stackQuery;
     private EntityQuery<ContainerManagerComponent> _containerQuery;
@@ -489,33 +490,75 @@ public sealed partial class CargoSystem
         if (component.Bounties.Count >= component.MaxBounties)
             return false;
 
+        var identifiers = BountyIdentifierPool();
+        if (identifiers.Count == 0) return false;
         _nameIdentifier.GenerateUniqueName(uid, BountyNameIdentifierGroup, out var randomVal);
         var newBounty = new CargoBountyData(bounty, randomVal);
-        // This bounty id already exists! Probably because NameIdentifierSystem ran out of ids.
-        if (component.Bounties.Any(b => b.Id == newBounty.Id))
+        var committed = false;
+        var reusable = true;
+        try
         {
-            Log.Error("Failed to add bounty {ID} because another one with the same ID already existed!", newBounty.Id);
-            return false;
-        }
-        if (bounty.FoodProcurement)
-        {
-            var economy = EntityManager.System<Content.Server._DeepLagoon.Economy.SectorEconomySystem>();
-            if (!economy.Enabled) return false;
-            // The sector reserve publishes demand independently of online accrual.
-            // Existing directly funded meal orders retain their reservation/refund contract.
-            if (!deferMealFunding)
+            // A restored station may already contain an ID still present in the global pool.
+            if (component.Bounties.Any(b => b.Id == newBounty.Id))
             {
-                var reward = Content.Shared._DeepLagoon.Voyages.VoyageOrderPolicy.Price(bounty,
-                    Content.Shared._DeepLagoon.Voyages.VoyageOrderStories.ScaleBaseReward(bounty, newBounty.Instance,
-                        economy.MealReward * (long)bounty.Entries.Sum(e => e.Amount)));
-                if (reward <= 0 || !economy.TryFundFood(reward, out var payer)) return false;
-                newBounty = newBounty with { FundedReward = reward, FoodAccount = payer };
+                reusable = false;
+                Log.Error("Failed to add bounty {ID} because another one with the same ID already existed!", newBounty.Id);
+                return false;
             }
+            if (bounty.FoodProcurement)
+            {
+                var economy = EntityManager.System<Content.Server._DeepLagoon.Economy.SectorEconomySystem>();
+                if (!economy.Enabled) return false;
+                // The sector reserve publishes demand independently of online accrual.
+                // Existing directly funded meal orders retain their reservation/refund contract.
+                if (!deferMealFunding)
+                {
+                    var reward = Content.Shared._DeepLagoon.Voyages.VoyageOrderPolicy.Price(bounty,
+                        Content.Shared._DeepLagoon.Voyages.VoyageOrderStories.ScaleBaseReward(bounty, newBounty.Instance,
+                            economy.MealReward * (long)bounty.Entries.Sum(e => e.Amount)));
+                    if (reward <= 0 || !economy.TryFundFood(reward, out var payer)) return false;
+                    newBounty = newBounty with { FundedReward = reward, FoodAccount = payer };
+                }
+            }
+            component.Bounties.Add(newBounty);
+            committed = true;
+            _adminLogger.Add(LogType.Action, LogImpact.Low, $"Added bounty \"{bounty.ID}\" (id:{component.TotalBounties}) to station {ToPrettyString(uid)}");
+            component.TotalBounties++;
+            return true;
         }
-        component.Bounties.Add(newBounty);
-        _adminLogger.Add(LogType.Action, LogImpact.Low, $"Added bounty \"{bounty.ID}\" (id:{component.TotalBounties}) to station {ToPrettyString(uid)}");
-        component.TotalBounties++;
-        return true;
+        finally
+        {
+            // Funding polls must not exhaust the entire round's IDs without creating any orders.
+            if (!committed && reusable) identifiers.Add(randomVal);
+        }
+    }
+
+    private List<int> BountyIdentifierPool()
+    {
+        if (!_nameIdentifier.CurrentIds.TryGetValue(BountyNameIdentifierGroup, out var identifiers))
+            _nameIdentifier.CurrentIds[BountyNameIdentifierGroup] = identifiers = new();
+        if (identifiers.Count > 0) return identifiers;
+
+        var used = new HashSet<int>();
+        void Remember(string id)
+        {
+            var start = id.Length;
+            while (start > 0 && char.IsDigit(id[start - 1])) start--;
+            if (start < id.Length && int.TryParse(id.AsSpan(start), out var number)) used.Add(number);
+        }
+        var stations = AllEntityQuery<StationCargoBountyDatabaseComponent>();
+        while (stations.MoveNext(out var database))
+        {
+            foreach (var active in database.Bounties) Remember(active.Id);
+            foreach (var previous in database.History) Remember(previous.Id);
+        }
+        // D3 is a minimum width, not a three-digit limit. Preserve globally distinct numeric suffixes.
+        while (identifiers.Count < 1024 && _nextOverflowBountyIdentifier <= int.MaxValue)
+        {
+            var next = (int) _nextOverflowBountyIdentifier++;
+            if (!used.Contains(next)) identifiers.Add(next);
+        }
+        return identifiers;
     }
 
     [PublicAPI]
