@@ -47,9 +47,13 @@ public sealed class ClientSandboxTest
             // ExtraRobustLoader is resolved before the locally compiled DLLs.
             type.GetProperty("ExtraRobustLoader")!.SetValue(checker, launcherLoader);
         }
-        type.GetField("EngineModuleDirectories")!.SetValue(checker, new[] { AppContext.BaseDirectory });
         var module = shared ? typeof(Content.Shared.Preferences.HumanoidCharacterProfile).Assembly : typeof(ChatTabsSettings).Assembly;
-        using var assembly = File.OpenRead(module.Location);
+        // An isolated build avoids another local build replacing the DLLs under test.
+        var moduleDirectory = Environment.GetEnvironmentVariable("SS14_CLIENT_MODULE_DIR");
+        var modulePath = string.IsNullOrEmpty(moduleDirectory) ? module.Location : Path.Combine(moduleDirectory, module.GetName().Name + ".dll");
+        type.GetField("EngineModuleDirectories")!.SetValue(checker, string.IsNullOrEmpty(moduleDirectory)
+            ? new[] { AppContext.BaseDirectory } : new[] { moduleDirectory, AppContext.BaseDirectory });
+        using var assembly = File.OpenRead(modulePath);
         var result = (bool) type.GetMethod("CheckAssembly", new[] { typeof(Stream) })!.Invoke(checker, new object[] { assembly })!;
         foreach (var invocation in handler.Invocations)
             TestContext.Out.WriteLine($"{invocation.Arguments[0]}: {invocation.Arguments[1].GetType().GetMethod("RenderMessage", new[] { typeof(IFormatProvider) })!.Invoke(invocation.Arguments[1], new object?[] { null })}");
