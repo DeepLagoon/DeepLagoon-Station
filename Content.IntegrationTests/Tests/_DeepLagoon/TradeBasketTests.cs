@@ -230,13 +230,42 @@ public sealed class TradeBasketTests
             Assert.That(delivered.Select(s => s.Count).Order(), Is.EqualTo(new[] { 20, 30, 30 }));
             foreach (var item in delivered) Assert.That(e.GetComponent<TransformComponent>(item.Owner).Coordinates, Is.EqualTo(e.GetComponent<TransformComponent>(telepad).Coordinates));
         });
-        Guid returned = default;
+        Guid returned = default, cancelledOffer = default, retainedOffer = default, retainedBuyOrder = default;
         await server.WaitAssertion(() =>
         {
-            var item = fixtures.First(i => i.Prototype == "Wrench"); var operation = Guid.NewGuid();
-            Complete(tasks, db.CreateTradeOfferAsync(new(operation, buyer.UserId.UserId, account.Profile, false, item.Prototype, item.Name, "Return fixture", 1, 10, new(), item, null)
+            var item = fixtures.First(i => i.Prototype == "Wrench");
+            cancelledOffer = Guid.NewGuid(); retainedOffer = Guid.NewGuid(); retainedBuyOrder = Guid.NewGuid();
+            Complete(tasks, db.CreateTradeOfferAsync(new(cancelledOffer, buyer.UserId.UserId, account.Profile, false, item.Prototype, item.Name, "Return fixture", 1, 10, new(), item, null)
                 { Cycle = market.TradeCycleIdentity }, SectorEconomySystem.UtcNow));
-            returned = Complete(tasks, db.CancelTradeOfferAsync(buyer.UserId.UserId, account.Profile, operation, Guid.NewGuid(), SectorEconomySystem.UtcNow)).Delivery!.Value;
+            var crate = fixtures.Single(i => i.Name == "Research kit with a custom disk");
+            Complete(tasks, db.CreateTradeOfferAsync(new(retainedOffer, buyer.UserId.UserId, account.Profile, false, crate.Prototype, crate.Name, "Keep this listing", 1, 20, new(), crate, null)
+                { Cycle = market.TradeCycleIdentity }, SectorEconomySystem.UtcNow));
+            Complete(tasks, db.CreateTradeOfferAsync(new(retainedBuyOrder, buyer.UserId.UserId, account.Profile, true, item.Prototype, item.Name, "Keep this reserve", 2, 100, new(), null, null)
+                { Cycle = market.TradeCycleIdentity }, SectorEconomySystem.UtcNow));
+        });
+        await Task.Delay(650);
+        var beforeCancelRefresh = Token(market, buyer.UserId);
+        await server.WaitAssertion(() => Request(new() { Console = e.GetNetEntity(console), Action = TradeAction.Refresh, Filter = TradeFilter.Mine }));
+        await PoolManager.WaitUntil(server, () => Token(market, buyer.UserId) != beforeCancelRefresh);
+        await Task.Delay(650);
+        await server.WaitAssertion(() => Request(new() { Console = e.GetNetEntity(console), Action = TradeAction.Cancel,
+            Token = Token(market, buyer.UserId), Offer = cancelledOffer, Filter = TradeFilter.Mine }));
+        await PoolManager.WaitUntil(server, async () =>
+        {
+            var current = await db.ReadTradeBoardAsync(buyer.UserId.UserId, account.Profile);
+            return current.Deliveries.Length == 1 && Access(market).Contains(buyer.UserId) &&
+                !e.System<Content.Server._NF.Bank.BankSystem>().IsPaymentPending(buyer.UserId);
+        });
+        await server.WaitAssertion(() =>
+        {
+            var current = Complete(tasks, db.ReadTradeBoardAsync(buyer.UserId.UserId, account.Profile));
+            Assert.That(current.Offers.Where(o => o.User == buyer.UserId.UserId).Select(o => o.Id),
+                Is.EquivalentTo(new[] { retainedOffer, retainedBuyOrder }), "Removing one listing must preserve all other listings.");
+            Assert.That(current.Bank, Is.EqualTo(account.Bank - 11000), "Another buy order's 200 spessos must remain reserved.");
+            returned = current.Deliveries.Single().Id;
+            var owners = (IDictionary)Access(market)[buyer.UserId]!.GetType().GetProperty("Owners")!.GetValue(Access(market)[buyer.UserId])!;
+            Assert.That(owners.Contains(retainedOffer) && owners.Contains(retainedBuyOrder), Is.True,
+                "Both remaining listings must also be present in the console board, not only in the database.");
         });
         await server.WaitRunTicks(10); await Task.Delay(650);
         await server.WaitAssertion(() => Request(new() { Console = e.GetNetEntity(console), Action = TradeAction.Claim,
@@ -248,6 +277,86 @@ public sealed class TradeBasketTests
             Assert.That(e.EntityQuery<TransformComponent>().Any(t => t.Coordinates == e.GetComponent<TransformComponent>(telepad).Coordinates &&
                 e.GetComponent<MetaDataComponent>(t.Owner).EntityPrototype?.ID == "Wrench"), Is.True);
         });
+        // A reopened console must still receive its board while an earlier transaction awaits confirmation.
+        var works = (IDictionary)typeof(PlayerTradeSystem).GetField("_work", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(market)!;
+        var workType = typeof(PlayerTradeSystem).GetNestedType("Work", BindingFlags.NonPublic)!;
+        var unresolved = Activator.CreateInstance(workType, true)!;
+        await server.WaitAssertion(() =>
+        {
+            workType.GetField("Session")!.SetValue(unresolved, buyer);
+            workType.GetField("Access")!.SetValue(unresolved, Access(market)[buyer.UserId]);
+            workType.GetField("Busy")!.SetValue(unresolved, true);
+            works.Add(buyer.UserId, unresolved);
+            Assert.That(e.System<Content.Server._NF.Bank.BankSystem>().BeginExchangePayment(buyer.UserId), Is.True);
+            Access(market).Remove(buyer.UserId);
+        });
+        try
+        {
+            await Task.Delay(650);
+            await server.WaitAssertion(() => Request(new() { Console = e.GetNetEntity(console), Action = TradeAction.Refresh, Filter = TradeFilter.Mine }));
+            await PoolManager.WaitUntil(server, () => Access(market).Contains(buyer.UserId));
+            await server.WaitAssertion(() =>
+            {
+                var owners = (IDictionary)Access(market)[buyer.UserId]!.GetType().GetProperty("Owners")!.GetValue(Access(market)[buyer.UserId])!;
+                Assert.That(owners.Contains(retainedOffer) && owners.Contains(retainedBuyOrder), Is.True);
+                Assert.That(works[buyer.UserId], Is.SameAs(unresolved));
+                Assert.That(e.System<Content.Server._NF.Bank.BankSystem>().IsPaymentPending(buyer.UserId), Is.True);
+            });
+        }
+        finally
+        {
+            await server.WaitAssertion(() =>
+            {
+                works.Remove(buyer.UserId);
+                e.System<Content.Server._NF.Bank.BankSystem>().EndExchangePayment(buyer.UserId);
+            });
+        }
+        foreach (var item in fixtures)
+        {
+            TestContext.Progress.WriteLine($"Cancel and return: {item.Prototype} ({item.Name}, {item.StackUnits} units)");
+            var offerId = Guid.NewGuid();
+            await server.WaitAssertion(() => Complete(tasks, db.CreateTradeOfferAsync(new(offerId, buyer.UserId.UserId, account.Profile,
+                false, item.Prototype, item.Name, "Cancellation reproduction", 1, 10, new(), item, null)
+                { Cycle = market.TradeCycleIdentity }, SectorEconomySystem.UtcNow)));
+            await Task.Delay(650);
+            var token = Token(market, buyer.UserId);
+            await server.WaitAssertion(() => Request(new() { Console = e.GetNetEntity(console), Action = TradeAction.Refresh, Filter = TradeFilter.Mine }));
+            await PoolManager.WaitUntil(server, () => Token(market, buyer.UserId) != token);
+            await Task.Delay(650);
+            await server.WaitAssertion(() => Request(new() { Console = e.GetNetEntity(console), Action = TradeAction.Cancel,
+                Token = Token(market, buyer.UserId), Offer = offerId, Filter = TradeFilter.Mine }));
+            await PoolManager.WaitUntil(server, async () => (await db.ReadTradeBoardAsync(buyer.UserId.UserId, account.Profile)).Deliveries.Length == 1 &&
+                Access(market).Contains(buyer.UserId) && !e.System<Content.Server._NF.Bank.BankSystem>().IsPaymentPending(buyer.UserId));
+            await server.WaitAssertion(() =>
+            {
+                var current = Complete(tasks, db.ReadTradeBoardAsync(buyer.UserId.UserId, account.Profile));
+                Assert.That(current.Offers.Where(o => o.User == buyer.UserId.UserId).Select(o => o.Id), Is.EquivalentTo(new[] { retainedOffer, retainedBuyOrder }));
+                returned = current.Deliveries.Single().Id;
+            });
+            // The test server advances simulation only when requested; let the previous telepad cooldown elapse.
+            await server.WaitRunTicks(10);
+            await Task.Delay(650);
+            var existingEntities = new System.Collections.Generic.HashSet<EntityUid>();
+            await server.WaitAssertion(() => existingEntities.UnionWith(e.EntityQuery<TransformComponent>().Select(t => t.Owner)));
+            await server.WaitAssertion(() => Request(new() { Console = e.GetNetEntity(console), Action = TradeAction.Claim,
+                Token = Token(market, buyer.UserId), Offer = returned, Filter = TradeFilter.Mine }));
+            await PoolManager.WaitUntil(server, async () => (await db.ReadTradeBoardAsync(buyer.UserId.UserId, account.Profile)).Deliveries.Length == 0 &&
+                Access(market).Contains(buyer.UserId) && !e.System<Content.Server._NF.Bank.BankSystem>().IsPaymentPending(buyer.UserId));
+            await server.WaitAssertion(() =>
+            {
+                var delivered = e.EntityQuery<TransformComponent>().Where(t => !existingEntities.Contains(t.Owner) &&
+                    t.Coordinates == e.GetComponent<TransformComponent>(telepad).Coordinates &&
+                    e.GetComponent<MetaDataComponent>(t.Owner).EntityPrototype?.ID == item.Prototype &&
+                    e.GetComponent<MetaDataComponent>(t.Owner).EntityName == item.Name).Select(t => t.Owner).ToArray();
+                Assert.That(delivered, Is.Not.Empty, item.Prototype);
+                if (item.Name == "Research kit with a custom disk")
+                {
+                    var contents = e.GetComponent<Content.Server.Storage.Components.EntityStorageComponent>(delivered.Single()).Contents;
+                    Assert.That(contents.ContainedEntities.Select(uid => e.GetComponent<Content.Server.Research.Disk.ResearchDiskComponent>(uid).Points),
+                        Is.EqualTo(new[] { 47382 }));
+                }
+            });
+        }
         await recovery.StopWorker();
         await pair.CleanReturnAsync();
     }

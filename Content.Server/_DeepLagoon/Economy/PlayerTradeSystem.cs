@@ -121,7 +121,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         if (!_tradeReady) { Status(session, console, _allowNewTradeCycle ? "processing" : "round_closed"); return; }
         if (_requests.TryGetValue(session.UserId, out var next) && _timing.RealTime < next) return;
         _requests[session.UserId] = _timing.RealTime + TimeSpan.FromSeconds(.5);
-        if (_work.ContainsKey(session.UserId)) { Status(session, console, "processing"); return; }
+        if (request.Action != TradeAction.Refresh && _work.ContainsKey(session.UserId)) { Status(session, console, "processing"); return; }
         if (!_reading.Add(session.UserId)) return;
         var payment = false;
         Work? work = null;
@@ -129,7 +129,14 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         {
             if (!_bank.TryGetCharacter(session, out _, out _, out var slot)) return;
             if (!TradeCurrency.Valid(request.Currency)) throw new InvalidOperationException("invalid_currency");
-            if (request.Action == TradeAction.Refresh) { await Board(session, console, slot, request.Search, request.Page, request.Filter, request.Sort, request.Category, request.Group, request.SellerPage, commentOffer: request.Offer, currency: request.Currency); return; }
+            if (request.Action == TradeAction.Refresh)
+            {
+                await Board(session, console, slot, request.Search, request.Page, request.Filter, request.Sort, request.Category,
+                    request.Group, request.SellerPage, commentOffer: request.Offer, currency: request.Currency);
+                // Browsing is safe while a transaction is unresolved. Keep its busy state after publishing the board.
+                if (_work.ContainsKey(session.UserId)) Status(session, console, "processing");
+                return;
+            }
             if (_work.Count >= 64) { Status(session, console, "busy"); return; }
             if (!_access.TryGetValue(session.UserId, out var access) || access.Token != request.Token || access.Console != console ||
                 access.Slot != slot || access.Until < _timing.RealTime) { await Board(session, console, slot, request.Search, request.Page, request.Filter, request.Sort, request.Category, currency: request.Currency); return; }
@@ -513,7 +520,9 @@ public sealed partial class PlayerTradeSystem : EntitySystem
                 foreach (var component in components.Cast<MappingDataNode>().ToArray())
                     if (component.Get<ValueDataNode>("type").Value is "RecoveryIdentity" or "ParkingOriginal") components.Remove(component);
         using var writer = new StringWriter();
-        new YamlStream(new YamlDocument(serializer.Write().ToYaml())).Save(new YamlMappingFix(new Emitter(writer)), false);
+        var document = (YamlMappingNode)serializer.Write().ToYaml();
+        RemoveExternalTradeLinks(document);
+        new YamlStream(new YamlDocument(document)).Save(new YamlMappingFix(new Emitter(writer)), false);
         var snapshot = writer.ToString();
         if (snapshot.Length > 2000000) throw new InvalidOperationException("invalid_item");
         var item = Describe(root);
@@ -527,7 +536,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         {
             if (!_recovery.ExternalDeliveriesReady) throw new InvalidOperationException("recovery_unavailable");
             var delivery = await _db.ClaimTradeDeliveryAsync(work.Session.UserId.UserId, work.Access.Profile, work.Delivery, work.Lease, SectorEconomySystem.UtcNow);
-            if (!_loader.TryLoadEntity(new StringReader(delivery.Snapshot), "market delivery", out var loaded,
+            if (!_loader.TryLoadEntity(new StringReader(PrepareTradeSnapshot(delivery.Snapshot)), "market delivery", out var loaded,
                     new DeserializationOptions { LogInvalidEntities = false })) throw new InvalidOperationException("invalid_snapshot");
             var root = loaded.Value.Owner;
             work.Root = root;
