@@ -62,6 +62,9 @@ public sealed partial class ShuttleConsoleWindow
             .Bool("recharging", state.Recharging).Number("health", state.HealthFraction)
             .Number("overload", Math.Max(0f, state.OverloadAccumulator))
             .Number("draw", state.BaseDraw + state.Draw).Number("maxDraw", state.BaseDraw + state.MaxDraw)
+            // DeepLagoon start
+            .Number("gridBonus", state.GridPowerBonus).Number("gridSurplus", state.GridSurplus)
+            // DeepLagoon end
         : new TguiData().Bool("present", false);
 
     private void InitializeTgui()

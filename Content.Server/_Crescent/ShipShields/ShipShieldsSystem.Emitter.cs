@@ -80,8 +80,17 @@ public partial class ShipShieldsSystem
 
     private static float CalculateLoadDamage(ShipShieldEmitterComponent emitter)
     {
-        return (float)Math.Clamp(Math.Pow(emitter.Damage, emitter.DamageExp) * emitter.PowerModifier, 0f, emitter.MaxDraw);
+        return (float)Math.Clamp(Math.Pow(emitter.Damage, emitter.DamageExp) * emitter.PowerModifier,
+            0f, emitter.MaxDraw * emitter.MaxDrawMultiplier);
     }
+
+    // DeepLagoon start
+    public static float EffectiveMaxDraw(ShipShieldEmitterComponent emitter)
+        => emitter.MaxDraw * emitter.MaxDrawMultiplier;
+
+    public static float EffectiveDamageLimit(ShipShieldEmitterComponent emitter)
+        => emitter.DamageLimit * emitter.DamageLimitMultiplier;
+    // DeepLagoon end
 
     private void AdjustEmitterLoad(EntityUid uid, ShipShieldEmitterComponent? emitter = null, ApcPowerReceiverComponent? receiver = null)
     {

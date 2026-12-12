@@ -68,6 +68,11 @@ export const ShuttleConsole = () => {
         <progress className="ShuttleConsole__progress" max="1" value={shield.health || 0}
           aria-label="Прочность щита" />
         <div>{Math.round((shield.health || 0) * 100)}% · {Math.round((shield.draw || 0) / 1000)} / {Math.round((shield.maxDraw || 0) / 1000)} кВт</div>
+        {/* DeepLagoon start */}
+        {shield.gridBonus > 0 && <div className="ShuttleConsole__status">
+          {`Запас сети: +${Math.round(shield.gridBonus * 100)}% · ${Math.round((shield.gridSurplus || 0) / 1000)} кВт свободно`}
+        </div>}
+        {/* DeepLagoon end */}
       </section>}
     </div></aside></main>}
   </ShipConsoleFrame>;
