@@ -137,7 +137,8 @@ public sealed partial class SpaceChunkSystem
             if (TerminatingOrDeleted(uid)) { _held.Remove(uid); continue; }
             var xform = Transform(uid);
             if (xform.MapUid == blocked.Map && !AreaReady(blocked.Map, blocked.Bounds)) continue;
-            _held.Remove(uid); _meta.SetEntityPaused(uid, false);
+            _held.Remove(uid);
+            ReleaseChunkPause(uid);
         }
     }
 }

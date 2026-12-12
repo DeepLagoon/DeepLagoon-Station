@@ -187,7 +187,7 @@ public sealed partial class SpaceChunkSystem : EntitySystem
         var wakeBudget = Budget;
         for (var i = 0; i < WorkStepLimit && _wake.TryDequeue(out var uid); i++)
         {
-            if (!TerminatingOrDeleted(uid) && MetaData(uid).EntityPaused) _meta.SetEntityPaused(uid, false);
+            ReleaseChunkPause(uid);
             if (Stopwatch.GetElapsedTime(wakeStart) >= wakeBudget) return;
         }
         if (_wake.Count > 0) return;
@@ -233,11 +233,23 @@ public sealed partial class SpaceChunkSystem : EntitySystem
         return _garbage.Count != 0;
     }
 
+    private void ReleaseChunkPause(EntityUid uid)
+    {
+        if (TerminatingOrDeleted(uid) || !MetaData(uid).EntityPaused)
+            return;
+
+        // A transfer can replace our temporary pause with the destination map's pause.
+        if (Transform(uid).MapUid is { } map && _maps.IsPaused(map))
+            return;
+
+        _meta.SetEntityPaused(uid, false);
+    }
+
     private void Stop()
     {
         _epoch++; CancelCapture(); CancelLoad();
-        foreach (var uid in _held.Keys.ToArray()) if (!TerminatingOrDeleted(uid)) _meta.SetEntityPaused(uid, false);
-        while (_wake.TryDequeue(out var uid)) if (!TerminatingOrDeleted(uid)) _meta.SetEntityPaused(uid, false);
+        foreach (var uid in _held.Keys.ToArray()) ReleaseChunkPause(uid);
+        while (_wake.TryDequeue(out var uid)) ReleaseChunkPause(uid);
         foreach (var region in _cold.Values) DeleteLater(region.File);
         _cold.Clear(); _coldCells.Clear(); _roots.Clear(); _residentCells.Clear(); _scan.Clear(); _queued.Clear();
         _requested.Clear(); _requestQueue.Clear();
