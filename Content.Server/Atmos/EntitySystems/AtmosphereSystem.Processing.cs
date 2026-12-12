@@ -605,6 +605,9 @@ namespace Content.Server.Atmos.EntitySystems
             var ev = new AtmosDeviceUpdateEvent(RealAtmosTime(), (ent, ent.Comp1, ent.Comp2), map);
             while (atmosphere.CurrentRunAtmosDevices.TryDequeue(out var device))
             {
+                if (EntityManager.IsPaused(device.Owner))
+                    continue;
+
                 RaiseLocalEvent(device, ref ev);
                 device.Comp.LastProcess = time;
 
@@ -656,7 +659,8 @@ namespace Content.Server.Atmos.EntitySystems
                     continue;
                 }
 
-                if (atmosphere.LifeStage >= ComponentLifeStage.Stopping || Paused(owner) || !atmosphere.Simulated)
+                if (atmosphere.LifeStage >= ComponentLifeStage.Stopping || Paused(owner) || !atmosphere.Simulated ||
+                    _map.IsPaused(xform.MapUid.Value))
                     continue;
 
                 // Retain every mixture and processing cursor. Frozen time is never replayed as a giant dt.
