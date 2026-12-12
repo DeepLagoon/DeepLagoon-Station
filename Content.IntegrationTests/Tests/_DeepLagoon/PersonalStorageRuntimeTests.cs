@@ -21,6 +21,8 @@ using Content.Shared.Mech.Components;
 using Content.Shared.Mobs.Components;
 using Content.Shared.Stacks;
 using Content.Shared.Storage;
+using Content.Server.Weapons.Ranged.Systems;
+using Content.Shared.Weapons.Ranged.Components;
 using Robust.Shared.Asynchronous;
 using Robust.Shared.Containers;
 using Robust.Shared.GameObjects;
@@ -46,9 +48,10 @@ public sealed class PersonalStorageRuntimeTests : PersonalStorageServerTest
     private static IDictionary Work(PersonalStorageSystem system) => (IDictionary)typeof(PersonalStorageSystem)
         .GetField("_work", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(system)!;
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public async Task RealEquipmentVirtualizesAndReturnsFullStateThroughPrivateSharedAccessPoints(bool insurance)
+    [TestCase(true, "WeaponTurretCharon")]
+    [TestCase(false, "WeaponTurretCharon")]
+    [TestCase(false, "WeaponLaserTurretApollo")]
+    public async Task RealEquipmentVirtualizesAndReturnsFullStateThroughPrivateSharedAccessPoints(bool insurance, string weaponPrototype)
     {
         var (server, map) = await StartStorageServer();
         var e = server.EntMan;
@@ -144,7 +147,7 @@ public sealed class PersonalStorageRuntimeTests : PersonalStorageServerTest
         var roots = new System.Collections.Generic.List<(string Prototype, EntityUid Old, Guid Stored)>();
         string[] originalParts = [], originalBoards = [];
         string constructionNode = "";
-        foreach (var prototype in new[] { "WeaponTurretCharon", "MicroprocessorEconomy2", "IndustrialFurnaceEconomyCompact", "CrateGenericSteel", "MechRipley" })
+        foreach (var prototype in new[] { weaponPrototype, "MicroprocessorEconomy2", "IndustrialFurnaceEconomyCompact", "CrateGenericSteel", "MechRipley" })
         {
             EntityUid root = default;
             await server.WaitAssertion(() =>
@@ -153,6 +156,17 @@ public sealed class PersonalStorageRuntimeTests : PersonalStorageServerTest
                 root = e.SpawnEntity(prototype, map.GridCoords);
                 e.System<SharedTransformSystem>().Unanchor(root);
                 e.System<MetaDataSystem>().SetEntityName(root, "storage-test-" + prototype);
+                if (prototype == weaponPrototype)
+                {
+                    var gun = e.GetComponent<GunComponent>(root);
+                    gun.FireRate = 7;
+                    gun.ProjectileSpeed = 23;
+                    e.System<GunSystem>().RefreshModifiers((root, gun));
+                    if (e.TryGetComponent<Content.Server.Power.Components.BatterySelfRechargerComponent>(root, out var recharger))
+                        recharger.AutoRecharge = false;
+                    if (e.HasComponent<Content.Shared.Power.Components.BatteryComponent>(root))
+                        e.System<Content.Server.Power.EntitySystems.BatterySystem>().SetCharge(root, 12345);
+                }
                 if (prototype == "MicroprocessorEconomy2") e.System<StackSystem>().SetCount(root, 100);
                 if (prototype == "MechRipley") e.GetComponent<MechComponent>(root).Integrity = 123;
                 if (prototype == "IndustrialFurnaceEconomyCompact")
@@ -169,6 +183,8 @@ public sealed class PersonalStorageRuntimeTests : PersonalStorageServerTest
                     var toolbox = e.SpawnEntity("ToolboxMechanical", map.GridCoords);
                     var timer = e.SpawnEntity("GrenadeFlashBang", map.GridCoords);
                     var medipen = e.SpawnEntity("SpaceMedipen", map.GridCoords);
+                    var pistol = e.SpawnEntity("WeaponPistolMk58", map.GridCoords);
+                    Assert.That(e.System<SharedContainerSystem>().Insert(pistol, e.GetComponent<StorageComponent>(toolbox).Container), Is.True);
                     e.EnsureComponent<ActiveTimerTriggerComponent>(timer).TimeRemaining = 123.5f;
                     Assert.That(e.System<SharedContainerSystem>().Insert(timer, e.GetComponent<StorageComponent>(toolbox).Container), Is.True);
                     Assert.That(e.System<SharedContainerSystem>().Insert(medipen, e.GetComponent<StorageComponent>(toolbox).Container), Is.True);
@@ -234,9 +250,21 @@ public sealed class PersonalStorageRuntimeTests : PersonalStorageServerTest
             await server.WaitAssertion(() =>
             {
                 var restored = e.EntityQuery<MetaDataComponent, TransformComponent>(true)
-                    .Single(p => p.Item1.EntityName == "storage-test-" + item.Prototype && p.Item2.GridUid == map.Grid).Item1.Owner;
+                    .Single(p => p.Item1.EntityName == "storage-test-" + item.Prototype).Item1.Owner;
+                // Loose equipment can be pushed off the test map's single floor tile.
+                Assert.That(e.GetComponent<TransformComponent>(restored).MapID, Is.EqualTo(map.MapId));
                 Assert.That(e.GetComponent<MetaDataComponent>(restored).EntityPaused, Is.False);
                 retrieved.Add(e.GetComponent<RecoveryIdentityComponent>(restored).Identity);
+                if (item.Prototype == weaponPrototype)
+                {
+                    var gun = e.GetComponent<GunComponent>(restored);
+                    Assert.That(gun.FireRate, Is.EqualTo(7));
+                    Assert.That(gun.FireRateModified, Is.EqualTo(7), "Post-mapinit storage snapshots must rebuild runtime gun modifiers.");
+                    Assert.That(gun.ProjectileSpeedModified, Is.EqualTo(23));
+                    Assert.That(gun.SoundGunshotModified, Is.EqualTo(gun.SoundGunshot));
+                    if (e.TryGetComponent<Content.Shared.Power.Components.BatteryComponent>(restored, out var battery))
+                        Assert.That(battery.CurrentCharge, Is.EqualTo(12345), "Rebuilding modifiers must not refill the battery.");
+                }
                 if (item.Prototype == "MicroprocessorEconomy2") Assert.That(e.GetComponent<StackComponent>(restored).Count, Is.EqualTo(100));
                 if (item.Prototype == "IndustrialFurnaceEconomyCompact")
                 {
@@ -257,10 +285,14 @@ public sealed class PersonalStorageRuntimeTests : PersonalStorageServerTest
                     var toolbox = crateContents.Single(uid => e.GetComponent<MetaDataComponent>(uid).EntityPrototype?.ID == "ToolboxMechanical");
                     var contents = e.GetComponent<StorageComponent>(toolbox).Container.ContainedEntities;
                     Assert.That(contents.Select(uid => e.GetComponent<MetaDataComponent>(uid).EntityPrototype?.ID),
-                        Is.EquivalentTo(new[] { "GrenadeFlashBang", "SpaceMedipen" }),
+                        Is.EquivalentTo(new[] { "GrenadeFlashBang", "SpaceMedipen", "WeaponPistolMk58" }),
                         "An active prototype must survive map migration inside a stored container.");
                     var timer = contents.Single(uid => e.GetComponent<MetaDataComponent>(uid).EntityPrototype?.ID == "GrenadeFlashBang");
                     Assert.That(e.GetComponent<ActiveTimerTriggerComponent>(timer).TimeRemaining, Is.EqualTo(123.5f).Within(.3));
+                    var pistol = contents.Single(uid => e.GetComponent<MetaDataComponent>(uid).EntityPrototype?.ID == "WeaponPistolMk58");
+                    var nestedGun = e.GetComponent<GunComponent>(pistol);
+                    Assert.That(nestedGun.FireRateModified, Is.EqualTo(nestedGun.FireRate), "Nested guns also need their runtime modifiers restored.");
+                    Assert.That(nestedGun.ProjectileSpeedModified, Is.EqualTo(nestedGun.ProjectileSpeed));
                 }
                 if (item.Prototype == "MechRipley")
                 {

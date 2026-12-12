@@ -167,6 +167,16 @@ public sealed partial class PersonalStorageSystem
             yield return step;
         work.Graph.RemoveAll(uid => TerminatingOrDeleted(uid));
         work.InvalidatedEntities = snapshot.Item.Entities - work.Graph.Count;
+        // Post-mapinit snapshots preserve the entity's lifecycle, so Gun's MapInit
+        // handler does not run again. Rebuild its unsaved derived values only after
+        // the complete graph (including attachments and contained guns) is ready.
+        var guns = EntityManager.System<Content.Server.Weapons.Ranged.Systems.GunSystem>();
+        foreach (var uid in work.Graph)
+        {
+            if (TryComp<Content.Shared.Weapons.Ranged.Components.GunComponent>(uid, out var gun))
+                guns.RefreshModifiers((uid, gun));
+            yield return true;
+        }
         RecoveryExternal? delivery = null;
         if (work.Graph.Count > 0)
             foreach (var step in _recovery.CaptureExternalDeliverySteps(work.Context.User, work.Context.Profile, work.Graph, value => delivery = value))
