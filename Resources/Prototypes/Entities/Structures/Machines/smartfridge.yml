@@ -48,6 +48,7 @@
     whitelist:
       components:
       - FitsInDispenser
+      - Food
       - Pill
       - Produce
       - Seed
