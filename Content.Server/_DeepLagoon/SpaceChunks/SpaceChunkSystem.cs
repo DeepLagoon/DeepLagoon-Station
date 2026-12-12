@@ -195,6 +195,9 @@ public sealed partial class SpaceChunkSystem : EntitySystem
         if (_load != null) { AdvanceLoad(); return; }
         if (_work != null) { AdvanceCapture(); return; }
         if (StartRequestedLoad()) return;
+        // Do not create more retirement work while a ship is blocked waiting
+        // for an existing snapshot. Finish its dependency chain first.
+        if (_urgentRequested.Count > 0) return;
         if (!Enabled || _clock.RealTime < _nextScan) return;
         _nextScan = _clock.RealTime + TimeSpan.FromMilliseconds(100);
         var count = Math.Min(32, _scan.Count);
@@ -253,6 +256,7 @@ public sealed partial class SpaceChunkSystem : EntitySystem
         foreach (var region in _cold.Values) DeleteLater(region.File);
         _cold.Clear(); _coldCells.Clear(); _roots.Clear(); _residentCells.Clear(); _scan.Clear(); _queued.Clear();
         _requested.Clear(); _requestQueue.Clear();
+        _urgentRequested.Clear(); _urgentRequestQueue.Clear();
         _demand.Clear(); _retiring.Clear(); _held.Clear(); _moving.Clear(); _deferredWorldgen.Clear(); _deferredWorldgenQueue.Clear();
         foreach (var garbage in _garbage) garbage.Dispose(); _garbage.Clear();
     }

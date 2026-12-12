@@ -37,7 +37,7 @@ public sealed partial class MoverController : SharedMoverController
     [Dependency] private SharedTransformSystem _transform = default!;
     [Dependency] private ThrusterSystem _thruster = default!;
 
-    private Dictionary<EntityUid, (ShuttleComponent, List<(EntityUid, PilotComponent, InputMoverComponent, TransformComponent)>)> _shuttlePilots = new();
+    private readonly List<(EntityUid Shuttle, EntityUid Pilot)> _pilotRegistrations = new();
     private readonly List<ShuttleInput> _shuttleInputBuffer = new();
     private readonly List<EntityUid> _invalidShuttleSourceBuffer = new();
     private bool _shuttleInputBuffersInUse;
@@ -825,11 +825,11 @@ public sealed partial class MoverController : SharedMoverController
 
     private void HandleShuttlePilot(float frameTime)
     {
-        var newPilots = new Dictionary<EntityUid, (ShuttleComponent Shuttle, List<(EntityUid PilotUid, PilotComponent Pilot, InputMoverComponent Mover, TransformComponent ConsoleXform)>)>();
+        _pilotRegistrations.Clear();
 
         // We just mark off their movement and the shuttle itself does its own movement
         var activePilotQuery = EntityQueryEnumerator<PilotComponent, InputMoverComponent>();
-        while (activePilotQuery.MoveNext(out var uid, out var pilot, out var mover))
+        while (activePilotQuery.MoveNext(out var uid, out var pilot, out _))
         {
             var consoleEnt = pilot.Console;
 
@@ -847,27 +847,11 @@ public sealed partial class MoverController : SharedMoverController
                 !shuttleComponent.Enabled)
                 continue;
 
-            if (!newPilots.TryGetValue(gridId.Value, out var pilots))
-            {
-                pilots = (shuttleComponent, new List<(EntityUid, PilotComponent, InputMoverComponent, TransformComponent)>());
-                newPilots[gridId.Value] = pilots;
-            }
-
-            pilots.Item2.Add((uid, pilot, mover, xform));
+            _pilotRegistrations.Add((gridId.Value, uid));
         }
 
-        _shuttlePilots = newPilots;
-
-
-        // Collate all of the linear / angular velocites for a shuttle
-        // then do the movement input once for it.
-        foreach (var (shuttleUid, (shuttle, pilots)) in _shuttlePilots)
-        {
-            foreach (var (pilotUid, _, _, _) in pilots)
-            {
-                AddPilot(shuttleUid, pilotUid);
-            }
-        }
+        foreach (var (shuttle, pilot) in _pilotRegistrations)
+            AddPilot(shuttle, pilot);
     }
 
     /// <summary>

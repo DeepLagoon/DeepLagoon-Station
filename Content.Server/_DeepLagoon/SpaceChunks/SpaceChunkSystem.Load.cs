@@ -43,13 +43,21 @@ public sealed partial class SpaceChunkSystem
     }
     private bool StartRequestedLoad()
     {
-        var candidates = Math.Min(32, _requestQueue.Count);
-        for (var attempt = 0; attempt < candidates && _requestQueue.TryDequeue(out var id); attempt++)
+        return TryStartRequestedLoad(_urgentRequestQueue, urgent: true) || TryStartRequestedLoad(_requestQueue, urgent: false);
+    }
+
+    private bool TryStartRequestedLoad(Queue<Guid> queue, bool urgent)
+    {
+        var candidates = Math.Min(32, queue.Count);
+        for (var attempt = 0; attempt < candidates && queue.TryDequeue(out var id); attempt++)
         {
-            if (!_requested.Contains(id)) continue;
-            if (!_cold.TryGetValue(id, out var region)) { _requested.Remove(id); continue; }
+            if (!_requested.Contains(id) || urgent && !_urgentRequested.Contains(id)) continue;
+            if (!_cold.TryGetValue(id, out var region)) { _requested.Remove(id); _urgentRequested.Remove(id); continue; }
+            if (urgent)
+                foreach (var root in region.RetiringRoots)
+                    EntityManager.System<Performance.StagedMapDeletionSystem>().Prioritize(root);
             if (region.Retry > _clock.RealTime || region.RetiringRoots.Any(Exists) || !World(region.Map))
-            { _requestQueue.Enqueue(id); continue; }
+            { queue.Enqueue(id); continue; }
             var staging = _maps.CreateMap(out var mapId, runMapInit: false); _maps.SetPaused(mapId, true); _staging.Add(staging);
             var reader = _loader.BeginIncrementalRegionLoad(region.Map, staging, region.Alias, () => OpenRegion(region));
             _load = new(region, staging, reader); return true;
@@ -138,7 +146,7 @@ public sealed partial class SpaceChunkSystem
     }
     private void ForgetRegion(Region region)
     {
-        _cold.Remove(region.Id); _requested.Remove(region.Id);
+        _cold.Remove(region.Id); _requested.Remove(region.Id); _urgentRequested.Remove(region.Id);
         foreach (var cell in Cells(region.Bounds))
             if (_coldCells.TryGetValue((region.Map, cell), out var ids))
             { ids.Remove(region.Id); if (ids.Count == 0) _coldCells.Remove((region.Map, cell)); }
@@ -148,6 +156,7 @@ public sealed partial class SpaceChunkSystem
         if (_load is not { } work) return;
         work.Prepare?.Dispose(); work.Reader.Dispose(); _load = null;
         if (_requested.Contains(work.Region.Id)) _requestQueue.Enqueue(work.Region.Id);
+        if (_urgentRequested.Contains(work.Region.Id)) _urgentRequestQueue.Enqueue(work.Region.Id);
         // Partial publication is rolled back to the private map before staged
         // cleanup. The durable copy remains the authority until success.
         foreach (var root in work.Reader.Roots)

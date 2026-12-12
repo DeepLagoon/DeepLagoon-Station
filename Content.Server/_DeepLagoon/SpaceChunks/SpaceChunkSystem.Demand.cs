@@ -25,6 +25,8 @@ public sealed partial class SpaceChunkSystem
     private readonly Dictionary<EntityUid, float> _radarRanges = new();
     private readonly HashSet<Guid> _requested = new();
     private readonly Queue<Guid> _requestQueue = new();
+    private readonly HashSet<Guid> _urgentRequested = new();
+    private readonly Queue<Guid> _urgentRequestQueue = new();
     private readonly Dictionary<EntityUid, (EntityUid Map, Box2 Bounds)> _held = new();
     private readonly HashSet<Guid> _candidates = new();
     private readonly List<EntityUid> _movingFrame = new();
@@ -188,7 +190,11 @@ public sealed partial class SpaceChunkSystem
         return complete;
     }
 
-    private void RequestRegion(Guid id) { if (_requested.Add(id)) _requestQueue.Enqueue(id); }
+    private void RequestRegion(Guid id, bool urgent = false)
+    {
+        if (_requested.Add(id)) _requestQueue.Enqueue(id);
+        if (urgent && _urgentRequested.Add(id)) _urgentRequestQueue.Enqueue(id);
+    }
     private void RequestAll() { foreach (var id in _cold.Keys) RequestRegion(id); }
 
     /// <summary>Used by FTL before leaving hyperspace. A failed disk read never permits arrival into an absent hull.</summary>
@@ -200,7 +206,7 @@ public sealed partial class SpaceChunkSystem
     }
     private bool AreaReady(EntityUid map, Box2 area)
     {
-        FindCold(map, area); foreach (var id in _candidates) RequestRegion(id);
+        FindCold(map, area); foreach (var id in _candidates) RequestRegion(id, urgent: true);
         if (_candidates.Count != 0) return false;
         return _work == null || _work.Map != map || !_work.Bounds.Intersects(area);
     }

@@ -308,6 +308,12 @@ public sealed partial class ShuttleSystem
         string? priorityTag = null,
         bool safeExpeditionReturn = false)
     {
+        if (TerminatingOrDeleted(coordinates.EntityId) ||
+            EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().IsPendingAt(coordinates))
+        {
+            Log.Warning($"FTL destination is retiring or unavailable; departure refused for {shuttleUid}.");
+            return;
+        }
         // Check if destination is an expedition map
         bool isExpedition = IsTargetExpedition(coordinates);
 
@@ -385,7 +391,9 @@ public sealed partial class ShuttleSystem
             return;
         }
 
-        if (!dest.Enabled)
+        if (!dest.Enabled ||
+            EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>()
+                .IsPendingAt(new EntityCoordinates(target, Vector2.Zero)))
             return;
 
         // Check if destination is in an expedition map
@@ -1176,15 +1184,21 @@ public sealed partial class ShuttleSystem
             return false;
         }
 
+        var diagnostic = EntityManager.DiagnosticWorkTiming;
+        var started = diagnostic != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         config = _dockSystem.GetDockingConfig(shuttleUid, targetUid, priorityTag, dockType); // Frontier: add dockType
+        diagnostic?.Invoke("shuttle.instant_dock.find_config", System.Diagnostics.Stopwatch.GetTimestamp() - started, 1);
+        started = diagnostic != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 
         if (config != null)
         {
             FTLDock((shuttleUid, shuttleXform), config);
+            diagnostic?.Invoke("shuttle.instant_dock.adopt_and_connect", System.Diagnostics.Stopwatch.GetTimestamp() - started, 1);
             return true;
         }
 
         TryFTLProximity(shuttleUid, targetUid, shuttleXform, targetXform);
+        diagnostic?.Invoke("shuttle.instant_dock.proximity", System.Diagnostics.Stopwatch.GetTimestamp() - started, 1);
         return false;
     }
 

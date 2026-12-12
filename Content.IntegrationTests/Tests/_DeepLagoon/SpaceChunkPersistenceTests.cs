@@ -10,6 +10,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Stopwatch = System.Diagnostics.Stopwatch;
 using Content.IntegrationTests.Pair;
+using Content.Server._DeepLagoon.Salvage;
 using Content.Server._DeepLagoon.SpaceChunks;
 using Content.Server.Shuttles.Components;
 using Content.Server.Shuttles.Systems;
@@ -20,6 +21,7 @@ using Content.Shared.Doors;
 using Content.Shared.Doors.Components;
 using Content.Shared.Doors.Systems;
 using Content.Shared.Power.Components;
+using Content.Shared.Salvage;
 using Content.Shared.Shuttles.Components;
 using Content.Shared.Shuttles.Systems;
 using Content.Shared.Timing;
@@ -759,9 +761,16 @@ public sealed partial class SpaceChunkPersistenceTests : RobustIntegrationTest
             em.System<Content.Server.Salvage.SalvageSystem>().RestoreSettledSectorSurface(map.MapUid, true);
             var loot = em.SpawnEntity("Crowbar", new EntityCoordinates(map.MapUid, new Vector2(.5f)));
             em.System<MetaDataSystem>().SetEntityName(loot, "DL-planet-loot");
+            em.EnsureComponent<ExpeditionLootOriginComponent>(loot).Expedition = map.MapUid;
             var otherMap = maps.CreateMap();
             takenLoot = em.SpawnEntity("Crowbar", new EntityCoordinates(otherMap, new Vector2(.5f)));
             em.System<MetaDataSystem>().SetEntityName(takenLoot, "DL-taken-planet-loot");
+            var importedCell = em.SpawnEntity("PowerCellMedium", new EntityCoordinates(map.MapUid, new Vector2(.5f)));
+            em.System<MetaDataSystem>().SetEntityName(importedCell, "DL-imported-planet-cell");
+            var foreignOrigin = em.EnsureComponent<ExpeditionLootOriginComponent>(importedCell);
+            foreignOrigin.Expedition = otherMap;
+            foreignOrigin.Difficulty = DifficultyRating.Hazardous;
+            foreignOrigin.MaximumTier = 4;
             var biome = em.AddComponent<Content.Shared.Parallax.Biomes.BiomeComponent>(map.MapUid);
             biome.Enabled = false;
             // Recreate authoritative runtime registries without generating terrain
@@ -800,6 +809,14 @@ public sealed partial class SpaceChunkPersistenceTests : RobustIntegrationTest
             Assert.That(biome.ModifiedTiles[Vector2i.Zero], Is.EquivalentTo(new[] { new Vector2i(1, 0), new Vector2i(2, 0) }));
             Assert.That(biome.LoadedEntities[Vector2i.Zero].Keys, Is.EquivalentTo(new[] { Named(em, "DL-planet-loot") }));
             Assert.That(Named(em, "DL-taken-planet-loot"), Is.EqualTo(takenLoot), "Taken scenery must not respawn when the planet returns.");
+            var imported = Named(em, "DL-imported-planet-cell");
+            var importedOrigin = em.GetComponent<ExpeditionLootOriginComponent>(imported);
+            Assert.That(em.GetComponent<TransformComponent>(imported).MapUid, Is.EqualTo(restored));
+            Assert.That(importedOrigin.Expedition, Is.EqualTo(EntityUid.Invalid));
+            Assert.That((importedOrigin.Difficulty, importedOrigin.MaximumTier),
+                Is.EqualTo((DifficultyRating.Hazardous, 4)));
+            var localOrigin = em.GetComponent<ExpeditionLootOriginComponent>(Named(em, "DL-planet-loot"));
+            Assert.That(localOrigin.Expedition, Is.EqualTo(restored));
             var tracking = (IDictionary)typeof(Content.Server.Parallax.BiomeSystem).GetField("_generatedEntityTiles", Private)!
                 .GetValue(em.System<Content.Server.Parallax.BiomeSystem>())!;
             Assert.That(tracking.Contains(Named(em, "DL-planet-loot")), Is.True);

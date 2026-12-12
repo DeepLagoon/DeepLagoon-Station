@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Content.Server._DeepLagoon.Performance;
+using Content.Server._DeepLagoon.Salvage;
 using Content.Server.DeviceLinking.Systems;
 using Content.Server.DeviceNetwork.Systems;
 using Content.Server.Salvage.Expeditions;
@@ -212,12 +213,33 @@ public sealed partial class SectorExpeditionSystem
         var links = EntityManager.System<DeviceLinkSystem>();
         foreach (var uid in graph)
         {
+            if (TryComp<ExpeditionLootOriginComponent>(uid, out var lootOrigin) &&
+                lootOrigin.Expedition.IsValid() && !graph.Contains(lootOrigin.Expedition) &&
+                (!TryComp<ExpeditionRareDropComponent>(uid, out var rareDrop) || rareDrop.Processed))
+            {
+                // Imported loot retains its difficulty and tier. A foreign map
+                // is outside this save; only a pending rare roll needs its budget.
+                foreach (var _ in serializer.PrepareComponentSteps(uid, "ExpeditionLootOrigin",
+                             context => ForeignLootOrigin(context, lootOrigin)))
+                    yield return true;
+            }
             links.SerializeInternalLinks(graph, () =>
             {
                 if (MetaData(uid).EntityPrototype is { MapSavable: false }) serializer.SerializeRuntimeEntity(uid, graph);
                 else serializer.SerializeEntity(uid);
             }, [uid]);
             yield return true;
+        }
+        IEnumerable<MappingDataNode?> ForeignLootOrigin(EntitySerializer context, ExpeditionLootOriginComponent origin)
+        {
+            var snapshotOrigin = new ExpeditionLootOriginComponent
+            {
+                Expedition = EntityUid.Invalid,
+                Difficulty = origin.Difficulty,
+                MaximumTier = origin.MaximumTier,
+            };
+            yield return serialization.WriteValueAs<MappingDataNode>(typeof(ExpeditionLootOriginComponent),
+                snapshotOrigin, alwaysWrite: true, context: context);
         }
         if (serializer.ErroringEntities.Count != 0 || serializer.EntityData.Count != graph.Count)
             throw new InvalidDataException("Planet snapshot is incomplete; original map retained.");
