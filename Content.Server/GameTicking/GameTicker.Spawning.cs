@@ -291,6 +291,8 @@ namespace Content.Server.GameTicking
             _playTimeTrackings.PlayerRolesChanged(player);
 
             _mind.TransferTo(newMind, mob);
+            var roundSaveBody = EnsureComp<Worldgen.Components.RoundSavePlayerBodyComponent>(mob);
+            roundSaveBody.UserId = player.UserId;
 
             EntityManager.System<CryoSleepSystem>()
              .RegisterCharacterSlot(
