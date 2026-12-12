@@ -119,35 +119,56 @@ public class VoyageRouteModel
     }
     public void Apply(VoyageSnapshot snapshot)
     {
+        ApplyInternal(snapshot.Console, snapshot.Cycle, snapshot.Seed, snapshot.Selected, snapshot.PlayerSector, snapshot.PlayerFlight,
+            snapshot.Risk, snapshot.Piracy, snapshot.HireOffers, snapshot.Products, snapshot.Quote, snapshot.CartQuote,
+            snapshot.CartCommitted, snapshot.CartPending, snapshot.Bank, snapshot.Clock, snapshot.TimeScale,
+            snapshot.Orders, snapshot.Crews, snapshot.Flights, snapshot.Known, snapshot.Budgets, snapshot.Origin);
+    }
+
+    public void Apply(ShuttleRouteMapSnapshot snapshot)
+    {
+        ApplyInternal(snapshot.Console, snapshot.Cycle, snapshot.Seed, snapshot.Selected, snapshot.PlayerSector, snapshot.PlayerFlight,
+            snapshot.Risk, snapshot.Piracy, snapshot.HireOffers, snapshot.Products, snapshot.Quote, snapshot.CartQuote,
+            snapshot.CartCommitted, Guid.Empty, snapshot.Bank, snapshot.Clock, snapshot.TimeScale,
+            snapshot.Orders, snapshot.Crews, snapshot.Flights, snapshot.Known, snapshot.Budgets, snapshot.Origin);
+    }
+
+    private void ApplyInternal(NetEntity console, Guid cycle, int seed, string selected, string playerSector, Guid playerFlight,
+        double risk, Dictionary<string, double> piracy, VoyageHireView[] hireOffers, VoyageProductView[] products,
+        VoyagePurchaseQuote? quote, VoyageCartQuoteView? cartQuote, Guid cartCommitted, Guid cartPending,
+        long bank, double clock, double timeScale,
+        VoyageOrderView[] orders, VoyageCrewView[] crews, VoyageFlightView[] flights,
+        string[] known, Dictionary<string, long> budgets, string origin)
+    {
         if (!Live) UseServer();
-        SetGalaxy(snapshot.Seed, snapshot.Cycle);
-        HireOffers = snapshot.HireOffers; Products = snapshot.Products; Piracy = snapshot.Piracy; SelectedRisk = snapshot.Risk; Quote = snapshot.Quote;
-        CartQuote = snapshot.CartQuote; CartCommitted = snapshot.CartCommitted;
-        PlayerSector = snapshot.PlayerSector; PlayerFlight = snapshot.PlayerFlight;
-        Clock = snapshot.Clock; TimeScale = snapshot.TimeScale; BankBalance = snapshot.Bank; Origin = snapshot.Origin; Budgets = snapshot.Budgets;
-        var key = string.Join("|", snapshot.Orders.Select(o => o.Id)) + ";" + string.Join("|", snapshot.Crews.Select(c => c.Id + ":" + c.Level + ":" + c.Experience)) +
-            ";" + string.Join("|", snapshot.Flights.Select(f => f.Id + ":" + f.Delivered + ":" + f.Paid)) + ";" + snapshot.Bank + ";" + string.Join(",", snapshot.Known) + ";" + string.Join(",", snapshot.HireOffers.Select(o => o.Id)) + ";" + snapshot.Selected + ";" + string.Join(",", snapshot.Products.Select(p => p.Id + ":" + p.Price)) + ";" + snapshot.Quote?.Id + ";" + string.Join(",", snapshot.Flights.Select(f => f.Failed + ":" + f.CargoIssued + ":" + f.Combat));
-        key += ";cart:" + snapshot.CartQuote?.Id + ";paid:" + snapshot.CartCommitted;
+        SetGalaxy(seed, cycle);
+        HireOffers = hireOffers; Products = products; Piracy = piracy; SelectedRisk = risk; Quote = quote;
+        CartQuote = cartQuote; CartCommitted = cartCommitted;
+        PlayerSector = playerSector; PlayerFlight = playerFlight;
+        Clock = clock; TimeScale = timeScale; BankBalance = bank; Origin = origin; Budgets = budgets;
+        var key = string.Join("|", orders.Select(o => o.Id)) + ";" + string.Join("|", crews.Select(c => c.Id + ":" + c.Level + ":" + c.Experience)) +
+            ";" + string.Join("|", flights.Select(f => f.Id + ":" + f.Delivered + ":" + f.Paid)) + ";" + bank + ";" + string.Join(",", known) + ";" + string.Join(",", hireOffers.Select(o => o.Id)) + ";" + selected + ";" + string.Join(",", products.Select(p => p.Id + ":" + p.Price)) + ";" + quote?.Id + ";" + string.Join(",", flights.Select(f => f.Failed + ":" + f.CargoIssued + ":" + f.Combat));
+        key += ";cart:" + cartQuote?.Id + ";paid:" + cartCommitted;
         if (key == _snapshotKey) return;
         _snapshotKey = key;
         Manifests.Clear();
-        foreach (var order in snapshot.Orders) Manifests[order.Id] = order.Manifest;
+        foreach (var order in orders) Manifests[order.Id] = order.Manifest;
         for (var i = 0; i < Systems.Count; i++)
         {
             var node = Systems[i];
-            Systems[i] = node with { Name = node.Id == Home ? snapshot.Origin : node.Name, Known = node.Known || snapshot.Known.Contains(node.Id), Orders = snapshot.Orders.Where(o => o.Destination == node.Id)
+            Systems[i] = node with { Name = node.Id == Home ? origin : node.Name, Known = node.Known || known.Contains(node.Id), Orders = orders.Where(o => o.Destination == node.Id)
                 .Select(o => new VoyageOrder(o.Id, o.Prototype, o.Manifest, o.Quantity, o.Reward, o.Buyer)).ToArray() };
         }
         for (var i = 0; i < Lanes.Count; i++) if (System(Lanes[i].From).Known && System(Lanes[i].To).Known) Lanes[i] = Lanes[i] with { Charted = true };
         CrewIdentifiers.Clear(); Crews.Clear();
-        foreach (var crew in snapshot.Crews)
+        foreach (var crew in crews)
         {
             var offer = CrewOffers.FirstOrDefault(o => o.Id == crew.Offer);
             if (offer == null) continue;
             CrewIdentifiers[crew.Number] = crew.Id; Crews.Add(new(crew.Number, offer, crew.Level, crew.Experience));
         }
-        ServerFlights = snapshot.Flights; Flights.Clear();
-        foreach (var flight in snapshot.Flights)
+        ServerFlights = flights; Flights.Clear();
+        foreach (var flight in flights)
         {
             var returning = flight.Delivered || Clock >= flight.Arrive;
             var stops = returning ? flight.Stops.Reverse().ToArray() : flight.Stops;

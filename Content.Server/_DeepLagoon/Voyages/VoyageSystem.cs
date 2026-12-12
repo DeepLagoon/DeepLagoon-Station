@@ -69,7 +69,12 @@ public sealed partial class VoyageSystem : EntitySystem
     private TimeSpan _next;
     private sealed record Order(EntityUid Station, CargoBountyData Data, CargoBountyPrototype Prototype, VoyageOrderView View, SectorBankAccount Payer);
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-    public override void Initialize() { SubscribeNetworkEvent<VoyageRequest>(OnRequest); InitializeWorld(); }
+    public override void Initialize()
+        {
+            SubscribeNetworkEvent<VoyageRequest>(OnRequest);
+            SubscribeNetworkEvent<ShuttleRouteMapRequest>(OnRoutesRequest);
+            InitializeWorld();
+        }
     public override void Update(float frameTime)
     {
         if (!_economy.Enabled) return;
@@ -268,6 +273,66 @@ public sealed partial class VoyageSystem : EntitySystem
             Flights = PublicFlights(session.UserId.UserId, profile).Concat(state.Parcels.Select(j => FlightView(j, session.UserId.UserId, profile))).DistinctBy(f => f.Id).ToArray(),
         }, session);
     }
+
+    private void OnRoutesRequest(ShuttleRouteMapRequest request, EntitySessionEventArgs args)
+    {
+        var session = args.SenderSession;
+        if (!TryGetEntity(request.Console, out var net) || net is not { } console || !CanUse(session, console)) return;
+        if (!_economy.Enabled || !_ready || !_allowWorld)
+        {
+            RaiseNetworkEvent(new ShuttleRouteMapSnapshot { Console = request.Console, Status = "Система рейсов ещё не готова" }, session);
+            return;
+        }
+        _ = RefreshAndSendRoutes(console, session, VoyageAction.Refresh);
+    }
+
+    private async Task RefreshAndSendRoutes(EntityUid console, ICommonSession session, VoyageAction action)
+    {
+        var user = session.UserId.UserId;
+        if (!_bank.TryGetCharacter(session, out _, out _, out var slot)) return;
+        var account = await _db.ReadEconomyAccountAsync(user, slot);
+
+        var state = await _db.ReadVoyagesAsync(user, account.Profile);
+        _known.UnionWith(state.Known);
+
+        var orders = Orders();
+        var selected = "";
+        var selectedNode = _galaxy.Systems.FirstOrDefault(s => s.Id == selected);
+        var previewCrew = state.Crews.FirstOrDefault(c => c.Id == Guid.Empty);
+        var path = selectedNode == null ? [] : _galaxy.Path(VoyageRouteModel.Home, selected);
+        var budgets = Enum.GetValues<SectorBankAccount>().Where(a => a != SectorBankAccount.Invalid)
+            .ToDictionary(a => Loc.GetString("ledger-tab-" + a), a => _bank.TryGetBalance(a, out var balance) ? balance : 0);
+
+        var snapshot = new ShuttleRouteMapSnapshot
+        {
+            Console = GetNetEntity(console),
+            Origin = _stations.GetOwningStation(console) is { } station ? Name(station) : Name(console),
+            Status = "",
+            Cycle = _world.Cycle,
+            Seed = _world.Seed,
+            Selected = selected,
+            PlayerSector = EntityManager.System<SectorExpeditionSystem>().PlayerLocation(session.AttachedEntity).Sector,
+            PlayerFlight = EntityManager.System<SectorExpeditionSystem>().PlayerLocation(session.AttachedEntity).Flight,
+            Piracy = _world.Routes.ToDictionary(p => p.Key, p => p.Value.Value(Now)),
+            Risk = Risk(path, previewCrew?.Level ?? 1, previewCrew?.Offer == "mercenary"),
+            HireOffers = _world.Offers.Select(o => new VoyageHireView(o.Id, o.Type, o.Level, o.Cost)).ToArray(),
+            Products = selectedNode is { Known: true } && selected != VoyageRouteModel.Home ? Supply(console, selectedNode, "") : [],
+            Quote = null,
+            CartQuote = null,
+            CartCommitted = Guid.Empty,
+            Bank = state.Bank,
+            Clock = Now / 1000d,
+            TimeScale = Math.Clamp(_config.GetCVar(VoyageCVars.TravelTimeScale), .001f, 10),
+            Orders = orders.Select(o => o.View).ToArray(),
+            Known = _known.ToArray(),
+            Budgets = budgets,
+            Crews = state.Crews.Select((c, i) => new VoyageCrewView(c.Id, c.Offer, i + 1, c.Level, c.Experience)).ToArray(),
+            Flights = PublicFlights(user, account.Profile).Concat(state.Parcels.Select(j => FlightView(j, user, account.Profile))).DistinctBy(f => f.Id).ToArray()
+        };
+
+        RaiseNetworkEvent(snapshot, session);
+    }
+
     public VoyageOrderView[] SectorOrderViews() => Orders().Select(o => o.View).ToArray();
     private static VoyageFlightView FlightView(VoyageJob j, Guid user, int profile) => new(j.Id, j.User == user && j.Profile == profile, j.Crew,
         j.Manifest, j.Stops, j.Depart / 1000d, j.Arrive / 1000d, j.Return / 1000d, j.Delivered, j.Paid, j.Survey, j.Origin, j.Failed, j.Kind, j.Combat, j.CargoIssued, j.PurchaseCost);
