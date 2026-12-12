@@ -1,4 +1,5 @@
 using Content.Server.Power.Components;
+using Content.Server.Power.EntitySystems;
 using Content.Shared._Crescent.ShipShields;
 using Content.Server._DeepLagoon.ShipShields.Components;
 
@@ -8,14 +9,13 @@ public sealed partial class ShipShieldGridPowerSystem : EntitySystem
 {
     private const float UpdateInterval = 0.5f;
 
-    private readonly List<(EntityUid Uid, ShipShieldGridPowerComponent Grid, ShipShieldEmitterComponent Emitter)> _due = new();
-    private readonly Dictionary<EntityUid, float> _surplus = new();
-    private readonly Dictionary<EntityUid, float> _installed = new();
-    private readonly Dictionary<EntityUid, float> _drawn = new();
+    [Dependency] private PowerNetSystem _power = default!;
 
     public override void Initialize()
     {
         base.Initialize();
+
+        UpdatesAfter.Add(typeof(PowerNetSystem));
 
         SubscribeLocalEvent<ShipShieldGridPowerComponent, ComponentShutdown>(OnShutdown);
     }
@@ -23,8 +23,6 @@ public sealed partial class ShipShieldGridPowerSystem : EntitySystem
     public override void Update(float frameTime)
     {
         base.Update(frameTime);
-
-        _due.Clear();
 
         var query = EntityQueryEnumerator<ShipShieldGridPowerComponent, ShipShieldEmitterComponent>();
         while (query.MoveNext(out var uid, out var grid, out var emitter))
@@ -35,18 +33,14 @@ public sealed partial class ShipShieldGridPowerSystem : EntitySystem
                 continue;
 
             grid.Accumulator -= UpdateInterval;
-            _due.Add((uid, grid, emitter));
-        }
-
-        if (_due.Count == 0)
-            return;
-
-        MeasureGrids();
-
-        foreach (var (uid, grid, emitter) in _due)
-        {
-            var gridUid = Transform(uid).GridUid;
-            grid.Surplus = gridUid is { } key ? _surplus.GetValueOrDefault(key) : 0f;
+            // Extension cables already resolve the provider and its actual APC network.
+            // A grid can contain multiple independent power networks.
+            grid.Surplus = TryComp<ApcPowerReceiverComponent>(uid, out var receiver)
+                           && receiver.NetworkLoad.Enabled && !receiver.NetworkLoad.Paused
+                           && receiver.Provider?.Net is { } net
+                           && receiver.NetworkLoad.LinkedNetwork == net.NetworkNode.Id
+                ? _power.GetNetworkSparePower(net)
+                : 0f;
 
             var target = CalculateBonus(grid, grid.Surplus);
 
@@ -69,39 +63,6 @@ public sealed partial class ShipShieldGridPowerSystem : EntitySystem
 
         emitter.MaxDrawMultiplier = 1f;
         emitter.DamageLimitMultiplier = 1f;
-    }
-
-    private void MeasureGrids()
-    {
-        _surplus.Clear();
-        _installed.Clear();
-        _drawn.Clear();
-
-        var suppliers = EntityQueryEnumerator<PowerSupplierComponent, TransformComponent>();
-        while (suppliers.MoveNext(out _, out var supplier, out var xform))
-        {
-            if (xform.GridUid is { } grid)
-                _installed[grid] = _installed.GetValueOrDefault(grid) + supplier.MaxSupply;
-        }
-
-        var receivers = EntityQueryEnumerator<ApcPowerReceiverComponent, TransformComponent>();
-        while (receivers.MoveNext(out _, out var receiver, out var xform))
-        {
-            if (xform.GridUid is { } grid)
-                _drawn[grid] = _drawn.GetValueOrDefault(grid) + receiver.Load;
-        }
-
-        var consumers = EntityQueryEnumerator<PowerConsumerComponent, TransformComponent>();
-        while (consumers.MoveNext(out _, out var consumer, out var xform))
-        {
-            if (xform.GridUid is { } grid)
-                _drawn[grid] = _drawn.GetValueOrDefault(grid) + consumer.DrawRate;
-        }
-
-        foreach (var (grid, installed) in _installed)
-        {
-            _surplus[grid] = MathF.Max(0f, installed - _drawn.GetValueOrDefault(grid));
-        }
     }
 
     private static float CalculateBonus(ShipShieldGridPowerComponent grid, float surplus)
