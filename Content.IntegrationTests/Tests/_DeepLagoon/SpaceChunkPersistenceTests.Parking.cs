@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Numerics;
 using System.Threading.Tasks;
 using Content.Server._DeepLagoon.SpaceChunks;
+using Content.Shared.Damage.Components;
+using Robust.Shared.EntitySerialization.Systems;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
@@ -47,6 +50,29 @@ public sealed partial class SpaceChunkPersistenceTests
             Assert.That(wake.Contains(looseItem), Is.False);
             Assert.That(entities.IsPaused(grid), Is.EqualTo(parked));
             Assert.That(entities.IsPaused(looseItem), Is.EqualTo(parked));
+        });
+    }
+
+    [Test]
+    public async Task ColdReactorRodCanBeSerializedWithGrid()
+    {
+        await using var harness = await StartHarness();
+        var map = await harness.CreateTestMap();
+        var entities = harness.Server.EntMan;
+        var rod = EntityUid.Invalid;
+
+        await harness.Server.WaitAssertion(() =>
+            rod = entities.SpawnEntity("CerenkiteReactorFuelRod", new EntityCoordinates(map.Grid.Owner, new Vector2(.5f))));
+        await harness.RunTicksSync(36);
+
+        await harness.Server.WaitAssertion(() =>
+        {
+            var burn = entities.GetComponent<DamageOnInteractComponent>(rod);
+            Assert.That(burn.IsDamageActive, Is.False);
+            Assert.That(burn.Damage, Is.Not.Null);
+            using var yaml = new StringWriter();
+            Assert.That(entities.System<MapLoaderSystem>().TrySaveGrid(map.Grid.Owner, yaml), Is.True);
+            Assert.That(yaml.ToString(), Does.Contain("type: DamageOnInteract"));
         });
     }
 }
