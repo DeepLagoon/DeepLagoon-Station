@@ -5,6 +5,7 @@ using Content.Shared._Shitmed.Medical.Surgery.Consciousness.Components;
 using Content.Shared._Shitmed.Medical.Surgery.Consciousness.Systems;
 using Content.Shared._Shitmed.Medical.Surgery.Pain;
 using Content.Shared._Shitmed.Medical.Surgery.Pain.Components;
+using Content.Shared._Shitmed.Medical.Surgery.Pain.Systems;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas.Components;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas.Systems;
@@ -31,6 +32,7 @@ public sealed class DeepLagoonTraumaPainSystem : EntitySystem
     [Dependency] private PopupSystem _popup = default!;
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private IConfigurationManager _cfg = default!;
+    [Dependency] private PainSystem _pain = default!;
 
     [Dependency] private MovementSpeedModifierSystem _movement = default!;
     private readonly HashSet<EntityUid> _activeAcute = new();
@@ -42,14 +44,7 @@ public sealed class DeepLagoonTraumaPainSystem : EntitySystem
         && _mob.IsAlive(body) && !HasComp<PainNumbnessComponent>(body)
         && (!TryComp<ConsciousnessComponent>(body, out var c) || c.IsConscious);
 
-    private float Relief(EntityUid body)
-    {
-        var remaining = TryComp<DeepLagoonAnalgesiaComponent>(body, out var a)
-            ? 1f - Math.Clamp(a.PainRelief, 0f, 1f) : 1f;
-        if (HasComp<DeepLagoonReducedPainSensitivityComponent>(body))
-            remaining *= DeepLagoonReducedPainSensitivityComponent.Multiplier;
-        return 1f - remaining;
-    }
+    private float Relief(EntityUid body) => 1f - _pain.GetPainMultiplier(body);
 
     public override void Initialize()
     {
@@ -64,6 +59,7 @@ public sealed class DeepLagoonTraumaPainSystem : EntitySystem
 
     public void RefreshSensitivity(EntityUid body)
     {
+        _pain.RefreshPainRelief(body);
         if (TryComp<DeepLagoonTraumaPainComponent>(body, out var pain))
             pain.NextUpdate = default;
         Process(body);
@@ -102,6 +98,7 @@ public sealed class DeepLagoonTraumaPainSystem : EntitySystem
             if (++state.HeavyHits >= 3)
             {
                 state.ShockUntil = now + TimeSpan.FromSeconds(60);
+                _pain.RefreshPainRelief(body);
                 state.NextShock = state.ShockUntil + TimeSpan.FromMinutes(35);
                 state.HeavyHits = 0;
                 state.PainUntil = now;

@@ -275,6 +275,7 @@ public sealed partial class PainSystem : EntitySystem
         // If decay duration has passed, set pain to 0 and remove decay component
         if (elapsed >= decay.DecayDuration)
         {
+            nerveSystem.UnmitigatedPain = FixedPoint2.Zero;
             // Orion-Edit-Start
             if (nerveSystem.Pain != FixedPoint2.Zero)
             {
@@ -293,15 +294,17 @@ public sealed partial class PainSystem : EntitySystem
         var currentPain = decay.InitialPain * (1 - progress);
 
         // Only update if pain would decrease and change is significant
-        if (currentPain < nerveSystem.Pain)
+        if (currentPain < nerveSystem.UnmitigatedPain)
         {
             // Orion-Edit-Start
-            var difference = nerveSystem.Pain - currentPain;
+            var difference = nerveSystem.UnmitigatedPain - currentPain;
             if (difference <= FixedPoint2.New(0.01))
                 return;
             // Orion-Edit-End
 
-            nerveSystem.Pain = currentPain;
+            nerveSystem.UnmitigatedPain = currentPain;
+            nerveSystem.PainReliefMultiplier = GetNervePainMultiplier(uid);
+            nerveSystem.Pain = currentPain * nerveSystem.PainReliefMultiplier;
             Dirty(uid, nerveSystem);
             UpdatePainConsciousness(uid, nerveSystem);
         }

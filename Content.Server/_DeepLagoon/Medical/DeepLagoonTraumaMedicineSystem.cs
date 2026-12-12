@@ -1,6 +1,7 @@
 using Content.Server.Body.Components;
 using Content.Shared._DeepLagoon.Medical;
 using Content.Shared._Shitmed.CCVar;
+using Content.Shared._Shitmed.Medical.Surgery.Pain.Systems;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas.Systems;
 using Content.Shared.Body.Systems;
 using Content.Shared.Chemistry.EntitySystems;
@@ -18,6 +19,7 @@ public sealed class DeepLagoonTraumaMedicineSystem : EntitySystem
     [Dependency] private IConfigurationManager _cfg = default!;
     [Dependency] private DeepLagoonNerveEffectsSystem _anatomy = default!;
     [Dependency] private SlowOnDamageSystem _slowOnDamage = default!;
+    [Dependency] private PainSystem _pain = default!;
 
     // Reuse the blood update interval. No global query or per-frame server work.
     public void Process(EntityUid body, BloodstreamComponent bloodstream, bool alive)
@@ -72,6 +74,8 @@ public sealed class DeepLagoonTraumaMedicineSystem : EntitySystem
             // Recalculate only when the effective analgesic strength changes.
             if (fractureChanged)
                 _anatomy.ProcessSymptoms(body);
+            if (painChanged)
+                _pain.RefreshPainRelief(body);
             if (painChanged && TryComp<DeepLagoonTraumaPainComponent>(body, out var traumaPain))
                 traumaPain.NextUpdate = default;
         }
@@ -102,6 +106,7 @@ public sealed class DeepLagoonTraumaMedicineSystem : EntitySystem
         if (!HasComp<DeepLagoonAnalgesiaComponent>(body))
             return;
         RemComp<DeepLagoonAnalgesiaComponent>(body);
+        _pain.RefreshPainRelief(body);
         _anatomy.ProcessSymptoms(body);
         if (TryComp<DeepLagoonTraumaPainComponent>(body, out var traumaPain))
             traumaPain.NextUpdate = default;

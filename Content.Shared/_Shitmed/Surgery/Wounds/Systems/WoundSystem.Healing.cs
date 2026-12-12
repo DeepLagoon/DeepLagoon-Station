@@ -37,14 +37,14 @@ public sealed partial class WoundSystem
             return;
 
         // Start pain decay if there's still pain after healing
-        if (nerveSys.Value.Comp.Pain > FixedPoint2.Zero)
+        if (nerveSys.Value.Comp.UnmitigatedPain > FixedPoint2.Zero)
         {
             // Calculate decay duration based on current pain level - 12 seconds per pain point
             // 50 pain * 12 seconds per pain point = 600 seconds = 10 minutes
-            var decayDuration = TimeSpan.FromSeconds(nerveSys.Value.Comp.Pain.Float() * 12);
+            var decayDuration = TimeSpan.FromSeconds(nerveSys.Value.Comp.UnmitigatedPain.Float() * 12);
 
             // Start the pain decay process
-            _pain.StartPainDecay(nerveSys.Value, nerveSys.Value.Comp.Pain, decayDuration, nerveSys.Value.Comp);
+            _pain.StartPainDecay(nerveSys.Value, nerveSys.Value.Comp.UnmitigatedPain, decayDuration, nerveSys.Value.Comp);
         }
     }
 

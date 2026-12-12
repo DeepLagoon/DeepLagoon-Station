@@ -34,6 +34,8 @@
 
 - type: reaction
   id: DLOrganex
+  # Inaprovaline + Kelotane also make ibuprofen. Prefer the complete Organex recipe.
+  priority: 1
   reactants:
     Inaprovaline:
       amount: 3
