@@ -66,6 +66,7 @@ public sealed partial class InteractionPanelSystem : EntitySystem
         SubscribeNetworkEvent<InteractionPanelRepeatEvent>(OnRepeat);
         SubscribeNetworkEvent<InteractionPanelCloseEvent>(OnClose);
         SubscribeNetworkEvent<InteractionPanelBodyVisibilityEvent>(OnBodyVisibility);
+        SubscribeNetworkEvent<InteractionPanelSettingEvent>(OnSetting);
         SubscribeNetworkEvent<InteractionPanelClimaxRequestEvent>(OnClimaxRequest);
         SubscribeLocalEvent<InteractionPanelArousalComponent, BlueMoonClimaxDoAfterEvent>(OnClimaxDoAfter);
         SubscribeLocalEvent<InteractionPanelArousalComponent, ComponentShutdown>((uid, _, _) => { _nextManualClimax.Remove(uid); });
@@ -83,6 +84,7 @@ public sealed partial class InteractionPanelSystem : EntitySystem
     private void OnProfile(EntityUid uid, HumanoidAppearanceComponent component, ref InteractionPanelProfileLoadedEvent args)
     {
         EnsureComp<InteractionPanelPreferencesComponent>(uid).Profile = args.Profile.Clone();
+        EntityManager.System<Content.Server._DeepLagoon.BodyCustomization.BodyCustomizationSystem>().ApplySizeSettings(uid);
         RefreshAvailability(uid);
         if (_panels.TryGetValue(uid, out var panel)) SendLibrary(panel.Session);
     }

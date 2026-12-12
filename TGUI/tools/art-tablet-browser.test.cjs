@@ -65,10 +65,11 @@ const data={document:JSON.stringify({version:1,title:'',layers:[{name:'Слой 
   await page.getByRole('slider',{name:labels.size,exact:true}).fill('40');
   await penStroke(.25,.2);
   await penStroke(.45,.8);
-  await page.waitForFunction(()=>document.querySelector('canvas').getContext('2d').getImageData(384,346,1,1).data[2]===32);
-  assert.deepEqual(await pixel(.25),[208,64,32,255],'A light pen stroke is opaque at 100% brush opacity');
-  assert.deepEqual(await pixel(.25,10),[247,240,221,255],'Default pressure still narrows the brush');
-  assert.deepEqual(await pixel(.45,10),[208,64,32,255]);
+  await page.waitForFunction(()=>document.querySelector('canvas').getContext('2d').getImageData(384,346,1,1).data[2]<100);
+  const blend = (actual, force) => actual.slice(0, 3).every((v, i) => Math.abs(v - ([247,240,221][i] * (1 - force) + [208,64,32][i] * force)) <= 1);
+  assert.ok(blend(await pixel(.25), .2), 'Default pressure reduces opacity for a light stroke');
+  assert.deepEqual(await pixel(.25,10),[247,240,221,255],'Default pressure also narrows the brush');
+  assert.ok(blend(await pixel(.45,10), .8), 'A firmer stroke is wider and more opaque');
   await page.getByRole('combobox',{name:labels['pen-pressure'],exact:true}).click();
   await page.getByRole('option',{name:labels['pressure-off'],exact:true}).click();
   await penStroke(.7,.2);

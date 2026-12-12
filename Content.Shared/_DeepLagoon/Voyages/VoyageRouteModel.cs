@@ -4,9 +4,14 @@ using System.Numerics;
 namespace Content.Shared._DeepLagoon.Voyages;
 
 // Presentation fixture only. It never creates entities, money, real orders or server requests.
-public sealed record VoyageOrder(string Id, string Prototype, string Name, int Quantity, int Reward, string Buyer);
+public sealed record VoyageOrder(string Id, string Prototype, string Name, int Quantity, int Reward, string Buyer,
+    string Description = "", string Summary = "", string Title = "", string Category = "", VoyageCustomerView? Customer = null);
 public sealed record VoyageDestination(string Id, string Name, Vector2 Position, string PlanetType, string Role, bool Known,
-    VoyageOrder[] Orders, string MarketCategory = "", string[]? Goods = null, bool Researched = false);
+    VoyageOrder[] Orders, string MarketCategory = "", string[]? Goods = null, bool Researched = false)
+{
+    /// <summary>Exploration changes Known, while initial delivery eligibility stays fixed for the round.</summary>
+    public bool InitiallyKnown { get; } = Known;
+}
 public sealed record VoyageLane(string From, string To, int Minutes, bool Charted = true, bool Dangerous = false);
 public sealed record VoyageFlight(string Name, string[] Stops, double Departure, double Seconds, bool Survey = false, int? CrewId = null, bool Mine = false)
 {
@@ -111,6 +116,7 @@ public class VoyageRouteModel
     public Dictionary<string, string> Manifests { get; } = new();
     public Dictionary<string, long> Budgets { get; private set; } = new();
     private string _snapshotKey = "";
+    private VoyageOrderView[] _snapshotOrders = [];
     public void UseServer()
     {
         Live = true; Speed = 1; Flights.Clear(); Crews.Clear();
@@ -128,15 +134,17 @@ public class VoyageRouteModel
         var key = string.Join("|", snapshot.Orders.Select(o => o.Id)) + ";" + string.Join("|", snapshot.Crews.Select(c => c.Id + ":" + c.Level + ":" + c.Experience)) +
             ";" + string.Join("|", snapshot.Flights.Select(f => f.Id + ":" + f.Delivered + ":" + f.Paid)) + ";" + snapshot.Bank + ";" + string.Join(",", snapshot.Known) + ";" + string.Join(",", snapshot.HireOffers.Select(o => o.Id)) + ";" + snapshot.Selected + ";" + string.Join(",", snapshot.Products.Select(p => p.Id + ":" + p.Price)) + ";" + snapshot.Quote?.Id + ";" + string.Join(",", snapshot.Flights.Select(f => f.Failed + ":" + f.CargoIssued + ":" + f.Combat));
         key += ";cart:" + snapshot.CartQuote?.Id + ";paid:" + snapshot.CartCommitted;
-        if (key == _snapshotKey) return;
+        if (key == _snapshotKey && snapshot.Orders.SequenceEqual(_snapshotOrders)) return;
         _snapshotKey = key;
+        _snapshotOrders = snapshot.Orders.ToArray();
         Manifests.Clear();
         foreach (var order in snapshot.Orders) Manifests[order.Id] = order.Manifest;
         for (var i = 0; i < Systems.Count; i++)
         {
             var node = Systems[i];
             Systems[i] = node with { Name = node.Id == Home ? snapshot.Origin : node.Name, Known = node.Known || snapshot.Known.Contains(node.Id), Orders = snapshot.Orders.Where(o => o.Destination == node.Id)
-                .Select(o => new VoyageOrder(o.Id, o.Prototype, o.Manifest, o.Quantity, o.Reward, o.Buyer)).ToArray() };
+                .Select(o => new VoyageOrder(o.Id, o.Prototype, o.Manifest, o.Quantity, o.Reward, o.Buyer,
+                    o.Description, o.Summary, o.Title, o.Category, o.Customer)).ToArray() };
         }
         for (var i = 0; i < Lanes.Count; i++) if (System(Lanes[i].From).Known && System(Lanes[i].To).Known) Lanes[i] = Lanes[i] with { Charted = true };
         CrewIdentifiers.Clear(); Crews.Clear();

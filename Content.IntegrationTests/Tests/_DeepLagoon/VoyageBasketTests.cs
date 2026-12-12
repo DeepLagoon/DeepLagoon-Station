@@ -32,9 +32,10 @@ public sealed class VoyageBasketTests
     private static T Field<T>(object value, string field) => (T)value.GetType().GetField(field, Private)!.GetValue(value)!;
     private static T Complete<T>(ITaskManager tasks, Task<T> task) { tasks.BlockWaitOnTask(task); return task.GetAwaiter().GetResult(); }
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public async Task MultiSectorCartQuotesHiresAndCommitsOnceWithRealGoodsAndTreasuryBacking(bool imports)
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    public async Task MultiSectorCartQuotesHiresAndCommitsOnceWithRealGoodsAndTreasuryBacking(bool imports, bool discount)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
         var server = pair.Server; var e = server.EntMan; var map = await pair.CreateTestMap();
@@ -62,7 +63,7 @@ public sealed class VoyageBasketTests
             var services = e.System<SectorServiceSystem>();
             if (!e.EntityExists(services.GetServiceEntity())) e.EnsureComponent<StationSectorServiceHostComponent>(e.SpawnEntity(null, map.GridCoords));
             treasury = e.GetComponent<SectorBankComponent>(services.GetServiceEntity());
-            var prototype = server.ResolveDependency<IPrototypeManager>().Index<CargoBountyPrototype>("DLEconomyFoodBurger");
+            var prototypes = server.ResolveDependency<IPrototypeManager>();
             foreach (var payer in new[] { SectorBankAccount.Frontier, SectorBankAccount.Medical })
             {
 #pragma warning disable RA0002
@@ -72,10 +73,14 @@ public sealed class VoyageBasketTests
                 Assert.That(e.System<BankSystem>().TrySectorWithdraw(payer, 4500, LedgerEntryType.StationWithdrawalBounty), Is.True);
                 var station = e.SpawnEntity(null, map.GridCoords);
                 var board = e.EnsureComponent<StationCargoBountyDatabaseComponent>(station); board.MaxBounties = 0;
-                board.Bounties.Add(new CargoBountyData(prototype, 1) with { FundedReward = 4500, FoodAccount = payer }); orders.Add(board);
+                var prototype = prototypes.Index<CargoBountyPrototype>(payer == SectorBankAccount.Medical ? "DLMedicalSuppliesBounty" : "DLEconomyFoodBurger");
+                board.Bounties.Add(new CargoBountyData(prototype, 1) with { FundedReward = 4500, FoodAccount = payer,
+                    VoyageDestination = payer == SectorBankAccount.Medical ? "nereid" : "helios" }); orders.Add(board);
             }
             e.System<SharedTransformSystem>().AnchorEntity(e.SpawnEntity("CargoPalletSell", map.GridCoords));
             for (var i = 0; i < 6; i++) e.SpawnEntity("FoodBurgerPlain", map.GridCoords);
+            for (var i = 0; i < 4; i++) e.SpawnEntity("Brutepack", map.GridCoords);
+            for (var i = 0; i < 3; i++) e.SpawnEntity("Ointment", map.GridCoords);
         });
         await PoolManager.WaitUntil(server, () => voyages.Ready, 3600);
         VoyageCartLine[] lines = [];
@@ -97,20 +102,31 @@ public sealed class VoyageBasketTests
             await PoolManager.WaitUntil(server, () => !Field<HashSet<Guid>>(voyages, "_busy").Contains(player.UserId.UserId), 3600);
         }
         var quoteId = Guid.NewGuid();
+        if (!imports)
+            foreach (var line in lines)
+                await Request(new() { Console = e.GetNetEntity(console), Action = VoyageAction.ReplyContact, Order = line.Order,
+                    Reply = discount ? VoyageReply.Discount : VoyageReply.Accept, Operation = Guid.NewGuid() });
         await Request(new() { Console = e.GetNetEntity(console), Action = imports ? VoyageAction.QuoteImportCart : VoyageAction.QuoteDeliveryCart, Operation = quoteId, Cart = lines });
         var quotes = Field<IDictionary>(voyages, "_cartQuotes");
         Assert.That(quotes.Contains(player.UserId.UserId), Is.True);
         var quote = quotes[player.UserId.UserId]!;
         var view = (VoyageCartQuoteView)quote.GetType().GetProperty("View")!.GetValue(quote)!;
         Assert.That(view.Routes, Has.Length.EqualTo(2)); Assert.That(view.HireCount, Is.EqualTo(2));
+        if (!imports)
+        {
+            Assert.That(view.Reward - view.HireCost, Is.GreaterThanOrEqualTo(Math.Ceiling(view.GoodsValue * 1.25)),
+                "Net reward covers a full new crew hire and beats a pallet sale even after a negotiated discount.");
+            Assert.That(view.Routes.All(r => r.Reward > r.GoodsValue), Is.True);
+        }
         Assert.That(view.HireCost, Is.Positive);
         Assert.That((await db.ReadVoyagesAsync(player.UserId.UserId, account.Profile)).Bank, Is.EqualTo(account.Bank), "A quote must not charge or hire.");
-        if (!imports) Assert.That(view.EstimatedNet, Is.Positive, "Delivery compensation covers cargo, crew amortization/replacement, time and risk.");
         await Request(new() { Console = e.GetNetEntity(console), Action = VoyageAction.ConfirmCart, Quote = quoteId });
         var state = await db.ReadVoyagesAsync(player.UserId.UserId, account.Profile);
         var active = await db.ActiveVoyagesAsync();
         Assert.That(state.Bank, Is.EqualTo(account.Bank - view.HireCost - view.PurchaseCost));
         Assert.That(state.Crews, Has.Length.EqualTo(2)); Assert.That(active, Has.Length.EqualTo(2));
+        if (!imports) foreach (var job in active)
+            Assert.That(job.Reward, Is.EqualTo(view.Routes.Single(r => r.Sector == job.Destination).Reward), "Dispatch preserves the profitable quote.");
         Assert.That(active.Select(j => j.Crew).Distinct().Count(), Is.EqualTo(2));
         if (imports) Assert.That(active.Single(j => j.Destination == "helios").Cargo, Has.Length.EqualTo(2), "Products from one sector share one cargo flight.");
         else await server.WaitAssertion(() =>

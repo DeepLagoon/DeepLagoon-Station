@@ -190,7 +190,7 @@ public sealed class PersonalStorageRuntimeTests : PersonalStorageServerTest
         Assert.That((await db.GetPersonalStorageAsync(scope, run, first.UserId.UserId)).Catalog, Has.Length.EqualTo(5));
         Assert.That((await db.GetPersonalStorageAsync(scope, run, second.UserId.UserId)).Catalog, Is.Empty);
         // A quota failure returns the physical object to its original hand/container, without a bare actor parent.
-        for (var index = 0; index < 50; index++)
+        for (var index = 0; index < PersonalStorageOperations.InitialCapacity; index++)
         {
             const string data = "fixture: quota-reservation\n";
             var metadata = new PersonalStoredItem(Guid.NewGuid(), "Crowbar", "Quota fixture", 1, 1, PersonalStorageOperations.Hash(data));
@@ -212,7 +212,7 @@ public sealed class PersonalStorageRuntimeTests : PersonalStorageServerTest
             Assert.That(e.System<SharedContainerSystem>().TryGetContainingContainer(held, out var container), Is.True);
             Assert.That(container!.Owner, Is.EqualTo(secondBody)); Assert.That(container.ID, Is.EqualTo(originalHand));
         });
-        Assert.That((await db.GetPersonalStorageAsync(scope, run, second.UserId.UserId)).Catalog, Has.Length.EqualTo(50));
+        Assert.That((await db.GetPersonalStorageAsync(scope, run, second.UserId.UserId)).Catalog, Has.Length.EqualTo(PersonalStorageOperations.InitialCapacity));
         Assert.That((await db.GetPersonalStorageAsync(scope, run, first.UserId.UserId)).Purchased, Is.False,
             "Using somebody else's box must work without a second paid entitlement.");
         // The other account cannot retrieve the first account's metadata ID from the same box.
@@ -223,8 +223,13 @@ public sealed class PersonalStorageRuntimeTests : PersonalStorageServerTest
         var retrieved = new System.Collections.Generic.HashSet<Guid>();
         foreach (var item in roots)
         {
-            await server.WaitAssertion(() => e.EventBus.RaiseLocalEvent(secondBox,
-                new PersonalStorageAction("withdraw", Guid.NewGuid(), item.Stored) { Actor = firstBody, UiKey = PersonalStorageUiKey.Key }));
+            if (item == roots[0])
+                await server.WaitAssertion(() => e.EventBus.RaiseLocalEvent(secondBox,
+                    new PersonalStorageAction("withdrawSelected", Guid.NewGuid(), items: roots.Take(2).Select(root => root.Stored).ToArray())
+                    { Actor = firstBody, UiKey = PersonalStorageUiKey.Key }));
+            else if (item != roots[1])
+                await server.WaitAssertion(() => e.EventBus.RaiseLocalEvent(secondBox,
+                    new PersonalStorageAction("withdraw", Guid.NewGuid(), item.Stored) { Actor = firstBody, UiKey = PersonalStorageUiKey.Key }));
             await PoolManager.WaitUntil(server, () => Work(system).Count == 0, 3600);
             await server.WaitAssertion(() =>
             {

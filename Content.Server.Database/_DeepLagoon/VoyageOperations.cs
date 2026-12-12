@@ -14,7 +14,7 @@ public sealed record VoyageJob(Guid Id, Guid User, int Profile, int Slot, Guid C
     Guid Cycle = default, int Kind = 0, double OutRoll = -1, double BackRoll = -1, bool Failed = false,
     int Combat = -1, string Product = "", int Quantity = 0, long PurchaseCost = 0, bool CargoIssued = false, Guid CargoLease = default,
     bool ExperienceAwarded = false, int ExperienceGain = 0, Guid RefundOwner = default, double LegRisk = 0, double CombatRoll = -1,
-    VoyageCargoLine[]? Cargo = null);
+    VoyageCargoLine[]? Cargo = null, string Customer = "", bool ReputationDiscount = false, Guid ReputationRound = default);
 public sealed record VoyageCargoLine(string Prototype, string Name, int Quantity, long UnitCost);
 public sealed record VoyageAccountState(long Bank, VoyageCrewRecord[] Crews, string[] Known, VoyageJob[] Parcels);
 
@@ -79,7 +79,7 @@ public static partial class EconomyOperations
         if (previous != null)
         {
             var old = JsonSerializer.Deserialize<VoyageJob>(previous.Data)!;
-            if (old.User != job.User || old.Profile != job.Profile || old.Crew != job.Crew || old.Order != job.Order || old.Kind != job.Kind || old.Product != job.Product || old.Quantity != job.Quantity || old.PurchaseCost != job.PurchaseCost || old.Cycle != job.Cycle)
+            if (old.User != job.User || old.Profile != job.Profile || old.Crew != job.Crew || old.Order != job.Order || old.Kind != job.Kind || old.Product != job.Product || old.Quantity != job.Quantity || old.PurchaseCost != job.PurchaseCost || old.Cycle != job.Cycle || old.Reward != job.Reward || old.Customer != job.Customer || old.ReputationDiscount != job.ReputationDiscount || old.ReputationRound != job.ReputationRound)
                 throw new InvalidOperationException("Повторное использование рейса");
             return;
         }

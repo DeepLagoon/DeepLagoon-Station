@@ -72,6 +72,19 @@ public sealed partial class CryoSleepSystem
             ? info.Id : null;
     }
 
+    public bool TryGetBodyCharacterSlot(EntityUid body, NetUserId user, out int slot)
+    {
+        slot = -1;
+        if (!_bodyCharacters.TryGetValue(body, out var identity) || identity.User != user) return false;
+        foreach (var (key, id) in _roundCharacterIds)
+        {
+            if (key.User != user || id != identity.Id) continue;
+            slot = key.Slot;
+            return true;
+        }
+        return false;
+    }
+
     public string? GetCharacterSpawnBlock(NetUserId user, int slot)
     {
         if (_characterReentryPermissions.Contains(user))

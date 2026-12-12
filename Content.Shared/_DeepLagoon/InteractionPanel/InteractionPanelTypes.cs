@@ -167,9 +167,24 @@ public sealed partial class BlueMoonClimaxDoAfterEvent : SimpleDoAfterEvent
 }
 
 [Serializable, NetSerializable]
-public sealed class InteractionPanelBodyStateEvent(BodyFeature[] features) : EntityEventArgs
+public sealed class InteractionPanelBodyStateEvent(BodyFeature[] features, bool chemicalChanges = true,
+    InteractionPanelConsent erp = InteractionPanelConsent.Ask, InteractionPanelConsent nonCon = InteractionPanelConsent.Ask,
+    InteractionPanelConsent vore = InteractionPanelConsent.Ask, bool saving = false) : EntityEventArgs
 {
     public BodyFeature[] Features = features;
+    public bool ChemicalChanges = chemicalChanges;
+    public InteractionPanelConsent ERP = erp;
+    public InteractionPanelConsent NonCon = nonCon;
+    public InteractionPanelConsent Vore = vore;
+    public bool Saving = saving;
+}
+
+[Serializable, NetSerializable]
+public sealed class InteractionPanelSettingEvent(string operation, string part, int value) : EntityEventArgs
+{
+    public string Operation = operation;
+    public string Part = part;
+    public int Value = value;
 }
 
 [Serializable, NetSerializable]

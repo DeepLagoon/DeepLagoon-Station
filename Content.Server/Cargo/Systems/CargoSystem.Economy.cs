@@ -123,7 +123,7 @@ public sealed partial class CargoSystem
                     {
                         var reward = EffectiveBountyReward(bounty.Value, proto);
                         creditBonus += reward;
-                        if (bounty.Value.FundedReward >= 0) fundedBonus += reward;
+                        if (bounty.Value.FundedReward >= 0) fundedBonus += Math.Min(reward, bounty.Value.FundedReward);
                     }
                 }
             var taxes = new Dictionary<SectorBankAccount, double>
@@ -272,7 +272,7 @@ public sealed partial class CargoSystem
     private bool IsCreditReward(CargoBountyPrototype prototype)
         => _protoMan.TryIndex(prototype.RewardProto, out var entity) && entity.TryComp<StackComponent>(out var stack, EntityManager.ComponentFactory) && stack.StackTypeId == "Credit";
     private static int EffectiveBountyReward(Content.Shared.Cargo.CargoBountyData data, CargoBountyPrototype prototype)
-        => data.FundedReward >= 0 ? data.FundedReward : prototype.Reward;
+        => Content.Shared._DeepLagoon.Voyages.VoyageOrderStories.Reward(data, prototype);
 
     private async Task CompleteEconomySale(NpcSale job)
     {

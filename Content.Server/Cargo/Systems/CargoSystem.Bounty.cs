@@ -119,9 +119,16 @@ public sealed partial class CargoSystem
         var msg = new FormattedMessage();
         msg.AddText(Loc.GetString("bounty-manifest-header", ("id", bounty.Id)));
         msg.PushNewline();
+        if (Content.Shared._DeepLagoon.Voyages.VoyageOrderStories.Select(prototype, bounty.Instance) is { } story)
+        {
+            msg.AddText(Loc.GetString("dl-voyage-story-" + story.Id + "-title"));
+            msg.PushNewline();
+            msg.AddText(Loc.GetString("dl-voyage-story-" + story.Id + "-description"));
+            msg.PushNewline();
+        }
         msg.AddText(Loc.GetString("bounty-manifest-list-start"));
         msg.PushNewline();
-        foreach (var entry in prototype.Entries)
+        foreach (var entry in Content.Shared._DeepLagoon.Voyages.VoyageOrderPolicy.Entries(prototype))
         {
             msg.AddMarkupOrThrow($"- {Loc.GetString("bounty-console-manifest-entry",
                 ("amount", entry.Amount),
@@ -161,7 +168,7 @@ public sealed partial class CargoSystem
         args.Handled = true;
 
         component.Calculating = true;
-        args.Price = bountyPrototype.Reward - _pricing.GetPrice(container.Owner);
+        args.Price = EffectiveBountyReward(bounty.Value, bountyPrototype) - _pricing.GetPrice(container.Owner);
         component.Calculating = false;
     }
 
@@ -296,7 +303,7 @@ public sealed partial class CargoSystem
             return false;
         }
 
-        return IsBountyComplete(container, proto.Entries, out bountyEntities);
+        return IsBountyComplete(container, Content.Shared._DeepLagoon.Voyages.VoyageOrderPolicy.Entries(proto), out bountyEntities);
     }
 
     public bool IsBountyComplete(EntityUid container, string id)
@@ -304,12 +311,12 @@ public sealed partial class CargoSystem
         if (!_protoMan.TryIndex<CargoBountyPrototype>(id, out var proto))
             return false;
 
-        return IsBountyComplete(container, proto.Entries);
+        return IsBountyComplete(container, Content.Shared._DeepLagoon.Voyages.VoyageOrderPolicy.Entries(proto));
     }
 
     public bool IsBountyComplete(EntityUid container, CargoBountyPrototype prototype)
     {
-        return IsBountyComplete(container, prototype.Entries);
+        return IsBountyComplete(container, Content.Shared._DeepLagoon.Voyages.VoyageOrderPolicy.Entries(prototype));
     }
 
     public bool IsBountyComplete(EntityUid container, IEnumerable<CargoBountyItemEntry> entries)
@@ -328,6 +335,11 @@ public sealed partial class CargoSystem
     /// <returns>true if <paramref name="entity"/> is a valid item for the bounty entry, otherwise false</returns>
     public bool IsValidBountyEntry(EntityUid entity, CargoBountyItemEntry entry)
     {
+        if (entry.RequiredPrototype is { } required && MetaData(entity).EntityPrototype?.ID != required.Id)
+            return false;
+        if (entry.MinimumResearchPoints > 0 &&
+            (!TryComp<Content.Server.Research.Disk.ResearchDiskComponent>(entity, out var researchDisk) || researchDisk.Points < entry.MinimumResearchPoints))
+            return false;
         if (!_whitelist.IsValid(entry.Whitelist, entity))
             return false;
 
@@ -336,6 +348,16 @@ public sealed partial class CargoSystem
 
         if (entry.MinimumFoodNutrients > 0 && !HasMealNutrients(entity, entry.MinimumFoodNutrients))
             return false;
+        if (entry.RequiredStack is { } requiredStack && (!TryComp<StackComponent>(entity, out var stack) || stack.StackTypeId != requiredStack))
+            return false;
+        if (entry.RequiredGas is { } gas)
+        {
+            if (!TryComp<Content.Shared.Atmos.Components.GasTankComponent>(entity, out var tank)) return false;
+            var moles = tank.Air.GetMoles(gas);
+            var total = tank.Air.TotalMoles;
+            if (!float.IsFinite(moles) || !float.IsFinite(total) || total <= 0 || moles < entry.MinimumGasMoles || moles / total < entry.MinimumGasPurity)
+                return false;
+        }
         return true;
     }
 
@@ -459,7 +481,7 @@ public sealed partial class CargoSystem
         return TryAddBounty(uid, bounty, component);
     }
 
-    public bool TryAddBounty(EntityUid uid, CargoBountyPrototype bounty, StationCargoBountyDatabaseComponent? component = null)
+    public bool TryAddBounty(EntityUid uid, CargoBountyPrototype bounty, StationCargoBountyDatabaseComponent? component = null, bool deferMealFunding = false)
     {
         if (!Resolve(uid, ref component))
             return false;
@@ -478,9 +500,17 @@ public sealed partial class CargoSystem
         if (bounty.FoodProcurement)
         {
             var economy = EntityManager.System<Content.Server._DeepLagoon.Economy.SectorEconomySystem>();
-            var reward = economy.MealReward * (long)bounty.Entries.Sum(e => e.Amount);
-            if (reward is <= 0 or > int.MaxValue || !economy.TryFundFood(reward, out var payer)) return false;
-            newBounty = newBounty with { FundedReward = (int)reward, FoodAccount = payer };
+            if (!economy.Enabled) return false;
+            // The sector reserve publishes demand independently of online accrual.
+            // Existing directly funded meal orders retain their reservation/refund contract.
+            if (!deferMealFunding)
+            {
+                var reward = Content.Shared._DeepLagoon.Voyages.VoyageOrderPolicy.Price(bounty,
+                    Content.Shared._DeepLagoon.Voyages.VoyageOrderStories.ScaleBaseReward(bounty, newBounty.Instance,
+                        economy.MealReward * (long)bounty.Entries.Sum(e => e.Amount)));
+                if (reward <= 0 || !economy.TryFundFood(reward, out var payer)) return false;
+                newBounty = newBounty with { FundedReward = reward, FoodAccount = payer };
+            }
         }
         component.Bounties.Add(newBounty);
         _adminLogger.Add(LogType.Action, LogImpact.Low, $"Added bounty \"{bounty.ID}\" (id:{component.TotalBounties}) to station {ToPrettyString(uid)}");

@@ -34,7 +34,7 @@ public sealed partial class PersonalStorageSystem
     {
         work.IsDeposit = true;
         RequireTransporterAccess(work.Context);
-        if (root == work.Context.Console || !_interaction.InRangeUnobstructed(work.Context.Actor, root) || !_reserved.Add(root))
+        if (root == work.Context.Console || !DepositCanReach(work.Context, root) || !_reserved.Add(root))
             throw new InvalidOperationException("storage_invalid_item");
         work.Reservations.Add(root);
         work.Source = root;
@@ -49,7 +49,7 @@ public sealed partial class PersonalStorageSystem
                      .BindStorageOriginsSteps(work.Graph)) yield return step;
         RequireTransporterAccess(work.Context);
         var contained = _containers.TryGetContainingContainer(root, out var currentContainer);
-        if (!StillValid(work.Context) || !_interaction.InRangeUnobstructed(work.Context.Actor, root) ||
+        if (!StillValid(work.Context) || !DepositCanReach(work.Context, root) ||
             Transform(root).ParentUid != work.Original.EntityId ||
             contained != (work.OriginalContainerOwner != null) ||
             contained && (currentContainer!.Owner != work.OriginalContainerOwner || currentContainer.ID != work.OriginalContainerId) ||

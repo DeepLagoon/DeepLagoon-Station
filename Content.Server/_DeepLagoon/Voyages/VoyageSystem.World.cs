@@ -23,8 +23,10 @@ public sealed partial class VoyageSystem
     private TimeSpan _nextClose;
     private int _generation;
     private TimeSpan _nextWorld;
+    private Task? _worldRefresh;
     private void InitializeWorld()
     {
+        SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => { ResetContactReputation(); _orderAppraisals.Clear(); _unusedFunding.Clear(); _returnedFunding.Clear(); });
         SubscribeLocalEvent<RoundEndedEvent>(args => { if (!args.Forced) CloseWorld(); else SuspendWorld(); });
         SubscribeLocalEvent<GameRunLevelChangedEvent>(args =>
         {
@@ -33,7 +35,7 @@ public sealed partial class VoyageSystem
                 if (EntityManager.System<GameTicker>().RoundEndForced) SuspendWorld(); else CloseWorld();
             }
             else if (args.Old == GameRunLevel.InRound && args.New == GameRunLevel.PreRoundLobby) SuspendWorld();
-            else if (args.New == GameRunLevel.InRound) { _allowWorld = true; _nextWorld = TimeSpan.Zero; }
+            else if (args.New == GameRunLevel.InRound) { _allowWorld = true; _ready = false; _next = TimeSpan.Zero; _nextWorld = TimeSpan.Zero; }
         });
     }
     private void SuspendWorld()
@@ -68,7 +70,15 @@ public sealed partial class VoyageSystem
     }
     private async Task RefreshWorld()
     {
-        if (_worldBusy) return; _worldBusy = true; var generation = _generation;
+        if (_worldRefresh is { } pending) { await pending; return; }
+        var refresh = RefreshWorldCore();
+        _worldRefresh = refresh;
+        try { await refresh; }
+        finally { if (_worldRefresh == refresh) _worldRefresh = null; }
+    }
+    private async Task RefreshWorldCore()
+    {
+        _worldBusy = true; var generation = _generation;
         try
         {
             var world = await _db.ReadVoyageWorldAsync(_allowWorld, _galaxy.Lanes.Select(l => VoyageWorld.Key(l.From, l.To)).ToArray(), Now);

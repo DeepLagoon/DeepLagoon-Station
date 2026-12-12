@@ -9,4 +9,4 @@ expedition-upgrade-no-shuttle = Консоль должна находиться
 expedition-upgrade-already = Экспедиции на этом шаттле уже разрешены. Диск сохранён.
 expedition-upgrade-busy = Дождитесь завершения текущей экспедиции. Диск сохранён.
 expedition-upgrade-installed = Экспедиционный допуск установлен на шаттл.
-expedition-upgrade-lc-insufficient = Недостаточно Lagoon Coin. Набор стоит 30 LC.
+expedition-upgrade-lc-insufficient = Недостаточно Lagoon Coin. Набор стоит 30 L

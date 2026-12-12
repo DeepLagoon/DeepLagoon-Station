@@ -9,6 +9,21 @@ using Robust.Shared.Containers;
 namespace Content.Server.Cargo.Systems;
 public sealed partial class CargoSystem
 {
+    /// <summary>Appraise only the units being delivered, with the same market modifier as a pallet sale.</summary>
+    public double AppraiseVoyageCargo(EntityUid console, IReadOnlyDictionary<EntityUid, int> plan)
+    {
+        var grid = Transform(console).GridUid ?? console;
+        var multiplier = TryComp<Content.Shared._NF.Bank.Components.MarketModifierComponent>(console, out var market) && !market.Buy
+            ? Math.Max(1, market.Mod) : 1;
+        // The voyage terminal and the selling terminal can be different machines on the same grid.
+        var markets = EntityQueryEnumerator<CargoPalletConsoleComponent,
+            Content.Shared._NF.Bank.Components.MarketModifierComponent, TransformComponent>();
+        while (markets.MoveNext(out _, out var modifier, out var transform))
+            if (transform.GridUid == grid && !modifier.Buy) multiplier = Math.Max(multiplier, modifier.Mod);
+        return plan.Sum(p => Math.Max(_pricing.GetPrice(p.Key), _pricing.GetPalletPrice(p.Key, grid,
+                HasComp<Content.Server._NF.Cargo.Components.IgnoreMarketModifierComponent>(p.Key) ? 1 : multiplier, out _)) * p.Value /
+            (TryComp<StackComponent>(p.Key, out var stack) ? Math.Max(1, stack.Count) : 1));
+    }
     public bool TakeVoyageBounty(EntityUid station, CargoBountyData bounty)
     {
         if (_economyBounties.Contains((station, bounty.Id)) || !TryComp<StationCargoBountyDatabaseComponent>(station, out var db)) return false;
@@ -35,7 +50,7 @@ public sealed partial class CargoSystem
             goods.UnionWith(GetBountyEntities(root));
             if (goods.Count > 2048) return false;
         }
-        foreach (var entry in prototype.Entries)
+        foreach (var entry in Content.Shared._DeepLagoon.Voyages.VoyageOrderPolicy.Entries(prototype))
         {
             var left = entry.Amount;
             foreach (var uid in goods.OrderBy(u => u.Id))

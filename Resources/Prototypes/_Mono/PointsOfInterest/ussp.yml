@@ -78,6 +78,7 @@
           - USSPBountyMilitaryMech
           - USSPKevlarVest
           - USSPVT7
+          - DLEnergySwordBounty
           - USSPBountyLaserGun
         - type: StationDeadDrop
           maxDeadDrops: 2 # Fewer here, players start here.

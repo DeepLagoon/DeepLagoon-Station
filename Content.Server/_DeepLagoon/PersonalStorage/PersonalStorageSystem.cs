@@ -44,6 +44,8 @@ public sealed partial class PersonalStorageSystem : EntitySystem
     private readonly HashSet<Guid> _busy = new();
     private readonly Dictionary<Guid, Guid> _expandTokens = new();
     private readonly HashSet<(EntityUid, EntityUid)> _reading = new();
+    private readonly Dictionary<(EntityUid, EntityUid), (string Search, int Page, string Filter)> _views = new();
+    private readonly Dictionary<Guid, Queue<Guid>> _withdrawQueues = new();
     private readonly Dictionary<Guid, Work> _work = new();
     private readonly HashSet<EntityUid> _reserved = new();
     private Guid? _activeLoadUser;
@@ -54,6 +56,7 @@ public sealed partial class PersonalStorageSystem : EntitySystem
     {
         public Guid User => Session.UserId.UserId;
         public bool RequiresNearbyTerminal { get; init; }
+        public bool Magnet { get; init; }
     }
     private sealed class Work(Context context, Guid request)
     {
@@ -89,10 +92,13 @@ public sealed partial class PersonalStorageSystem : EntitySystem
     {
         base.Initialize();
         SubscribeLocalEvent<PersonalStorageTerminalComponent, BoundUIOpenedEvent>((uid, component, ev) => _ = Publish(uid, ev.Actor));
+        SubscribeLocalEvent<PersonalStorageTerminalComponent, BoundUIClosedEvent>((uid, component, ev) => _views.Remove((uid, ev.Actor)));
         SubscribeLocalEvent<PersonalStorageTerminalComponent, PersonalStorageAction>(OnAction);
-        SubscribeLocalEvent<PersonalStorageTerminalComponent, InteractUsingEvent>(OnDepositUsing);
+        SubscribeLocalEvent<PersonalStorageTerminalComponent, InteractUsingEvent>(OnDepositUsing,
+            before: new[] { typeof(Content.Shared.Storage.EntitySystems.SharedStorageSystem) });
         SubscribeLocalEvent<PersonalStorageTransporterComponent, AfterInteractEvent>(OnTransport);
         InitializePurchasesAndVouchers();
+        InitializeUpgrades();
         SubscribeLocalEvent<PersonalStorageMechStateComponent, ComponentStartup>(OnMechStateStartup);
         SubscribeLocalEvent<PersonalStorageReservedComponent, GettingInteractedWithAttemptEvent>(
             (Entity<PersonalStorageReservedComponent> entity, ref GettingInteractedWithAttemptEvent ev) => ev.Cancelled = true);
@@ -103,6 +109,7 @@ public sealed partial class PersonalStorageSystem : EntitySystem
         SubscribeLocalEvent<RoundRestartCleanupEvent>(_ =>
         {
             _expandTokens.Clear(); _issuedVouchers.Clear(); _voucherRetryAfter.Clear();
+            _views.Clear(); _withdrawQueues.Clear();
             _cleanupNeeded = true;
             // Let an in-flight transaction acknowledge its actual outcome before choosing cleanup.
             foreach (var work in _work.Values) work.CancelRequested = true;
@@ -122,23 +129,32 @@ public sealed partial class PersonalStorageSystem : EntitySystem
             !TryComp<ActorComponent>(actor, out var session) || !_interaction.InRangeUnobstructed(actor, console) ||
             !TryComp<RecoveryBodyComponent>(actor, out var body) || body.User != session.PlayerSession.UserId.UserId)
             return null;
+        if (TryComp<PersonalStorageTerminalComponent>(console, out var terminal) &&
+            terminal.StorageOwner != Guid.Empty && terminal.StorageOwner != body.User) return null;
+        if (TryComp<PersonalStorageTransporterComponent>(console, out var transporter) &&
+            transporter.StorageOwner != Guid.Empty && transporter.StorageOwner != body.User) return null;
         return new(console, actor, session.PlayerSession, body.Profile, body.Slot,
             _cfg.GetCVar(RecoveryCVars.Scope), _recovery.RunIdentity);
     }
 
     private bool StillValid(Context context) => Available && _recovery.RunIdentity == context.Run &&
         context.Session.AttachedEntity == context.Actor && !TerminatingOrDeleted(context.Actor) &&
-        !TerminatingOrDeleted(context.Console) && _interaction.InRangeUnobstructed(context.Actor, context.Console);
+        !TerminatingOrDeleted(context.Console) &&
+        (context.Magnet ? IsOwnedTerminal(context.Console, context.User) : _interaction.InRangeUnobstructed(context.Actor, context.Console)) &&
+        (!TryComp<PersonalStorageTerminalComponent>(context.Console, out var terminal) ||
+            terminal.StorageOwner == Guid.Empty || terminal.StorageOwner == context.User);
 
     private bool HasNearbyTerminal(EntityUid transporter)
     {
-        if (TerminatingOrDeleted(transporter)) return false;
+        if (TerminatingOrDeleted(transporter) || !TryComp<PersonalStorageTransporterComponent>(transporter, out var device)) return false;
         // Map coordinates include grid movement and rotation, including access across different grids.
         var position = _transform.GetMapCoordinates(transporter);
         if (position.MapId == MapId.Nullspace) return false;
         var query = EntityQueryEnumerator<PersonalStorageTerminalComponent, TransformComponent, MetaDataComponent>();
-        while (query.MoveNext(out var uid, out _, out var transform, out var metadata))
+        while (query.MoveNext(out var uid, out var terminal, out var transform, out var metadata))
         {
+            if (device.Link == Guid.Empty && terminal.Link != Guid.Empty) continue;
+            if (device.Link != Guid.Empty && (terminal.Link != device.Link || terminal.StorageOwner != device.StorageOwner)) continue;
             if (TerminatingOrDeleted(uid) || metadata.EntityPaused || _containers.IsEntityOrParentInContainer(uid)) continue;
             var terminalPosition = _transform.GetMapCoordinates(transform);
             if (terminalPosition.MapId == position.MapId &&
@@ -154,7 +170,7 @@ public sealed partial class PersonalStorageSystem : EntitySystem
             throw new InvalidOperationException("storage_transporter_out_of_range");
     }
 
-    private async Task Publish(EntityUid console, EntityUid actor, string message = "", int page = 0)
+    private async Task Publish(EntityUid console, EntityUid actor, string message = "", int page = -1)
     {
         if (!_reading.Add((console, actor))) return;
         try
@@ -167,10 +183,18 @@ public sealed partial class PersonalStorageSystem : EntitySystem
                 if (!StillValid(context)) return;
                 if (!_expandTokens.TryGetValue(context.User, out var token)) _expandTokens[context.User] = token = Guid.NewGuid();
                 state.Available = true; state.Capacity = account.Capacity; state.Count = account.Catalog.Length;
+                state.MagnetAvailable = IsOwnedTerminal(console, context.User);
+                state.MagnetEnabled = state.MagnetAvailable && Comp<PersonalStorageTerminalComponent>(console).MagnetEnabled;
                 state.Busy = _busy.Contains(context.User); state.ExpandToken = token;
-                state.Pages = Math.Max(1, (state.Count + 49) / 50); state.Page = Math.Clamp(page, 0, state.Pages - 1);
-                state.Items = account.Catalog.Skip(state.Page * 50).Take(50).Select(i =>
-                    new PersonalStorageItemView(i.Id, i.Prototype, i.Name, i.Quantity, i.State != "stored")).ToList();
+                var view = _views.GetValueOrDefault((console, actor));
+                var filtered = account.Catalog.Where(i => (string.IsNullOrEmpty(view.Search) ||
+                    i.Name.Contains(view.Search, StringComparison.OrdinalIgnoreCase)) &&
+                    (string.IsNullOrEmpty(view.Filter) || view.Filter == "all" || StorageCategory(i.Prototype) == view.Filter)).ToArray();
+                state.Matches = filtered.Length;
+                state.Pages = Math.Max(1, (state.Matches + 49) / 50); state.Page = Math.Clamp(page < 0 ? view.Page : page, 0, state.Pages - 1);
+                state.Items = filtered.Skip(state.Page * 50).Take(50).Select(i =>
+                    new PersonalStorageItemView(i.Id, i.Prototype, i.Name, i.Quantity, i.State != "stored",
+                        i.Contents?.Select(c => new PersonalStorageContentView(c.Prototype, c.Name, c.Quantity)).ToArray())).ToList();
             }
             else state.Message = "dl-storage-unavailable";
             if (_ui.IsUiOpen(console, PersonalStorageUiKey.Key, actor))
@@ -183,12 +207,32 @@ public sealed partial class PersonalStorageSystem : EntitySystem
     private async void OnAction(EntityUid uid, PersonalStorageTerminalComponent component, PersonalStorageAction args)
     {
         if (GetContext(uid, args.Actor) is not { } context || !_ui.IsUiOpen(uid, PersonalStorageUiKey.Key, args.Actor)) return;
-        if (args.Action == "refresh") { await Publish(uid, args.Actor, page: args.Page); return; }
+        if (args.Action == "refresh")
+        {
+            var filter = args.Filter is "container" or "gear" or "material" or "equipment" ? args.Filter : "all";
+            _views[(uid, args.Actor)] = ((args.Search ?? "")[..Math.Min(args.Search?.Length ?? 0, 100)], Math.Max(0, args.Page), filter);
+            await Publish(uid, args.Actor, page: args.Page); return;
+        }
+        if (args.Action == "magnet" && IsOwnedTerminal(uid, context.User))
+        {
+            component.MagnetEnabled = !component.MagnetEnabled;
+            component.NextMagnet = _timing.RealTime + TimeSpan.FromSeconds(5);
+            await Publish(uid, args.Actor); return;
+        }
         if (_busy.Contains(context.User)) { await Publish(uid, args.Actor, "dl-storage-busy"); return; }
         if (args.Action == "withdraw")
         {
             if (args.Item == Guid.Empty || args.Request == Guid.Empty) return;
             Start(context, args.Request, work => Withdraw(work, args.Item));
+            return;
+        }
+        if (args.Action == "withdrawSelected")
+        {
+            if (_work.Count >= 8) { await Publish(uid, args.Actor, "dl-storage-busy"); return; }
+            var ids = args.Items.Where(id => id != Guid.Empty).Distinct().Take(50).ToArray();
+            if (ids.Length == 0) return;
+            _withdrawQueues[context.User] = new Queue<Guid>(ids.Skip(1));
+            Start(context, Guid.NewGuid(), work => Withdraw(work, ids[0]));
             return;
         }
         if (args.Action != "expand" || args.Request == Guid.Empty || _expandTokens.GetValueOrDefault(context.User) != args.Request) return;
@@ -207,7 +251,7 @@ public sealed partial class PersonalStorageSystem : EntitySystem
 
     private void OnDepositUsing(EntityUid uid, PersonalStorageTerminalComponent component, InteractUsingEvent args)
     {
-        if (args.Handled || GetContext(uid, args.User) is not { } context) return;
+        if (args.Handled || HasComp<PersonalStorageUpgradeComponent>(args.Used) || GetContext(uid, args.User) is not { } context) return;
         args.Handled = true;
         Start(context, Guid.NewGuid(), work => Deposit(work, args.Used));
     }
@@ -238,6 +282,7 @@ public sealed partial class PersonalStorageSystem : EntitySystem
         base.Update(frameTime);
         UpdatePurchaseNotes();
         UpdateStorageCleanup();
+        UpdateMagnets();
         var started = StorageClock.GetTimestamp();
         foreach (var work in _work.Values.ToArray())
         {
@@ -265,6 +310,16 @@ public sealed partial class PersonalStorageSystem : EntitySystem
                 }
                 catch (Exception error)
                 {
+                    _withdrawQueues.Remove(work.Context.User);
+                    if (work.Context.Magnet && TryComp<PersonalStorageTerminalComponent>(work.Context.Console, out var magnet))
+                    {
+                        if (error is InvalidOperationException { Message: "storage_full" }) magnet.MagnetEnabled = false;
+                        if (work.Source is { } rejected)
+                        {
+                            if (magnet.MagnetRejected.Count >= 128) magnet.MagnetRejected.Clear();
+                            magnet.MagnetRejected[rejected] = _timing.RealTime + TimeSpan.FromMinutes(1);
+                        }
+                    }
                     var cleanupFailed = work.Cleanup != null;
                     work.Cleanup?.Dispose();
                     if (error is InvalidOperationException business && business.Message.StartsWith("storage_"))
@@ -283,7 +338,7 @@ public sealed partial class PersonalStorageSystem : EntitySystem
     private void Notice(Context context, string key)
     {
         if (TerminatingOrDeleted(context.Actor)) return;
-        _popup.PopupEntity(Loc.GetString(key), context.Actor, context.Actor);
+        if (!context.Magnet) _popup.PopupEntity(Loc.GetString(key), context.Actor, context.Actor);
         if (!TerminatingOrDeleted(context.Console)) _ = Publish(context.Console, context.Actor, key);
     }
 
@@ -293,6 +348,13 @@ public sealed partial class PersonalStorageSystem : EntitySystem
         foreach (var uid in work.Reservations) _reserved.Remove(uid);
         if (_activeLoadUser == work.Context.User) _activeLoadUser = null;
         _work.Remove(work.Context.User); _busy.Remove(work.Context.User);
+        if (_withdrawQueues.TryGetValue(work.Context.User, out var queue))
+        {
+            if (queue.TryDequeue(out var next) && StillValid(work.Context) &&
+                _ui.IsUiOpen(work.Context.Console, PersonalStorageUiKey.Key, work.Context.Actor))
+                Start(work.Context, Guid.NewGuid(), itemWork => Withdraw(itemWork, next));
+            else _withdrawQueues.Remove(work.Context.User);
+        }
         _ = Publish(work.Context.Console, work.Context.Actor);
     }
 

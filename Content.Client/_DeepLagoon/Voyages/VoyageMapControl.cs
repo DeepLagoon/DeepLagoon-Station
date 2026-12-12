@@ -118,6 +118,19 @@ public sealed class VoyageMapControl : MapGridControl
             return shader;
     }
     private int _portraitSeed;
+    public void DrawSystemPortrait(DrawingHandleScreen handle, string id, UIBox2 bounds)
+    {
+        var system = _model.System(id);
+        if (system.Known && Portrait(system) is { } portrait)
+        {
+            handle.UseShader(portrait);
+            handle.DrawTextureRect(Texture.White, bounds);
+            handle.UseShader(null);
+            return;
+        }
+
+        handle.DrawString(_font, bounds.Center + new Vector2(-4, 5) * UIScale, "?", UIScale, Muted);
+    }
     public Vector2 ScreenPosition(Vector2 world) => (world - Offset) * new Vector2(MinimapScale, -MinimapScale) + MidPointVector;
     private void RefreshVisibility()
     {

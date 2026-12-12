@@ -582,12 +582,15 @@ public sealed partial class DiscordLinkSystem : SharedDiscordBoostSystem
         // The identity gateway blocks both subjects while the durable plan is
         // pending. Wait for disconnect callbacks and their database writes.
         var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (_players.Sessions.Any(s => s.UserId.UserId == plan.OfficialUid || s.UserId.UserId == plan.CanonicalUid) || ServerDbManager.DbActiveOps.Value > 0)
+        while (_players.Sessions.Any(s => s.UserId.UserId == plan.OfficialUid || s.UserId.UserId == plan.CanonicalUid))
         {
             if (DateTime.UtcNow > deadline) throw new DiscordLinkStore.LinkException("merge_pending");
             await Task.Delay(100);
         }
         await _playTime.WaitPendingSavesAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        // Drain writes queued before/during disconnect. New requests from unrelated
+        // players must not keep this account pair blocked on a busy server.
+        await _database.WaitPendingOperationsAsync().WaitAsync(TimeSpan.FromSeconds(30));
         var start = new System.Diagnostics.ProcessStartInfo(python)
         {
             UseShellExecute = false,

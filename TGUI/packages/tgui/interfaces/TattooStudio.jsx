@@ -19,6 +19,8 @@ export const TattooEditor = ({ data = {}, act, active: editorActive = true }) =>
   const [part, setPart] = useState(tattoos.at(-1)?.part || parts[0]?.id || 'Chest');
   const [direction, setDirection] = useState(tattoos.at(-1)?.direction || 0);
   const [color, setColor] = useState('#182030'), [width, setWidth] = useState(6), [glow, setGlow] = useState(false);
+  const [pixel, setPixel] = useState(false);
+  const ink = data.washable ? ('#' + (data.inkColor || '#333333').replace(/^#/, '')).slice(0, 7) : color;
   const [mode, setMode] = useState('brush'), [transform, setTransform] = useState(defaults);
   const [draft, setDraft] = useState(null), [version, refresh] = useState(0), [status, setStatus] = useState('');
   const [partSwitch, setPartSwitch] = useState(null);
@@ -80,7 +82,7 @@ export const TattooEditor = ({ data = {}, act, active: editorActive = true }) =>
     const img = images.current.get(png); return img?.complete && img.naturalWidth ? img : null;
   };
   useEffect(() => {
-    const ctx = canvas.current?.getContext('2d'); if (!ctx) return;
+    const ctx = canvas.current?.getContext('2d'); if (!ctx) return; ctx.imageSmoothingEnabled = !pixel;
     ctx.clearRect(0, 0, 512, 512); if (!mask.current) return;
     ctx.save(); ctx.translate(256 + view.x * 512, 256 + view.y * 512);
     ctx.scale(view.zoom, view.zoom); ctx.translate(-256, -256);
@@ -117,9 +119,9 @@ export const TattooEditor = ({ data = {}, act, active: editorActive = true }) =>
           const placed = document.createElement('canvas'); placed.width = placed.height = 512;
           const c = placed.getContext('2d'); c.globalAlpha = p.opacity; c.translate(p.x * 512, p.y * 512);
           c.rotate(p.rotation * Math.PI / 180); c.scale(p.scale * (t.mirrored ? -1 : 1), p.scale);
-          c.drawImage(ink, -256, -256, 512, 512); c.resetTransform(); c.globalAlpha = 1;
+          c.imageSmoothingEnabled = !pixel; c.drawImage(ink, -256, -256, 512, 512); c.resetTransform(); c.globalAlpha = 1;
           c.globalCompositeOperation = 'destination-in'; c.imageSmoothingEnabled = false; c.drawImage(areaMask, 0, 0, 512, 512);
-          context.imageSmoothingEnabled = true; context.drawImage(placed, 0, 0);
+          context.imageSmoothingEnabled = !pixel; context.drawImage(placed, 0, 0);
         }
       }
       const relative = anchor.multiply(placement(frame));
@@ -129,7 +131,7 @@ export const TattooEditor = ({ data = {}, act, active: editorActive = true }) =>
       ctx.drawImage(surface, 0, 0); ctx.restore();
     }
     ctx.restore();
-  }, [tattoos, part, direction, selected, transform, draft, version, parts, body?.color, view]);
+  }, [tattoos, part, direction, selected, transform, draft, version, parts, body?.color, view, pixel]);
 
   const switchPart = value => {
     work.current = null; gesture.current = null; setDraft(null); setEditing(false); autoEditId.current = '';
@@ -215,6 +217,13 @@ export const TattooEditor = ({ data = {}, act, active: editorActive = true }) =>
     return [clamp((x * Math.cos(angle) - y * Math.sin(angle)) / transform.scale * (tattoo.mirrored ? -1 : 1) + .5, 0, 1),
       clamp((x * Math.sin(angle) + y * Math.cos(angle)) / transform.scale + .5, 0, 1)];
   };
+  const strokeOptions = () => {
+    const frame = body?.frames?.find(f => f.direction === direction);
+    return { color: ink + 'FF', width: pixel ? width / 256 : width / 512, pixel, glow: !data.washable && glow, erase: mode === 'erase',
+      ...(pixel ? { grid: { width: frame?.pixelWidth || mask.current?.naturalWidth || 32, height: frame?.pixelHeight || mask.current?.naturalHeight || 32,
+        ...transform, mirrored: !!tattoo.mirrored } } : {}) };
+  };
+  const strokePoint = (p, options) => options.pixel ? p.map(v => clamp(v, 0, 1)) : designPoint(p);
   const begin = e => {
     if (!mask.current) return;
     if (e.button === 1 || e.button === 2 || e.altKey) {
@@ -224,8 +233,9 @@ export const TattooEditor = ({ data = {}, act, active: editorActive = true }) =>
     if (!tattoo || blocked || e.button !== 0 || (mode !== 'move' && !editing)) return;
     const layer = work.current?.layers[work.current.active]; if (editing && !layer?.visible) return;
     e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const p = position(e);
-    gesture.current = { pointerId: e.pointerId, kind: mode === 'move' ? 'move' : 'stroke', start: p, transform, points: [designPoint(p)] };
-    if (editing && mode !== 'move') setDraft({ color: color + 'FF', width: width / 512, glow, erase: mode === 'erase', points: gesture.current.points });
+    const options = strokeOptions();
+    gesture.current = { pointerId: e.pointerId, kind: mode === 'move' ? 'move' : 'stroke', start: p, transform, options, points: [strokePoint(p, options)] };
+    if (editing && mode !== 'move') setDraft({ ...options, points: gesture.current.points });
   };
   const move = e => {
     const g = gesture.current; if (!g || g.pointerId !== e.pointerId) return;
@@ -236,9 +246,9 @@ export const TattooEditor = ({ data = {}, act, active: editorActive = true }) =>
     const p = position(e);
     if (g.kind === 'move') setTransform({ ...g.transform, x: clamp(g.transform.x + p[0] - g.start[0], -1, 2), y: clamp(g.transform.y + p[1] - g.start[1], -1, 2) });
     else {
-      const point = designPoint(p), last = g.points.at(-1); if (Math.hypot(point[0] - last[0], point[1] - last[1]) < .002) return;
+      const point = strokePoint(p, g.options), last = g.points.at(-1); if (Math.hypot(point[0] - last[0], point[1] - last[1]) < .002) return;
       if (g.points.length >= 2048) g.points = simplifyPoints(g.points, 1024); g.points.push(point);
-      setDraft({ color: color + 'FF', width: width / 512, glow, erase: mode === 'erase', points: [...g.points] });
+      setDraft({ ...g.options, points: [...g.points] });
     }
   };
   const end = (e, cancelled = false) => {
@@ -247,7 +257,7 @@ export const TattooEditor = ({ data = {}, act, active: editorActive = true }) =>
     if (!cancelled) {
       if (g.kind === 'move') commit(transform);
       else if (g.kind === 'stroke') { const layer = work.current.layers[work.current.active];
-        const stroke = { color: color + 'FF', width: width / 512, glow, erase: mode === 'erase', points: g.points };
+        const stroke = { ...g.options, points: g.points };
         const candidate = work.current.layers.map(l => ({ useBase: l.useBase, visible: l.visible, opacity: l.opacity,
           strokes: l === layer ? [...l.strokes, stroke] : l.strokes }));
         const strokes = candidate.flatMap(l => l.strokes);
@@ -284,12 +294,14 @@ export const TattooEditor = ({ data = {}, act, active: editorActive = true }) =>
           setTransform({ x: tattoo.x, y: tattoo.y, scale: tattoo.scale, rotation: tattoo.rotation, opacity: tattoo.opacity }); update(); }}>Отбросить изменения</button>
       </>}
       {[['brush', 'Кисть'], ['erase', 'Ластик'], ['move', 'Переместить']].map(([tool, title]) => <button type="button" key={tool} disabled={blocked || !tattoo || (tool !== 'move' && !editing)} aria-pressed={mode === tool} onClick={() => setMode(tool)}>{title}</button>)}
-      <ColorSquare label="Цвет чернил" value={color} onChange={setColor} />
-      <label>Кисть <input aria-label="Толщина кисти" type="range" min="2" max="64" value={width} onChange={e => setWidth(Number(e.target.value))} /> {width}</label>
-      <label><input type="checkbox" checked={glow} onChange={e => setGlow(e.target.checked)} /> Светящиеся чернила</label>
+      {data.washable ? <span>Цвет ручки: <span style={{ color: ink }}>■</span> {ink}</span> : <ColorSquare label="Цвет чернил" value={color} onChange={setColor} />}
+      <label>Кисть <input aria-label="Толщина кисти" type="range" min={pixel ? 1 : 2} max={pixel ? 51 : 64} value={width} onChange={e => setWidth(Number(e.target.value))} /> {width}{pixel ? ' пикс. тела' : ''}</label>
+      <label><input type="checkbox" aria-label="Пиксельное рисование" checked={pixel} disabled={blocked || !!gesture.current} onChange={e => { setPixel(e.target.checked); setWidth(n => e.target.checked ? 1 : Math.max(2, Math.min(64, n * 2))); }} /> Пиксельное рисование</label>
+      {!data.washable && <label><input type="checkbox" checked={glow} onChange={e => setGlow(e.target.checked)} /> Светящиеся чернила</label>}
       <button type="button" disabled={blocked || !w?.undo.length} onClick={() => undo(false)}>Отменить</button>
       <button type="button" disabled={blocked || !w?.redo.length} onClick={() => undo(true)}>Повторить</button>
     </div>
+    {data.washable && <p>Рисунки ручкой смываются жидкостями и не сохраняются между раундами. Постоянные татуировки здесь не изменяются.</p>}
     <div className="TattooStudio__importWarning">
       <small>{data.externalPngAllowed ? 'Импорт сторонних PNG доступен: третий тир доната.' : 'Импорт сторонних PNG доступен с третьего тира доната. Собственные PNG, подписанные сервером для вашего аккаунта, можно загрузить без доната.'}</small>
       <p>Не смотря на неограниченные возможности импорта татуировок, они должны соблюдать атмосферу и логику игры. За нарушение атмосферы вы будете наказаны</p>
@@ -297,7 +309,7 @@ export const TattooEditor = ({ data = {}, act, active: editorActive = true }) =>
     <div className="TattooStudio__workspace">
       <div className="TattooStudio__drawing">
         <div className="TattooStudio__viewportTools"><span>Приближение: {Math.round(view.zoom * 100)}%</span><button type="button" onClick={() => setView(initialView)}>Сбросить вид</button></div>
-        <canvas ref={canvas} width="512" height="512" aria-label="Рисование татуировки на выбранной части тела" className={blocked ? 'TattooStudio__canvas TattooStudio__canvas--blocked' : 'TattooStudio__canvas'}
+        <canvas ref={canvas} width="512" height="512" aria-label="Рисование татуировки на выбранной части тела" style={{ imageRendering: pixel ? 'pixelated' : 'auto' }} className={blocked ? 'TattooStudio__canvas TattooStudio__canvas--blocked' : 'TattooStudio__canvas'}
           onContextMenu={event => event.preventDefault()} onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={e => end(e, true)} />
         <small>Колёсико — приближение. Средняя/правая кнопка или Alt + перетаскивание — перемещение вида. «Переместить» — перенос рисунка.</small>
       </div>
@@ -323,7 +335,7 @@ export const TattooEditor = ({ data = {}, act, active: editorActive = true }) =>
           <button type="button" disabled={editing || tattoos.length >= (data.maxTattoos || 8)} onClick={() => { expectedNew.current = true; act('tattoo-copy', { id: tattoo.id, direction: (direction + 1) % 4 }); }}>Копировать на следующий ракурс</button>
           <button type="button" disabled={editing} onClick={() => act('tattoo-remove', { id: tattoo.id })}>Удалить татуировку</button>
         </fieldset>
-        <small>Свечение видно в темноте. Одежда перекрывает оба вида чернил.</small>
+        <small>{data.washable ? 'Одежда перекрывает рисунки ручкой.' : 'Свечение видно в темноте. Одежда перекрывает оба вида чернил.'}</small>
         {(data.status || status || blocked) && <p role="status">{data.status || (data.disabled ? 'Нанесение татуировок выключено в настройках.' : status || (data.pending ? 'Нанесение…' : 'Область закрыта одеждой.'))}</p>}
       </div>
     </div>

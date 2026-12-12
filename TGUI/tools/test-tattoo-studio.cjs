@@ -319,9 +319,59 @@ const server = http.createServer((request, response) => {
       return head[0] > 250 && head[3] === 255 && chest[1] > 250 && chest[3] >= 54 && chest[3] <= 58;
     });
     await page.screenshot({ path: path.join(output, 'dimmed-body-context.png'), fullPage: true });
+    // Both entry points must emit authoritative pixel recipes, including one-pixel erasing.
+    for (const entry of ['TattooStudio', 'CharacterEditor', 'Pen']) {
+      const full = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 32; const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 32, 32); return c.toDataURL(); });
+      const pixelTattoo = { id: randomUUID().replaceAll('-', ''), part: 'Chest', direction: 0, x: .5, y: .5, scale: 1, rotation: 0, opacity: 1, strokes: [], normalBitmap: '', glowBitmap: '' };
+      const editorData = { machine: entry !== 'CharacterEditor', washable: entry === 'Pen', inkColor: '#2456ABFF', tattoos: [pixelTattoo], parts: [{ id: 'Chest', name: 'Грудь', frames: [{ direction: 0, image: full, previewImage: full }] }] };
+      testInterface = entry === 'Pen' ? 'TattooStudio' : entry;
+      state = entry === 'CharacterEditor' ? { available: true, mode: 'markings', setup: {}, tattooEditor: editorData } : editorData;
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.addScriptTag({ content: fs.readFileSync(path.join(root, 'TGUI/packages/tgui/interfaces/tattooBitmapUtils.js'), 'utf8').replaceAll('export ', '') + '; window.tattooTools = { makeLayer, loadBitmap, paint, flatten, encodeBitmap };' });
+      await page.waitForFunction(() => window.__tguiAppBooted__); await publish();
+      if (entry === 'CharacterEditor') await page.locator('details.CharacterEditor__tattoos summary').click();
+      await page.getByRole('button', { name: 'Завершить рисунок', exact: true }).waitFor();
+      if (entry === 'Pen') {
+        assert.equal(await page.getByRole('checkbox', { name: 'Светящиеся чернила', exact: true }).count(), 0);
+        assert.equal(await page.getByText('Цвет ручки:', { exact: false }).count(), 1);
+        assert.equal(await page.getByText('Рисунки ручкой смываются жидкостями и не сохраняются между раундами. Постоянные татуировки здесь не изменяются.', { exact: true }).count(), 1);
+      }
+      await page.getByRole('checkbox', { name: 'Пиксельное рисование', exact: true }).check();
+      await page.getByRole('slider', { name: 'Толщина кисти', exact: true }).fill('1');
+      const luminous = entry === 'CharacterEditor';
+      if (luminous) await page.getByRole('checkbox', { name: 'Светящиеся чернила', exact: true }).check();
+      await page.locator('.TattooStudio__canvas').scrollIntoViewIfNeeded();
+      const zoomBox = await page.locator('.TattooStudio__canvas').boundingBox();
+      await page.mouse.move(zoomBox.x + zoomBox.width / 2, zoomBox.y + zoomBox.height / 2); await page.mouse.wheel(0, -450);
+      await page.waitForFunction(() => document.querySelector('.TattooStudio__viewportTools span').textContent !== 'Приближение: 100%');
+      const dot = async () => { await page.locator('.TattooStudio__canvas').scrollIntoViewIfNeeded(); const c = await page.locator('.TattooStudio__canvas').boundingBox(); await page.mouse.click(c.x + c.width * .501, c.y + c.height * .501); };
+      await dot();
+      await page.screenshot({ path: path.join(output, entry + '-body-pixel.png'), fullPage: true });
+      await page.getByRole('button', { name: 'Завершить рисунок', exact: true }).click();
+      await page.getByRole('button', { name: 'Редактировать рисунок', exact: true }).waitFor();
+      const recipe = JSON.parse(JSON.parse(bakeChunks.join('')).recipe);
+      assert.equal(recipe[0].strokes[0].pixel, true); assert.equal(recipe[0].strokes[0].width, 1 / 256);
+      assert.equal(recipe[0].strokes[0].grid.width, 32); assert.equal(recipe[0].strokes[0].grid.height, 32);
+      if (entry === 'Pen') { assert.equal(recipe[0].strokes[0].color, '#2456ABFF'); assert.equal(recipe[0].strokes[0].glow, false); }
+      const painted = await page.evaluate(async png => {
+        const c = document.createElement('canvas'); c.width = c.height = 256;
+        const img = new Image(); img.src = 'data:image/png;base64,' + png; await img.decode(); c.getContext('2d').drawImage(img, 0, 0);
+        const bytes = c.getContext('2d').getImageData(0, 0, 256, 256).data, alpha = [], xs = [], ys = [];
+        for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) if (bytes[(y * 256 + x) * 4 + 3]) { alpha.push(bytes[(y * 256 + x) * 4 + 3]); xs.push(x); ys.push(y); }
+        return { alpha, bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+      }, luminous ? pixelTattoo.glowBitmap : pixelTattoo.normalBitmap);
+      assert.deepEqual(painted.alpha, Array(64).fill(255), entry + ' saves one body pixel as an aligned 8x8 artwork block');
+      assert.deepEqual(painted.bounds, [128, 128, 135, 135], entry + ' snaps to the native body grid at 197% zoom');
+      await page.getByRole('button', { name: 'Редактировать рисунок', exact: true }).click();
+      await page.getByRole('button', { name: 'Ластик', exact: true }).click(); await dot();
+      await page.screenshot({ path: path.join(output, entry + '-pixel.png'), fullPage: true });
+      await page.getByRole('button', { name: 'Завершить рисунок', exact: true }).click();
+      await page.getByRole('button', { name: 'Редактировать рисунок', exact: true }).waitFor();
+      assert.equal(pixelTattoo.normalBitmap, ''); assert.equal(pixelTattoo.glowBitmap, '');
+    }
     assert.deepEqual(errors, []);
-    fs.writeFileSync(path.join(output, 'browser-results.json'), JSON.stringify({ passed: true, dimmedBodyParts: true, contextInk: true, bodyPlacement: true, maximizeRestoreButton: true, tattooBanUi: true, autoEditing: true, wheelZoom: true, panDuringEditing: true, unfinishedPlacement: true, temporaryLayers: true, painting70Strokes: true, reopenLayers: 1, noSavedHistory: true, maskLeaks: clipped, errors }, null, 2));
-    console.log('PASS: dimmed body and ink, body placement, maximize/restore, tattoo ban UI, auto editing, wheel zoom, pan, unfinished placement, temporary layers, 70 strokes, bake, reopen, erase, undo reset, glow, mirror, copy, clipping, covered skin');
+    fs.writeFileSync(path.join(output, 'browser-results.json'), JSON.stringify({ passed: true, penDrawing: true, penColorLocked: true, dimmedBodyParts: true, contextInk: true, bodyPlacement: true, maximizeRestoreButton: true, tattooBanUi: true, autoEditing: true, wheelZoom: true, panDuringEditing: true, unfinishedPlacement: true, temporaryLayers: true, painting70Strokes: true, reopenLayers: 1, noSavedHistory: true, maskLeaks: clipped, errors }, null, 2));
+    console.log('PASS: dimmed body and ink, body placement, maximize/restore, tattoo ban UI, auto editing, wheel zoom, pan, unfinished placement, temporary layers, 70 strokes, bake, reopen, erase, undo reset, glow, mirror, copy, clipping, covered skin, pixel drawing and erasing in machine and character editor, pen drawing with locked ink and no glow');
   } catch (error) {
     console.error('Page errors:', errors);
     console.error('Rendered page:', await page.locator('body').innerText());

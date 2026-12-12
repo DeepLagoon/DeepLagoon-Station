@@ -34,6 +34,9 @@ namespace Content.Server.Database
 
         void Shutdown();
 
+        /// <summary>Wait for operations already started, without waiting for later requests.</summary>
+        Task WaitPendingOperationsAsync();
+
         #region Preferences
         Task<PlayerPreferences> InitPrefsAsync(
             NetUserId userId,
@@ -463,6 +466,9 @@ namespace Content.Server.Database
         private SqliteConnection? _sqliteInMemoryConnection;
 
         private readonly List<Action<DatabaseNotification>> _notificationHandlers = [];
+        private readonly DatabaseOperationTracker _pendingOperations = new();
+
+        public Task WaitPendingOperationsAsync() => _pendingOperations.WaitPendingAsync();
 
         public void Init()
         {
@@ -1256,6 +1262,7 @@ namespace Content.Server.Database
 
         private async Task<T> RunDbCommand<T>(Func<Task<T>> command)
         {
+            using var pending = _pendingOperations.Track();
             using var _ = DbActiveOps.TrackInProgress();
 
             if (_synchronous)
@@ -1266,6 +1273,7 @@ namespace Content.Server.Database
 
         private async Task RunDbCommand(Func<Task> command)
         {
+            using var pending = _pendingOperations.Track();
             using var _ = DbActiveOps.TrackInProgress();
 
             if (_synchronous)

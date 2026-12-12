@@ -153,7 +153,7 @@ public sealed partial class ParkingSystem
                 credits = Math.Max(1, credits);
                 var coins = Math.Max(1, (credits + Math.Max(1, _configuration.GetCVar(ShuttleParkingCVars.RepairCreditsPerCoin)) - 1) /
                     Math.Max(1, _configuration.GetCVar(ShuttleParkingCVars.RepairCreditsPerCoin)));
-                var seconds = (int)Math.Clamp(Math.Ceiling(selected.Sum(p => Math.Max(.5, p.Seconds)) * 4), 1, 3600);
+                var seconds = (int)Math.Clamp(Math.Ceiling(selected.Sum(p => Math.Max(.5, p.Seconds)) * 8), 1, 7200);
                 _repairQuotes[user] = new(Guid.NewGuid(), grid, Comp<ParkingShuttleComponent>(grid).Identity,
                     version, fingerprint, selected, materialPrice,
                     credits, coins, seconds, _timing.RealTime + TimeSpan.FromMinutes(2), account.Profile);

@@ -61,6 +61,15 @@
           maxBounties: 20
           # There's totally a better way to do this LOL
           availableBounties:
+          - DLEnergySwordBounty
+          - DLMedicalSuppliesBounty
+          - DLEngineeringBoardsBounty
+          - DLOxygenBounty
+          - DLRobotSensorsBounty
+          - DLConstructionMaterialsBounty
+          - USSPBountyCivilianMech
+          - USSPBountyMilitaryMech
+          - USSPKevlarVest
           - CCBountyAmanitaJelly
           - CCBountyBun
           - CCBountyBread
