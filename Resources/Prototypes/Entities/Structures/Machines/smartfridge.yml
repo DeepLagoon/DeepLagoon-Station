@@ -49,6 +49,7 @@
       components:
       - FitsInDispenser
       - Food
+      - Healing
       - Pill
       - Produce
       - Seed
@@ -58,6 +59,7 @@
       - Bottle
       - Syringe
       - ChemDispensable
+      - GlassBeaker
       - Ointment
       - Brutepack
   - type: ActivatableUI
