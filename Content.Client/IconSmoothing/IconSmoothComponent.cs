@@ -27,10 +27,10 @@ namespace Content.Client.IconSmoothing
         public string? SmoothKey { get; private set; }
 
         /// <summary>Optional group-based compatibility for imported structures.</summary>
-        [DataField]
+        [DataField(customTypeSerializer: typeof(InternedStringSetSerializer))]
         public HashSet<string> Groups = new();
 
-        [DataField]
+        [DataField(customTypeSerializer: typeof(InternedStringSetSerializer))]
         public HashSet<string> CanSmoothWith = new();
 
         /// <summary>

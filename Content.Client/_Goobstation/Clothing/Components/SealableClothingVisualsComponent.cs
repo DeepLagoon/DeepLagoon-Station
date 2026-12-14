@@ -10,6 +10,6 @@ public sealed partial class SealableClothingVisualsComponent : Component
     [DataField]
     public bool ReplaceBaseLayers;
 
-    [DataField]
+    [DataField(customTypeSerializer: typeof(InternedSealableClothingVisualsSerializer))]
     public Dictionary<string, List<PrototypeLayerData>> ClothingVisuals = new(); //just use ClothingVisuals like anything else
 }
