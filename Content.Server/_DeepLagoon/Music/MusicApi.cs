@@ -282,7 +282,14 @@ public sealed class MusicApi : IDisposable, IPostInjectInit
             var bytes = buffer.ToArray();
 
             var maxPcmLocal = maxPcm;
-            return await Task.Run(() => MusicTranscoder.ToWav(bytes, _sawmill, maxPcmLocal), cts.Token);
+            var mono = _cfg.GetCVar(MusicCVars.Mono);
+            var sampleRate = Math.Clamp(_cfg.GetCVar(MusicCVars.SampleRate), 8000, MusicTranscoder.MaxSampleRate);
+            var useOgg = _cfg.GetCVar(MusicCVars.UseOgg);
+            var quality = _cfg.GetCVar(MusicCVars.OggQuality);
+
+            return await Task.Run(() => useOgg
+                ? MusicTranscoder.ToOgg(bytes, _sawmill, sampleRate, mono, quality, maxPcmLocal)
+                : MusicTranscoder.ToWav(bytes, _sawmill, maxPcmLocal), cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -434,16 +441,23 @@ public sealed class MusicApi : IDisposable, IPostInjectInit
 
 public sealed class DecodedTrack
 {
-    public byte[] Pcm { get; }
+    public byte[] Data { get; }
     public int SampleRate { get; }
     public int Channels { get; }
     public float Duration { get; }
+    public bool Ogg { get; }
 
-    public DecodedTrack(byte[] pcm, int sampleRate, int channels)
+    public DecodedTrack(byte[] data, int sampleRate, int channels, float duration = 0f, bool ogg = false)
     {
-        Pcm = pcm;
+        Data = data;
         SampleRate = sampleRate;
         Channels = channels;
-        Duration = sampleRate > 0 && channels > 0 ? pcm.Length / (float) (sampleRate * channels * 2) : 0f;
+        Ogg = ogg;
+
+        Duration = duration > 0f
+            ? duration
+            : sampleRate > 0 && channels > 0
+                ? data.Length / (float) (sampleRate * channels * 2)
+                : 0f;
     }
 }

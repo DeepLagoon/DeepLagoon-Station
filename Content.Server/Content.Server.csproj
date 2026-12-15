@@ -41,6 +41,7 @@
     <PackageReference Include="Microsoft.Extensions.ObjectPool" />
     <PackageReference Include="Serilog" />
     <PackageReference Include="NLayer" />
+    <PackageReference Include="OggVorbisEncoder" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Content.Packaging\Content.Packaging.csproj" />

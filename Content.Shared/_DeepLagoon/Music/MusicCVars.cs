@@ -17,6 +17,18 @@ public sealed class MusicCVars
     public static readonly CVarDef<int> BitrateKbps =
         CVarDef.Create("dl_music.bitrate_kbps", 192, CVar.SERVERONLY);
 
+    public static readonly CVarDef<bool> UseOgg =
+        CVarDef.Create("dl_music.use_ogg", true, CVar.SERVERONLY);
+
+    public static readonly CVarDef<float> OggQuality =
+        CVarDef.Create("dl_music.ogg_quality", 0.3f, CVar.SERVERONLY);
+
+    public static readonly CVarDef<bool> Mono =
+        CVarDef.Create("dl_music.mono", true, CVar.SERVERONLY);
+
+    public static readonly CVarDef<int> SampleRate =
+        CVarDef.Create("dl_music.sample_rate", 22050, CVar.SERVERONLY);
+
     public static readonly CVarDef<int> MaxTrackMb =
         CVarDef.Create("dl_music.max_track_mb", 128, CVar.SERVERONLY);
 
