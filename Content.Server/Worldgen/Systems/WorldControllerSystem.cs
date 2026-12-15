@@ -2,10 +2,12 @@ using System.Linq;
 using Content.Server._Mono.Worldgen.Components;
 using Content.Server.Power.Components;
 using Content.Server.Worldgen.Components;
+using Content.Shared.CCVar;
 using Content.Shared.Ghost;
 using Content.Shared.Mind.Components;
 using JetBrains.Annotations;
 using Robust.Server.GameObjects;
+using Robust.Shared.Configuration;
 using Robust.Shared.Map;
 using Robust.Shared.Physics.Systems;
 using Robust.Shared.Timing;
@@ -25,7 +27,9 @@ public sealed partial class WorldControllerSystem : EntitySystem
     [Dependency] private SharedPhysicsSystem _physics = default!;
 
     // <Mono>
-    private const int PlayerLoadRadius = 2;
+    private int _playerLoadRadius = 5;
+    private int _ghostLoadRadius = 2;
+    private float _lookaheadSeconds = 1f;
     private float _updateInterval = 1f;
     private float _updateAccumulator = 0f;
     private Dictionary<EntityUid, Dictionary<Vector2i, List<EntityUid>>> _chunksToLoad = new();
@@ -33,9 +37,6 @@ public sealed partial class WorldControllerSystem : EntitySystem
     private const int MaxPooledLoaderLists = 4096;
 
     private readonly Stack<List<EntityUid>> _chunkLoaderPool = new();
-    private readonly HashSet<Vector2i> _predictiveCells = new();
-    private readonly HashSet<(EntityUid Map, Vector2i Cell)> _immediateCells = new();
-    private readonly Queue<(EntityUid Map, Vector2i Cell)> _pendingChunks = new();
 
     private ISawmill _sawmill = default!;
 
@@ -46,6 +47,9 @@ public sealed partial class WorldControllerSystem : EntitySystem
         SubscribeLocalEvent<LoadedChunkComponent, ComponentStartup>(OnChunkLoadedCore);
         SubscribeLocalEvent<LoadedChunkComponent, ComponentShutdown>(OnChunkUnloadedCore);
         SubscribeLocalEvent<WorldChunkComponent, ComponentShutdown>(OnChunkShutdown);
+        Subs.CVar(_perfCfg, CCVars.WorldgenPlayerLoadRadius, v => _playerLoadRadius = Math.Max(1, v), true);
+        Subs.CVar(_perfCfg, CCVars.WorldgenGhostLoadRadius, v => _ghostLoadRadius = Math.Max(0, v), true);
+        Subs.CVar(_perfCfg, CCVars.WorldgenVelocityLookaheadSeconds, v => _lookaheadSeconds = MathF.Max(0f, v), true);
         InitializeMonolithWorldgen();
     }
 
@@ -91,7 +95,6 @@ public sealed partial class WorldControllerSystem : EntitySystem
         }
 
         _chunksToLoad.Clear();
-        _immediateCells.Clear();
     }
 
     /// <summary>
@@ -135,13 +138,7 @@ public sealed partial class WorldControllerSystem : EntitySystem
             _updateAccumulator = Math.Min(_updateAccumulator, interval);
         _adaptiveWorldgenInterval = interval;
         if (_updateAccumulator < interval)
-        {
-            if (EntityManager.System<Content.Server._DeepLagoon.SpaceChunks.SpaceChunkSystem>().Enabled)
-                LoadPendingChunks();
-            else
-                _pendingChunks.Clear();
             return;
-        }
         _updateAccumulator -= interval;
         if (adaptive.Enabled) _updateAccumulator = Math.Min(_updateAccumulator, interval);
 
@@ -183,11 +180,12 @@ public sealed partial class WorldControllerSystem : EntitySystem
             if (!mind.HasMind)
                 continue;
 
-            if (ghostQuery.HasComponent(uid))
+            var radius = ghostQuery.HasComponent(uid) ? _ghostLoadRadius : _playerLoadRadius;
+            if (radius <= 0)
                 continue;
 
             // Mono edit
-            TryAddChunkLoader(uid, xform, PlayerLoadRadius);
+            TryAddChunkLoader(uid, xform, radius);
         }
 
         // Mono edit - Component for loading chunks.
@@ -234,21 +232,11 @@ public sealed partial class WorldControllerSystem : EntitySystem
         var count = 0;
         var loadedQuery = GetEntityQuery<LoadedChunkComponent>();
         var controllerQuery = GetEntityQuery<WorldControllerComponent>();
-        var streaming = EntityManager.System<Content.Server._DeepLagoon.SpaceChunks.SpaceChunkSystem>().Enabled;
-        _pendingChunks.Clear();
         foreach (var (map, chunks) in _chunksToLoad)
         {
             var controller = controllerQuery.GetComponent(map);
             foreach (var (chunk, loaders) in chunks)
             {
-                // Refresh resident demand immediately. New generation is bounded
-                // separately so lookahead cannot generate an entire flight path
-                // in one frame. Nearby cells always precede distant prefetch.
-                if (streaming && (!controller.Chunks.TryGetValue(chunk, out var existing) || !loadedQuery.HasComponent(existing)))
-                {
-                    if (_immediateCells.Contains((map, chunk))) _pendingChunks.Enqueue((map, chunk));
-                    continue;
-                }
                 var ent = GetOrCreateChunk(chunk, map, controller); // Ensure everything loads.
                 LoadedChunkComponent? c = null;
                 if (ent is not null && !loadedQuery.TryGetComponent(ent.Value, out c))
@@ -266,40 +254,10 @@ public sealed partial class WorldControllerSystem : EntitySystem
             }
         }
 
-        if (streaming)
-        {
-            foreach (var (map, chunks) in _chunksToLoad)
-            {
-                var controller = controllerQuery.GetComponent(map);
-                foreach (var chunk in chunks.Keys)
-                    if (!_immediateCells.Contains((map, chunk)) &&
-                        (!controller.Chunks.TryGetValue(chunk, out var existing) || !loadedQuery.HasComponent(existing)))
-                        _pendingChunks.Enqueue((map, chunk));
-            }
-            LoadPendingChunks();
-        }
-
         if (count > 0)
         {
             var timeSpan = _gameTiming.RealTime - startTime;
             _sawmill.Debug($"Loaded {count} chunks in {timeSpan.TotalMilliseconds:N2}ms.");
-        }
-    }
-
-    private void LoadPendingChunks()
-    {
-        var start = System.Diagnostics.Stopwatch.GetTimestamp();
-        for (var processed = 0; processed < 4 && _pendingChunks.TryDequeue(out var pending); processed++)
-        {
-            if (!_chunksToLoad.TryGetValue(pending.Map, out var demand) || !demand.TryGetValue(pending.Cell, out var loaders) ||
-                TerminatingOrDeleted(pending.Map) || !TryComp<WorldControllerComponent>(pending.Map, out var controller)) continue;
-            if (GetOrCreateChunk(pending.Cell, pending.Map, controller) is not { } uid) continue;
-            var loaded = EnsureComp<LoadedChunkComponent>(uid);
-            loaded.Loaders ??= new List<EntityUid>(loaders.Count);
-            loaded.Loaders.Clear(); loaded.Loaders.AddRange(loaders);
-            // A single native generation step is atomic. Stop between cells;
-            // never accumulate missed work into a catch-up burst.
-            if (System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 1) break;
         }
     }
 
@@ -386,26 +344,19 @@ public sealed partial class WorldControllerSystem : EntitySystem
         var wc = _xformSys.GetWorldPosition(xform);
         // Mono - load ahead a little
         var mapVel = _physics.GetMapLinearVelocity(uid, xform: xform);
-        var lookahead = EntityManager.System<Content.Server._DeepLagoon.SpaceChunks.SpaceChunkSystem>().Lookahead;
-        var samples = Math.Clamp((int)MathF.Ceiling(mapVel.Length() * lookahead / WorldGen.ChunkSize), 1, 64);
-        _predictiveCells.Clear();
-        for (var sample = 0; sample <= samples; sample++)
+        wc += mapVel * MathF.Max(_updateInterval, _lookaheadSeconds);
+        var coords = WorldGen.WorldToChunkCoords(wc);
+        var chunks = new GridPointsNearEnumerator(coords.Floored(), radius);
+
+        while (chunks.MoveNext(out var chunk))
         {
-            var coords = WorldGen.WorldToChunkCoords(wc + mapVel * (lookahead * sample / samples));
-            var chunks = new GridPointsNearEnumerator(coords.Floored(), radius);
-
-            while (chunks.MoveNext(out var chunk))
+            if (!set.TryGetValue(chunk.Value, out var loaders))
             {
-                if (sample == 0) _immediateCells.Add((map, chunk.Value));
-                if (!_predictiveCells.Add(chunk.Value)) continue;
-                if (!set.TryGetValue(chunk.Value, out var loaders))
-                {
-                    loaders = RentChunkLoaderList();
-                    set[chunk.Value] = loaders;
-                }
-
-                loaders.Add(uid);
+                loaders = RentChunkLoaderList();
+                set[chunk.Value] = loaders;
             }
+
+            loaders.Add(uid);
         }
 
         return true;

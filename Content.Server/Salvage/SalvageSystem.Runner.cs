@@ -194,6 +194,8 @@ public sealed partial class SalvageSystem
 
     private void OnFTLCompleted(ref FTLCompletedEvent args)
     {
+        SettleExpeditionAfterReturn(args);
+
         if (!TryComp<SalvageExpeditionComponent>(args.MapUid, out var component))
             return;
 
@@ -227,6 +229,47 @@ public sealed partial class SalvageSystem
 
         component.Stage = ExpeditionStage.Running;
         Dirty(args.MapUid, component);
+    }
+
+    private void SettleExpeditionAfterReturn(FTLCompletedEvent args)
+    {
+        var query = AllEntityQuery<SalvageExpeditionComponent, MetaDataComponent>();
+        while (query.MoveNext(out var uid, out var expedition, out _))
+        {
+            if (expedition.Settled ||
+                !expedition.ReturnLocations.TryGetValue(args.Entity, out var origin) ||
+                _transform.GetMap(origin.Coordinates) != args.MapUid ||
+                !AllExpeditionShuttlesReturned(expedition))
+                continue;
+
+            if (!TryComp<SalvageExpeditionDataComponent>(expedition.Station, out var data))
+                return;
+
+            var sectors = EntityManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>();
+            var retained = sectors.IsRetainedSectorPlanet(uid);
+            if (retained)
+                _settledSectorSurfaces.Add(uid);
+
+            FinishExpedition(data, uid, expedition, args.Entity, updateSource: !retained);
+            if (!retained)
+                EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(uid);
+            return;
+        }
+    }
+
+    private bool AllExpeditionShuttlesReturned(SalvageExpeditionComponent expedition)
+    {
+        foreach (var (shuttle, origin) in expedition.ReturnLocations)
+        {
+            if (TerminatingOrDeleted(shuttle))
+                continue;
+
+            if (!TryComp<TransformComponent>(shuttle, out var xform) ||
+                xform.MapUid != _transform.GetMap(origin.Coordinates))
+                return false;
+        }
+
+        return true;
     }
 
     private void OnFTLStarted(ref FTLStartedEvent ev)
@@ -270,9 +313,10 @@ public sealed partial class SalvageSystem
 
         // A second sector crew can already have reserved a landing while still in hyperspace.
         if (EntityManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().HasPendingSectorLanding(ev.FromMapUid!.Value)) return;
-        // Last shuttle has left so finish the mission.
-        if (!RetainSectorSurface(ev.FromMapUid.Value, expedition))
-            EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(ev.FromMapUid.Value);
+        // Keep the mission map available until its returning shuttles arrive.
+        if (!RetainSectorSurface(ev.FromMapUid.Value, expedition) &&
+            TryComp<MapComponent>(ev.FromMapUid.Value, out var map))
+            _mapSystem.SetPaused(map.MapId, true);
     }
 
     // Runs the expedition

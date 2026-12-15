@@ -82,6 +82,13 @@ public sealed class PlanetRetentionTests : InteractionTest
             Assert.That(SEntMan.GetComponent<SalvageExpeditionDataComponent>(MapData.Grid).Claimed, Is.False,
                 "A preserved surface must not keep the departing ship locked to its old native mission");
             Assert.That(SEntMan.GetComponent<MetaDataComponent>(surface.Map).EntityPaused, Is.True);
+            Assert.That(SEntMan.GetComponent<SalvageExpeditionComponent>(surface.Map).Settled, Is.False,
+                "Retaining the planet on departure must not settle the expedition before the shuttle returns.");
+            SEntMan.System<SharedTransformSystem>().SetCoordinates(MapData.Grid, MapData.GridCoords);
+            var arrival = new FTLCompletedEvent(MapData.Grid, MapData.MapUid);
+            SEntMan.EventBus.RaiseLocalEvent(MapData.Grid, ref arrival, true);
+            Assert.That(SEntMan.GetComponent<SalvageExpeditionComponent>(surface.Map).Settled, Is.True,
+                "A retained surface settles when its shuttle arrives back in the sector.");
             ((IDictionary)Field("_trips")).Clear();
             var orbitMap = MapSystem.CreateMap(out _);
             var orbit = Activator.CreateInstance(typeof(SectorExpeditionSystem).GetNestedType("Orbit", Flags)!, true)!;
