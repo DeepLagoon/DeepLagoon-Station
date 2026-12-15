@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Content.Shared.Radio;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.TypeSerializers.Implementations.Custom;
 
@@ -18,6 +19,8 @@ public sealed partial class BaseAntiAirComponent : Component
     public TimeSpan FireAllowedTime;
     [DataField]
     public EntProtoId ProjectilePrototype = "BulletRocket";
+    [DataField]
+    public EntProtoId TurretGunPrototype = "PlanetaryFactionAAGun";
     [DataField] public bool Disabled;
     [DataField] public EntityUid? PowerSource;
 }

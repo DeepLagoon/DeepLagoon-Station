@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Content.Shared.Radio;
+using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.TypeSerializers.Implementations.Custom;
 
 namespace Content.Server._DeepLagoon.PlanetaryFactions.Components;
@@ -14,6 +16,8 @@ public sealed partial class FactionChatterComponent : Component
     [DataField(customTypeSerializer: typeof(TimeOffsetSerializer)), AutoPausedField]
     public TimeSpan NextChatterTime;
     [DataField] public bool CanUseFactionRadio = true;
+    [DataField] public ProtoId<RadioChannelPrototype> RadioChannel = "Common";
+    [DataField] public float SpeakRange = 24f;
     [DataField] public List<string> FallbackLines = new();
     [DataField] public EntityUid? ConversationPartner;
 }

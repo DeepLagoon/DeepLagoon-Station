@@ -1,0 +1,127 @@
+# Planetary faction vehicles (APC, transport, tank)
+
+# Basic APC - infantry transport
+- type: entity
+  id: PlanetaryFactionApc
+  parent: BaseVehicle
+  name: "Faction APC"
+  description: "Armored personnel carrier for transport and support."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/Vehicles/apc.rsi
+      state: apc_base
+      drawDepth: 15
+    - type: Vehicle
+      mass: 8000
+      maxSpeed: 12
+    - type: SimpleVehicleController
+      forwardSpeed: 12
+      reverseSpeed: 8
+      turnSpeed: 1.5
+    - type: AiVehicle
+      kind: Apc
+      state: Idle
+      routeId: "default"
+      homeBase: null
+      ownedSquadMembers: []
+      fireSupportDistance: 18
+    - type: PlanetFaction
+      factionId: "ColonialMarines"
+    - type: Item
+      size: Small
+    - type: Clickable
+    - type: Appearance
+      states:
+        ready:
+          sprite: _NF/PlanetaryFactions/Vehicles/apc.rsi
+          state: apc_base
+        damaged:
+          sprite: _NF/PlanetaryFactions/Vehicles/apc.rsi
+          state: apc_base_med
+
+- type: entity
+  id: PlanetaryFactionOmegaTank
+  parent: BaseVehicle
+  name: "Omega Legion Heavy Tank"
+  description: "Heavily armored tank with devastating firepower."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/Vehicles/spptank.rsi
+      state: base
+      drawDepth: 15
+    - type: Vehicle
+      mass: 15000
+      maxSpeed: 10
+    - type: SimpleVehicleController
+      forwardSpeed: 10
+      reverseSpeed: 6
+      turnSpeed: 1.2
+    - type: AiVehicle
+      kind: Apc
+      state: Idle
+      routeId: "default"
+      fireSupportDistance: 18
+      capacity: 12
+    - type: PlanetFaction
+      factionId: "OmegaLegion"
+    - type: Item
+      size: Small
+    - type: Clickable
+
+# Transport convoy vehicle
+- type: entity
+  id: PlanetaryFactionTransport
+  parent: BaseVehicle
+  name: "Faction Transport Truck"
+  description: "Cargo transport for resource delivery."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/Vehicles/box_van.rsi
+      state: base
+      drawDepth: 14
+    - type: Vehicle
+      mass: 5000
+      maxSpeed: 14
+    - type: SimpleVehicleController
+      forwardSpeed: 14
+      reverseSpeed: 10
+      turnSpeed: 1.8
+    - type: AiVehicle
+      kind: CargoConvoy
+      state: Idle
+      routeId: "supply"
+      fireSupportDistance: 0
+    - type: PlanetFaction
+      factionId: "ColonialMarines"
+    - type: Item
+      size: Small
+    - type: Clickable
+
+# Dropship (future expansion)
+- type: entity
+  id: PlanetaryFactionDropship
+  parent: BaseVehicle
+  name: "Faction Dropship"
+  description: "Atmospheric transport for rapid deployment."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/Vehicles/sppapc.rsi
+      state: spptank_body
+      drawDepth: 15
+    - type: Vehicle
+      mass: 12000
+      maxSpeed: 8
+    - type: SimpleVehicleController
+      forwardSpeed: 8
+      reverseSpeed: 4
+      turnSpeed: 1.0
+    - type: AiVehicle
+      kind: Dropship
+      state: Idle
+      safeDropoffDistance: 30
+      fireSupportDistance: 15
+    - type: PlanetFaction
+      factionId: "ColonialMarines"
+    - type: Item
+      size: Small
+    - type: Clickable

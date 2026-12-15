@@ -1,0 +1,154 @@
+# Planetary faction mob entities (soldiers, workers, civilians)
+
+- type: entity
+  id: PlanetaryFactionSquadLeader
+  parent: BaseMobHuman
+  name: "Faction Squad Leader"
+  description: "Leader of a planetary faction squad. HTN operator root."
+  components:
+    - type: NpcFactionMember
+      factions:
+        - "ColonialMarines"
+    - type: Loadout
+      prototypes:
+        - SyndicateFootsoldierGear
+    - type: InputMover
+    - type: MobMover
+    - type: HTN
+      rootTask:
+        task: PlanetarySquadLeaderCompound
+
+- type: entity
+  id: PlanetaryFactionSquadMember
+  parent: BaseMobHuman
+  name: "Faction Squad Member"
+  description: "Standard soldier in a planetary faction squad."
+  components:
+    - type: NpcFactionMember
+      factions:
+        - "ColonialMarines"
+    - type: Loadout
+      prototypes:
+        - SyndicateFootsoldierGear
+    - type: InputMover
+    - type: MobMover
+    - type: HTN
+      rootTask:
+        task: PlanetarySquadBotCompound
+
+- type: entity
+  id: PlanetaryFactionOmegaLeader
+  parent: BaseMobHuman
+  name: "Omega Legion Leader"
+  description: "Leader of Omega Legion squad. Elite combatant."
+  components:
+    - type: NpcFactionMember
+      factions:
+        - "OmegaLegion"
+    - type: Loadout
+      prototypes:
+        - SyndicateFootsoldierGear
+    - type: InputMover
+    - type: MobMover
+    - type: HTN
+      rootTask:
+        task: PlanetarySquadLeaderCompound
+
+- type: entity
+  id: PlanetaryFactionOmegaTrooper
+  parent: BaseMobHuman
+  name: "Omega Legion Trooper"
+  description: "Elite trooper of Omega Legion."
+  components:
+    - type: NpcFactionMember
+      factions:
+        - "OmegaLegion"
+    - type: Loadout
+      prototypes:
+        - PirateGear  # using pirate gear as exotic alternative
+    - type: InputMover
+    - type: MobMover
+    - type: HTN
+      rootTask:
+        task: PlanetarySquadBotCompound
+
+# Civilian workers
+- type: entity
+  id: PlanetaryFactionMiner
+  parent: BaseMobHuman
+  name: "Faction Miner"
+  description: "Mines resources for the faction base."
+  components:
+    - type: NpcFactionMember
+      factions:
+        - "ColonialMarines"
+    - type: Loadout
+      prototypes:
+        - SyndicateFootsoldierGear
+    - type: InputMover
+    - type: MobMover
+    - type: CivilianWorkerComponent
+      role: Miner
+      simulationEnabled: true
+    - type: HTN
+      rootTask:
+        task: PlanetaryFactionWorkerCompound
+
+- type: entity
+  id: PlanetaryFactionEngineer
+  parent: BaseMobHuman
+  name: "Faction Engineer"
+  description: "Engineers who construct and repair base structures."
+  components:
+    - type: NpcFactionMember
+      factions:
+        - "ColonialMarines"
+    - type: Loadout
+      prototypes:
+        - SyndicateFootsoldierGear
+    - type: InputMover
+    - type: MobMover
+    - type: CivilianWorkerComponent
+      role: Engineer
+      simulationEnabled: true
+    - type: HTN
+      rootTask:
+        task: PlanetaryFactionWorkerCompound
+
+# Shuttle pilot variant
+- type: entity
+  id: PlanetaryFactionShuttlePilot
+  parent: PlanetaryFactionSquadMember
+  name: "Faction Shuttle Pilot"
+  description: "Pilot capable of operating faction shuttles."
+  components:
+    - type: NpcFactionMember
+      factions:
+        - "ColonialMarines"
+    - type: InputMover
+    - type: MobMover
+    - type: HTN
+      rootTask:
+        task: IdleCompound
+
+# Omega specialized units
+- type: entity
+  id: PlanetaryFactionOmegaEngineer
+  parent: BaseMobHuman
+  name: "Omega Engineer"
+  description: "Omega Legion engineer with enhanced capabilities."
+  components:
+    - type: NpcFactionMember
+      factions:
+        - "OmegaLegion"
+    - type: Loadout
+      prototypes:
+        - PirateGear
+    - type: InputMover
+    - type: MobMover
+    - type: CivilianWorkerComponent
+      role: Engineer
+      simulationEnabled: true
+    - type: HTN
+      rootTask:
+        task: PlanetaryFactionWorkerCompound

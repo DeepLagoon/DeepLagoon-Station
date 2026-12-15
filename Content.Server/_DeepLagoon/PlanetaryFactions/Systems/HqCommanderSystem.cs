@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Numerics;
 using Content.Server._DeepLagoon.PlanetaryFactions.Components;
 using Content.Server._DeepLagoon.PlanetaryFactions.Events;
+using Content.Server.Station.Systems;
 using Content.Shared._DeepLagoon.PlanetaryFactions;
+using Content.Shared.Clothing.Components;
 using Robust.Shared.Map;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Random;
@@ -18,6 +20,7 @@ public sealed class HqCommanderSystem : EntitySystem
     [Dependency] private readonly IPrototypeManager _proto = default!;
     [Dependency] private readonly SharedTransformSystem _transform = default!;
     [Dependency] private readonly HqAdaptationSystem _adaptation = default!;
+    [Dependency] private readonly StationSpawningSystem _stationSpawning = default!;
 
     public override void Initialize()
     {
@@ -151,6 +154,7 @@ public sealed class HqCommanderSystem : EntitySystem
 
         var hqPos = _transform.GetWorldPosition(hqXform);
         var leader = Spawn(leaderProto, new MapCoordinates(hqPos + rallyOffset, hqXform.MapID));
+        EquipGear(leader);
         var leaderComp = EnsureComp<SquadLeaderComponent>(leader);
         leaderComp.Commander = hqUid;
         leaderComp.Members.Clear();
@@ -164,6 +168,7 @@ public sealed class HqCommanderSystem : EntitySystem
             var proto = memberProto + doctrineSuffix;
             if (!_proto.HasIndex<EntityPrototype>(proto)) proto = memberProto;
             var member = Spawn(proto, new MapCoordinates(hqPos + rallyOffset + new Vector2(_random.NextFloat(-2f, 2f), _random.NextFloat(-2f, 2f)), hqXform.MapID));
+            EquipGear(member);
             var bot = EnsureComp<SquadBotComponent>(member);
             bot.Leader = leader;
             bot.State = SquadBotState.FollowLeader;
@@ -178,6 +183,16 @@ public sealed class HqCommanderSystem : EntitySystem
         }
         Dirty(leader, leaderComp);
         return leader;
+    }
+
+    private void EquipGear(EntityUid uid)
+    {
+        if (!TryComp<LoadoutComponent>(uid, out var loadout) ||
+            loadout.StartingGear == null ||
+            loadout.StartingGear.Count == 0)
+            return;
+
+        _stationSpawning.EquipStartingGear(uid, loadout.StartingGear[0], raiseEvent: false);
     }
 
     private EntityUid? FindAvailableVehicle(HqCommanderComponent commander)

@@ -38,4 +38,16 @@ public sealed partial class ProceduralBaseGeneratorComponent : Component
     [DataField] public float RuinDebrisChance = 0.08f;
     [DataField] public List<string> FactionPool = new();
     [DataField] public int MaxFactions = 3;
+    [DataField] public EntProtoId? HeadquartersPrototype = "PlanetaryFactionHeadquarters";
+    [DataField] public List<EntProtoId> WorkerPrototypes = new()
+    {
+        "PlanetaryFactionMiner",
+        "PlanetaryFactionEngineer",
+    };
+    [DataField] public Dictionary<string, int> StartingTargetStock = new()
+    {
+        ["Ore"] = 80,
+        ["Steel"] = 60,
+        ["Plasma"] = 30,
+    };
 }

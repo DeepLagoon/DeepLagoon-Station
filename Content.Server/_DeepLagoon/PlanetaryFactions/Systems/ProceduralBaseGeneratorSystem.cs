@@ -29,18 +29,29 @@ public sealed class ProceduralBaseGeneratorSystem : EntitySystem
 
     private void OnMapInit(EntityUid uid, ProceduralBaseGeneratorComponent comp, MapInitEvent args)
     {
-        if (comp.Generated) return;
-        if (!TryComp<MapComponent>(uid, out var mapComp)) return;
+        GenerateNow(uid);
+    }
+
+    /// <summary>
+    /// Generates bases immediately. Used both on MapInit and by the
+    /// spawnplanetfactions admin command (components added after map creation).
+    /// </summary>
+    public void GenerateNow(EntityUid mapUid, PlanetThreatLevel? threatOverride = null)
+    {
+        if (!TryComp<ProceduralBaseGeneratorComponent>(mapUid, out var comp) || comp.Generated)
+            return;
+        if (!HasComp<MapComponent>(mapUid))
+            return;
 
         try
         {
-            Generate(uid, comp, CompOrNull<PlanetDirectorComponent>(uid)?.ThreatLevel ?? PlanetThreatLevel.Peaceful1);
+            Generate(mapUid, comp, threatOverride ?? CompOrNull<PlanetDirectorComponent>(mapUid)?.ThreatLevel ?? PlanetThreatLevel.Peaceful1);
             comp.Generated = true;
-            Dirty(uid, comp);
+            Dirty(mapUid, comp);
         }
         catch (Exception e)
         {
-            Log.Error($"Planet base generation failed for {ToPrettyString(uid)}: {e}");
+            Log.Error($"Planet base generation failed for {ToPrettyString(mapUid)}: {e}");
         }
     }
 
@@ -66,7 +77,7 @@ public sealed class ProceduralBaseGeneratorSystem : EntitySystem
             var factionId = factions[i];
             var origin = origins[i];
             var bounds = new Box2i(origin.X, origin.Y, origin.X + config.BaseSize.X, origin.Y + config.BaseSize.Y);
-            var hq = SpawnHq(gridUid, bounds, factionId, threat);
+            var hq = SpawnHq(gridUid, config, bounds, factionId, threat);
             director?.Factions.Add(hq);
 
             var buildings = CompoundLayoutMath.GenerateCompoundLayout(bounds, _random, isOmega);
@@ -86,6 +97,7 @@ public sealed class ProceduralBaseGeneratorSystem : EntitySystem
             }
 
             SpawnWaypoints(gridUid, config, road, factionId);
+            AssignVehicleRoutes(factionId, hq);
 
             if (isOmega)
             {
@@ -95,23 +107,125 @@ public sealed class ProceduralBaseGeneratorSystem : EntitySystem
         }
     }
 
-    private EntityUid SpawnHq(EntityUid gridUid, Box2i bounds, string factionId, PlanetThreatLevel threat)
+    private EntityUid SpawnHq(EntityUid gridUid, ProceduralBaseGeneratorComponent config, Box2i bounds, string factionId, PlanetThreatLevel threat)
     {
         var c = Center(bounds);
-        var hq = Spawn(null, new EntityCoordinates(gridUid, c.X + 0.5f, c.Y + 0.5f));
+        var coords = new EntityCoordinates(gridUid, c.X + 0.5f, c.Y + 0.5f);
+        var hasVisualHq = config.HeadquartersPrototype != null &&
+                          !string.IsNullOrWhiteSpace(config.HeadquartersPrototype.Value.Id) &&
+                          _proto.HasIndex<EntityPrototype>(config.HeadquartersPrototype.Value);
+        var hq = hasVisualHq
+            ? Spawn(config.HeadquartersPrototype!.Value, coords)
+            : Spawn(null, coords);
+
         _meta.SetEntityName(hq, $"Faction HQ ({factionId})");
         var faction = EnsureComp<PlanetFactionComponent>(hq);
         faction.FactionId = factionId; faction.Callsign = "HQ"; faction.Headquarters = hq;
+
         EnsureComp<HqCommanderComponent>(hq);
         EnsureComp<HqAdaptationComponent>(hq);
-        EnsureComp<FactionEconomyComponent>(hq);
         EnsureComp<BaseConstructionManagerComponent>(hq);
-        EnsureComp<FactionBaseZoneComponent>(hq);
+
+        var economy = EnsureComp<FactionEconomyComponent>(hq);
+        foreach (var (resource, target) in config.StartingTargetStock)
+        {
+            economy.TargetStock[resource] = target;
+            economy.Stock[resource] = Math.Max(0, target / 2);
+            economy.MaxStock[resource] = target * 2;
+            economy.BasePrices[resource] = resource == "Plasma" ? 12f : 4f;
+            economy.BuyWhitelist.Add(resource);
+        }
+
+        var zone = EnsureComp<FactionBaseZoneComponent>(hq);
+        zone.Tier = threat >= PlanetThreatLevel.WarZone8 ? 4
+            : threat >= PlanetThreatLevel.WarZone6 ? 3
+            : threat >= PlanetThreatLevel.Frontier3 ? 2
+            : 1;
+
+        var chatter = EnsureComp<FactionChatterComponent>(hq);
+        chatter.ChatterProfile = "Default";
+
+        var profile = EnsureComp<HqCommanderSpawnProfileComponent>(hq);
+        if (_proto.TryIndex<PlanetaryFactionPrototype>(factionId, out var factionProto) &&
+            factionProto.SoldierRoles.Count > 0)
+            profile.SquadMemberPrototype = factionProto.SoldierRoles[0];
+
         var radio = EnsureComp<RadioOperatorComponent>(hq);
         radio.Headquarters = hq;
+
         if (threat >= PlanetThreatLevel.Frontier5)
             EnsureComp<BaseAntiAirComponent>(hq);
+
+        SpawnSupportUnits(gridUid, config, hq, factionId, c);
         return hq;
+    }
+
+    private void SpawnSupportUnits(EntityUid gridUid, ProceduralBaseGeneratorComponent config, EntityUid hq, string factionId, Vector2i center)
+    {
+        var commander = Comp<HqCommanderComponent>(hq);
+
+        var vehicleProto = CompOrNull<HqCommanderSpawnProfileComponent>(hq)?.DefaultVehiclePrototype;
+        if (vehicleProto != null && _proto.HasIndex<EntityPrototype>(vehicleProto.Value))
+        {
+            var vehicle = Spawn(vehicleProto.Value, new EntityCoordinates(gridUid, center.X + 3.5f, center.Y + 3.5f));
+            var vehicleComp = EnsureComp<AiVehicleComponent>(vehicle);
+            vehicleComp.Commander = hq;
+            vehicleComp.HomeBase = hq;
+            vehicleComp.RouteId = $"{factionId}_main";
+            vehicleComp.State = AiVehicleState.Idle;
+            var vf = EnsureComp<PlanetFactionComponent>(vehicle);
+            vf.FactionId = factionId;
+            vf.Headquarters = hq;
+            Dirty(vehicle, vehicleComp);
+            commander.OwnedVehicles.Add(vehicle);
+        }
+
+        for (var i = 0; i < config.WorkerPrototypes.Count; i++)
+        {
+            var workerProto = config.WorkerPrototypes[i];
+            if (string.IsNullOrWhiteSpace(workerProto.Id) || !_proto.HasIndex<EntityPrototype>(workerProto))
+                continue;
+
+            var coords = new EntityCoordinates(gridUid, center.X + 1.5f + i, center.Y + 0.5f);
+            var worker = Spawn(workerProto, coords);
+            var workerComp = EnsureComp<CivilianWorkerComponent>(worker);
+            workerComp.HomeBase = hq;
+            workerComp.Role = workerProto.Id.Contains("Engineer", StringComparison.OrdinalIgnoreCase)
+                ? CivilianRole.Engineer
+                : CivilianRole.Miner;
+            var wf = EnsureComp<PlanetFactionComponent>(worker);
+            wf.FactionId = factionId;
+            wf.Headquarters = hq;
+            Dirty(worker, workerComp);
+        }
+
+        Dirty(hq, commander);
+    }
+
+    private void AssignVehicleRoutes(string factionId, EntityUid hq)
+    {
+        if (!TryComp<HqCommanderComponent>(hq, out var commander))
+            return;
+
+        var waypoints = new List<(int Order, EntityUid Uid)>();
+        var q = EntityQueryEnumerator<ConvoyWaypointComponent>();
+        while (q.MoveNext(out var uid, out var wp))
+        {
+            if (wp.FactionId != factionId || wp.RouteId != $"{factionId}_main")
+                continue;
+            waypoints.Add((wp.Order, uid));
+        }
+        waypoints.Sort((a, b) => a.Order.CompareTo(b.Order));
+
+        foreach (var vehicleUid in commander.OwnedVehicles)
+        {
+            if (!TryComp<AiVehicleComponent>(vehicleUid, out var vehicle))
+                continue;
+            vehicle.RouteWaypoints.Clear();
+            foreach (var (_, wpUid) in waypoints)
+                vehicle.RouteWaypoints.Add(wpUid);
+            Dirty(vehicleUid, vehicle);
+        }
     }
 
     private void PaintBaseFloor(EntityUid gridUid, MapGridComponent grid, ProceduralBaseGeneratorComponent config, Box2i bounds, bool isOmega)

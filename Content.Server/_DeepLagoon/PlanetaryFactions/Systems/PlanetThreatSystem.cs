@@ -6,6 +6,7 @@ using Content.Shared._DeepLagoon.PlanetaryFactions;
 using Content.Shared.Administration;
 using Robust.Shared.Console;
 using Robust.Shared.Map;
+using Robust.Shared.Prototypes;
 using Robust.Shared.Random;
 using Robust.Shared.Timing;
 
@@ -16,6 +17,11 @@ public sealed class PlanetThreatSystem : EntitySystem
     [Dependency] private readonly IRobustRandom _random = default!;
     [Dependency] private readonly IConsoleHost _consoleHost = default!;
     [Dependency] private readonly SharedMapSystem _maps = default!;
+    [Dependency] private readonly IPrototypeManager _proto = default!;
+    [Dependency] private readonly IEntityManager _entityManager = default!;
+    [Dependency] private readonly IGameTiming _timing = default!;
+    [Dependency] private readonly MetaDataSystem _meta = default!;
+    [Dependency] private readonly ProceduralBaseGeneratorSystem _generator = default!;
 
     private static readonly (PlanetThreatLevel Level, int Weight)[] ThreatWeights =
     {
@@ -37,12 +43,14 @@ public sealed class PlanetThreatSystem : EntitySystem
         SubscribeLocalEvent<PlanetDirectorComponent, ComponentStartup>(OnStartup);
         SubscribeLocalEvent<PlanetDirectorComponent, MapInitEvent>(OnMapInit);
         _consoleHost.RegisterCommand("setplanetthreat", "Set planet threat level: setplanetthreat <mapId> <1-10>", "setplanetthreat <mapId> <level>", SetPlanetThreatCommand);
+        _consoleHost.RegisterCommand("spawnplanetfactions", "Create and generate a test planet with faction bases: spawnplanetfactions [level]", "spawnplanetfactions [1-10]", SpawnPlanetCommand);
     }
 
     public override void Shutdown()
     {
         base.Shutdown();
         _consoleHost.UnregisterCommand("setplanetthreat");
+        _consoleHost.UnregisterCommand("spawnplanetfactions");
     }
 
     private void OnStartup(EntityUid uid, PlanetDirectorComponent comp, ComponentStartup args)
@@ -144,5 +152,42 @@ public sealed class PlanetThreatSystem : EntitySystem
             shell.WriteError(msg);
         else
             shell.WriteLine(msg);
+    }
+
+    [AdminCommand(AdminFlags.Mapping)]
+    private void SpawnPlanetCommand(IConsoleShell shell, string argStr, string[] args)
+    {
+        var level = 5;
+        if (args.Length > 1 || (args.Length == 1 && (!int.TryParse(args[0], out level) || level < 1 || level > 10)))
+        {
+            shell.WriteError("Usage: spawnplanetfactions [level 1-10]");
+            return;
+        }
+
+        var threat = (PlanetThreatLevel) level;
+        if (threat >= PlanetThreatLevel.WarZone8 && HasOtherHighThreatPlanet(EntityUid.Invalid))
+        {
+            shell.WriteError("Cannot spawn threat 8+: another high-threat planet already exists.");
+            return;
+        }
+
+        var mapUid = _maps.CreateMap(out var mapId);
+        _meta.SetEntityName(mapUid, $"Planetary battleground {mapId} (threat {level})");
+
+        var director = AddComp<PlanetDirectorComponent>(mapUid);
+        director.ThreatLevel = threat;
+        director.IsManhuntActive = threat == PlanetThreatLevel.Omega10;
+        director.NextScanTime = _timing.CurTime + director.ScanInterval;
+        Dirty(mapUid, director);
+
+        var generator = AddComp<ProceduralBaseGeneratorComponent>(mapUid);
+        generator.FactionPool = _proto.EnumeratePrototypes<PlanetaryFactionPrototype>()
+            .Select(p => p.ID)
+            .Where(id => id != "OmegaLegion" || threat == PlanetThreatLevel.Omega10)
+            .ToList();
+        generator.MaxFactions = 3;
+        _generator.GenerateNow(mapUid, threat);
+
+        shell.WriteLine($"Planetary battleground map {mapId} spawned with threat {level}. Use 'map {mapId}' or teleport there.");
     }
 }

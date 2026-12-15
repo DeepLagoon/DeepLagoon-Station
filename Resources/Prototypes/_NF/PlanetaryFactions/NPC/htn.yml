@@ -1,0 +1,71 @@
+# Planetary faction NPC behaviours.
+# These hook the standard SS14 movement/combat operators to the squad
+# components written by HqCommanderSystem / SquadLeaderSystem.
+
+- type: htnCompound
+  id: PlanetarySquadBotCompound
+  branches:
+    # Regroup first: a bot that is too far from its leader only walks back.
+    - preconditions:
+        - !type:SquadMustRegroupPrecondition
+      tasks:
+        - !type:HTNPrimitiveTask
+          operator: !type:SetLeaderRegroupTargetOperator
+            targetKey: MovementTarget
+            removeKeyOnFinish: false
+        - !type:HTNPrimitiveTask
+          operator: !type:MoveToOperator
+            targetKey: MovementTarget
+            rangeKey: MovementRange
+            shutdownState: PlanFinished
+            removeKeyOnFinish: true
+
+    # Ambush: hold fire and keep the assigned position until the volley order.
+    - preconditions:
+        - !type:SquadHoldFirePrecondition
+          shouldHoldFire: true
+      tasks:
+        - !type:HTNPrimitiveTask
+          operator: !type:SetSquadMoveTargetOperator
+            targetKey: MovementTarget
+            removeKeyOnFinish: false
+        - !type:HTNPrimitiveTask
+          operator: !type:MoveToOperator
+            targetKey: MovementTarget
+            rangeKey: MovementRange
+            shutdownState: PlanFinished
+            removeKeyOnFinish: true
+
+    # Normal squad behaviour: follow the leader's move order, then fight.
+    - tasks:
+        - !type:HTNPrimitiveTask
+          operator: !type:SetSquadMoveTargetOperator
+            targetKey: MovementTarget
+            removeKeyOnFinish: true
+        - !type:HTNPrimitiveTask
+          operator: !type:MoveToOperator
+            targetKey: MovementTarget
+            rangeKey: MovementRange
+            shutdownState: PlanFinished
+            removeKeyOnFinish: true
+        - !type:HTNCompoundTask
+          task: GunCombatCompound
+        - !type:HTNCompoundTask
+          task: IdleCompound
+
+- type: htnCompound
+  id: PlanetarySquadLeaderCompound
+  branches:
+    - tasks:
+        - !type:HTNCompoundTask
+          task: GunCombatCompound
+    - tasks:
+        - !type:HTNCompoundTask
+          task: IdleCompound
+
+- type: htnCompound
+  id: PlanetaryFactionWorkerCompound
+  branches:
+    - tasks:
+        - !type:HTNCompoundTask
+          task: IdleCompound

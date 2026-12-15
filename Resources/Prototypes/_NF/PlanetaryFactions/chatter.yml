@@ -1,0 +1,131 @@
+# Faction chatter profiles - radio/IC message templates
+# Fields: id, description, patrolLines, combatLines, retreatLines, radioReports, alertLines
+
+- type: factionChatterProfile
+  id: Default
+  description: "Standard faction patrol and combat chatter."
+  patrolLines:
+    - "Patrol is secure. Proceeding to next waypoint."
+    - "All units report status. No contact."
+    - "Moving on schedule. ETA to objective: {_} minutes."
+    - "Sector clear. Continue cautious advance."
+    - "Team, maintain formation. Watch your six."
+    - "Contact! Contact! Possible hostiles at {position}!"
+  combatLines:
+    - "Fire! Make use of cover!"
+    - "Take cover! We're getting shot at!"
+    - "Return fire! Don't let them press the advantage!"
+    - "Hostiles confirmed. Engaging."
+    - "Fall back to the rally point!"
+    - "Suppressing fire! Keep moving!"
+    - "They're flanking us! Get to cover!"
+  retreatLines:
+    - "This is a tactical withdrawal!"
+    - "Regroup at the rally point!"
+    - "We need to fall back and reorganize!"
+    - "Not today, friend. We'll get them next time!"
+  radioReports:
+    - "{target} incoming. All units report positions."
+    "Enemy contact. Requesting immediate backup."
+    - "Threat level elevated. Standing by for engagement."
+    - "All units, prepare for rapid redeployment."
+  alertLines:
+    - "Security alert! All units to battle stations!"
+    - "Code Red! Hostile forces detected!"
+    - "This is HQ. All factions respond."
+    - "Incoming priority target! Engage with extreme prejudice!"
+
+- type: factionChatterProfile
+  id: OmegaLegion
+  description: "Elite Omega Legion combat chatter."
+  patrolLines:
+    - "No retreat for the Legion!"
+    - "Advance. The planet will burn!"
+    - "Their resistance is irrelevant."
+    - "Crush the insectoids!"
+  combatLines:
+    - "FOR THE LEGION!"
+    - "TEAR THEM APART!"
+    - "NONE SHALL STAND!"
+    - "BURN THE SKY!"
+    - "YOUR EXTINCTION IS DECREED!"
+  retreatLines:
+    - "We retreat... to return stronger!"
+    - "Patience. Omega always returns."
+    - "The legion knows no surrender!"
+  radioReports:
+    - "Legion command confirms {target} has been eliminated."
+    - "All units report for termination protocols."
+    - "The purge continues."
+  alertLines:
+    - "LEGION ACKNOWLEDGED! PURGE INITIATED!"
+    - "ALL UNITS ENGAGE! NO SURVIVORS!"
+
+- type: factionChatterProfile
+  id: FreeTraders
+  description: "Neutral trader communication."
+  patrolLines:
+    - "Safe passage through this sector."
+    - "Cargo secure. Continuing commercial route."
+    - "Trading post status: nominal."
+    - "All clear for civilian operations."
+  combatLines:
+    - "They're shooting at us! Defend the freight!"
+    - "Cease fire on our cargo! Identify yourselves!"
+    - "This is a peaceful convoy! Stand down!"
+    - "We have no quarrel with you!"
+  retreatLines:
+    - "Retreating the shipment! Keep the cargo safe!"
+    - "This war doesn't concern us. We're leaving."
+  radioReports:
+    - "{target} sighted near trade route. Proceed with caution."
+    - "Commercial vessels affected. Adjusting routes."
+  alertLines:
+    - "Trader alert! Hostiles near the market!"
+    - "Protect the convoy at all costs!"
+
+- type: factionChatterProfile
+  id: Cultists
+  description: "Fanatical cultist communications."
+  patrolLines:
+    - "The Red Planet embraces us!"
+    - "The ancient power stirs!"
+    - "Burn the heretics!"
+    - "The purification begins!"
+  combatLines:
+    - "FOR THE CRimson GOD!"
+    - "THE SKY BURNS WITH OUR ZEAL!"
+    - "PURSUE THE UNBELIEVER!"
+    - "SACRIFICE TO THE PLANET!"
+  retreatLines:
+    - "We flee not, but wait for the next sacrifice!"
+    - "The cult's will is eternal!"
+  radioReports:
+    - "{target} defiles our sacred ground!"
+    - "The ritual proceeds as planned."
+  alertLines:
+    - "DAWN OF PURIFICATION!"
+    - "ALL SHALL BOW!"
+
+- type: factionChatterProfile
+  id: SyndicateCell
+  description: "Shadowy syndicate operatives."
+  patrolLines:
+    - "Package is secure."
+    - "Moving phase two."
+    - "Extraction point is clear."
+    - "They'll never see it coming."
+  combatLines:
+    - "Gentlemen, we have company."
+    - "Time to make some money."
+    - "Consider this a bonus."
+    - "Nothing personal."
+  retreatLines:
+    - "We're outnumbered. Abort."
+    - "This one's going to cost us."
+  radioReports:
+    - "{target} compromised. Evacuating assets."
+    - "Payup or die."
+  alertLines:
+    - "CODE BLACK! EXTRACTION IN PROGRESS!"
+    - "ALL HANDS ON DECK TO SECURE THE JACKPOT!"

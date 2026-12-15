@@ -1,0 +1,174 @@
+# Planetary faction definitions
+# Fields: id, name, description, colorHex, initialThreatWeight,
+#         baseHqPrefab, soldierRoles, vehiclePrototypes, workerPrototypes,
+#         startingTargetStock, basePrices, buyWhitelist, sellWhitelist,
+#         doctrines, chatterProfile
+
+- type: planetaryFaction
+  id: ColonialMarines
+  name: "Колониальные морпехи"
+  description: "Дисциплинированная сила колонизаторов, специализирующаяся на обороне и удержании территорий."
+  colorHex: "#2E86C1"
+  initialThreatWeight: 25
+  baseHqPrefab: "PlanetaryFactionHeadquarters"
+  soldierRoles:
+    - "PlanetaryFactionSquadLeader"
+    - "PlanetaryFactionSquadMember"
+  vehiclePrototypes:
+    - "PlanetaryFactionApc"
+  workerPrototypes:
+    - "PlanetaryFactionEngineer"
+    - "PlanetaryFactionMiner"
+  startingTargetStock:
+    Ore: 100
+    Steel: 80
+    Plasma: 40
+  basePrices:
+    Ore: 3
+    Steel: 4
+    Plasma: 10
+  buyWhitelist:
+    - "Ore"
+    - "Steel"
+    - "Plasma"
+  sellWhitelist:
+    - "Ore"
+    - "Steel"
+  doctrines:
+    - "CombinedArms"
+    - "Fortification"
+
+- type: planetaryFaction
+  id: SyndicateCell
+  name: "Синдикаторская ячейка"
+  description: "Коверная и технологично перевооружённая группировка, использующая саботаж и внезапные удары."
+  colorHex: "#E74C3C"
+  initialThreatWeight: 20
+  baseHqPrefab: "PlanetaryFactionHeadquarters"
+  soldierRoles:
+    - "PlanetaryFactionSquadLeader"
+    - "PlanetaryFactionSquadMember"
+  vehiclePrototypes:
+    - "PlanetaryFactionApc"
+  workerPrototypes:
+    - "PlanetaryFactionEngineer"
+    - "PlanetaryFactionMiner"
+  startingTargetStock:
+    Ore: 80
+    Steel: 100
+    Plasma: 60
+  basePrices:
+    Ore: 4
+    Steel: 3
+    Plasma: 8
+  buyWhitelist:
+    - "Ore"
+    - "Steel"
+    - "Plasma"
+  sellWhitelist:
+    - "Ore"
+    - "Steel"
+    - "Plasma"
+  doctrines:
+    - "Ambush"
+    - "ElectronicWarfare"
+
+- type: planetaryFaction
+  id: FreeTraders
+  name: "Свободные торговцы"
+  description: "Нейтральные купцы, чья главная сила — логистика и экономическое влияние."
+  colorHex: "#F39C12"
+  initialThreatWeight: 15
+  baseHqPrefab: "PlanetaryFactionHeadquarters"
+  soldierRoles:
+    - "PlanetaryFactionSquadMember"
+  vehiclePrototypes:
+    - "PlanetaryFactionTransport"
+  workerPrototypes:
+    - "PlanetaryFactionEngineer"
+    - "PlanetaryFactionMiner"
+  startingTargetStock:
+    Ore: 120
+    Steel: 60
+    Plasma: 20
+  basePrices:
+    Ore: 2
+    Steel: 5
+    Plasma: 15
+  buyWhitelist:
+    - "Ore"
+    - "Steel"
+    - "Plasma"
+  sellWhitelist:
+    - "Ore"
+    - "Steel"
+    - "Plasma"
+    - "Food"
+    - "Medicine"
+  doctrines:
+    - "Logistics"
+    - "Trade"
+
+- type: planetaryFaction
+  id: CultOfTheRedPlanet
+  name: "Культ Красной Планеты"
+  description: "Фанатичная группировка, поклоняющаяся древней технологиям. Использует нестандартное вооружение."
+  colorHex: "#8E44AD"
+  initialThreatWeight: 10
+  baseHqPrefab: "PlanetaryFactionHeadquarters"
+  soldierRoles:
+    - "PlanetaryFactionSquadLeader"
+    - "PlanetaryFactionSquadMember"
+  vehiclePrototypes:
+    - "PlanetaryFactionApc"
+  workerPrototypes:
+    - "PlanetaryFactionEngineer"
+    - "PlanetaryFactionMiner"
+  startingTargetStock:
+    Ore: 60
+    Steel: 70
+    Plasma: 100
+  basePrices:
+    Ore: 5
+    Steel: 4
+    Plasma: 5
+  buyWhitelist:
+    - "Ore"
+    - "Steel"
+    - "Plasma"
+  sellWhitelist:
+    - "Plasma"
+  doctrines:
+    - "Psionic"
+    - "SuicideAttack"
+
+- type: planetaryFaction
+  id: OmegaLegion
+  name: "Омега-Легион"
+  description: "Максимальный уровень угрозы. Элитные бои с передовым вооружением и тактикой."
+  colorHex: "#000000"
+  initialThreatWeight: 3
+  baseHqPrefab: "PlanetaryFactionHeadquartersOmega"
+  soldierRoles:
+    - "PlanetaryFactionOmegaLeader"
+    - "PlanetaryFactionOmegaTrooper"
+  vehiclePrototypes:
+    - "PlanetaryFactionOmegaTank"
+  workerPrototypes:
+    - "PlanetaryFactionOmegaEngineer"
+  startingTargetStock:
+    Ore: 200
+    Steel: 200
+    Plasma: 200
+  basePrices:
+    Ore: 1
+    Steel: 1
+    Plasma: 1
+  buyWhitelist:
+    - "Ore"
+    - "Steel"
+    - "Plasma"
+  sellWhitelist: []
+  doctrines:
+    - "OverwhelmingForce"
+    - "AdaptiveCountermeasures"

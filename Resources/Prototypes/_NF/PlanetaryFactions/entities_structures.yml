@@ -1,0 +1,417 @@
+# Planetary faction structures (buildings, walls, checkpoints, roads, etc.)
+# Uses existing vanilla prototypes where possible.
+
+# Headquarters building - central command post
+- type: entity
+  id: PlanetaryFactionHeadquarters
+  parent: BaseStructure
+  name: "Planetary Faction HQ"
+  description: "Central command and control facility for a planetary faction."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/structure_lattice.rsi
+      state: base
+      drawDepth: 20
+    - type: Fixtures
+      fixtures:
+        fix1:
+          shape:
+            !type: PhysShapeAabb
+            bounds: "-0.5,-0.5,0.5,0.5"
+          mask:
+            - Impassable
+            - ImpassableProjectiles
+            - Wall
+            - MobMask
+            - SmallImpassable
+            - Click
+          layer:
+            - Impassable
+            - Wall
+            - Click
+    - type: PlanetFaction
+      factionId: "ColonialMarines"
+    - type: HqCommander
+    - type: HqAdaptation
+    - type: FactionEconomy
+    - type: BaseConstructionManager
+    - type: FactionBaseZone
+      tier: 2
+    - type: FactionChatter
+      chatterProfile: "Default"
+    - type: RadioOperator
+    - type: BaseAntiAir
+      disabled: true
+    - type: ConstructionPhase
+      phase: Completed
+
+# Omega faction HQ - larger, more fortified
+- type: entity
+  id: PlanetaryFactionHeadquartersOmega
+  parent: PlanetaryFactionHeadquarters
+  name: "Omega Legion HQ"
+  description: "Heavily fortified command post of the Omega Legion."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/structure_lattice.rsi
+      state: orange
+      drawDepth: 20
+    - type: PlanetFaction
+      factionId: "OmegaLegion"
+    - type: FactionBaseZone
+      tier: 4
+    - type: BaseAntiAir
+      disabled: false
+
+# Warehouse - resource storage
+- type: entity
+  id: PlanetaryFactionWarehouse
+  parent: BaseStructure
+  name: "Faction Warehouse"
+  description: "Storage facility for faction resources and supplies."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/prefabs.rsi
+      state: blu
+      drawDepth: 18
+    - type: Fixtures
+      fixtures:
+        fix1:
+          shape:
+            !type: PhysShapeAabb
+            bounds: "-0.5,-0.5,0.5,0.5"
+          mask:
+            - Impassable
+            - ImpassableProjectiles
+            - Wall
+            - MobMask
+            - SmallImpassable
+            - Click
+          layer:
+            - Impassable
+            - Wall
+            - Click
+    - type: PlanetFaction
+      factionId: "ColonialMarines"
+
+# Barracks - spawn point for troops
+- type: entity
+  id: PlanetaryFactionBarracks
+  parent: BaseStructure
+  name: "Faction Barracks"
+  description: "Living quarters and deployment point for faction soldiers."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/prefabs.rsi
+      state: red
+      drawDepth: 18
+    - type: Fixtures
+      fixtures:
+        fix1:
+          shape:
+            !type: PhysShapeAabb
+            bounds: "-0.5,-0.5,0.5,0.5"
+          mask:
+            - Impassable
+            - ImpassableProjectiles
+            - Wall
+            - MobMask
+            - SmallImpassable
+            - Click
+          layer:
+            - Impassable
+            - Wall
+            - Click
+    - type: PlanetFaction
+      factionId: "ColonialMarines"
+    - type: ConstructionPhase
+      phase: Completed
+
+# Power Plant - provides energy to base
+- type: entity
+  id: PlanetaryFactionPowerPlant
+  parent: BaseStructure
+  name: "Faction Power Plant"
+  description: "Generates power for the faction base."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/biomass_turbine.rsi
+      state: turbine
+      drawDepth: 18
+    - type: Fixtures
+      fixtures:
+        fix1:
+          shape:
+            !type: PhysShapeAabb
+            bounds: "-0.5,-0.5,0.5,0.5"
+          mask:
+            - Impassable
+            - ImpassableProjectiles
+            - Wall
+            - MobMask
+            - SmallImpassable
+            - Click
+          layer:
+            - Impassable
+            - Wall
+            - Click
+    - type: PlanetFaction
+      factionId: "ColonialMarines"
+    - type: ConstructionPhase
+      phase: Completed
+
+# Medbay - healing facility
+- type: entity
+  id: PlanetaryFactionMedbay
+  parent: BaseStructure
+  name: "Faction Medbay"
+  description: "Medical facility for treating faction personnel."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/prefabs.rsi
+      state: white
+      drawDepth: 18
+    - type: Fixtures
+      fixtures:
+        fix1:
+          shape:
+            !type: PhysShapeAabb
+            bounds: "-0.5,-0.5,0.5,0.5"
+          mask:
+            - Impassable
+            - ImpassableProjectiles
+            - Wall
+            - MobMask
+            - SmallImpassable
+            - Click
+          layer:
+            - Impassable
+            - Wall
+            - Click
+    - type: PlanetFaction
+      factionId: "ColonialMarines"
+    - type: ConstructionPhase
+      phase: Completed
+
+# Garage - vehicle spawn/storage
+- type: entity
+  id: PlanetaryFactionGarage
+  parent: BaseStructure
+  name: "Faction Garage"
+  description: "Vehicle maintenance and deployment bay."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/prefabs.rsi
+      state: orange
+      drawDepth: 18
+    - type: Fixtures
+      fixtures:
+        fix1:
+          shape:
+            !type: PhysShapeAabb
+            bounds: "-1,-0.5,1,0.5"
+          mask:
+            - Impassable
+            - ImpassableProjectiles
+            - Wall
+            - MobMask
+            - SmallImpassable
+            - Click
+          layer:
+            - Impassable
+            - Wall
+            - Click
+    - type: PlanetFaction
+      factionId: "ColonialMarines"
+    - type: ConstructionPhase
+      phase: Completed
+
+# Checkpoint - controlled access point
+- type: entity
+  id: PlanetaryFactionCheckpoint
+  parent: BaseStructure
+  name: "Faction Checkpoint"
+  description: "Security checkpoint controlling access to faction territory."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/structure_lattice.rsi
+      state: pink
+      drawDepth: 19
+    - type: Fixtures
+      fixtures:
+        fix1:
+          shape:
+            !type: PhysShapeAabb
+            bounds: "-0.5,-0.5,0.5,0.5"
+          mask:
+            - Impassable
+            - ImpassableProjectiles
+            - Wall
+            - MobMask
+            - SmallImpassable
+            - Click
+          layer:
+            - Impassable
+            - Wall
+            - Click
+    - type: PlanetFaction
+      factionId: "ColonialMarines"
+    - type: CheckpointZone
+      factionId: "ColonialMarines"
+      strictSearch: true
+      allowUnarmedVisitors: true
+      guestPassPrototype: "PlanetaryFactionGuestPass"
+      contrabandTags: [ "Contraband", "Syndicate" ]
+      denyMessage: "checkpoint-access-denied"
+      inspectionRadius: 2.5
+      guestPassDuration: "00:10:00"
+    - type: ConstructionPhase
+      phase: Completed
+
+# Guard Tower - defensive position
+- type: entity
+  id: PlanetaryFactionGuardTower
+  parent: BaseStructure
+  name: "Faction Guard Tower"
+  description: "Elevated defensive position with mounted weapon."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/watchtower.rsi
+      state: watchtower
+      drawDepth: 22
+    - type: Fixtures
+      fixtures:
+        fix1:
+          shape:
+            !type: PhysShapeAabb
+            bounds: "-0.5,-0.5,0.5,0.5"
+          mask:
+            - Impassable
+            - ImpassableProjectiles
+            - Wall
+            - MobMask
+            - SmallImpassable
+            - Click
+          layer:
+            - Impassable
+            - Wall
+            - Click
+    - type: PlanetFaction
+      factionId: "ColonialMarines"
+    - type: ConstructionPhase
+      phase: Completed
+
+# Anti-Air Gun - point defense
+- type: entity
+  id: PlanetaryFactionAAGun
+  parent: BaseStructure
+  name: "Faction AA Gun"
+  description: "Automated anti-aircraft turret for base defense."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/communications_tower_alt.rsi
+      state: comm_tower_off
+      drawDepth: 22
+    - type: Fixtures
+      fixtures:
+        fix1:
+          shape:
+            !type: PhysShapeAabb
+            bounds: "-0.5,-0.5,0.5,0.5"
+          mask:
+            - Impassable
+            - ImpassableProjectiles
+            - Wall
+            - MobMask
+            - SmallImpassable
+            - Click
+          layer:
+            - Impassable
+            - Wall
+            - Click
+    - type: PlanetFaction
+      factionId: "ColonialMarines"
+    - type: Gun
+      ammoPrototype: "BulletRocket"
+      rateOfFire: 60
+      burstSize: 1
+      spread: 2
+      sound: "WeaponGunShot"
+      muzzleFlash: "MuzzleFlashRifle"
+    - type: ConstructionPhase
+      phase: Completed
+
+# Convoy Waypoint - route marker
+- type: entity
+  id: PlanetaryConvoyWaypoint
+  parent: BaseStructure
+  name: "Convoy Waypoint"
+  description: "Navigation marker for faction vehicle routes."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactions/illuminator.rsi
+      state: on
+      drawDepth: 10
+    - type: Fixtures
+      fixtures:
+        fix1:
+          shape:
+            !type: PhysShapeAabb
+            bounds: "-0.25,-0.25,0.25,0.25"
+          mask:
+            - Click
+          layer:
+            - Click
+    - type: ConvoyWaypoint
+      factionId: "ColonialMarines"
+      routeId: "main"
+      order: 0
+
+# Ruined Block - Omega site decoration
+- type: entity
+  id: PlanetaryOmegaRuinedBlock
+  parent: BaseStructure
+  name: "Omega Ruined Block"
+  description: "Ancient ruins found at Omega Legion sites."
+  components:
+    - type: Sprite
+      sprite: _NF/PlanetaryFactors/structure_lattice.rsi
+      state: red_trim
+      drawDepth: 17
+    - type: Fixtures
+      fixtures:
+        fix1:
+          shape:
+            !type: PhysShapeAabb
+            bounds: "-0.5,-0.5,0.5,0.5"
+          mask:
+            - Impassable
+            - ImpassableProjectiles
+            - Wall
+            - MobMask
+            - SmallImpassable
+            - Click
+          layer:
+            - Impassable
+            - Wall
+            - Click
+    - type: PlanetFaction
+      factionId: "OmegaLegion"
+    - type: ConstructionPhase
+      phase: Damaged
+
+# Guest Pass item
+- type: entity
+  id: PlanetaryFactionGuestPass
+  parent: BaseItem
+  name: "Faction Guest Pass"
+  description: "Temporary access pass for faction territory."
+  components:
+    - type: Sprite
+      sprite: Objects/Specific/PDA/guest_card.rsi
+      state: icon
+    - type: Item
+      size: Tiny
+    - type: GuestPass
+      issuerFaction: "ColonialMarines"
+      expiresAt: "00:10:00"
