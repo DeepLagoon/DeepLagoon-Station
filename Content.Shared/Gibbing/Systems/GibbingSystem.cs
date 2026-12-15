@@ -5,6 +5,7 @@ using Content.Shared.Gibbing.Events;
 using Robust.Shared.Audio.Systems;
 using Robust.Shared.Containers;
 using Robust.Shared.Map;
+using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Systems;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Random;
@@ -137,34 +138,33 @@ public sealed partial class GibbingSystem : EntitySystem
                 break;
             case GibContentsOption.Drop:
             {
-                foreach (var container in validContainers)
+                // Snapshot the contents first: dropping an entity detaches it from its container,
+                // which would otherwise modify ContainedEntities while we are enumerating it.
+                foreach (var ent in CollectContents(validContainers))
                 {
-                    foreach (var ent in container.ContainedEntities)
-                    {
-                        // Do not gib solution entities
-                        if (HasComp<ContainedSolutionComponent>(ent))
-                            continue;
-                        DropEntity(new Entity<GibbableComponent?>(ent, null), parentXform, randomSpreadMod,
-                            ref droppedEntities, launchGibs,
-                            launchDirection, launchImpulse, launchImpulseVariance, launchCone);
-                    }
+                    // Do not gib solution entities
+                    if (!Exists(ent) || HasComp<ContainedSolutionComponent>(ent))
+                        continue;
+
+                    DropEntity(new Entity<GibbableComponent?>(ent, null), parentXform, randomSpreadMod,
+                        ref droppedEntities, launchGibs,
+                        launchDirection, launchImpulse, launchImpulseVariance, launchCone);
                 }
 
                 break;
             }
             case GibContentsOption.Gib:
             {
-                foreach (var container in validContainers)
+                // Same snapshot as above: gibbing an entity also removes it from its container.
+                foreach (var ent in CollectContents(validContainers))
                 {
-                    foreach (var ent in container.ContainedEntities)
-                    {
-                        // Do not gib solution entities
-                        if (HasComp<ContainedSolutionComponent>(ent))
-                            continue;
-                        GibEntity(new Entity<GibbableComponent?>(ent, null), parentXform, randomSpreadMod,
-                            ref droppedEntities, launchGibs,
-                            launchDirection, launchImpulse, launchImpulseVariance, launchCone);
-                    }
+                    // Do not gib solution entities
+                    if (!Exists(ent) || HasComp<ContainedSolutionComponent>(ent))
+                        continue;
+
+                    GibEntity(new Entity<GibbableComponent?>(ent, null), parentXform, randomSpreadMod,
+                        ref droppedEntities, launchGibs,
+                        launchDirection, launchImpulse, launchImpulseVariance, launchCone);
                 }
 
                 break;
@@ -197,6 +197,21 @@ public sealed partial class GibbingSystem : EntitySystem
         if (gibType == GibType.Gib)
             QueueDel(gibbable);
         return true;
+    }
+
+    /// <summary>
+    ///     Snapshot the contents of the given containers. Dropping or gibbing a contained entity detaches
+    ///     it from its container, which would otherwise modify <see cref="BaseContainer.ContainedEntities"/>
+    ///     while it is still being enumerated.
+    /// </summary>
+    private static List<EntityUid> CollectContents(HashSet<BaseContainer> containers)
+    {
+        var contents = new List<EntityUid>();
+
+        foreach (var container in containers)
+            contents.AddRange(container.ContainedEntities);
+
+        return contents;
     }
 
     private void DropEntity(Entity<GibbableComponent?> gibbable, TransformComponent parentXform, float randomSpreadMod,
@@ -323,6 +338,11 @@ public sealed partial class GibbingSystem : EntitySystem
     private void FlingDroppedEntity(EntityUid target, Vector2? direction, float impulse, float impulseVariance,
         Angle scatterConeAngle)
     {
+        // Logical entities such as wounds or heat/cold markers have no physics body. There is
+        // nothing to fling, and letting the physics system resolve one just logs an error per entity.
+        if (!HasComp<PhysicsComponent>(target))
+            return;
+
         var scatterAngle = direction?.ToAngle() ?? _random.NextAngle();
         var scatterVector = _random.NextAngle(scatterAngle - scatterConeAngle / 2, scatterAngle + scatterConeAngle / 2)
             .ToVec() * (impulse + _random.NextFloat(impulseVariance));

@@ -37,10 +37,105 @@ public sealed partial class InteractionPanelArousalSystem
         SubscribeLocalEvent<BlueMoonPhysiologyComponent, InteractUsingEvent>(OnCleanPhysiology);
     }
 
-    public string[] ProducingParts(EntityUid uid) => HasComp<Content.Shared.Silicons.Borgs.Components.BorgChassisComponent>(uid) ? ["synthetic"] : TryComp<HumanoidAppearanceComponent>(uid, out var body)
-        ? body.BodyFeatures.Where(f => f.Enabled && (f.Part == "breasts"
-            || f.Part == "penis" && HasFeature(uid, "testicles")
-            || f.Part == "vagina" && HasFeature(uid, "womb"))).Select(f => f.Part).Distinct().ToArray() : [];
+    private static readonly string[] SyntheticParts = ["synthetic"];
+    private static readonly string[] NoParts = [];
+
+    public string[] ProducingParts(EntityUid uid)
+    {
+        if (HasComp<Content.Shared.Silicons.Borgs.Components.BorgChassisComponent>(uid))
+            return SyntheticParts;
+
+        if (!TryComp<HumanoidAppearanceComponent>(uid, out var body))
+            return NoParts;
+
+        var count = 0;
+        foreach (var feature in body.BodyFeatures)
+        {
+            if (IsProducingFeature(uid, feature))
+                count++;
+        }
+
+        if (count == 0)
+            return NoParts;
+
+        var parts = new string[count];
+        var index = 0;
+        foreach (var feature in body.BodyFeatures)
+        {
+            if (!IsProducingFeature(uid, feature))
+                continue;
+
+            var duplicate = false;
+            for (var i = 0; i < index; i++)
+            {
+                if (parts[i] == feature.Part)
+                {
+                    duplicate = true;
+                    break;
+                }
+            }
+
+            if (duplicate)
+                continue;
+
+            parts[index++] = feature.Part;
+        }
+
+        if (index == parts.Length)
+            return parts;
+
+        if (index == 0)
+            return NoParts;
+
+        Array.Resize(ref parts, index);
+        return parts;
+    }
+
+    private bool IsProducingFeature(EntityUid uid, BodyFeature feature)
+    {
+        if (!feature.Enabled)
+            return false;
+
+        return feature.Part == "breasts"
+               || feature.Part == "penis" && HasFeature(uid, "testicles")
+               || feature.Part == "vagina" && HasFeature(uid, "womb");
+    }
+
+    private bool PartsMatch(EntityUid uid, string[] current)
+    {
+        if (HasComp<Content.Shared.Silicons.Borgs.Components.BorgChassisComponent>(uid))
+            return ReferenceEquals(current, SyntheticParts) || current is ["synthetic"];
+
+        if (!TryComp<HumanoidAppearanceComponent>(uid, out var body))
+            return current.Length == 0;
+
+        var index = 0;
+        foreach (var feature in body.BodyFeatures)
+        {
+            if (!IsProducingFeature(uid, feature))
+                continue;
+
+            var seen = false;
+            for (var i = 0; i < index; i++)
+            {
+                if (current[i] == feature.Part)
+                {
+                    seen = true;
+                    break;
+                }
+            }
+
+            if (seen)
+                continue;
+
+            if (index >= current.Length || current[index] != feature.Part)
+                return false;
+
+            index++;
+        }
+
+        return index == current.Length;
+    }
 
     private bool HasFeature(EntityUid uid, string part) =>
         TryComp<HumanoidAppearanceComponent>(uid, out var appearance) && appearance.BodyFeatures.Any(f => f.Part == part && f.Enabled);

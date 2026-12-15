@@ -27,6 +27,12 @@ public sealed partial class SolutionPurgeComponent : Component
     public List<ProtoId<ReagentPrototype>> Preserve = new();
 
     /// <summary>
+    /// Cached string IDs for <see cref="Preserve"/> to avoid per-tick LINQ allocations.
+    /// </summary>
+    [Access(typeof(SolutionPurgeSystem))]
+    public string[]? PreservedReagentIds;
+
+    /// <summary>
     /// Amount of reagent(s) that are purged
     /// </summary>
     [DataField("quantity", required: true), ViewVariables(VVAccess.ReadWrite)]

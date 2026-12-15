@@ -1,12 +1,14 @@
+using System.Buffers;
+using System.Numerics;
 using Content.Server.Chemistry.Components;
 using Content.Shared.Chemistry;
 using Content.Shared.Chemistry.Components;
 using Content.Shared.Chemistry.Components.SolutionManager;
+using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Chemistry.Reagent;
 using Content.Shared.FixedPoint;
 using Content.Shared.Physics;
 using Content.Shared.Throwing;
-using Content.Shared.Chemistry.EntitySystems;
 using JetBrains.Annotations;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
@@ -15,7 +17,6 @@ using Robust.Shared.Physics.Events;
 using Robust.Shared.Physics.Systems;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Spawners;
-using System.Numerics;
 
 namespace Content.Server.Chemistry.EntitySystems
 {
@@ -117,21 +118,35 @@ namespace Content.Server.Chemistry.EntitySystems
                 vapor.ReactTimer = 0;
 
                 var tile = _map.GetTileRef(xform.GridUid.Value, gridComp, xform.Coordinates);
-                foreach (var reagentQuantity in contents.Contents.ToArray())
+                var count = contents.Contents.Count;
+                var snapshot = ArrayPool<ReagentQuantity>.Shared.Rent(count);
+                try
                 {
-                    if (reagentQuantity.Quantity == FixedPoint2.Zero) continue;
-                    var reagent = _protoManager.Index<ReagentPrototype>(reagentQuantity.Reagent.Prototype);
-
-                    var reaction =
-                        reagent.ReactionTile(tile, (reagentQuantity.Quantity / vapor.TransferAmount) * 0.25f, EntityManager, reagentQuantity.Reagent.Data);
-
-                    if (reaction > reagentQuantity.Quantity)
+                    contents.Contents.CopyTo(snapshot, 0);
+                    for (var i = 0; i < count; i++)
                     {
-                        Log.Error($"Tried to tile react more than we have for reagent {reagentQuantity}. Found {reaction} and we only have {reagentQuantity.Quantity}");
-                        reaction = reagentQuantity.Quantity;
-                    }
+                        var reagentQuantity = snapshot[i];
+                        if (reagentQuantity.Quantity == FixedPoint2.Zero)
+                            continue;
 
-                    _solutionContainerSystem.RemoveReagent(soln, reagentQuantity.Reagent, reaction);
+                        var reagent = _protoManager.Index<ReagentPrototype>(reagentQuantity.Reagent.Prototype);
+
+                        var reaction =
+                            reagent.ReactionTile(tile, (reagentQuantity.Quantity / vapor.TransferAmount) * 0.25f, EntityManager, reagentQuantity.Reagent.Data);
+
+                        if (reaction > reagentQuantity.Quantity)
+                        {
+                            Log.Error($"Tried to tile react more than we have for reagent {reagentQuantity}. Found {reaction} and we only have {reagentQuantity.Quantity}");
+                            reaction = reagentQuantity.Quantity;
+                        }
+
+                        _solutionContainerSystem.RemoveReagent(soln, reagentQuantity.Reagent, reaction);
+                    }
+                }
+                finally
+                {
+                    Array.Clear(snapshot, 0, count);
+                    ArrayPool<ReagentQuantity>.Shared.Return(snapshot);
                 }
             }
 
