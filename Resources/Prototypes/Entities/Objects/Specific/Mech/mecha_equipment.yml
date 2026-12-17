@@ -58,6 +58,7 @@
     tags:
     - IndustrialMech
     - SmallMech
+    - ClarkeMechEquipment
 
 - type: entity
   id: MechEquipmentHorn

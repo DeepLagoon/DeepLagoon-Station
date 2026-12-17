@@ -51,6 +51,15 @@ public sealed partial class GatherableSystem : EntitySystem
         args.Handled = true;
     }
 
+    /// <summary>Checks whether a tool can gather this resource without repeating a queued gather.</summary>
+    public bool CanGatherWith(EntityUid uid, EntityUid tool)
+    {
+        return !TerminatingOrDeleted(uid) &&
+            TryComp<GatherableComponent>(uid, out var resource) &&
+            !resource.Gathered &&
+            !_whitelistSystem.IsWhitelistFailOrNull(resource.ToolWhitelist, tool);
+    }
+
     public void Gather(EntityUid gatheredUid, EntityUid? gatherer = null, GatherableComponent? component = null, bool spawnOnGatherer = false) //mono
     {
         if (!Resolve(gatheredUid, ref component))

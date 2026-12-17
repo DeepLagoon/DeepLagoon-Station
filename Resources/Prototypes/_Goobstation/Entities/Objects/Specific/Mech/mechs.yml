@@ -124,8 +124,13 @@
   - type: FootstepModifier
     footstepSoundCollection:
       path: /Audio/Mecha/sound_mecha_powerloader_step.ogg
+  - type: MechClarkeDrillControl
+  - type: MechClarkePkaControl
   - type: Mech
     baseState: clarke
+    equipmentWhitelist:
+      tags:
+      - ClarkeMechEquipment
     openState: clarke-open
     brokenState: clarke-broken
     airtight: true

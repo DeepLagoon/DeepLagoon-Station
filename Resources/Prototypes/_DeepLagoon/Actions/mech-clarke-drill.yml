@@ -1,0 +1,34 @@
+- type: entity
+  id: ActionMechClarkeDrillDeep
+  name: Bore tunnel
+  description: Drill a narrow line into a rock face using the selected drill.
+  components:
+  - type: EntityTargetAction
+    itemIconStyle: NoItem
+    range: 1.9
+    checkCanAccess: false
+    icon:
+      sprite: Objects/Specific/Mech/mecha_equipment.rsi
+      state: mecha_drill
+    whitelist:
+      components:
+      - MiningScannerViewable
+    event: !type:MechClarkeDrillEvent
+
+- type: entity
+  id: ActionMechClarkeDrillWide
+  name: Excavate chamber
+  description: Drill a row of rock along the exposed face using the selected drill.
+  components:
+  - type: EntityTargetAction
+    itemIconStyle: NoItem
+    range: 1.9
+    checkCanAccess: false
+    icon:
+      sprite: Objects/Specific/Mech/mecha_equipment.rsi
+      state: mecha_diamond_drill
+    whitelist:
+      components:
+      - MiningScannerViewable
+    event: !type:MechClarkeDrillEvent
+      wide: true
