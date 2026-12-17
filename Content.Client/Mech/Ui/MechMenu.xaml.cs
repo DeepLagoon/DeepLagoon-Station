@@ -1,5 +1,6 @@
 using System.Numerics;
 using Content.Client.UserInterface.Controls;
+using Content.Shared._DeepLagoon.Mech;
 using Content.Shared.Mech.Components;
 using Content.Shared.Weapons.Ranged.Components;
 using Content.Shared.Weapons.Ranged.Events;
@@ -39,6 +40,7 @@ public sealed partial class MechMenu : FancyWindow
         HullBar.ForegroundStyleBoxOverride = new StyleBoxFlat(Color.FromHex("#336456"));
         ChargeBar.ForegroundStyleBoxOverride = new StyleBoxFlat(Color.FromHex("#385C7B"));
         ShieldBar.ForegroundStyleBoxOverride = new StyleBoxFlat(Color.FromHex("#435A93"));
+        BastionBar.ForegroundStyleBoxOverride = new StyleBoxFlat(Color.FromHex("#286781"));
         ShieldToggle.OnPressed += _ => OnShieldSet?.Invoke(_requestedShieldState);
 
         CollapseButton.OnPressed += _ =>
@@ -67,7 +69,23 @@ public sealed partial class MechMenu : FancyWindow
 
     private int CollapsedHeight => (ShieldRow.Visible ? 175 : Capacitor.Visible ? 140 : 110) +
                                    (ShieldEfficiency.Visible ? 22 : 0) +
-                                   (PkaHeatBar.Visible ? 25 : 0);
+                                   (PkaHeatBar.Visible ? 25 : 0) +
+                                   (BastionBar.Visible ? 25 : 0);
+
+    private void UpdateBastion()
+    {
+        var wasVisible = BastionBar.Visible;
+        BastionBar.Visible = _ent.TryGetComponent<DurandBastionComponent>(_mech, out var bastion) && bastion.Active;
+        if (!EquipmentList.Visible && wasVisible != BastionBar.Visible)
+            SetSize = new Vector2(Size.X, CollapsedHeight);
+
+        if (bastion is not { Active: true })
+            return;
+
+        BastionBar.Value = bastion.Integrity / DurandBastionComponent.MaxIntegrity;
+        BastionLabel.Text = Loc.GetString("durand-bastion-integrity", ("value", (int) MathF.Ceiling(bastion.Integrity)),
+            ("max", DurandBastionComponent.MaxIntegrity));
+    }
 
     private void UpdatePkaHeat(MechComponent mech)
     {
@@ -155,6 +173,7 @@ public sealed partial class MechMenu : FancyWindow
         {
             _pkaHeatRefresh = 0.1f;
             UpdatePkaHeat(mech);
+            UpdateBastion();
         }
 
         _refresh -= args.DeltaSeconds;

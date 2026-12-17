@@ -251,6 +251,7 @@
   name: Gygax
   description: While lightly armored, the Gygax has incredible mobility thanks to its ability to punch through walls at high speeds.
   components:
+  - type: GygaxDash
   - type: Sprite
     drawdepth: Mobs
     noRot: true
@@ -340,6 +341,7 @@
   name: Durand
   description: A slow but beefy combat exosuit that is extra scary in confined spaces due to its punches. Xenos hate it!
   components:
+  - type: DurandBastion
   - type: Sprite
     drawdepth: Mobs
     noRot: true
@@ -640,6 +642,7 @@
   name: Dark Gygax
   description: A modified Gygax used for nefarious purposes.
   components:
+  - type: GygaxDash
   - type: Sprite
     drawdepth: Mobs
     noRot: true

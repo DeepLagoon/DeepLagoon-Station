@@ -1,0 +1,165 @@
+- type: entity
+  id: ActionDurandBastion
+  name: Bastion mode
+  description: Stop the Durand to project a battery-powered barrier in front of it.
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: _DeepLagoon/Modsuits/modules.rsi
+      state: bad_energy_shield
+    backgroundOn:
+      sprite: _DeepLagoon/Modsuits/actions.rsi
+      state: bg_tech_blue_on
+    event: !type:DurandBastionToggleEvent
+    useDelay: 0.5
+
+- type: entity
+  id: DurandBastionBarrier
+  name: Bastion barrier
+  description: A solid energy screen that intercepts bullets and lasers but lets people walk through.
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: DurandBastionBarrier
+  - type: Physics
+    bodyType: Static
+    canCollide: true
+  - type: Fixtures
+    fixtures:
+      # Keep this arc in sync with DurandBastionBarrierComponent. Native hitscan
+      # uses each short wedge fixture AABB, not a bounding box around the entire arc.
+      shield-01:
+        shape: !type:PolygonShape
+          vertices:
+          - -0.720661,0.571881
+          - -0.627108,0.673154
+          - -0.736170,0.790224
+          - -0.845993,0.671339
+        hard: true
+        layer:
+        - BulletImpassable
+        - Opaque
+      shield-02:
+        shape: !type:PolygonShape
+          vertices:
+          - -0.627108,0.673154
+          - -0.519471,0.759309
+          - -0.609814,0.891362
+          - -0.736170,0.790224
+        hard: true
+        layer:
+        - BulletImpassable
+        - Opaque
+      shield-03:
+        shape: !type:PolygonShape
+          vertices:
+          - -0.519471,0.759309
+          - -0.400168,0.828411
+          - -0.469763,0.972483
+          - -0.609814,0.891362
+        hard: true
+        layer:
+        - BulletImpassable
+        - Opaque
+      shield-04:
+        shape: !type:PolygonShape
+          vertices:
+          - -0.400168,0.828411
+          - -0.271879,0.878910
+          - -0.319162,1.031763
+          - -0.469763,0.972483
+        hard: true
+        layer:
+        - BulletImpassable
+        - Opaque
+      shield-05:
+        shape: !type:PolygonShape
+          vertices:
+          - -0.271879,0.878910
+          - -0.137483,0.909669
+          - -0.161393,1.067873
+          - -0.319162,1.031763
+        hard: true
+        layer:
+        - BulletImpassable
+        - Opaque
+      shield-06:
+        shape: !type:PolygonShape
+          vertices:
+          - -0.137483,0.909669
+          - 0.000000,0.920000
+          - 0.000000,1.080000
+          - -0.161393,1.067873
+        hard: true
+        layer:
+        - BulletImpassable
+        - Opaque
+      shield-07:
+        shape: !type:PolygonShape
+          vertices:
+          - 0.000000,0.920000
+          - 0.137483,0.909669
+          - 0.161393,1.067873
+          - 0.000000,1.080000
+        hard: true
+        layer:
+        - BulletImpassable
+        - Opaque
+      shield-08:
+        shape: !type:PolygonShape
+          vertices:
+          - 0.137483,0.909669
+          - 0.271879,0.878910
+          - 0.319162,1.031763
+          - 0.161393,1.067873
+        hard: true
+        layer:
+        - BulletImpassable
+        - Opaque
+      shield-09:
+        shape: !type:PolygonShape
+          vertices:
+          - 0.271879,0.878910
+          - 0.400168,0.828411
+          - 0.469763,0.972483
+          - 0.319162,1.031763
+        hard: true
+        layer:
+        - BulletImpassable
+        - Opaque
+      shield-10:
+        shape: !type:PolygonShape
+          vertices:
+          - 0.400168,0.828411
+          - 0.519471,0.759309
+          - 0.609814,0.891362
+          - 0.469763,0.972483
+        hard: true
+        layer:
+        - BulletImpassable
+        - Opaque
+      shield-11:
+        shape: !type:PolygonShape
+          vertices:
+          - 0.519471,0.759309
+          - 0.627108,0.673154
+          - 0.736170,0.790224
+          - 0.609814,0.891362
+        hard: true
+        layer:
+        - BulletImpassable
+        - Opaque
+      shield-12:
+        shape: !type:PolygonShape
+          vertices:
+          - 0.627108,0.673154
+          - 0.720661,0.571881
+          - 0.845993,0.671339
+          - 0.736170,0.790224
+        hard: true
+        layer:
+        - BulletImpassable
+        - Opaque
+  - type: Damageable
+    damageContainer: StructuralInorganic

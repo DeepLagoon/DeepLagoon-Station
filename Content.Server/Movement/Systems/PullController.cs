@@ -59,6 +59,7 @@ public sealed partial class PullController : VirtualController
     [Dependency] private ActionBlockerSystem _actionBlockerSystem = default!;
     [Dependency] private SharedContainerSystem _container = default!;
     [Dependency] private SharedGravitySystem _gravity = default!;
+    [Dependency] private PullingSystem _pulling = default!;
     [Dependency] private SharedTransformSystem _transformSystem = default!;
 
     /// <summary>
@@ -118,8 +119,15 @@ public sealed partial class PullController : VirtualController
             return false;
         }
 
-        if (!_pullerQuery.TryComp(player, out var pullerComp))
+        // A seated towing pilot steers the load attached to the chassis, not to the pilot.
+        if (!_pulling.TryGetControlledPuller(player, out var puller) ||
+            !_pullerQuery.TryComp(puller, out var pullerComp) ||
+            _container.IsEntityInContainer(puller) ||
+            !coords.IsValid(EntityManager) ||
+            _transformSystem.ToMapCoordinates(coords).MapId != _xformQuery.GetComponent(puller).MapID)
+        {
             return false;
+        }
 
         var pulled = pullerComp.Pulling;
 
@@ -129,35 +137,32 @@ public sealed partial class PullController : VirtualController
         if (TryComp(pulled, out ConveyedComponent? conveyed) && conveyed.Conveying)
             return false;
 
-        if (!_pullableQuery.TryComp(pulled, out var pullable))
-            return false;
-
-        if (_container.IsEntityInContainer(player))
+        if (!_pullableQuery.TryComp(pulled, out var pullable) || pullable.Puller != puller)
             return false;
 
         pullerComp.NextThrow = _timing.CurTime + pullerComp.ThrowCooldown;
 
         // Cap the distance
         var range = 2f;
-        var fromUserCoords = _transformSystem.WithEntityId(coords, player);
-        var userCoords = new EntityCoordinates(player, Vector2.Zero);
+        var fromPullerCoords = _transformSystem.WithEntityId(coords, puller);
+        var pullerCoords = new EntityCoordinates(puller, Vector2.Zero);
 
-        if (!_transformSystem.InRange(coords, userCoords, range))
+        if (!_transformSystem.InRange(coords, pullerCoords, range))
         {
-            var direction = fromUserCoords.Position - userCoords.Position;
+            var direction = fromPullerCoords.Position - pullerCoords.Position;
 
             // TODO: Joint API not ass
             // with that being said I think throwing is the way to go but.
             if (pullable.PullJointId != null &&
-                TryComp(player, out JointComponent? joint) &&
+                TryComp(puller, out JointComponent? joint) &&
                 joint.GetJoints.TryGetValue(pullable.PullJointId, out var pullJoint) &&
                 pullJoint is DistanceJoint distance)
             {
                 range = MathF.Max(0.01f, distance.MaxLength - 0.01f);
             }
 
-            fromUserCoords = new EntityCoordinates(player, direction.Normalized() * (range - 0.01f));
-            coords = _transformSystem.WithEntityId(fromUserCoords, coords.EntityId);
+            fromPullerCoords = new EntityCoordinates(puller, direction.Normalized() * (range - 0.01f));
+            coords = _transformSystem.WithEntityId(fromPullerCoords, coords.EntityId);
         }
 
         var moving = EnsureComp<PullMovingComponent>(pulled!.Value);

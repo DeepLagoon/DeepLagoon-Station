@@ -1,7 +1,12 @@
 #nullable enable
+using System.Numerics;
+using Content.Server.Mech.Systems;
+using Content.Server.Movement.Components;
 using Content.Shared.Alert;
 using Content.Shared.Input;
 using Content.Shared.Movement.Pulling.Components;
+using Content.Shared.Movement.Pulling.Systems;
+using Robust.Shared.Map;
 using Robust.Shared.Maths;
 
 namespace Content.IntegrationTests.Tests.Movement;
@@ -20,6 +25,36 @@ public sealed class PullingTest : MovementTest
         await RunTicks(5);
         Assert.That(Comp<PullerComponent>(Player).Pulling, Is.EqualTo(STarget));
         Assert.That(Comp<PullableComponent>(Target).Puller, Is.EqualTo(SPlayer));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task MovePulledObjectAimsTheLoad(bool seatedInRipley)
+    {
+        await SpawnTarget("CrateGenericSteel");
+        var puller = SPlayer;
+        NetCoordinates destination = default;
+        await Server.WaitAssertion(() =>
+        {
+            var start = SEntMan.GetCoordinates(PlayerCoords);
+            if (seatedInRipley)
+            {
+                puller = SEntMan.SpawnEntity("MechRipley2Battery", start);
+                Assert.That(SEntMan.System<MechSystem>().TryInsert(puller, SPlayer), Is.True);
+            }
+
+            Assert.That(SEntMan.System<PullingSystem>().TryStartPull(puller, STarget!.Value), Is.True);
+            destination = SEntMan.GetNetCoordinates(start.Offset(new Vector2(0.25f, 0f)));
+        });
+        await RunTicks(5);
+        await PressKey(ContentKeyFunctions.MovePulledObject, coordinates: destination);
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.GetComponent<PullableComponent>(STarget!.Value).Puller, Is.EqualTo(puller));
+            Assert.That(SEntMan.TryGetComponent<PullMovingComponent>(STarget.Value, out var moving), Is.True);
+            Assert.That(moving!.MovingTo, Is.EqualTo(SEntMan.GetCoordinates(destination)));
+        });
     }
 
     [Test]

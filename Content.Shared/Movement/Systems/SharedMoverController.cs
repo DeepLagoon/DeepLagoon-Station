@@ -262,6 +262,34 @@ public abstract partial class SharedMoverController : VirtualController
             return;
         }
 
+        if (mech is { Broken: false } && mech.PilotSlot.ContainedEntity != null &&
+            TryComp<GygaxDashComponent>(uid, out var dash) && Timing.CurTime < dash.DashMotionUntil)
+        {
+            // Skip walking and fallback tile drag. During the last part of the dash,
+            // only reduce velocity, so a collision can still stop the mech.
+            var brakeTime = MathF.Min(0.28f, (float) dash.DashDuration.TotalSeconds);
+            var remaining = (float) (dash.DashMotionUntil - Timing.CurTime).TotalSeconds;
+            if (remaining < brakeTime)
+            {
+                const MoveButtons move = MoveButtons.Left | MoveButtons.Right | MoveButtons.Up | MoveButtons.Down;
+                var exitSpeed = (mover.HeldMoveButtons & move) == 0
+                    ? 0f
+                    : ModifierQuery.CompOrNull(uid)?.CurrentSprintSpeed ?? MovementSpeedModifierComponent.DefaultBaseSprintSpeed;
+                // The smoothstep spends more ticks easing into regular movement without
+                // accelerating again if the physics solver already stopped the chassis.
+                var t = remaining / brakeTime;
+                var ease = t * t * (3f - 2f * t);
+                var speedLimit = exitSpeed + MathF.Max(0f, dash.DashSpeed - exitSpeed) * ease;
+                var dashVelocity = physicsComponent.LinearVelocity;
+                if (dashVelocity.LengthSquared() > speedLimit * speedLimit)
+                    PhysicsSystem.SetLinearVelocity(uid, Vector2.Normalize(dashVelocity) * speedLimit, body: physicsComponent);
+            }
+            UsedMobMovement[uid] = true;
+            SetWishDir(entity, Vector2.Zero);
+            SetGridVelocityRotation(entity, null);
+            return;
+        }
+
         // Keep relative-frame/rotation maintenance above, but do not prepare gravity,
         // tile friction and a velocity job for a stationary sleeping server mover.
         if (ShouldSkipSleepingMovement(entity, physicsComponent, relaySource))
