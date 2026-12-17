@@ -6,3 +6,5 @@ mech-clarke-pka-cooling = The kinetic accelerator is still cooling.
 mech-clarke-pka-no-power = The Clarke needs battery power for overdrive.
 mech-clarke-pka-rapid = Kinetic accelerator: rapid-fire mode.
 mech-clarke-pka-overheated = Kinetic accelerator overheated. Wait for it to cool.
+mech-clarke-pka-panel-heat = PKA heat: { $percent }%
+mech-clarke-pka-panel-cooling = PKA cooling: { $percent }% ({ $seconds } s)

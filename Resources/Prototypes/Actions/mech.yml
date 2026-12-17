@@ -90,3 +90,48 @@
       state: engi-base
     event: !type:MechOpenCargoEvent
     useDelay: 0.5
+
+- type: entity
+  id: ActionClarkeOreMagnet
+  name: Ore magnet
+  description: Toggle collection of nearby ore into the installed ore bag.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: _DeepLagoon/Modsuits/modules.rsi
+      state: magnet
+    backgroundOn:
+      sprite: _DeepLagoon/Modsuits/actions.rsi
+      state: bg_tech_blue_on
+    event: !type:MechToggleCargoMagnetEvent
+    useDelay: 0.5
+
+- type: entity
+  id: ActionClarkeOreStorage
+  name: Ore bag
+  description: Open the installed ore bag.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: Objects/Specific/Mining/ore_bag.rsi
+      state: icon
+    event: !type:MechOpenCargoEvent
+    useDelay: 0.5
+
+- type: entity
+  id: ActionRipleySprint
+  name: Sprint
+  description: Boost movement and hydraulic lifting speed while drawing battery power.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: _DeepLagoon/Modsuits/modules.rsi
+      state: noslip
+    backgroundOn:
+      sprite: _DeepLagoon/Modsuits/actions.rsi
+      state: bg_tech_blue_on
+    event: !type:RipleySprintToggleEvent
+    useDelay: 0.4

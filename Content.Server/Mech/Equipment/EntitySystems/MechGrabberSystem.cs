@@ -156,7 +156,9 @@ public sealed partial class MechGrabberSystem : EntitySystem
         if (!TryComp<MechComponent>(args.User, out var mech) || mech.PilotSlot.ContainedEntity == target)
             return;
 
-        if (mech.Energy + component.GrabEnergyDelta < 0)
+        TryComp<RipleySprintComponent>(args.User, out var sprint);
+        var energyDelta = sprint?.GetGrabEnergyDelta(component.GrabEnergyDelta) ?? component.GrabEnergyDelta;
+        if (mech.Energy + energyDelta < 0)
             return;
 
         if (!_interaction.InRangeUnobstructed(args.User, target))
@@ -164,7 +166,10 @@ public sealed partial class MechGrabberSystem : EntitySystem
 
         args.Handled = true;
         component.AudioStream = _audio.PlayPvs(component.GrabSound, uid)?.Entity;
-        var doAfterArgs = new DoAfterArgs(EntityManager, args.User, component.GrabDelay, new GrabberDoAfterEvent(), uid, target: target, used: uid)
+        var delay = sprint?.GetGrabDelay(component.GrabDelay) ?? component.GrabDelay;
+        // Keep the price paired with the delay even if the pilot toggles sprint during the lift.
+        var grab = new GrabberDoAfterEvent { EnergyDelta = energyDelta };
+        var doAfterArgs = new DoAfterArgs(EntityManager, args.User, delay, grab, uid, target: target, used: uid)
         {
             BreakOnMove = true,
             MultiplyDelay = false, // Goobstation
@@ -173,7 +178,7 @@ public sealed partial class MechGrabberSystem : EntitySystem
         _doAfter.TryStartDoAfter(doAfterArgs, out component.DoAfter);
     }
 
-    private void OnMechGrab(EntityUid uid, MechGrabberComponent component, DoAfterEvent args)
+    private void OnMechGrab(EntityUid uid, MechGrabberComponent component, GrabberDoAfterEvent args)
     {
         component.DoAfter = null;
 
@@ -188,7 +193,7 @@ public sealed partial class MechGrabberSystem : EntitySystem
 
         if (!TryComp<MechEquipmentComponent>(uid, out var equipmentComponent) || equipmentComponent.EquipmentOwner == null)
             return;
-        if (!_mech.TryChangeEnergy(equipmentComponent.EquipmentOwner.Value, component.GrabEnergyDelta))
+        if (!_mech.TryChangeEnergy(equipmentComponent.EquipmentOwner.Value, args.EnergyDelta))
             return;
 
         // Frontier: Remove people from chairs

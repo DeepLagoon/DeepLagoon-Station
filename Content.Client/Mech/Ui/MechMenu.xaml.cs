@@ -20,6 +20,9 @@ public sealed partial class MechMenu : FancyWindow
     private readonly Dictionary<EntityUid, MechEquipmentControl> _rows = new();
     private EntityUid _mech;
     private float _refresh;
+    private float _pkaHeatRefresh;
+    private readonly StyleBoxFlat _pkaWarm = new(Color.FromHex("#A0642C"));
+    private readonly StyleBoxFlat _pkaHot = new(Color.FromHex("#AA4244"));
     private Vector2 _expandedSize;
     private Func<EntityUid, Control?>? _createFragment;
 
@@ -63,7 +66,46 @@ public sealed partial class MechMenu : FancyWindow
     }
 
     private int CollapsedHeight => (ShieldRow.Visible ? 175 : Capacitor.Visible ? 140 : 110) +
-                                   (ShieldEfficiency.Visible ? 22 : 0);
+                                   (ShieldEfficiency.Visible ? 22 : 0) +
+                                   (PkaHeatBar.Visible ? 25 : 0);
+
+    private void UpdatePkaHeat(MechComponent mech)
+    {
+        var now = _timing.CurTime;
+        MechClarkePkaHeatComponent? heat = null;
+        if (mech.CurrentSelectedEquipment is { } selected && mech.EquipmentContainer.Contains(selected))
+            _ent.TryGetComponent(selected, out heat);
+
+        // When another tool is selected, keep showing the hottest installed accelerator.
+        if (heat == null)
+        {
+            foreach (var uid in mech.EquipmentContainer.ContainedEntities)
+            {
+                if (!_ent.TryGetComponent<MechClarkePkaHeatComponent>(uid, out var candidate))
+                    continue;
+                if (heat == null || candidate.HeatAt(now) > heat.HeatAt(now))
+                    heat = candidate;
+            }
+        }
+
+        var wasVisible = PkaHeatBar.Visible;
+        PkaHeatBar.Visible = heat != null;
+        if (!EquipmentList.Visible && wasVisible != PkaHeatBar.Visible)
+            SetSize = new Vector2(Size.X, CollapsedHeight);
+        if (heat == null)
+            return;
+
+        var fraction = heat.HeatAt(now);
+        var cooling = heat.IsCooling(now);
+        PkaHeatBar.Value = fraction;
+        var fill = cooling || fraction >= 0.8f ? _pkaHot : _pkaWarm;
+        if (PkaHeatBar.ForegroundStyleBoxOverride != fill)
+            PkaHeatBar.ForegroundStyleBoxOverride = fill;
+        PkaHeatLabel.Text = cooling
+            ? Loc.GetString("mech-clarke-pka-panel-cooling", ("percent", (int) MathF.Round(100 * fraction)),
+                ("seconds", Math.Max(1, (int) Math.Ceiling((heat.CoolingUntil - now).TotalSeconds))))
+            : Loc.GetString("mech-clarke-pka-panel-heat", ("percent", (int) MathF.Round(100 * fraction)));
+    }
 
     private void UpdateUpgrades()
     {
@@ -105,9 +147,18 @@ public sealed partial class MechMenu : FancyWindow
     protected override void FrameUpdate(FrameEventArgs args)
     {
         base.FrameUpdate(args);
+        if (!_ent.TryGetComponent<MechComponent>(_mech, out var mech))
+            return;
+
+        _pkaHeatRefresh -= args.DeltaSeconds;
+        if (_pkaHeatRefresh <= 0f)
+        {
+            _pkaHeatRefresh = 0.1f;
+            UpdatePkaHeat(mech);
+        }
+
         _refresh -= args.DeltaSeconds;
-        if (_refresh > 0f ||
-            !_ent.TryGetComponent<MechComponent>(_mech, out var mech))
+        if (_refresh > 0f)
             return;
 
         _refresh = 0.5f;

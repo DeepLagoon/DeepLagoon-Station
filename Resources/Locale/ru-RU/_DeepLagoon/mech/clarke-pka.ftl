@@ -6,3 +6,5 @@ mech-clarke-pka-cooling = Перекинетик ещё остывает.
 mech-clarke-pka-no-power = Для скорострельного режима нужен заряд батареи Кларка.
 mech-clarke-pka-rapid = Перекинетик: скорострельный режим.
 mech-clarke-pka-overheated = Перекинетик перегрелся. Дождитесь охлаждения.
+mech-clarke-pka-panel-heat = Нагрев ПКА: { $percent }%
+mech-clarke-pka-panel-cooling = ПКА остывает: { $percent }% ({ $seconds } с)

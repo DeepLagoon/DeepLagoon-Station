@@ -666,6 +666,11 @@ public abstract partial class SharedMeleeWeaponSystem : EntitySystem
 
         if (entities.Count == 0)
         {
+            var missEvent = new MeleeHitEvent(new List<EntityUid>(), user, meleeUid, damage, direction);
+            RaiseLocalEvent(meleeUid, missEvent);
+            if (missEvent.Handled)
+                return true;
+
             if (meleeUid == user)
             {
                 AdminLogger.Add(LogType.MeleeHit,
@@ -678,9 +683,6 @@ public abstract partial class SharedMeleeWeaponSystem : EntitySystem
                     LogImpact.Low,
                     $"{ToPrettyString(playerUid):actor} melee attacked (heavy) using {ToPrettyString(meleeUid):tool} and missed");
             }
-            var missEvent = new MeleeHitEvent(new List<EntityUid>(), user, meleeUid, damage, direction);
-            RaiseLocalEvent(meleeUid, missEvent);
-
             // immediate audio feedback
             _meleeSound.PlaySwingSound(playerUid, meleeUid, component);
 

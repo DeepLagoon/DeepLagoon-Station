@@ -58,6 +58,7 @@ public sealed partial class MechSystem : SharedMechSystem
         base.Initialize();
         InitializeImpacts();
         InitializeCargo();
+        InitializeClarkeOre();
 
         SubscribeLocalEvent<MechComponent, InteractUsingEvent>(OnInteractUsing);
         SubscribeLocalEvent<MechComponent, EntInsertedIntoContainerMessage>(OnInsertBattery);
@@ -396,6 +397,7 @@ public sealed partial class MechSystem : SharedMechSystem
     {
         base.BreakMech(uid, component);
         EjectBrokenMechCargo(uid);
+        EjectBrokenClarkeOre(uid);
 
         _ui.CloseUi(uid, MechUiKey.Key);
         _actionBlocker.UpdateCanMove(uid);

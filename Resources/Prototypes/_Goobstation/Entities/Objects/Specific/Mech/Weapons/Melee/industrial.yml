@@ -46,10 +46,9 @@
     - IndustrialMech
     - ClarkeMechEquipment
   - type: MechClarkeDrillBit
-    depth: 3
-    halfWidth: 2
-    energyPerTile: 12
-    recovery: 1.4
+    depth: 6
+    energyPerTile: 9
+    recovery: 0.55
   - type: MeleeWeapon
     canWideSwing: true # Mono
     heavyStaminaCost: 0 # Mono

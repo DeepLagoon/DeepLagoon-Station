@@ -1,34 +1,15 @@
 - type: entity
   id: ActionMechClarkeDrillDeep
-  name: Bore tunnel
-  description: Drill a narrow line into a rock face using the selected drill.
+  name: Deep drilling
+  description: Toggles an extended drill pass into rock on a normal click, using battery charge.
   components:
-  - type: EntityTargetAction
+  - type: InstantAction
     itemIconStyle: NoItem
-    range: 1.9
-    checkCanAccess: false
     icon:
       sprite: Objects/Specific/Mech/mecha_equipment.rsi
       state: mecha_drill
-    whitelist:
-      components:
-      - MiningScannerViewable
+    backgroundOn:
+      sprite: _DeepLagoon/Modsuits/actions.rsi
+      state: bg_tech_blue_on
     event: !type:MechClarkeDrillEvent
-
-- type: entity
-  id: ActionMechClarkeDrillWide
-  name: Excavate chamber
-  description: Drill a row of rock along the exposed face using the selected drill.
-  components:
-  - type: EntityTargetAction
-    itemIconStyle: NoItem
-    range: 1.9
-    checkCanAccess: false
-    icon:
-      sprite: Objects/Specific/Mech/mecha_equipment.rsi
-      state: mecha_diamond_drill
-    whitelist:
-      components:
-      - MiningScannerViewable
-    event: !type:MechClarkeDrillEvent
-      wide: true
+    useDelay: 0.25

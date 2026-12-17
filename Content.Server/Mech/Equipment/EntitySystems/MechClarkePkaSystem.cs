@@ -24,9 +24,9 @@ public sealed partial class MechClarkePkaControlComponent : Component
 [RegisterComponent]
 public sealed partial class MechClarkePkaOverdriveComponent : Component
 {
-    [DataField] public float RapidFireRate = 5.5f;
+    [DataField] public float RapidFireRate = 4.8f;
     [DataField] public float EnergyMultiplier = 2.5f;
-    [DataField] public float HeatCapacity = 12f;
+    [DataField] public float HeatCapacity = 10.5f;
     [DataField] public float HeatDissipation = 2f;
     [DataField] public TimeSpan Cooldown = TimeSpan.FromSeconds(3.5);
 
@@ -67,11 +67,27 @@ public sealed class MechClarkePkaSystem : EntitySystem
 
     private void OnPilotInserted(EntityUid uid, MechClarkePkaControlComponent control, EntInsertedIntoContainerMessage args)
     {
-        if (!TryComp<MechComponent>(uid, out var mech) || args.Container != mech.PilotSlot)
+        if (!TryComp<MechComponent>(uid, out var mech))
+            return;
+
+        if (args.Container == mech.EquipmentContainer)
+        {
+            if (TryComp<MechClarkePkaOverdriveComponent>(args.Entity, out var pka))
+                PublishHeat(args.Entity, pka, _timing.CurTime);
+            return;
+        }
+
+        if (args.Container != mech.PilotSlot)
             return;
 
         _actions.AddAction(args.Entity, ref control.Action, ToggleAction, uid);
         _actions.SetToggled(control.Action, false);
+        foreach (var equipment in mech.EquipmentContainer.ContainedEntities)
+        {
+            if (!HasComp<MechClarkePkaHeatComponent>(equipment) &&
+                TryComp<MechClarkePkaOverdriveComponent>(equipment, out var pka))
+                PublishHeat(equipment, pka, _timing.CurTime);
+        }
     }
 
     private void OnPilotRemoved(EntityUid uid, MechClarkePkaControlComponent control, EntRemovedFromContainerMessage args)
@@ -85,6 +101,7 @@ public sealed class MechClarkePkaSystem : EntitySystem
         {
             if (control.ActiveGun == args.Entity)
                 StopRapid(control, refresh: false);
+            RemComp<MechClarkePkaHeatComponent>(args.Entity);
             _gun.RefreshModifiers(args.Entity);
         }
     }
@@ -213,6 +230,24 @@ public sealed class MechClarkePkaSystem : EntitySystem
         }
 
         args.Paid = paid;
+        if (paid > 0)
+            PublishHeat(ent.Owner, pka, now);
+    }
+
+    // Send a snapshot only on a shot or installation. The panel derives cooling between snapshots.
+    private void PublishHeat(EntityUid uid, MechClarkePkaOverdriveComponent pka, TimeSpan now)
+    {
+        var heat = EnsureComp<MechClarkePkaHeatComponent>(uid);
+        var capacity = MathF.Max(1f, pka.HeatCapacity);
+        heat.SampleAt = now;
+        heat.CoolingUntil = pka.CooldownUntil;
+        heat.Dissipation = pka.HeatDissipation / capacity;
+        heat.Fraction = now < pka.CooldownUntil
+            ? Math.Clamp((float) ((pka.CooldownUntil - now).TotalSeconds / pka.Cooldown.TotalSeconds), 0f, 1f)
+            :
+                pka.CooldownUntil > pka.LastHeatUpdate ? 0f :
+                Math.Clamp((pka.Heat - (float) (now - pka.LastHeatUpdate).TotalSeconds * pka.HeatDissipation) / capacity, 0f, 1f);
+        Dirty(uid, heat);
     }
 
     public override void Update(float frameTime)

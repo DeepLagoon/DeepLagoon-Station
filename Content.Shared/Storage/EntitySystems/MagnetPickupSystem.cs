@@ -5,6 +5,8 @@ using Content.Shared.Inventory;
 using Content.Shared.Item.ItemToggle; // DeltaV
 using Content.Shared.Whitelist;
 using Robust.Shared.Map;
+using Robust.Shared.Containers;
+using Content.Shared.Mech;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
@@ -34,6 +36,7 @@ public sealed partial class MagnetPickupSystem : EntitySystem
     [Dependency] private SharedOreSiloSystem _oreSilo = default!;
     [Dependency] private SharedMaterialStorageSystem _materialStorage = default!;
     [Dependency] private TagSystem _tag = default!;
+    [Dependency] private SharedContainerSystem _containers = default!;
 
     private static readonly ProtoId<TagPrototype> OreTag = "Ore";
     private static readonly ProtoId<TagPrototype> ArtifactFragmentTag = "ArtifactFragment";
@@ -153,7 +156,22 @@ public sealed partial class MagnetPickupSystem : EntitySystem
 
             comp.NextScan = currentTime + ScanDelay;
 
-            if (comp.MagnetCanBeEnabled)
+            var magnetOrigin = uid;
+            var range = comp.Range;
+            var mountedOreBag = false;
+            if (!comp.MagnetCanBeEnabled && _containers.TryGetContainingContainer(uid, out var mount) &&
+                mount.ID == ClarkeOreMagnet.SlotId)
+            {
+                var queryMount = new ClarkeOreMagnetQueryEvent(uid);
+                RaiseLocalEvent(mount.Owner, ref queryMount);
+                if (queryMount.Range <= 0f)
+                    continue;
+
+                mountedOreBag = true;
+                magnetOrigin = mount.Owner;
+                range = queryMount.Range;
+            }
+            else if (comp.MagnetCanBeEnabled)
             {
                 if (!comp.MagnetEnabled)
                     continue;
@@ -165,7 +183,7 @@ public sealed partial class MagnetPickupSystem : EntitySystem
             }
 
             // DeepLagoon: resolve the linked material silo.
-            var silo = _oreSilo.GetAvailableSilo(uid);
+            var silo = mountedOreBag ? null : _oreSilo.GetAvailableSilo(uid);
             var count = 0;
 
             // Transfer ore already stored inside the magnet.
@@ -205,15 +223,17 @@ public sealed partial class MagnetPickupSystem : EntitySystem
             var playedSound = false;
             var finalCoords = xform.Coordinates;
             var moverCoords = _transform.GetMoverCoordinates(uid, xform);
+            var origin = mountedOreBag ? _transform.GetMapCoordinates(magnetOrigin) : default;
+            var rangeSquared = range * range;
 
             foreach (var near in _lookup.GetEntitiesInRange(
-                         uid, comp.Range,
+                         magnetOrigin, range,
                          LookupFlags.Dynamic | LookupFlags.Sundries))
             {
                 if (count >= MaxEntitiesToInsert)
                     break;
 
-                if (near == parentUid)
+                if (near == parentUid || (mountedOreBag && _containers.IsEntityOrParentInContainer(near)))
                     continue;
 
                 if (!_physicsQuery.TryGetComponent(near, out var physics)
@@ -221,6 +241,12 @@ public sealed partial class MagnetPickupSystem : EntitySystem
                     continue;
 
                 if (_whitelistSystem.IsWhitelistFail(storage.Whitelist, near))
+                    continue;
+
+                var nearXform = Transform(near);
+                var nearMap = _transform.GetMapCoordinates(near, xform: nearXform);
+                if (mountedOreBag && (nearMap.MapId != origin.MapId ||
+                    System.Numerics.Vector2.DistanceSquared(nearMap.Position, origin.Position) > rangeSquared))
                     continue;
 
                 // DeepLagoon: send ore directly to the linked silo.
@@ -250,10 +276,6 @@ public sealed partial class MagnetPickupSystem : EntitySystem
                 }
 
                 count++;
-
-                var nearXform = Transform(near);
-                var nearMap = _transform.GetMapCoordinates(
-                    near, xform: nearXform);
 
                 var nearCoords = _transform.ToCoordinates(
                     moverCoords.EntityId, nearMap);
