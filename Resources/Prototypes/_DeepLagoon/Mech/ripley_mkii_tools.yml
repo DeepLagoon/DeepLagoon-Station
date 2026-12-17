@@ -1,0 +1,93 @@
+- type: entity
+  id: MechEquipmentRipleyMKIIRCD
+  parent: [ BaseMechEquipment, RCD ]
+  name: rapid construction clamp
+  description: A shuttle-authorized rapid construction device for the Ripley Mk-II.
+  components:
+  - type: Sprite
+    sprite: _NF/Objects/Tools/rcd.rsi
+    state: icon
+  - type: Item
+    size: Ginormous
+    sprite: _NF/Objects/Tools/rcd.rsi
+  - type: RCD
+    delayMultiplier: 0.5
+  - type: LimitedCharges
+    maxCharges: 125
+    charges: 30
+  - type: MechEngineeringPoweredTool
+    energyPerCharge: 24
+    rechargeInterval: 12
+    rechargeEnergy: 10
+  - type: Tag
+    tags:
+    - RapidConstructionTool
+    - RipleyMKIIEngineeringEquipment
+
+- type: entity
+  id: MechEquipmentRipleyMKIISRK
+  parent: [ BaseMechEquipment, ShipRepairDevice ]
+  name: ship repair clamp
+  description: A heavy reconstruction device that can restore shuttle parts in one third of the usual time.
+  components:
+  - type: Sprite
+    sprite: _Mono/Objects/Tools/repair_device_item.rsi
+    state: item
+  - type: Item
+    size: Ginormous
+    sprite: _Mono/Objects/Tools/repair_device.rsi
+  - type: ShipRepairTool
+    repairTimeMultiplier: 0.3333333
+  - type: LimitedCharges
+    maxCharges: 300
+    charges: 50
+  - type: MechEngineeringPoweredTool
+    energyPerCharge: 36
+    rechargeInterval: 10
+    rechargeEnergy: 14
+  - type: Tag
+    tags:
+    - ShipRepairTool
+    - RipleyMKIIEngineeringEquipment
+
+- type: entity
+  id: ActionMechEngineeringConfigureRcd
+  name: Configure RCD clamp
+  description: Open the selected construction clamp's mode selector.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: _NF/Objects/Tools/rcd.rsi
+      state: icon
+    event: !type:MechEngineeringConfigureRcdEvent
+    useDelay: 0.25
+
+- type: entity
+  id: ActionRipleyMKIIStorage
+  name: Cartridge compartment
+  description: Open the compartment that feeds cartridges to mounted construction and repair clamps.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: _NF/Objects/Tools/rcd.rsi
+      state: ammo
+    event: !type:MechOpenCargoEvent
+    useDelay: 0.25
+
+- type: entity
+  id: ActionRipleyMKIIVacuumGrip
+  name: Vacuum stabilizers
+  description: Toggle the Mk-II's vacuum-boot mode. Disable it to resume normal flight.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: Clothing/Shoes/Boots/magboots.rsi
+      state: icon
+    iconOn:
+      sprite: Clothing/Shoes/Boots/magboots.rsi
+      state: icon-on
+    event: !type:MechEngineeringToggleVacuumGripEvent
+    useDelay: 0.5

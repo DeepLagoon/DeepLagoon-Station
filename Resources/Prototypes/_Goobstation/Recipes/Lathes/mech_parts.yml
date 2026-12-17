@@ -3,9 +3,11 @@
   id: RipleyMKIIHarness
   result: RipleyMKIIHarness
   completetime: 10
+  materialDiscountScale: 0
   materials:
     Steel: 1500
     Glass: 1200
+    Diamond: 200
 
 - type: latheRecipe
   id: RipleyUpgradeKit

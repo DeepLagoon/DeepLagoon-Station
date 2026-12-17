@@ -43,7 +43,7 @@
   id: MechRipley2
   parent: [ BaseMech, IndustrialMech ]
   name: Ripley APLU MK-II
-  description: The "MK-II" has a pressurized cabin for space operations, but the added weight has slowed it down.
+  description: A sealed engineering exosuit designed to build and repair shuttles, including in open space.
   components:
   - type: Sprite
     drawdepth: Mobs
@@ -58,8 +58,13 @@
   - type: FootstepModifier
     footstepSoundCollection:
       path: /Audio/Mecha/sound_mecha_powerloader_step.ogg
+  - type: MechTowing
   - type: Mech
     baseState: ripleymkii
+    maxEquipmentAmount: 4
+    equipmentWhitelist:
+      tags:
+      - RipleyMKIIEngineeringEquipment
     openState: ripleymkii-open
     brokenState: ripleymkii-broken
     airtight: true
@@ -74,8 +79,40 @@
       types:
         Blunt: 20
   - type: MovementSpeedModifier
-    baseWalkSpeed: 1
-    baseSprintSpeed: 2
+    baseWalkSpeed: 1.1
+    baseSprintSpeed: 2.2
+    baseWeightlessModifier: 16
+  - type: CanMoveInAir
+  - type: MovementAlwaysTouching
+  - type: Magboots
+    requiresGrid: false
+  - type: ItemToggle
+    onActivate: false
+    onUse: false
+    predictable: false
+  - type: MechEngineeringControl
+  - type: RipleyEngineeringControls
+  - type: RipleyMKIIStorage
+  - type: Storage
+    maxItemSize: Normal
+    grid:
+    - 0,0,9,3
+    clickInsert: true
+    passUnlistedClickItems: true
+    openOnActivate: false
+    whitelist:
+      tags:
+      - RipleyMKIICartridge
+  - type: UserInterface
+    interfaces:
+      enum.MechUiKey.Key:
+        type: MechBoundUserInterface
+      enum.RadarConsoleUiKey.Key:
+        type: RadarConsoleBoundUserInterface
+      enum.StorageUiKey.Key:
+        type: StorageBoundUserInterface
+      enum.RipleyEngineeringUiKey.Key:
+        type: RipleyEngineeringBoundUserInterface
   - type: Damageable
     damageModifierSet: MechArmorIndustrial # Mono
   - type: ExplosionResistance

@@ -198,6 +198,9 @@ public abstract partial class SharedDoAfterSystem : EntitySystem
             }
         }
 
+        if (IsEngineeringClampOperation(args) && !CanOperateEngineeringClamp(args.User, args.Used!.Value))
+            return true;
+
         // Whether the distance between the tool and the user has grown too much.
         if (args.Used != null)
         {

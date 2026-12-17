@@ -1,6 +1,7 @@
 using Content.Shared._Mono.ShipRepair.Components;
 using Content.Shared.DoAfter;
 using Content.Shared.Interaction;
+using Content.Shared.Mech;
 using Content.Shared.Popups;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
@@ -10,6 +11,8 @@ namespace Content.Shared._Mono.ShipRepair;
 
 public abstract partial class SharedShipRepairSystem : EntitySystem
 {
+    [Dependency] private SharedMechEngineeringToolsSystem _engineering = default!;
+    [Dependency] private SharedInteractionSystem _engineeringInteraction = default!;
     private List<DoAfterId> _toRemoveIds = new();
 
     private void InitTool()
@@ -26,6 +29,17 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
             return;
         }
 
+        var mounted = HasComp<MechEngineeringPoweredToolComponent>(ent);
+        if (mounted)
+        {
+            if (args.Handled || !_engineering.TryGetOperator(ent, args.User, out _, out _, out _))
+                return;
+
+            args.Handled = true;
+            if (_net.IsClient || !args.ClickLocation.IsValid(EntityManager))
+                return;
+        }
+
         var ourXform = Transform(ent);
         var clickPos = args.ClickLocation;
         var clickWorld = _transform.ToWorldPosition(clickPos);
@@ -38,6 +52,16 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
         }
 
         var targetGrid = ourXform.GridUid == null ? grids[0] : (ourXform.GridUid.Value, Comp<MapGridComponent>(ourXform.GridUid.Value));
+        if (mounted)
+        {
+            // On the edge of two grids, prioritize the grid actually clicked.
+            var clickedGrid = HasComp<MapGridComponent>(clickPos.EntityId)
+                ? clickPos.EntityId
+                : TryComp<TransformComponent>(args.Target, out var clicked) ? clicked.GridUid : null;
+            if (clickedGrid is { } gridId && !TerminatingOrDeleted(gridId) &&
+                TryComp<MapGridComponent>(gridId, out var clickedGridComp))
+                targetGrid = (gridId, clickedGridComp);
+        }
 
         if (TryComp<ShipRepairRestrictComponent>(targetGrid, out var restrict)
             && _whitelist.IsWhitelistFail(restrict.ToolWhitelist, ent))
@@ -183,18 +207,31 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
 
     private void StartRepair(Entity<ShipRepairToolComponent> tool, EntityUid user, Entity<MapGridComponent> grid, Vector2i tileIndices, float delay, int cost, int? repairId = null)
     {
+        EntityUid? engineeringPilot = null;
+        if (HasComp<MechEngineeringPoweredToolComponent>(tool))
+        {
+            if (!_engineering.TryGetOperator(tool, user, out var mech, out var pilot, out _) ||
+                !_engineering.TryUsePower(tool, mech, cost, GetNetEntity(pilot)))
+                return;
+
+            user = mech;
+            engineeringPilot = pilot;
+        }
+
         var ev = new ShipRepairDoAfterEvent
         {
             TargetGridIndices = tileIndices,
             RepairId = repairId,
             Cost = cost,
-            TargetGrid = grid
+            TargetGrid = grid,
+            EngineeringPilot = GetNetEntity(engineeringPilot),
         };
 
         var args = new DoAfterArgs(EntityManager, user, delay, ev, tool)
         {
             BreakOnMove = true,
             BreakOnDamage = true,
+            ShowTo = engineeringPilot,
             MovementThreshold = 0.5f,
             // only block if we're trying the exact same
             DuplicateCondition = DuplicateConditions.SameEvent
@@ -259,6 +296,15 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
         if (!TryGetChunk(repairData, args.TargetGridIndices, out var chunk))
             return;
 
+        if (HasComp<MechEngineeringPoweredToolComponent>(ent))
+        {
+            reason = "mounted-tool-out-of-reach";
+            if (args.EngineeringPilot == null || !TryComp<MapGridComponent>(targetGrid, out var reachGrid) ||
+                !_engineeringInteraction.InRangeUnobstructed(args.User,
+                    new EntityCoordinates(targetGrid, _map.TileCenterToVector((targetGrid, reachGrid), args.TargetGridIndices))))
+                return;
+        }
+
         reason = "insufficient-charges";
         if (_charges.HasInsufficientCharges(ent, args.Cost))
         {
@@ -290,6 +336,10 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
                     if (IsAtRepairLocation(origUid, targetGrid, spec)) return;
                     if (CanRestoreFragment(original, targetGrid))
                     {
+                        reason = "mounted-tool-power-unavailable";
+                        if (!_engineering.TryUsePower(ent, args.User, args.Cost, args.EngineeringPilot, pay: true))
+                            return;
+
                         reason = "fragment-return-failed";
                         if (TryRestoreFragment(origUid, original, (targetGrid, grid), args.TargetGridIndices, spec))
                         {
@@ -312,6 +362,10 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
                 }
             }
 
+            reason = "mounted-tool-power-unavailable";
+            if (!_engineering.TryUsePower(ent, args.User, args.Cost, args.EngineeringPilot, pay: true))
+                return;
+
             var protoId = repairData.EntityPalette[spec.ProtoIndex];
             if (!TryReconstructEntity(targetGrid, spec, protoId, out var spawned, out var error))
             {
@@ -332,6 +386,10 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
         {
             var before = TryComp<MapGridComponent>(targetGrid, out var tileGrid)
                 ? _map.GetTileRef(targetGrid, tileGrid, args.TargetGridIndices).Tile.TypeId : (int?) null;
+            reason = "mounted-tool-power-unavailable";
+            if (!_engineering.TryUsePower(ent, args.User, args.Cost, args.EngineeringPilot, pay: true))
+                return;
+
             var applied = TryRepairTileTile((targetGrid, repairData), args.TargetGridIndices);
             var changed = applied && tileGrid != null && before != _map.GetTileRef(targetGrid, tileGrid, args.TargetGridIndices).Tile.TypeId;
             outcome = changed ? "tile-restored" : "rejected";

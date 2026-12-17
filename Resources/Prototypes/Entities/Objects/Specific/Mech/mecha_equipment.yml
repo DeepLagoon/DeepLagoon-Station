@@ -21,6 +21,10 @@
   components:
   - type: Sprite
     state: mecha_clamp
+  - type: Tag
+    tags:
+    - IndustrialMech
+    - RipleyMKIIEngineeringEquipment
   - type: MechGrabber
     blacklist: # Frontier
       components: # Frontier
@@ -59,6 +63,7 @@
     - IndustrialMech
     - SmallMech
     - ClarkeMechEquipment
+    - RipleyMKIIEngineeringEquipment
 
 - type: entity
   id: MechEquipmentHorn

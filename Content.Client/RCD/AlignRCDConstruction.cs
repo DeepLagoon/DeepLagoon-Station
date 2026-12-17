@@ -1,8 +1,6 @@
 using System.Numerics;
 using Content.Client.Gameplay;
-using Content.Shared.Hands.Components;
 using Content.Shared.Interaction;
-using Content.Shared.RCD.Components;
 using Content.Shared.RCD.Systems;
 using Robust.Client.Placement;
 using Robust.Client.Player;
@@ -18,6 +16,7 @@ public sealed partial class AlignRCDConstruction : PlacementMode
     private SharedMapSystem _mapManager => Robust.Shared.IoC.IoCManager.Resolve<Robust.Shared.GameObjects.IEntityManager>().System<SharedMapSystem>();
     private readonly SharedMapSystem _mapSystem;
     private readonly RCDSystem _rcdSystem;
+    private readonly RCDConstructionGhostSystem _ghosts;
     private readonly SharedTransformSystem _transformSystem;
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IStateManager _stateManager = default!;
@@ -35,6 +34,7 @@ public sealed partial class AlignRCDConstruction : PlacementMode
         IoCManager.InjectDependencies(this);
         _mapSystem = _entityManager.System<SharedMapSystem>();
         _rcdSystem = _entityManager.System<RCDSystem>();
+        _ghosts = _entityManager.System<RCDConstructionGhostSystem>();
         _transformSystem = _entityManager.System<SharedTransformSystem>();
 
         ValidPlaceColor = ValidPlaceColor.WithAlpha(PlaceColorBaseAlpha);
@@ -71,8 +71,10 @@ public sealed partial class AlignRCDConstruction : PlacementMode
     {
         var player = _playerManager.LocalSession?.AttachedEntity;
 
-        // If the destination is out of interaction range, set the placer alpha to zero
-        if (!_entityManager.TryGetComponent<TransformComponent>(player, out var xform))
+        // Both placement validation and the server operate from the chassis for mounted tools.
+        if (!_ghosts.TryGetPreviewTool(player, out var tool, out var origin, out var rcd) ||
+            pManager.CurrentPermission?.MobUid != tool ||
+            !_entityManager.TryGetComponent<TransformComponent>(origin, out var xform))
             return false;
 
         if (!_transformSystem.InRange(xform.Coordinates, position, SharedInteractionSystem.InteractionRange))
@@ -87,15 +89,6 @@ public sealed partial class AlignRCDConstruction : PlacementMode
             InvalidPlaceColor = InvalidPlaceColor.WithAlpha(PlaceColorBaseAlpha);
         }
 
-        // Determine if player is carrying an RCD in their active hand
-        if (!_entityManager.TryGetComponent<HandsComponent>(player, out var hands))
-            return false;
-
-        var heldEntity = hands.ActiveHand?.HeldEntity;
-
-        if (!_entityManager.TryGetComponent<RCDComponent>(heldEntity, out var rcd))
-            return false;
-
         // Retrieve the map grid data for the position
         if (!_rcdSystem.TryGetMapGridData(position, out var mapGridData))
             return false;
@@ -109,7 +102,7 @@ public sealed partial class AlignRCDConstruction : PlacementMode
         var target = screen.GetClickedEntity(_transformSystem.ToMapCoordinates(_unalignedMouseCoords));
 
         // Determine if the RCD operation is valid or not
-        if (!_rcdSystem.IsRCDOperationStillValid(heldEntity.Value, rcd, mapGridData.Value, target, player.Value, false))
+        if (!_rcdSystem.IsRCDOperationStillValid(tool, rcd, mapGridData.Value, target, origin, false))
             return false;
 
         return true;

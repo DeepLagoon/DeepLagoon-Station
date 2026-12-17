@@ -6,9 +6,13 @@ namespace Content.Shared._Mono.ShipRepair.Components;
 /// Added by server to client to tell it that it can now start showing repair ghosts.
 /// Needed because without this client will start showing missing entities immediately but that will also show underfloor entities.
 /// </summary>
-[RegisterComponent, NetworkedComponent]
+[RegisterComponent, NetworkedComponent, AutoGenerateComponentState]
 public sealed partial class RepairDataEyeComponent : Component
 {
     [DataField]
     public int Count = 0;
+
+    // A mounted tool only draws grids the server currently admits to its preview interest.
+    [AutoNetworkedField]
+    public HashSet<NetEntity> MountedPreviewGrids = new();
 }

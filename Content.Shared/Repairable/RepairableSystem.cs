@@ -1,8 +1,11 @@
+using Content.Shared._DeepLagoon.Mech;
 using Content.Shared.Administration.Logs;
 using Content.Shared.Damage;
 using Content.Shared.Database;
 using Content.Shared.DoAfter;
 using Content.Shared.Interaction;
+using Content.Shared.Mech;
+using Content.Shared.Mech.Components;
 using Content.Shared.Popups;
 using Content.Shared.Tools.Components; // Mono
 using Content.Shared.Tools.Systems;
@@ -54,6 +57,11 @@ public sealed partial class RepairableSystem : EntitySystem
     private void Repair(Entity<RepairableComponent> ent, ref InteractUsingEvent args)
     {
         if (args.Handled)
+            return;
+
+        // From outside the Mk-II, using the loose clamp on its chassis installs it, even if the chassis is damaged.
+        if (HasComp<MechEngineeringControlComponent>(ent) && !HasComp<MechComponent>(args.User) &&
+            HasComp<RipleyEngineeringClampComponent>(args.Used))
             return;
 
         // Only try repair the target if it is damaged

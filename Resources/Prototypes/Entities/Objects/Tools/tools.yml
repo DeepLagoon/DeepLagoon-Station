@@ -512,6 +512,9 @@
   id: RCDAmmo
   description: A cartridge of raw matter compacted by bluespace technology. Used in rapid construction devices.
   components:
+  - type: Tag
+    tags:
+    - RipleyMKIICartridge
   # Monolith changes start
   - type: LimitedChargesAmmo
     charges: 125 # 30 -> 125

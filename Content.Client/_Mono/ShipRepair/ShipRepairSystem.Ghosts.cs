@@ -3,6 +3,7 @@ using Content.Shared._Mono.ShipRepair;
 using Content.Shared._Mono.ShipRepair.Components;
 using Content.Shared.DrawDepth;
 using Content.Shared.Maps;
+using Content.Shared.Mech;
 using Robust.Client.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
@@ -24,6 +25,7 @@ public sealed partial class ShipRepairSystem : SharedShipRepairSystem
     private EntProtoId RepairGhostId = "RepairGhost";
 
     private ITileDefinition? PlatingDef = default!;
+    [Dependency] private SharedMechEngineeringToolsSystem _repairEngineering = default!;
 
     private void InitGhosts()
     {
@@ -38,16 +40,30 @@ public sealed partial class ShipRepairSystem : SharedShipRepairSystem
             return;
 
         var player = _player.LocalEntity;
-        if (player == null || !HasComp<RepairDataEyeComponent>(player))
+        if (player is not { } viewer || !TryComp<RepairDataEyeComponent>(viewer, out var eye))
         {
             ClearGhosts();
             return;
         }
 
+        var origin = viewer;
+        var mounted = _repairEngineering.TryGetPreviewChassis(viewer, out _);
         float maxRange = 0f;
-        foreach (var hand in _hands.EnumerateHands(player.Value))
-            if (_toolQuery.TryComp(hand.HeldEntity, out var tool) && tool.GhostRenderRadius > maxRange)
+        if (mounted)
+        {
+            if (_repairEngineering.TryGetMountedPreviewTool<ShipRepairToolComponent>(viewer, out var chassis, out _, out var tool))
+            {
+                origin = chassis;
                 maxRange = tool.GhostRenderRadius;
+            }
+        }
+        else
+        {
+            foreach (var hand in _hands.EnumerateHands(viewer))
+                if (!HasComp<MechEngineeringPoweredToolComponent>(hand.HeldEntity) &&
+                    _toolQuery.TryComp(hand.HeldEntity, out var tool) && tool.GhostRenderRadius > maxRange)
+                    maxRange = tool.GhostRenderRadius;
+        }
 
         if (maxRange <= 0f)
         {
@@ -57,8 +73,8 @@ public sealed partial class ShipRepairSystem : SharedShipRepairSystem
 
         _visibleGhosts.Clear();
 
-        var playerXform = Transform(player.Value);
-        var playerMapPos = _transform.GetMapCoordinates(player.Value, playerXform);
+        var playerXform = Transform(origin);
+        var playerMapPos = _transform.GetMapCoordinates(origin, playerXform);
 
         // find all grids in range so it displays for nearby grids and not just our own
         var searchBox = Box2.CenteredAround(playerMapPos.Position, new Vector2(maxRange * 2, maxRange * 2));
@@ -70,7 +86,8 @@ public sealed partial class ShipRepairSystem : SharedShipRepairSystem
         // might be a bit evil performance-wise but not sure how to do it otherwise
         foreach (var grid in grids)
         {
-            if (!_dataQuery.TryComp(grid, out var data))
+            if ((mounted && !eye.MountedPreviewGrids.Contains(GetNetEntity(grid.Owner))) ||
+                !_dataQuery.TryComp(grid, out var data))
                 continue;
 
             var localPos = _transform.WithEntityId(_transform.ToCoordinates(playerMapPos), grid);

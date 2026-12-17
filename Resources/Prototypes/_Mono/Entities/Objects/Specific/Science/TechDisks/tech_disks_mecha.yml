@@ -49,9 +49,6 @@
     - RipleyCentralElectronics
     - RipleyPeripheralsElectronics
     - MechEquipmentGrabber
-    # Ripley mk2
-    - RipleyMKIIHarness
-    - RipleyUpgradeKit
     # Clarke
     - ClarkeHarness
     - ClarkeHead

@@ -12,6 +12,9 @@ public sealed partial class NaniteOverlayEyeComponent : Component
     [DataField]
     public int Count = 0;
 
+    // A cockpit view is independent of normal inventory/hand equip counts.
+    public bool Mounted;
+
     /// <summary>
     /// How far away should the repairable entities be colored?
     /// </summary>

@@ -71,6 +71,10 @@ namespace Content.Shared.Storage
         [DataField]
         public bool ClickInsert = true;
 
+        /// <summary>Lets other interactions run when the held item does not match this storage's whitelist.</summary>
+        [DataField]
+        public bool PassUnlistedClickItems;
+
         /// <summary>
         /// Open the storage window when pressing E.
         /// When false you can still open the inventory using verbs.

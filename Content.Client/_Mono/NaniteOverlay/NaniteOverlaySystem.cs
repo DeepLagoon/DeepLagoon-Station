@@ -72,13 +72,16 @@ public sealed partial class NaniteOverlaySystem : EntitySystem
         List<EntityUid> toRemove = new();
         foreach (var entity in _modifiedEntities)
         {
-            if ((_transform.GetWorldPosition(Transform(entity.Key)) - _transform.GetWorldPosition(Transform(player.Value))).LengthSquared() > (eye.Range * eye.Range + 1))
+            if (TerminatingOrDeleted(entity.Key) ||
+                !TryComp<DamageableComponent>(entity.Key, out var damageable) || damageable.TotalDamage <= 0 ||
+                (_transform.GetWorldPosition(Transform(entity.Key)) - _transform.GetWorldPosition(Transform(player.Value))).LengthSquared() > (eye.Range * eye.Range + 1))
                 toRemove.Add(entity.Key);
         }
 
         foreach (var entry in toRemove)
         {
-            _sprite.SetColor(entry, _modifiedEntities[entry]);
+            if (!TerminatingOrDeleted(entry) && TryComp<SpriteComponent>(entry, out _))
+                _sprite.SetColor(entry, _modifiedEntities[entry]);
             _modifiedEntities.Remove(entry);
         }
 
@@ -115,27 +118,20 @@ public sealed partial class NaniteOverlaySystem : EntitySystem
             else if (response == 0) // entity was repaired and is at full health
             {
                 var uid = GetEntity(message.Targets[i]);
-                if (!uid.Valid || TerminatingOrDeleted(uid) && _modifiedEntities.ContainsKey(uid))
-                {
-                    _sprite.SetColor(uid, _modifiedEntities[uid]);
-                    _modifiedEntities.Remove(uid);
-                }
+                if (_modifiedEntities.Remove(uid, out var original) &&
+                    !TerminatingOrDeleted(uid) && TryComp<SpriteComponent>(uid, out _))
+                    _sprite.SetColor(uid, original);
             }
         }
     }
 
     private void ShowOverlay(EntityUid uid, FixedPoint2 threshold)
     {
-        if (!uid.Valid || TerminatingOrDeleted(uid))
+        if (!uid.Valid || TerminatingOrDeleted(uid) ||
+            !TryComp<SpriteComponent>(uid, out var sprite) ||
+            !TryComp<DamageableComponent>(uid, out var dc) || dc.TotalDamage <= 0)
             return;
-
-        if(!_modifiedEntities.ContainsKey(uid))
-        {
-            SpriteComponent sc = Comp<SpriteComponent>(uid);
-            _modifiedEntities.Add(uid, sc.Color);
-        }
-
-        DamageableComponent dc = Comp<DamageableComponent>(uid);
+        _modifiedEntities.TryAdd(uid, sprite.Color);
         float health = 1.0f - (dc.TotalDamage / threshold).Float();
         _sprite.SetColor(uid, GetColor(health));
     }
@@ -184,7 +180,8 @@ public sealed partial class NaniteOverlaySystem : EntitySystem
     {
         foreach (var ent in _modifiedEntities)
         {
-            _sprite.SetColor(ent.Key, ent.Value);
+            if (!TerminatingOrDeleted(ent.Key) && TryComp<SpriteComponent>(ent.Key, out _))
+                _sprite.SetColor(ent.Key, ent.Value);
         }
 
         _modifiedEntities.Clear();

@@ -1,6 +1,10 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Threading.Tasks;
+using Content.Shared._DeepLagoon.Mech;
 using Content.Shared._Goobstation.DoAfter;
+using Content.Shared.Mech;
+using Content.Shared.Mech.Components;
+using Content.Shared.Mech.Equipment.Components;
 using Content.Shared.ActionBlocker;
 using Content.Shared.Damage;
 using Content.Shared.Hands.Components;
@@ -36,6 +40,18 @@ public abstract partial class SharedDoAfterSystem : EntitySystem
         SubscribeLocalEvent<DoAfterComponent, ComponentGetState>(OnDoAfterGetState);
         SubscribeLocalEvent<DoAfterComponent, ComponentHandleState>(OnDoAfterHandleState);
     }
+
+    private bool IsEngineeringClampOperation(DoAfterArgs args) =>
+        args.Event is not InsertEquipmentEvent &&
+        args.Used is { } used && HasComp<RipleyEngineeringClampComponent>(used);
+
+    private bool CanOperateEngineeringClamp(EntityUid uid, EntityUid tool) =>
+        HasComp<MechEngineeringControlComponent>(uid) &&
+        TryComp<MechComponent>(uid, out var mech) && !mech.Broken &&
+        mech.PilotSlot.ContainedEntity is { } pilot &&
+        TryComp<MechPilotComponent>(pilot, out var rider) && rider.Mech == uid &&
+        mech.CurrentSelectedEquipment == tool && mech.EquipmentContainer.Contains(tool) &&
+        mech.Energy > 0 && !mech.IsPowerDisabled(GameTiming.CurTime);
 
     private void OnShutdown(Entity<DoAfterComponent> ent, ref ComponentShutdown args)
     {
@@ -202,6 +218,19 @@ public abstract partial class SharedDoAfterSystem : EntitySystem
             Log.Error($"Attempting to start a doAfter with invalid user: {ToPrettyString(args.User)}.");
             id = null;
             return false;
+        }
+
+        // Installation is exempt; the loose module is never a hand tool.
+        if (IsEngineeringClampOperation(args))
+        {
+            if (!CanOperateEngineeringClamp(args.User, args.Used!.Value))
+            {
+                id = null;
+                return false;
+            }
+
+            // A selected Mk-II clamp sits in the chassis, not in a hand.
+            args.NeedHand = false;
         }
 
         // Duplicate blocking & cancellation.

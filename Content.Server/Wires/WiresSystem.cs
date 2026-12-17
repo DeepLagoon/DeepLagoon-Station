@@ -1,10 +1,14 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
+using Content.Server._DeepLagoon.Mech;
 using Content.Server.Construction;
 using Content.Server.Construction.Components;
 using Content.Server.Power.Components;
+using Content.Shared._DeepLagoon.Mech;
+using Content.Shared.ActionBlocker;
 using Content.Shared.DoAfter;
+using Content.Shared.Mech.Components;
 using Content.Shared.GameTicking;
 using Content.Shared.Hands.Components;
 using Content.Shared.Interaction;
@@ -26,6 +30,7 @@ public sealed partial class WiresSystem : SharedWiresSystem
     [Dependency] private SharedDoAfterSystem _doAfter = default!;
     [Dependency] private SharedPopupSystem _popupSystem = default!;
     [Dependency] private SharedInteractionSystem _interactionSystem = default!;
+    [Dependency] private ActionBlockerSystem _actionBlocker = default!;
     [Dependency] private IRobustRandom _random = default!;
     [Dependency] private ConstructionSystem _construction = default!;
 
@@ -387,7 +392,22 @@ public sealed partial class WiresSystem : SharedWiresSystem
 
     private void OnWiresActionMessage(EntityUid uid, WiresComponent component, WiresActionMessage args)
     {
+        if (args.UiKey is not WiresUiKey.Key)
+            return;
+
         var player = args.Actor;
+
+        // A cockpit UI message belongs to the pilot, but the selected clamp and reach
+        // belong to the chassis. Never fall back to the pilot's personal tools in the seat.
+        if (TryComp<MechPilotComponent>(player, out var pilot) && HasComp<RipleyEngineeringControlsComponent>(pilot.Mech))
+        {
+            if (TryGetMountedWireOperation(uid, player, out var chassis, out var clamp) &&
+                TryComp<ToolComponent>(clamp, out var mountedTool))
+            {
+                TryDoWireAction(uid, player, clamp, args.Id, args.Action, component, mountedTool, chassis);
+            }
+            return;
+        }
 
         if (!TryComp(player, out HandsComponent? handsComponent))
         {
@@ -410,7 +430,8 @@ public sealed partial class WiresSystem : SharedWiresSystem
             return;
 
         var activeHandEntity = activeHand.HeldEntity.Value;
-        if (!TryComp(activeHandEntity, out ToolComponent? tool))
+        if (HasComp<RipleyEngineeringClampComponent>(activeHandEntity) ||
+            !TryComp(activeHandEntity, out ToolComponent? tool))
             return;
 
         TryDoWireAction(uid, player, activeHandEntity, args.Id, args.Action, component, tool);
@@ -427,7 +448,21 @@ public sealed partial class WiresSystem : SharedWiresSystem
         if (args.Handled || args.Args.Target == null || args.Args.Used == null)
             return;
 
-        UpdateWires(args.Args.Target.Value, args.Args.User, args.Args.Used.Value, args.Id, args.Action, component);
+        var player = args.Args.User;
+        if (args.Operator is { } operatorNet)
+        {
+            if (!TryGetEntity(operatorNet, out var operatorUid) || operatorUid is not { } seated ||
+                !TryGetMountedWireOperation(uid, seated, out var chassis, out var clamp) ||
+                chassis != args.Args.User || clamp != args.Args.Used.Value)
+            {
+                component.WiresQueue.Remove(args.Id);
+                return;
+            }
+
+            player = seated;
+        }
+
+        UpdateWires(args.Args.Target.Value, player, args.Args.Used.Value, args.Id, args.Action, component);
 
         args.Handled = true;
     }
@@ -446,12 +481,35 @@ public sealed partial class WiresSystem : SharedWiresSystem
         if (Tool.HasQuality(args.Used, "Cutting", tool) ||
             Tool.HasQuality(args.Used, "Pulsing", tool))
         {
+            if (HasComp<RipleyEngineeringClampComponent>(args.Used))
+            {
+                if (TryComp<MechComponent>(args.User, out var mech) && mech.PilotSlot.ContainedEntity is { } pilot &&
+                    TryGetMountedWireOperation(uid, pilot, out var chassis, out var clamp) &&
+                    chassis == args.User && clamp == args.Used)
+                {
+                    args.Handled = UI.TryOpenUi(uid, WiresUiKey.Key, pilot);
+                }
+
+                return;
+            }
+
             if (TryComp(args.User, out ActorComponent? actor))
             {
                 UI.OpenUi(uid, WiresUiKey.Key, actor.PlayerSession);
                 args.Handled = true;
             }
         }
+    }
+
+    private bool TryGetMountedWireOperation(EntityUid target, EntityUid actor, out EntityUid chassis, out EntityUid tool)
+    {
+        chassis = default;
+        tool = default;
+        return !HasComp<NoHackComponent>(target) && IsPanelOpen(target) &&
+            _interactionSystem.TryGetMountedEngineeringClamp(actor, out chassis, out tool) &&
+            _actionBlocker.CanInteract(actor, target) && _actionBlocker.CanInteract(chassis, target) &&
+            _actionBlocker.CanUseHeldEntity(chassis, tool) &&
+            _interactionSystem.InRangeAndAccessible(chassis, target);
     }
 
     private void OnPanelChanged(Entity<WiresComponent> ent, ref PanelChangedEvent args)
@@ -601,7 +659,8 @@ public sealed partial class WiresSystem : SharedWiresSystem
         }
     }
 
-    private void TryDoWireAction(EntityUid target, EntityUid user, EntityUid toolEntity, int id, WiresAction action, WiresComponent? wires = null, ToolComponent? tool = null)
+    private void TryDoWireAction(EntityUid target, EntityUid user, EntityUid toolEntity, int id, WiresAction action,
+        WiresComponent? wires = null, ToolComponent? tool = null, EntityUid? chassis = null)
     {
         if (HasComp<NoHackComponent>(target))
             return;
@@ -668,14 +727,16 @@ public sealed partial class WiresSystem : SharedWiresSystem
 
         if (_toolTime > 0f)
         {
-            var args = new DoAfterArgs(EntityManager, user, _toolTime, new WireDoAfterEvent(action, id), target, target: target, used: toolEntity)
+            var ev = new WireDoAfterEvent(action, id, chassis == null ? null : GetNetEntity(user));
+            var args = new DoAfterArgs(EntityManager, chassis ?? user, _toolTime, ev, target, target: target, used: toolEntity)
             {
                 NeedHand = true,
                 BreakOnDamage = true,
                 BreakOnMove = true
             };
 
-            _doAfter.TryStartDoAfter(args);
+            if (!_doAfter.TryStartDoAfter(args))
+                wires.WiresQueue.Remove(id);
         }
         else
         {
