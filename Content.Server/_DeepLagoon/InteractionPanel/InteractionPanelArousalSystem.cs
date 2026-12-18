@@ -1,5 +1,4 @@
-using System.Linq;
-using Content.Server._DeepLagoon.BodyCustomization;
+﻿using Content.Server._DeepLagoon.BodyCustomization;
 using Content.Server.Chat.Managers;
 using Content.Server.Chat.Systems;
 using Content.Shared.Chat;
@@ -51,9 +50,10 @@ public sealed partial class InteractionPanelArousalSystem : EntitySystem
     {
         var preferences = Preferences(uid);
         var maximum = BlueMoonArousalRules.Threshold(preferences.Tolerance);
-        var parts = ProducingParts(uid);
-        if (arousal.Maximum == maximum && arousal.Physiology == preferences && arousal.ProducingParts.SequenceEqual(parts)) return;
-        arousal.ProducingParts = parts;
+        if (arousal.Maximum == maximum && arousal.Physiology == preferences && PartsMatch(uid, arousal.ProducingParts))
+            return;
+
+        arousal.ProducingParts = ProducingParts(uid);
         arousal.Maximum = maximum;
         arousal.Physiology = preferences;
         Dirty(uid, arousal);
@@ -196,9 +196,15 @@ public sealed partial class InteractionPanelArousalSystem : EntitySystem
         } : settings.UnknownSounds;
         if (sounds.Length > 0) PlayLibrarySound(target, _random.Pick(sounds));
         var message = Loc.GetString(settings.ResetMessage, ("mob", Name(target)));
-        foreach (var uid in new[] { source, target }.Distinct())
-            if (TryComp<ActorComponent>(uid, out var actor))
-                _chat.ChatMessageToOne(ChatChannel.Emotes, message, FormattedMessage.EscapeText(message),
-                    EntityUid.Invalid, false, actor.PlayerSession.Channel, settings.ChatColor);
+        SendDischargeMessage(source, message, settings.ChatColor);
+        if (target != source)
+            SendDischargeMessage(target, message, settings.ChatColor);
+    }
+
+    private void SendDischargeMessage(EntityUid uid, string message, Color color)
+    {
+        if (TryComp<ActorComponent>(uid, out var actor))
+            _chat.ChatMessageToOne(ChatChannel.Emotes, message, FormattedMessage.EscapeText(message),
+                EntityUid.Invalid, false, actor.PlayerSession.Channel, color);
     }
 }

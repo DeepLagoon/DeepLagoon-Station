@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using Content.Server.Administration.Logs;
 using Content.Server.Body.Components;
 using Content.Server.Body.Systems;
@@ -20,8 +23,6 @@ using Robust.Shared.Physics.Systems;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Random;
 using Robust.Shared.Timing;
-using System.Linq;
-using System.Diagnostics.CodeAnalysis;
 
 using TimedDespawnComponent = Robust.Shared.Spawners.TimedDespawnComponent;
 
@@ -313,15 +314,27 @@ public sealed partial class SmokeSystem : EntitySystem
         var transferAmount = FixedPoint2.Min(availableTransfer, chemSolution.AvailableVolume);
         var transferSolution = cloneSolution.SplitSolution(transferAmount);
 
-        foreach (var reagentQuantity in transferSolution.Contents.ToArray())
+        var count = transferSolution.Contents.Count;
+        var snapshot = ArrayPool<ReagentQuantity>.Shared.Rent(count);
+        try
         {
-            if (reagentQuantity.Quantity == FixedPoint2.Zero)
-                continue;
-            var reagentProto = _prototype.Index<ReagentPrototype>(reagentQuantity.Reagent.Prototype);
+            transferSolution.Contents.CopyTo(snapshot, 0);
+            for (var i = 0; i < count; i++)
+            {
+                var reagentQuantity = snapshot[i];
+                if (reagentQuantity.Quantity == FixedPoint2.Zero)
+                    continue;
+                var reagentProto = _prototype.Index<ReagentPrototype>(reagentQuantity.Reagent.Prototype);
 
-            _reactive.ReactionEntity(entity, ReactionMethod.Touch, reagentProto, reagentQuantity, transferSolution);
-            if (!blockIngestion)
-                _reactive.ReactionEntity(entity, ReactionMethod.Ingestion, reagentProto, reagentQuantity, transferSolution);
+                _reactive.ReactionEntity(entity, ReactionMethod.Touch, reagentProto, reagentQuantity, transferSolution);
+                if (!blockIngestion)
+                    _reactive.ReactionEntity(entity, ReactionMethod.Ingestion, reagentProto, reagentQuantity, transferSolution);
+            }
+        }
+        finally
+        {
+            Array.Clear(snapshot, 0, count);
+            ArrayPool<ReagentQuantity>.Shared.Return(snapshot);
         }
 
         if (blockIngestion)
@@ -347,13 +360,25 @@ public sealed partial class SmokeSystem : EntitySystem
 
         var tile = _map.GetTileRef(xform.GridUid.Value, mapGrid, xform.Coordinates);
 
-        foreach (var reagentQuantity in solution.Contents.ToArray())
+        var count = solution.Contents.Count;
+        var snapshot = ArrayPool<ReagentQuantity>.Shared.Rent(count);
+        try
         {
-            if (reagentQuantity.Quantity == FixedPoint2.Zero)
-                continue;
+            solution.Contents.CopyTo(snapshot, 0);
+            for (var i = 0; i < count; i++)
+            {
+                var reagentQuantity = snapshot[i];
+                if (reagentQuantity.Quantity == FixedPoint2.Zero)
+                    continue;
 
-            var reagent = _prototype.Index<ReagentPrototype>(reagentQuantity.Reagent.Prototype);
-            reagent.ReactionTile(tile, reagentQuantity.Quantity, EntityManager, reagentQuantity.Reagent.Data);
+                var reagent = _prototype.Index<ReagentPrototype>(reagentQuantity.Reagent.Prototype);
+                reagent.ReactionTile(tile, reagentQuantity.Quantity, EntityManager, reagentQuantity.Reagent.Data);
+            }
+        }
+        finally
+        {
+            Array.Clear(snapshot, 0, count);
+            ArrayPool<ReagentQuantity>.Shared.Return(snapshot);
         }
     }
 

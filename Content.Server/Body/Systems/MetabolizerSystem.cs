@@ -1,11 +1,12 @@
+using System.Buffers;
 using Content.Server.Body.Components;
 using Content.Server.EntityEffects.Effects;
 using Content.Shared._DeepLagoon.Medical;
-using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Administration.Logs;
 using Content.Shared.Body.Organ;
 using Content.Shared.Chemistry.Components;
 using Content.Shared.Chemistry.Components.SolutionManager;
+using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Chemistry.Reagent;
 using Content.Shared.Database;
 using Content.Shared.EntityEffects;
@@ -170,12 +171,17 @@ namespace Content.Server.Body.Systems
 
             // randomize the reagent list so we don't have any weird quirks
             // like alphabetical order or insertion order mattering for processing
-            var list = solution.Contents.ToArray();
-            _random.Shuffle(list);
-
-            int reagents = 0;
-            foreach (var (reagent, quantity) in list)
+            var listLength = solution.Contents.Count;
+            var list = ArrayPool<ReagentQuantity>.Shared.Rent(listLength);
+            try
             {
+                solution.Contents.CopyTo(list, 0);
+                _random.Shuffle(list.AsSpan(0, listLength));
+
+                int reagents = 0;
+                for (var i = 0; i < listLength; i++)
+                {
+                    var (reagent, quantity) = list[i];
                 if (!_prototypeManager.TryIndex<ReagentPrototype>(reagent.Prototype, out var proto))
                     continue;
 
@@ -264,9 +270,15 @@ namespace Content.Server.Body.Systems
                         reagents++;
                     // End Frontier
                 }
-            }
+                }
 
-            _solutionContainerSystem.UpdateChemicals(soln.Value);
+                _solutionContainerSystem.UpdateChemicals(soln.Value);
+            }
+            finally
+            {
+                Array.Clear(list, 0, listLength);
+                ArrayPool<ReagentQuantity>.Shared.Return(list);
+            }
         }
     }
 
