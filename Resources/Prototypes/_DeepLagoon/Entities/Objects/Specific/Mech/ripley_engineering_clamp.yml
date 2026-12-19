@@ -12,6 +12,8 @@
   - type: RipleyEngineeringClamp
   - type: Tool
     qualities: [Welding]
+    useSound:
+      collection: Welder
     speedModifier: 3
   # This reservoir is only used by the applicator mode; the other tools remain battery-operated.
   - type: Welder

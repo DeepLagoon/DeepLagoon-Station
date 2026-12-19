@@ -1,7 +1,10 @@
 using System.Numerics;
+using Content.Server.Doors.Systems;
 using Content.Server.Mech.Systems;
+using Content.Server.Power.EntitySystems;
 using Content.Shared._Goobstation.Wizard.Projectiles;
 using Content.Shared.Actions;
+using Content.Shared.Doors.Components;
 using Content.Shared.Mech.Components;
 using Content.Shared.Movement.Components;
 using Content.Shared.Movement.Systems;
@@ -16,6 +19,45 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture]
 public sealed class GygaxDashTests
 {
+    [Test]
+    public async Task DashRespectsAnOpeningAirlockWhileItStillCollides()
+    {
+        await using var pair = await PoolManager.GetServerClient();
+        var map = await pair.CreateTestMap();
+        var em = pair.Server.EntMan;
+        EntityUid mech = default, door = default;
+        await pair.Server.WaitAssertion(() =>
+        {
+            for (var x = 1; x <= 6; x++)
+                em.System<SharedMapSystem>().SetTile(map.Grid, new Vector2i(x, 0), map.Tile.Tile);
+            var spawn = map.GridCoords.Offset(new Vector2(0.5f, 0.5f));
+            mech = em.SpawnEntity("MechGygaxBattery", spawn);
+            var pilot = em.SpawnEntity("MobHuman", spawn);
+            Assert.That(em.System<MechSystem>().TryInsert(mech, pilot), Is.True);
+            door = em.SpawnEntity("Airlock", spawn.Offset(new Vector2(2, 0)));
+            em.System<PowerReceiverSystem>().SetNeedsPower(door, false);
+            em.System<DoorSystem>().StartOpening(door);
+            Assert.That(em.GetComponent<DoorComponent>(door).State, Is.EqualTo(DoorState.Opening));
+            var mover = em.GetComponent<InputMoverComponent>(mech);
+            mover.HeldMoveButtons = MoveButtons.Right;
+            var dash = em.GetComponent<GygaxDashComponent>(mech);
+            var action = em.GetComponent<InstantActionComponent>(dash.Action!.Value);
+            em.System<SharedActionsSystem>().PerformAction(pilot, null, dash.Action.Value, action, action.Event,
+                pair.Server.ResolveDependency<IGameTiming>().CurTime, predicted: false);
+            mover.HeldMoveButtons = MoveButtons.None;
+            Assert.That(action.Cooldown, Is.Not.Null);
+        });
+        await pair.Server.WaitRunTicks(12);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(em.GetComponent<DoorComponent>(door).Partial, Is.False);
+            Assert.That(em.GetComponent<TransformComponent>(mech).LocalPosition.X, Is.GreaterThan(0.5f).And.LessThan(2f));
+        });
+        await pair.Server.WaitRunTicks(35);
+        await pair.Server.WaitAssertion(() => Assert.That(em.GetComponent<DoorComponent>(door).State, Is.EqualTo(DoorState.Open)));
+        await pair.CleanReturnAsync();
+    }
+
     [TestCase(MoveButtons.Left, -1f, 0f, true)]
     [TestCase(MoveButtons.Right, 1f, 0f, false)]
     [TestCase(MoveButtons.Up, 0f, 1f, false)]
@@ -35,7 +77,9 @@ public sealed class GygaxDashTests
             var gygax = em.SpawnEntity("MechGygaxBattery", origin);
             var pilot = em.SpawnEntity("MobHuman", origin);
             var dark = em.SpawnEntity("MechGygaxSyndie", origin);
-            Assert.That(em.HasComponent<GygaxDashComponent>(dark), Is.False);
+            Assert.That(em.HasComponent<GygaxDashComponent>(dark), Is.True);
+            var ripley = em.SpawnEntity("MechRipley2Battery", origin);
+            Assert.That(em.HasComponent<GygaxDashComponent>(ripley), Is.False);
             Assert.That(em.System<MechSystem>().TryInsert(gygax, pilot), Is.True);
 
             var dash = em.GetComponent<GygaxDashComponent>(gygax);

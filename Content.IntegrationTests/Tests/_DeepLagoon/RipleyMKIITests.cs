@@ -1,4 +1,7 @@
 using System.Linq;
+using System.Numerics;
+using Content.Server._Mono.ShipRepair;
+using Content.Server._NF.Shipyard.Systems;
 using Content.Server.Mech.Components;
 using Content.Server.Mech.Systems;
 using Content.Shared._Mono.ShipRepair.Components;
@@ -14,15 +17,144 @@ using Content.Shared.Movement.Pulling.Systems;
 using Content.Shared.RCD;
 using Content.Shared.RCD.Components;
 using Content.Shared.Repairable;
+using Content.Shared.StationRecords;
 using Content.Shared.Storage;
 using Content.Shared.Storage.EntitySystems;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Localization;
+using Robust.Shared.Map;
+using Robust.Shared.Maths;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
 
 [TestFixture]
 public sealed class RipleyMKIITests
 {
+    [Test]
+    public async Task HandheldRcdOnUnownedGridStillPredictsEmptyChargeWarning()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, Destructive = true });
+        var map = await pair.CreateTestMap();
+        var em = pair.Server.EntMan;
+        NetEntity actor = default, rcd = default;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var user = em.SpawnEntity("MobHuman", map.GridCoords);
+            var tool = em.SpawnEntity("RCD", map.GridCoords);
+            pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), user);
+            Assert.That(em.System<SharedHandsSystem>().TryPickupAnyHand(user, tool, animate: false), Is.True);
+            em.System<SharedChargesSystem>().AddCharges(tool, -1000);
+            actor = em.GetNetEntity(user);
+            rcd = em.GetNetEntity(tool);
+        });
+        await pair.RunTicksSync(15);
+        await pair.Client.WaitAssertion(() =>
+        {
+            var client = pair.Client.EntMan;
+            var user = client.GetEntity(actor);
+            var tool = client.GetEntity(rcd);
+            var location = client.GetComponent<TransformComponent>(user).Coordinates;
+            client.EventBus.RaiseLocalEvent(tool, new AfterInteractEvent(user, tool, null, location, true));
+            Assert.That(client.System<Content.Client.Popups.PopupSystem>().WorldLabels
+                .Any(label => label.Text == Loc.GetString("rcd-component-no-ammo-message")), Is.True);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task MountedRcdWarningsReachThePilot()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, Destructive = true });
+        var map = await pair.CreateTestMap();
+        var em = pair.Server.EntMan;
+        EntityUid chassis = default, pilot = default, tool = default;
+        await pair.Server.WaitAssertion(() =>
+        {
+            chassis = em.SpawnEntity("MechRipley2Battery", map.GridCoords);
+            pilot = em.SpawnEntity("MobHuman", map.GridCoords);
+            tool = em.SpawnEntity("MechEquipmentRipleyMKIIRCD", map.GridCoords);
+            pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), pilot);
+            var mechs = em.System<MechSystem>();
+            mechs.InsertEquipment(chassis, tool);
+            Assert.That(mechs.TryInsert(chassis, pilot), Is.True);
+            var mech = em.GetComponent<MechComponent>(chassis);
+            mech.CurrentSelectedEquipment = tool;
+            em.Dirty(chassis, mech);
+        });
+        await pair.RunTicksSync(15);
+
+        async Task CheckWarning(string key)
+        {
+            await pair.Server.WaitAssertion(() =>
+                em.EventBus.RaiseLocalEvent(tool, new AfterInteractEvent(chassis, tool, null, map.GridCoords, true)));
+            await pair.RunTicksSync(10);
+            await pair.Client.WaitAssertion(() =>
+                Assert.That(pair.Client.EntMan.System<Content.Client.Popups.PopupSystem>().WorldLabels
+                    .Any(label => label.Text == Loc.GetString(key)), Is.True, key));
+        }
+
+        await CheckWarning("rcd-grid-access-no-link");
+        await pair.Server.WaitAssertion(() =>
+        {
+            var card = em.SpawnEntity("PassengerIDCard", map.GridCoords);
+            em.EnsureComponent<StationRecordKeyStorageComponent>(card);
+            em.System<ShipyardSystem>().BindParkingDeed(map.Grid, card, "Test shuttle", "Captain");
+            em.EventBus.RaiseLocalEvent(card, new AfterInteractEvent(pilot, card, chassis, map.GridCoords, true));
+            em.System<SharedChargesSystem>().AddCharges(tool, -1000);
+        });
+        await CheckWarning("rcd-component-no-ammo-message");
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    [TestCase(true, false)]
+    public async Task MountedTileRepairOnlyPaysForAChange(bool savedFloor, bool repairedDuringDelay)
+    {
+        await using var pair = await PoolManager.GetServerClient();
+        var map = await pair.CreateTestMap();
+        var em = pair.Server.EntMan;
+        var maps = em.System<SharedMapSystem>();
+        var charges = em.System<SharedChargesSystem>();
+        var indices = new Vector2i(1, 0);
+        EntityUid chassis = default, tool = default;
+        float energy = 0;
+        int missing = 0;
+        await pair.Server.WaitAssertion(() =>
+        {
+            maps.SetTile(map.Grid, indices, savedFloor ? map.Tile.Tile : Tile.Empty);
+            em.System<ShipRepairSystem>().GenerateRepairData(map.Grid);
+            maps.SetTile(map.Grid, indices, savedFloor ? Tile.Empty : map.Tile.Tile);
+            var mechs = em.System<MechSystem>();
+            chassis = em.SpawnEntity("MechRipley2Battery", map.GridCoords.Offset(new Vector2(0.5f, 0.5f)));
+            var pilot = em.SpawnEntity("MobHuman", map.GridCoords);
+            tool = em.SpawnEntity("MechEquipmentRipleyMKIISRK", map.GridCoords);
+            mechs.InsertEquipment(chassis, tool);
+            Assert.That(mechs.TryInsert(chassis, pilot), Is.True);
+            var mech = em.GetComponent<MechComponent>(chassis);
+            mech.CurrentSelectedEquipment = tool;
+            energy = mech.Energy.Float();
+            missing = charges.GetMissingCharges(tool);
+            var click = new EntityCoordinates(map.Grid, new Vector2(1.5f, 0.5f));
+            Assert.That(em.System<SharedInteractionSystem>().InRangeUnobstructed(chassis, click), Is.True);
+            em.EventBus.RaiseLocalEvent(tool, new AfterInteractEvent(chassis, tool, null, click, true));
+            Assert.That(em.GetComponent<ShipRepairToolComponent>(tool).DoAfters.Count, Is.EqualTo(savedFloor ? 1 : 0));
+            if (repairedDuringDelay)
+                maps.SetTile(map.Grid, indices, map.Tile.Tile);
+        });
+        await pair.RunTicksSync(30);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var cost = savedFloor && !repairedDuringDelay ? em.GetComponent<ShipRepairToolComponent>(tool).TileRepairCost : 0;
+            Assert.That(em.GetComponent<ShipRepairToolComponent>(tool).DoAfters, Is.Empty);
+            var power = em.GetComponent<MechEngineeringPoweredToolComponent>(tool).EnergyPerCharge;
+            Assert.That(maps.GetTileRef(map.Grid, map.Grid.Comp, indices).Tile.TypeId, Is.EqualTo(map.Tile.Tile.TypeId));
+            Assert.That(charges.GetMissingCharges(tool) - missing, Is.EqualTo(cost));
+            Assert.That(energy - em.GetComponent<MechComponent>(chassis).Energy.Float(), Is.EqualTo(cost * power).Within(0.01f));
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task SeatedPilotCanOpenButCannotKeepAnUnselectedMountedRcdWindow()
     {

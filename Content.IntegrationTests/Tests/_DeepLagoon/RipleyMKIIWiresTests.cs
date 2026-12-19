@@ -4,9 +4,11 @@ using System.Numerics;
 using Content.Client.Wires.UI;
 using Content.Server.Doors;
 using Content.Server.Mech.Systems;
+using Content.Server.Power.EntitySystems;
 using Content.Server.Wires;
 using Content.Shared.ActionBlocker;
 using Content.Shared.Doors.Components;
+using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
 using Content.Shared.Mech.Components;
 using Content.Shared.Tools.Components;
@@ -20,7 +22,12 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 public sealed class RipleyMKIIWiresTests
 {
     [Test]
-    public async Task SeatedEngineerCanPulseCutAndMendInTheStockPanel()
+    public Task SeatedEngineerCanPulseCutAndMendInTheStockPanel() => CheckPanel(true);
+
+    [Test]
+    public Task HandheldMultitoolAndWirecuttersWorkInTheStockPanel() => CheckPanel(false);
+
+    private static async Task CheckPanel(bool mounted)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
         var map = await pair.CreateTestMap();
@@ -33,6 +40,16 @@ public sealed class RipleyMKIIWiresTests
 
         void Select(string quality)
         {
+            if (!mounted)
+            {
+                var hands = em.System<SharedHandsSystem>();
+                if (quality == "Cutting")
+                    Assert.That(hands.TryDrop(pilot), Is.True);
+                var tool = em.SpawnEntity(quality == "Cutting" ? "Wirecutter" : "Multitool", map.GridCoords);
+                Assert.That(hands.TryPickupAnyHand(pilot, tool, animate: false), Is.True);
+                return;
+            }
+
             var multiple = em.GetComponent<MultipleToolComponent>(clamp);
             var mode = Array.FindIndex(multiple.Entries, entry => entry.Behavior.Contains(quality));
             Assert.That(mode, Is.GreaterThanOrEqualTo(0));
@@ -55,17 +72,22 @@ public sealed class RipleyMKIIWiresTests
 
         await pair.Server.WaitAssertion(() =>
         {
-            chassis = em.SpawnEntity("MechRipley2Battery", map.GridCoords);
             pilot = em.SpawnEntity("MobHuman", map.GridCoords);
             pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), pilot);
-            clamp = em.SpawnEntity("MechEquipmentRipleyEngineeringClamp", map.GridCoords);
             airlock = em.SpawnEntity("Airlock", coords);
+            // The test grid has no APC. The bolt actuator requires power even for a wire pulse.
+            em.System<PowerReceiverSystem>().SetNeedsPower(airlock, false);
             airlockNet = em.GetNetEntity(airlock);
-            mechs.InsertEquipment(chassis, clamp);
-            Assert.That(mechs.TryInsert(chassis, pilot), Is.True);
-            var mech = em.GetComponent<MechComponent>(chassis);
-            mech.CurrentSelectedEquipment = clamp;
-            em.Dirty(chassis, mech);
+            if (mounted)
+            {
+                chassis = em.SpawnEntity("MechRipley2Battery", map.GridCoords);
+                clamp = em.SpawnEntity("MechEquipmentRipleyEngineeringClamp", map.GridCoords);
+                mechs.InsertEquipment(chassis, clamp);
+                Assert.That(mechs.TryInsert(chassis, pilot), Is.True);
+                var mech = em.GetComponent<MechComponent>(chassis);
+                mech.CurrentSelectedEquipment = clamp;
+                em.Dirty(chassis, mech);
+            }
 
             var panel = em.GetComponent<WiresPanelComponent>(airlock);
             Assert.That(em.System<WiresSystem>().TogglePanel(airlock, panel, true, pilot), Is.True);
@@ -73,14 +95,18 @@ public sealed class RipleyMKIIWiresTests
             Assert.That(em.GetComponent<DoorBoltComponent>(airlock).BoltsDown, Is.False);
             var blocker = em.System<ActionBlockerSystem>();
             Assert.That(blocker.CanInteract(pilot, airlock), Is.True);
-            Assert.That(blocker.CanInteract(chassis, airlock), Is.True);
-            Assert.That(blocker.CanUseHeldEntity(chassis, clamp), Is.True);
+            if (mounted)
+            {
+                Assert.That(blocker.CanInteract(chassis, airlock), Is.True);
+                Assert.That(blocker.CanUseHeldEntity(chassis, clamp), Is.True);
+            }
             Select("Pulsing");
             em.System<SharedInteractionSystem>().UserInteraction(pilot, coords, airlock);
             Assert.That(em.System<SharedUserInterfaceSystem>().IsUiOpen(airlock, WiresUiKey.Key, pilot), Is.True);
         });
 
         await pair.RunTicksSync(20);
+        await pair.Server.WaitAssertion(() => Assert.That(em.System<PowerReceiverSystem>().IsPowered(airlock), Is.True));
         await ClickWire(WiresAction.Pulse);
         await pair.Server.WaitAssertion(() =>
         {

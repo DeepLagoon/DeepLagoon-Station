@@ -238,6 +238,16 @@ namespace Content.Shared.Interaction
             if (key is WiresUiKey.Key && TryGetMountedEngineeringClamp(user.Owner, out var wireChassis, out _))
                 return range > 0 ? InRangeAndAccessible(wireChassis, target, range) : IsAccessible(wireChassis, target);
 
+            // Clarke's pilot and ore bag occupy sibling slots. Only the seated pilot shares this UI.
+            if (key is StorageComponent.StorageUiKey.Key &&
+                _mechQuery.TryComp(target.Comp.ParentUid, out var clarke) &&
+                _containerSystem.TryGetContainer(target.Comp.ParentUid, ClarkeOreMagnet.SlotId, out var oreSlot) &&
+                oreSlot.Contains(target.Owner))
+            {
+                return !clarke.Broken && clarke.PilotSlot.ContainedEntity == user.Owner &&
+                    _mechPilotQuery.TryComp(user, out var rider) && rider.Mech == target.Comp.ParentUid;
+            }
+
             // A MOD storage UI belongs to its installed module, but the user reaches it through the suit.
             if (key is StorageComponent.StorageUiKey.Key &&
                 _containerSystem.TryGetContainer(target.Comp.ParentUid, ModSuitContainers.Modules, out var modules) &&

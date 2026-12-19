@@ -1,3 +1,5 @@
+using System.IO;
+using System.Linq;
 using System.Numerics;
 using Content.Server.Mech.Systems;
 using Content.Server.Power.EntitySystems;
@@ -6,10 +8,12 @@ using Content.Shared.Damage;
 using Content.Shared.Damage.Prototypes;
 using Content.Shared.Mech.Components;
 using Content.Shared.Movement.Components;
+using Robust.Shared.EntitySerialization.Systems;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Maths;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Physics.Components;
+using Robust.Shared.Physics.Collision.Shapes;
 using Robust.Shared.Physics;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
@@ -17,6 +21,75 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture]
 public sealed class DurandBastionTests
 {
+    // BaseMech opts out of normal map saves. Also exercise a snapshot that retains the chassis.
+    [TestPrototypes]
+    private const string SavedDurand = """
+        - type: entity
+          id: TestSavedDurand
+          parent: MechDurandBattery
+          save: true
+        - type: entity
+          id: TestSavedDurandPilot
+          components:
+          - type: InputMover
+          - type: Actions
+          - type: Eye
+          - type: ContentEye
+        """;
+
+    [TestCase("MechDurandBattery", false)]
+    [TestCase("TestSavedDurand", true)]
+    public async Task GridRoundTripRetractsBastionAndRestoresMovement(string prototype, bool savesMech)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
+        var map = await pair.CreateTestMap();
+        var em = pair.Server.EntMan;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var mechs = em.System<MechSystem>();
+            var mech = em.SpawnEntity(prototype, map.GridCoords);
+            var pilot = em.SpawnEntity(savesMech ? "TestSavedDurandPilot" : "MobHuman", map.GridCoords);
+            var bodyType = em.GetComponent<PhysicsComponent>(mech).BodyType;
+            Assert.That(mechs.TryInsert(mech, pilot), Is.True);
+            em.EventBus.RaiseLocalEvent(mech, new DurandBastionToggleEvent { Performer = pilot });
+            Assert.That(em.GetComponent<DurandBastionComponent>(mech).Active, Is.True);
+
+            var loader = em.System<MapLoaderSystem>();
+            using var writer = new StringWriter();
+            Assert.That(loader.TrySaveGrid(map.Grid, writer), Is.True);
+            using var reader = new StringReader(writer.ToString());
+            Assert.That(loader.TryLoadGrid(map.MapId, reader, "bastion", out var loaded, offset: new Vector2(20, 0)), Is.True);
+            var children = em.GetComponent<TransformComponent>(loaded!.Value.Owner).ChildEnumerator;
+            EntityUid restored = default;
+            while (children.MoveNext(out var child))
+            {
+                Assert.That(em.HasComponent<DurandBastionBarrierComponent>(child), Is.False);
+                if (em.HasComponent<DurandBastionComponent>(child))
+                    restored = child;
+            }
+            Assert.That(restored.IsValid(), Is.EqualTo(savesMech));
+            if (!savesMech)
+                return;
+
+            var bastion = em.GetComponent<DurandBastionComponent>(restored);
+            Assert.That(bastion.Active, Is.False);
+            Assert.That(em.GetComponent<TransformComponent>(restored).Anchored, Is.False);
+            Assert.That(em.GetComponent<PhysicsComponent>(restored).BodyType, Is.EqualTo(bodyType));
+            Assert.That(mechs.TryEject(restored), Is.True);
+            var replacement = em.SpawnEntity("MobHuman", em.GetComponent<TransformComponent>(restored).Coordinates);
+            Assert.That(mechs.TryInsert(restored, replacement), Is.True);
+            Assert.That(em.GetComponent<InputMoverComponent>(restored).CanMove, Is.True);
+            var chassis = em.GetComponent<MechComponent>(restored);
+            Assert.That(chassis.BatterySlot.ContainedEntity, Is.Not.Null);
+            var cell = em.GetComponent<Content.Shared.Power.Components.BatteryComponent>(chassis.BatterySlot.ContainedEntity!.Value);
+            Assert.That(chassis.Energy.Float(), Is.EqualTo(cell.CurrentCharge).Within(0.01f));
+            Assert.That(chassis.Energy.Float(), Is.GreaterThan(bastion.DeployEnergy));
+            em.EventBus.RaiseLocalEvent(restored, new DurandBastionToggleEvent { Performer = replacement });
+            Assert.That(bastion.Active, Is.True);
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task BastionDeploysInFrontAndRetractsWhenPilotLeaves()
     {
@@ -27,6 +100,8 @@ public sealed class DurandBastionTests
         var mechs = em.System<MechSystem>();
         await server.WaitAssertion(() =>
         {
+            var transforms = em.System<SharedTransformSystem>();
+            transforms.SetLocalRotation(map.Grid, Angle.FromDegrees(37));
             var mech = em.SpawnEntity("MechDurandBattery", map.GridCoords);
             var pilot = em.SpawnEntity("MobHuman", map.GridCoords);
             var component = em.GetComponent<DurandBastionComponent>(mech);
@@ -62,6 +137,23 @@ public sealed class DurandBastionTests
             Assert.That((shieldTransform.LocalRotation.RotateVec(Vector2.UnitY) - forward).Length(), Is.LessThan(0.05f));
             Assert.That(em.GetComponent<FixturesComponent>(shield).Fixtures.Count,
                 Is.EqualTo(DurandBastionBarrierComponent.Segments));
+
+            var world = transforms.GetWorldMatrix(shield);
+            var fixtures = em.GetComponent<FixturesComponent>(shield).Fixtures;
+            const float half = DurandBastionBarrierComponent.HalfAngle;
+            const float width = DurandBastionBarrierComponent.Thickness / 2;
+            for (var i = 0; i < DurandBastionBarrierComponent.Segments; i++)
+            {
+                var polygon = (PolygonShape) fixtures[$"shield-{i + 1:00}"].Shape;
+                foreach (var edge in new[] { i, i + 1 })
+                foreach (var side in new[] { -width, width })
+                {
+                    var angle = -half + 2 * half * edge / DurandBastionBarrierComponent.Segments;
+                    var local = DurandBastionBarrierComponent.LocalPoint(angle, DurandBastionBarrierComponent.Radius + side);
+                    var drawn = Vector2.Transform(local, world);
+                    Assert.That(polygon.Vertices.Any(v => Vector2.Distance(Vector2.Transform(v, world), drawn) < 0.0001f), Is.True);
+                }
+            }
 
             Assert.That(mechs.TryEject(mech), Is.True);
             Assert.That(component.Barrier, Is.Null);

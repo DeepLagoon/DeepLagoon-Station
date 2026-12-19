@@ -17,6 +17,7 @@
 
 - type: entity
   id: DurandBastionBarrier
+  save: false
   name: Bastion barrier
   description: A solid energy screen that intercepts bullets and lasers but lets people walk through.
   categories: [ HideSpawnMenu ]

@@ -30,6 +30,7 @@ public sealed partial class MechSystem
         SubscribeLocalEvent<MechClarkeOreComponent, ContainerIsInsertingAttemptEvent>(OnClarkeOreInsertAttempt);
         SubscribeLocalEvent<MechClarkeOreComponent, MechToggleCargoMagnetEvent>(OnClarkeOreToggle);
         SubscribeLocalEvent<MechClarkeOreComponent, MechOpenCargoEvent>(OnClarkeOreOpen);
+        SubscribeLocalEvent<MagnetPickupComponent, StorageItemClickedEvent>(OnClarkeOreClicked);
         SubscribeLocalEvent<MechClarkeOreComponent, ClarkeOreMagnetQueryEvent>(OnClarkeOreMagnetQuery);
     }
 
@@ -125,6 +126,19 @@ public sealed partial class MechSystem
             _ui.CloseUi(bag, StorageComponent.StorageUiKey.Key, args.Performer);
         else
             _cargoStorage.OpenStorageUI(bag, args.Performer, storage);
+    }
+
+    private void OnClarkeOreClicked(EntityUid bag, MagnetPickupComponent magnet, ref StorageItemClickedEvent args)
+    {
+        if (args.Handled || !TryComp<MechPilotComponent>(args.User, out var pilot) ||
+            !HasComp<MechClarkeOreComponent>(pilot.Mech) || !IsCargoPilot(pilot.Mech, args.User) ||
+            GetClarkeOreBag(pilot.Mech) != bag || !TryComp<StorageComponent>(bag, out var storage) ||
+            !storage.Container.Contains(args.Item))
+            return;
+
+        // Both hands hold the controls, so unload at the chassis like the cargo bay.
+        args.Handled = true;
+        _container.Remove(args.Item, storage.Container, destination: _impactTransform.GetMoverCoordinates(pilot.Mech));
     }
 
     private void OnClarkeOreMagnetQuery(EntityUid uid, MechClarkeOreComponent ore, ref ClarkeOreMagnetQueryEvent args)

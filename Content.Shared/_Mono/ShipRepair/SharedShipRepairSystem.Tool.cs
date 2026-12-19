@@ -111,7 +111,7 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
             var storedTile = chunk.Tiles[index];
             var currentTile = _map.GetTileRef(targetGrid, targetGrid.Comp, gridIndices).Tile;
 
-            if (storedTile != currentTile.TypeId)
+            if (storedTile != Tile.Empty.TypeId && storedTile != currentTile.TypeId)
             {
                 StartRepair(ent, args.User, targetGrid, gridIndices, ent.Comp.TileRepairTime * ent.Comp.RepairTimeMultiplier, ent.Comp.TileRepairCost);
                 return; // do not attempt anything else
@@ -384,16 +384,30 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
         }
         else
         {
-            var before = TryComp<MapGridComponent>(targetGrid, out var tileGrid)
-                ? _map.GetTileRef(targetGrid, tileGrid, args.TargetGridIndices).Tile.TypeId : (int?) null;
+            // Another engineer may have finished the tile during our do-after.
+            reason = "tile-unchanged-or-missing";
+            var indices = args.TargetGridIndices;
+            var relative = GetRelativeIndices(indices, repairData.ChunkSize);
+            var storedTile = chunk.Tiles[relative.X + relative.Y * repairData.ChunkSize];
+            if (storedTile == Tile.Empty.TypeId || !TryComp<MapGridComponent>(targetGrid, out var tileGrid) ||
+                _map.GetTileRef(targetGrid, tileGrid, indices).Tile.TypeId == storedTile)
+                return;
+
+            reason = "mounted-tool-power-unavailable";
+            if (!_engineering.TryUsePower(ent, args.User, args.Cost, args.EngineeringPilot))
+                return;
+
+            reason = "tile-unchanged-or-missing";
+            if (!TryRepairTileTile((targetGrid, repairData), indices) ||
+                _map.GetTileRef(targetGrid, tileGrid, indices).Tile.TypeId != storedTile)
+                return;
+
             reason = "mounted-tool-power-unavailable";
             if (!_engineering.TryUsePower(ent, args.User, args.Cost, args.EngineeringPilot, pay: true))
                 return;
 
-            var applied = TryRepairTileTile((targetGrid, repairData), args.TargetGridIndices);
-            var changed = applied && tileGrid != null && before != _map.GetTileRef(targetGrid, tileGrid, args.TargetGridIndices).Tile.TypeId;
-            outcome = changed ? "tile-restored" : "rejected";
-            reason = changed ? "completed" : "tile-unchanged-or-missing";
+            outcome = "tile-restored";
+            reason = "completed";
         }
 
         _charges.UseCharges(ent, args.Cost);

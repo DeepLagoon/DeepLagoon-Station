@@ -42,11 +42,23 @@ public sealed class DurandBastionSystem : EntitySystem
 
     public override void Initialize()
     {
+        SubscribeLocalEvent<DurandBastionComponent, ComponentStartup>(OnStartup);
         SubscribeLocalEvent<DurandBastionComponent, EntInsertedIntoContainerMessage>(OnPilotInserted);
         SubscribeLocalEvent<DurandBastionComponent, EntRemovedFromContainerMessage>(OnPilotOrBatteryRemoved);
         SubscribeLocalEvent<DurandBastionComponent, DurandBastionToggleEvent>(OnToggle);
         SubscribeLocalEvent<DurandBastionComponent, ComponentShutdown>(OnShutdown);
         SubscribeLocalEvent<DurandBastionBarrierComponent, DamageChangedEvent>(OnBarrierDamaged);
+    }
+
+    private void OnStartup(EntityUid uid, DurandBastionComponent bastion, ComponentStartup args)
+    {
+        if (bastion.PreAnchorBodyType is not { } original)
+            return;
+
+        ReleaseAnchor(uid, Transform(uid), original);
+        bastion.PreAnchorBodyType = null;
+        _mechs.SyncInstalledBattery(uid);
+        _blocker.UpdateCanMove(uid);
     }
 
     private void OnPilotInserted(EntityUid uid, DurandBastionComponent bastion, EntInsertedIntoContainerMessage args)
@@ -248,7 +260,9 @@ public sealed class DurandBastionSystem : EntitySystem
 
         if (!TerminatingOrDeleted(uid))
         {
-            ReleaseAnchor(uid, Transform(uid), bastion.PreAnchorBodyType);
+            if (bastion.PreAnchorBodyType is { } original)
+                ReleaseAnchor(uid, Transform(uid), original);
+            bastion.PreAnchorBodyType = null;
             Dirty(uid, bastion);
             _actions.SetToggled(bastion.ToggleAction, false);
             _blocker.UpdateCanMove(uid);

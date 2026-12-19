@@ -23,7 +23,8 @@ public sealed partial class DurandBastionComponent : Component
     public EntityUid? ToggleAction;
     public EntityUid? Barrier;
     public EntityUid DeployedParent;
-    public BodyType PreAnchorBodyType;
+    // Only a Bastion-owned anchor needs to be released when a grid is loaded.
+    [DataField] public BodyType? PreAnchorBodyType;
     public Vector2 DeployedPosition;
     public Angle LastFacing;
     public float PaidTimeRemaining;
