@@ -24,5 +24,5 @@ public sealed partial class ChameleonClothingAppearance
     [DataField] public string? MappedLayer;
     [DataField] public string? ItemRsi;
     [DataField] public string? HeldPrefix;
-    [DataField] public Dictionary<HandLocation, List<PrototypeLayerData>> InhandVisuals = new();
+    [DataField] public Dictionary<HandLocation, List<PrototypeLayerData>>? InhandVisuals;
 }

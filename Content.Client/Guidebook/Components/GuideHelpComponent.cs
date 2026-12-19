@@ -14,7 +14,7 @@ public sealed partial class GuideHelpComponent : Component
     /// What guides to include show when opening the guidebook. The first entry will be used to select the currently
     /// selected guidebook.
     /// </summary>
-    [DataField(required: true)]
+    [DataField(required: true, customTypeSerializer: typeof(InternedGuideListSerializer))]
     public List<ProtoId<GuideEntryPrototype>> Guides = new();
 
     /// <summary>

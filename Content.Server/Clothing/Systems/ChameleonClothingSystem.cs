@@ -106,7 +106,9 @@ public sealed partial class ChameleonClothingSystem : SharedChameleonClothingSys
             MappedLayer = clothing.MappedLayer,
             ItemRsi = item.RsiPath,
             HeldPrefix = item.HeldPrefix,
-            InhandVisuals = _visualSerialization.CreateCopy(item.InhandVisuals, notNullableOverride: true),
+            InhandVisuals = item.InhandVisuals == null
+                ? null
+                : _visualSerialization.CreateCopy(item.InhandVisuals, notNullableOverride: true),
         };
     }
 
