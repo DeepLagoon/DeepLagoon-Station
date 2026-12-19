@@ -223,9 +223,13 @@ public sealed partial class MagnetPickupSystem : EntitySystem
             var playedSound = false;
             var finalCoords = xform.Coordinates;
             var moverCoords = _transform.GetMoverCoordinates(uid, xform);
-            var origin = mountedOreBag ? _transform.GetMapCoordinates(magnetOrigin) : default;
+            // A mounted bag follows the chassis' deck policy even when portable magnets are unrestricted.
+            var magnetXform = mountedOreBag ? Transform(magnetOrigin) : xform;
+            var origin = mountedOreBag ? _transform.GetMapCoordinates(magnetOrigin, xform: magnetXform) : default;
             var rangeSquared = range * range;
 
+            // Many loose stacks can belong to the same protected deck. Forget it after this scan.
+            EntityUid? rejectedGrid = null;
             foreach (var near in _lookup.GetEntitiesInRange(
                          magnetOrigin, range,
                          LookupFlags.Dynamic | LookupFlags.Sundries))
@@ -244,6 +248,13 @@ public sealed partial class MagnetPickupSystem : EntitySystem
                     continue;
 
                 var nearXform = Transform(near);
+                if ((mountedOreBag || comp.RestrictToMiningAndOwnGrid) && nearXform.GridUid is { } grid &&
+                    (grid == rejectedGrid || !_materialStorage.CanMagnetCollect(magnetXform, nearXform, includeDebris: true)))
+                {
+                    rejectedGrid = grid;
+                    continue;
+                }
+
                 var nearMap = _transform.GetMapCoordinates(near, xform: nearXform);
                 if (mountedOreBag && (nearMap.MapId != origin.MapId ||
                     System.Numerics.Vector2.DistanceSquared(nearMap.Position, origin.Position) > rangeSquared))

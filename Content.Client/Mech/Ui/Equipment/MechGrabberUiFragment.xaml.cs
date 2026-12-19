@@ -29,7 +29,8 @@ public sealed partial class MechGrabberUiFragment : BoxContainer
                 continue;
 
             var uid = entity.Value;
-            ItemList.AddItem(meta.EntityName).OnSelected += _ => OnEjectAction?.Invoke(uid);
+            var row = ItemList.AddItem(meta.EntityName);
+            row.OnSelected += _ => OnEjectAction?.Invoke(uid);
         }
     }
 }

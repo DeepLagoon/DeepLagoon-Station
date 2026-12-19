@@ -3,15 +3,58 @@ using Content.Server.Mech.Systems;
 using Content.Shared.Containers.ItemSlots;
 using Content.Shared.Mech;
 using Content.Shared.Mech.Components;
+using Content.Shared.Station.Components;
 using Content.Shared.Storage;
+using Content.Shared.Storage.EntitySystems;
 using Robust.Shared.Containers;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Map;
+using Robust.Shared.Maths;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
 
 [TestFixture]
 public sealed class ClarkeOreTests
 {
+    [TestCase("OreBag", false)]
+    [TestCase("OreBagOfHolding", true)]
+    public async Task MountedBagUsesChassisRangeAndLeavesStationOre(string prototype, bool reachesFarOre)
+    {
+        await using var pair = await PoolManager.GetServerClient();
+        var map = await pair.CreateTestMap();
+        var em = pair.Server.EntMan;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var maps = em.System<SharedMapSystem>();
+            for (var x = 1; x <= 3; x++)
+                maps.SetTile(map.Grid, new Vector2i(x, 0), map.Tile.Tile);
+            var deck = maps.CreateGridEntity(map.MapId);
+            em.System<SharedTransformSystem>().SetCoordinates(deck, new EntityCoordinates(map.MapUid, -1, 0));
+            maps.SetTile(deck, Vector2i.Zero, map.Tile.Tile);
+            em.EnsureComponent<StationMemberComponent>(deck).Station = em.SpawnEntity(null, map.MapCoords);
+
+            var origin = new EntityCoordinates(map.Grid, .5f, .5f);
+            var mech = em.SpawnEntity("MechClarkeBattery", origin);
+            var pilot = em.SpawnEntity("MobHuman", origin);
+            var bag = em.SpawnEntity(prototype, origin);
+            Assert.That(em.System<ItemSlotsSystem>().TryGetSlot(mech, ClarkeOreMagnet.SlotId, out var slot), Is.True);
+            Assert.That(em.System<SharedContainerSystem>().Insert(bag, slot!.ContainerSlot!), Is.True);
+            Assert.That(em.System<MechSystem>().TryInsert(mech, pilot), Is.True);
+            var near = em.SpawnEntity("SteelOre1", new EntityCoordinates(map.Grid, 2f, .5f));
+            var far = em.SpawnEntity("GoldOre1", new EntityCoordinates(map.Grid, 3f, .5f));
+            var foreign = em.SpawnEntity("SilverOre1", new EntityCoordinates(deck, .5f, .5f));
+            em.EventBus.RaiseLocalEvent(mech, new MechToggleCargoMagnetEvent { Performer = pilot });
+            em.System<MagnetPickupSystem>().Update(0);
+
+            var storage = em.GetComponent<StorageComponent>(bag);
+            Assert.That(storage.Container.Contains(near), Is.True);
+            Assert.That(storage.Container.Contains(far), Is.EqualTo(reachesFarOre));
+            Assert.That(storage.Container.Contains(foreign), Is.False);
+            Assert.That(em.GetComponent<TransformComponent>(foreign).ParentUid, Is.EqualTo(deck.Owner));
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [TestCase("OreBag", true)]
     [TestCase("OreBagOfHolding", false)]
     public async Task PilotCanUnloadOreThroughTheMountedBag(string prototype, bool ejectPilot)
