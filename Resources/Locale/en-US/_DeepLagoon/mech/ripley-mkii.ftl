@@ -1,0 +1,11 @@
+research-technology-ripley-mkii-engineering = Ripley Mk-II Field Engineering
+ent-MechEquipmentRipleyMKIIRCD = Rapid construction clamp
+    .desc = A shuttle-authorized rapid construction device for the Ripley Mk-II.
+ent-MechEquipmentRipleyMKIISRK = Ship repair clamp
+    .desc = Reconstructs destroyed shuttle parts in one third of the usual time.
+ent-ActionMechEngineeringConfigureRcd = Configure RCD clamp
+    .desc = Open the selected construction clamp's mode selector.
+ent-ActionRipleyMKIIStorage = Cartridge compartment
+    .desc = Open the compartment that feeds cartridges to the mounted tools.
+ent-ActionRipleyMKIIVacuumGrip = Vacuum stabilizers
+    .desc = Toggle vacuum-boot mode. Disable it to resume normal flight.

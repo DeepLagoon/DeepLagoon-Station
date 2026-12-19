@@ -1,6 +1,10 @@
 using Content.Server.Destructible;
 using Content.Server.Destructible.Thresholds.Triggers;
+using Content.Shared._DeepLagoon.Mech;
 using Content.Shared._Mono.NaniteOverlay;
+using Content.Shared.Mech;
+using Content.Shared.Mech.Components;
+using Robust.Shared.Timing;
 using Content.Shared._Mono.ShipRepair.Components;
 using Content.Shared.Eye;
 using Content.Shared.FixedPoint;
@@ -20,6 +24,11 @@ public sealed partial class NaniteOverlaySystem : EntitySystem
 {
     [Dependency] private SharedEyeSystem _eye = default!;
     [Dependency] private SharedToolSystem _tool = default!;
+    [Dependency] private SharedMechEngineeringToolsSystem _mechTools = default!;
+    [Dependency] private IGameTiming _timing = default!;
+
+    private const string Applicating = "Applicating";
+    private float _mountedRefresh;
 
     public override void Initialize()
     {
@@ -32,6 +41,55 @@ public sealed partial class NaniteOverlaySystem : EntitySystem
         SubscribeLocalEvent<NaniteOverlayEyeComponent, GetVisMaskEvent>(OnGetVis);
 
         SubscribeNetworkEvent<NaniteOverlayMessage>(OnNaniteOverlayMessage);
+    }
+
+    public override void Update(float frameTime)
+    {
+        _mountedRefresh -= frameTime;
+        if (_mountedRefresh > 0f)
+            return;
+        _mountedRefresh = 0.25f;
+
+        var pilots = EntityQueryEnumerator<MechPilotComponent>();
+        while (pilots.MoveNext(out var pilot, out _))
+        {
+            if (CanUseMountedApplicator(pilot))
+                SetMountedView(pilot);
+        }
+
+        var viewers = EntityQueryEnumerator<NaniteOverlayEyeComponent>();
+        while (viewers.MoveNext(out var viewer, out var eye))
+        {
+            if (!eye.Mounted || CanUseMountedApplicator(viewer))
+                continue;
+
+            eye.Mounted = false;
+            if (eye.Count == 0)
+            {
+                RemComp<NaniteOverlayEyeComponent>(viewer);
+                _eye.RefreshVisibilityMask(viewer);
+            }
+        }
+    }
+
+    private bool CanUseMountedApplicator(EntityUid pilot)
+    {
+        return _mechTools.TryGetPreviewChassis(pilot, out var chassis) &&
+               _mechTools.TryGetSelected(chassis, out var tool) &&
+               HasComp<RipleyEngineeringClampComponent>(tool) &&
+               TryComp<MechComponent>(chassis, out var mech) &&
+               mech.Energy > 0 && !mech.IsPowerDisabled(_timing.CurTime) &&
+               _tool.HasQuality(tool, Applicating);
+    }
+
+    private void SetMountedView(EntityUid pilot)
+    {
+        var eye = EnsureComp<NaniteOverlayEyeComponent>(pilot);
+        if (eye.Mounted)
+            return;
+        eye.Mounted = true;
+        if (eye.Count == 0)
+            _eye.RefreshVisibilityMask(pilot);
     }
 
     private void OnNaniteOverlayMessage(NaniteOverlayMessage message, EntitySessionEventArgs eventArgs)
@@ -66,7 +124,7 @@ public sealed partial class NaniteOverlaySystem : EntitySystem
         var comp = EnsureComp<NaniteOverlayEyeComponent>(user);
         comp.Count++;
 
-        if (comp.Count > 1)
+        if (comp.Count > 1 || comp.Mounted)
             return;
 
         _eye.RefreshVisibilityMask(user);
@@ -79,7 +137,7 @@ public sealed partial class NaniteOverlaySystem : EntitySystem
 
         comp.Count--;
 
-        if (comp.Count > 0)
+        if (comp.Count > 0 || comp.Mounted)
             return;
 
         RemComp<NaniteOverlayEyeComponent>(user);
@@ -88,25 +146,25 @@ public sealed partial class NaniteOverlaySystem : EntitySystem
 
     private void OnToolHandEquipped(Entity<ToolComponent> ent, ref GotEquippedHandEvent args)
     {
-        if(_tool.HasQuality(ent, "Applicating"))
+        if (!HasComp<RipleyEngineeringClampComponent>(ent.Owner) && _tool.HasQuality(ent, Applicating))
             OnEquip(args.User, ent);
     }
 
     private void OnToolEquipped(Entity<ToolComponent> ent, ref GotEquippedEvent args)
     {
-        if (_tool.HasQuality(ent, "Applicating"))
+        if (!HasComp<RipleyEngineeringClampComponent>(ent.Owner) && _tool.HasQuality(ent, Applicating))
             OnEquip(args.Equipee, ent);
     }
 
     private void OnToolHandUnequipped(Entity<ToolComponent> ent, ref GotUnequippedHandEvent args)
     {
-        if (_tool.HasQuality(ent, "Applicating"))
+        if (!HasComp<RipleyEngineeringClampComponent>(ent.Owner) && _tool.HasQuality(ent, Applicating))
             OnUnequip(args.User);
     }
 
     private void OnToolUnequipped(Entity<ToolComponent> ent, ref GotUnequippedEvent args)
     {
-        if (_tool.HasQuality(ent, "Applicating"))
+        if (!HasComp<RipleyEngineeringClampComponent>(ent.Owner) && _tool.HasQuality(ent, Applicating))
             OnUnequip(args.Equipee);
     }
 

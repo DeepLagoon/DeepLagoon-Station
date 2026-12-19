@@ -43,7 +43,7 @@
   id: MechRipley2
   parent: [ BaseMech, IndustrialMech ]
   name: Ripley APLU MK-II
-  description: The "MK-II" has a pressurized cabin for space operations, but the added weight has slowed it down.
+  description: A sealed engineering exosuit designed to build and repair shuttles, including in open space.
   components:
   - type: Sprite
     drawdepth: Mobs
@@ -58,8 +58,13 @@
   - type: FootstepModifier
     footstepSoundCollection:
       path: /Audio/Mecha/sound_mecha_powerloader_step.ogg
+  - type: MechTowing
   - type: Mech
     baseState: ripleymkii
+    maxEquipmentAmount: 4
+    equipmentWhitelist:
+      tags:
+      - RipleyMKIIEngineeringEquipment
     openState: ripleymkii-open
     brokenState: ripleymkii-broken
     airtight: true
@@ -74,8 +79,40 @@
       types:
         Blunt: 20
   - type: MovementSpeedModifier
-    baseWalkSpeed: 1
-    baseSprintSpeed: 2
+    baseWalkSpeed: 1.1
+    baseSprintSpeed: 2.2
+    baseWeightlessModifier: 16
+  - type: CanMoveInAir
+  - type: MovementAlwaysTouching
+  - type: Magboots
+    requiresGrid: false
+  - type: ItemToggle
+    onActivate: false
+    onUse: false
+    predictable: false
+  - type: MechEngineeringControl
+  - type: RipleyEngineeringControls
+  - type: RipleyMKIIStorage
+  - type: Storage
+    maxItemSize: Normal
+    grid:
+    - 0,0,9,3
+    clickInsert: true
+    passUnlistedClickItems: true
+    openOnActivate: false
+    whitelist:
+      tags:
+      - RipleyMKIICartridge
+  - type: UserInterface
+    interfaces:
+      enum.MechUiKey.Key:
+        type: MechBoundUserInterface
+      enum.RadarConsoleUiKey.Key:
+        type: RadarConsoleBoundUserInterface
+      enum.StorageUiKey.Key:
+        type: StorageBoundUserInterface
+      enum.RipleyEngineeringUiKey.Key:
+        type: RipleyEngineeringBoundUserInterface
   - type: Damageable
     damageModifierSet: MechArmorIndustrial # Mono
   - type: ExplosionResistance
@@ -124,8 +161,13 @@
   - type: FootstepModifier
     footstepSoundCollection:
       path: /Audio/Mecha/sound_mecha_powerloader_step.ogg
+  - type: MechClarkeDrillControl
+  - type: MechClarkePkaControl
   - type: Mech
     baseState: clarke
+    equipmentWhitelist:
+      tags:
+      - ClarkeMechEquipment
     openState: clarke-open
     brokenState: clarke-broken
     airtight: true
@@ -167,27 +209,17 @@
     speedModifier: 2
     useSound:
       path: /Audio/Items/jaws_pry.ogg
-  # Mono begin - internal ore storage
-  - type: MagnetPickup
-    magnetEnabled: false
-    range: 2
-  - type: Storage
-    maxItemSize: Normal
-    clickInsert: false
-    openOnActivate: false
-    grid:
-    - 0,0,15,7 # Bigger than standart ore bag but smaller than box
-    whitelist:
-      tags:
-        - ArtifactFragment
-        - Ore
-        - Ingot
-        - Sheet
-      components:
-        - ConstructionMaterials
-  - type: Dumpable
-    multiplier: 2
-  # Mono end
+  - type: MechClarkeOre
+    regularRange: 2
+  - type: ItemSlots
+    slots:
+      clarke-ore-bag-slot:
+        name: clarke-ore-bag-slot
+        swap: false
+        ejectOnBreak: true
+        whitelist:
+          components:
+          - NFOreBag
 
 - type: entity
   id: MechClarkeBattery
@@ -219,6 +251,7 @@
   name: Gygax
   description: While lightly armored, the Gygax has incredible mobility thanks to its ability to punch through walls at high speeds.
   components:
+  - type: GygaxDash
   - type: Sprite
     drawdepth: Mobs
     noRot: true
@@ -308,6 +341,7 @@
   name: Durand
   description: A slow but beefy combat exosuit that is extra scary in confined spaces due to its punches. Xenos hate it!
   components:
+  - type: DurandBastion
   - type: Sprite
     drawdepth: Mobs
     noRot: true
@@ -608,6 +642,7 @@
   name: Dark Gygax
   description: A modified Gygax used for nefarious purposes.
   components:
+  - type: GygaxDash
   - type: Sprite
     drawdepth: Mobs
     noRot: true

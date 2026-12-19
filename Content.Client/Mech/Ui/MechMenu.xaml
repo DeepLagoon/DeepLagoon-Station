@@ -16,6 +16,12 @@
                 <ProgressBar Name="ChargeBar" MaxValue="1" SetHeight="22">
                     <Label Name="Charge" Margin="6 0" />
                 </ProgressBar>
+                <ProgressBar Name="BastionBar" MaxValue="1" SetHeight="22" Visible="False">
+                    <Label Name="BastionLabel" Margin="6 0" ClipText="True" />
+                </ProgressBar>
+                <ProgressBar Name="PkaHeatBar" MaxValue="1" SetHeight="22" Visible="False">
+                    <Label Name="PkaHeatLabel" Margin="6 0" ClipText="True" />
+                </ProgressBar>
             </BoxContainer>
             <Button Name="CollapseButton" VerticalAlignment="Center" Text="{Loc 'mech-equipment-collapse'}" />
         </BoxContainer>

@@ -38,6 +38,7 @@ public sealed partial class MechSystem
         context.AddFunction(ContentKeyFunctions.ShuttleBrake);
         context.AddFunction(ContentKeyFunctions.ActivateItemInWorld);
         context.AddFunction(ContentKeyFunctions.AltActivateItemInWorld);
+        context.AddFunction(ContentKeyFunctions.MovePulledObject);
     }
 
     public override void Shutdown()

@@ -14,8 +14,6 @@
   - RipleyCentralElectronics
   - RipleyPeripheralsElectronics
   - MechEquipmentGrabber
-  - RipleyMKIIHarness
-  - RipleyUpgradeKit
   - ClarkeHarness
   - ClarkeHead
   - ClarkeLArm
@@ -27,6 +25,25 @@
   - AdvancedParts
   position: 2, 10
 
+
+- type: technology
+  id: MechRipleyMKIIEngineering
+  name: research-technology-ripley-mkii-engineering
+  entityIcon: MechRipley2Battery
+  discipline: MechaEngineering
+  tier: 2
+  cost: 62000
+  allowRecipeDisks: false
+  technologyPrerequisites:
+  - MechBasic
+  - AdvancedToolsTechnology
+  recipeUnlocks:
+  - RipleyMKIIHarness
+  - RipleyUpgradeKit
+  - MechEquipmentRipleyMKIIRCD
+  - MechEquipmentRipleyMKIISRK
+  - MechEquipmentRipleyEngineeringClamp
+  position: 3, 10
 
 # - type: technology
 #  id: HONKWeapons

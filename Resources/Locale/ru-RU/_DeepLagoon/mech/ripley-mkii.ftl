@@ -1,0 +1,11 @@
+research-technology-ripley-mkii-engineering = Ремонтный Рипли Mk-II
+ent-MechEquipmentRipleyMKIIRCD = Клешня РСУ
+    .desc = Меховое устройство быстрой постройки. Связывается с шаттлом по ID-карте владельца.
+ent-MechEquipmentRipleyMKIISRK = Клешня СРК
+    .desc = Восстанавливает разрушенные части шаттла втрое быстрее ручного СРК.
+ent-ActionMechEngineeringConfigureRcd = Настроить клешню РСУ
+    .desc = Открывает выбор режима установленной клешни РСУ.
+ent-ActionRipleyMKIIStorage = Отсек картриджей
+    .desc = Открывает отсек автоматической подачи картриджей для РСУ и СРК.
+ent-ActionRipleyMKIIVacuumGrip = Вакуумные стабилизаторы
+    .desc = Включает режим вакуумных ботинок. Отключите стабилизаторы, чтобы вернуться к обычному полёту.

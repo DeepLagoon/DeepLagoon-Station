@@ -72,6 +72,7 @@ public sealed partial class PullingSystem : EntitySystem
         SubscribeLocalEvent<PullerComponent, RefreshMovementSpeedModifiersEvent>(OnRefreshMovespeed);
         SubscribeLocalEvent<PullerComponent, DropHandItemsEvent>(OnDropHandItems);
         SubscribeLocalEvent<PullerComponent, StopPullingAlertEvent>(OnStopPullingAlert);
+        SubscribeLocalEvent<MechTowingComponent, EntRemovedFromContainerMessage>(OnTowPilotExited);
 
         SubscribeLocalEvent<PullableComponent, StrappedEvent>(OnBuckled);
         SubscribeLocalEvent<PullableComponent, BuckledEvent>(OnGotBuckled);
@@ -196,30 +197,40 @@ public sealed partial class PullingSystem : EntitySystem
 
     private void AddPullVerbs(EntityUid uid, PullableComponent component, GetVerbsEvent<Verb> args)
     {
-        if (!args.CanAccess || !args.CanInteract)
+        if (!args.CanInteract || !TryGetControlledPuller(args.User, out var puller))
             return;
 
-        // Are they trying to pull themselves up by their bootstraps?
-        if (args.User == args.Target)
+        if (puller == args.User ? !args.CanAccess : !_interaction.InRangeUnobstructed(puller, args.Target))
+            return;
+
+        if (args.User == args.Target || puller == args.Target)
             return;
 
         //TODO VERB ICONS add pulling icon
-        if (component.Puller == args.User)
+        if (component.Puller == puller)
         {
             Verb verb = new()
             {
                 Text = Loc.GetString("pulling-verb-get-data-text-stop-pulling"),
-                Act = () => TryStopPull(uid, component, user: args.User),
+                Act = () =>
+                {
+                    if (TryGetControlledPuller(args.User, out var current) && current == puller)
+                        TryStopPull(uid, component, user: puller);
+                },
                 DoContactInteraction = false // pulling handle its own contact interaction.
             };
             args.Verbs.Add(verb);
         }
-        else if (CanPull(args.User, args.Target))
+        else if (CanPull(puller, args.Target))
         {
             Verb verb = new()
             {
                 Text = Loc.GetString("pulling-verb-get-data-text"),
-                Act = () => TryStartPull(args.User, args.Target),
+                Act = () =>
+                {
+                    if (TryGetControlledPuller(args.User, out var current) && current == puller)
+                        TryStartPull(puller, args.Target);
+                },
                 DoContactInteraction = false // pulling handle its own contact interaction.
             };
             args.Verbs.Add(verb);
@@ -348,13 +359,14 @@ public sealed partial class PullingSystem : EntitySystem
             return;
         }
 
-        if (!TryComp(player, out PullerComponent? pullerComp) ||
+        if (!TryGetControlledPuller(player, out var puller) ||
+            !TryComp(puller, out PullerComponent? pullerComp) ||
             !TryComp(pullerComp.Pulling, out PullableComponent? pullableComp))
         {
             return;
         }
 
-        TryStopPull(pullerComp.Pulling.Value, pullableComp, user: player);
+        TryStopPull(pullerComp.Pulling.Value, pullableComp, user: puller);
     }
 
     public bool CanPull(EntityUid puller, EntityUid pullableUid, PullerComponent? pullerComp = null)

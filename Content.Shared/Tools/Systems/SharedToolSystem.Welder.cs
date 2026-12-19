@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Mech;
 using Content.Shared.Chemistry.Components;
 using Content.Shared.Chemistry.Components.SolutionManager;
 using Content.Shared.Database;
@@ -106,7 +107,8 @@ public abstract partial class SharedToolSystem
 
     private void OnWelderAfterInteract(Entity<WelderComponent> entity, ref AfterInteractEvent args)
     {
-        if (args.Handled)
+        // This sealed Mk-II reservoir refills itself, not by dipping the module in a tank.
+        if (args.Handled || HasComp<RipleyEngineeringClampComponent>(entity.Owner))
             return;
 
         if (args.Target is not { Valid: true } target || !args.CanReach)
@@ -154,6 +156,10 @@ public abstract partial class SharedToolSystem
 
     private void CanCancelWelderUse(Entity<WelderComponent> entity, EntityUid user, float requiredFuel, CancellableEntityEventArgs ev)
     {
+        // For the multi-tool clamp, stock welder fuel checks only apply to the nanite mode.
+        if (HasComp<RipleyEngineeringClampComponent>(entity.Owner) && !HasQuality(entity.Owner, "Applicating"))
+            return;
+
         if (!ItemToggle.IsActivated(entity.Owner))
         {
             _popup.PopupClient(Loc.GetString("welder-component-welder-not-lit-message"), entity, user);
@@ -171,7 +177,7 @@ public abstract partial class SharedToolSystem
 
     private void OnWelderDoAfter(Entity<WelderComponent> ent, ref ToolDoAfterEvent args)
     {
-        if (args.Cancelled)
+        if (args.Cancelled || (HasComp<RipleyEngineeringClampComponent>(ent.Owner) && !HasQuality(ent.Owner, "Applicating")))
             return;
 
         if (!SolutionContainerSystem.TryGetSolution(ent.Owner, ent.Comp.FuelSolutionName, out var solution))

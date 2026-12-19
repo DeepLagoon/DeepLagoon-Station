@@ -55,8 +55,11 @@ public sealed class MechEquipmentInstallCancelled : EntityEventArgs
 }
 
 [Serializable, NetSerializable]
-public sealed partial class GrabberDoAfterEvent : SimpleDoAfterEvent
+public sealed partial class GrabberDoAfterEvent : DoAfterEvent
 {
+    [DataField] public float EnergyDelta;
+
+    public override DoAfterEvent Clone() => new GrabberDoAfterEvent { EnergyDelta = EnergyDelta, Repeat = Repeat };
 }
 
 [Serializable, NetSerializable]

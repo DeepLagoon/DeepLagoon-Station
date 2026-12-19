@@ -279,4 +279,3 @@ public sealed class MechRadarConsoleWindow : RadarConsoleWindow
     }
 }
 
-

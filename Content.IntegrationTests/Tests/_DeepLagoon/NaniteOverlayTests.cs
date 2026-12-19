@@ -1,16 +1,85 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Reflection;
 using Content.Client._Mono.NaniteOverlay;
 using Content.IntegrationTests.Tests.Interaction;
+using Content.Server.Mech.Systems;
 using Content.Shared._Mono.NaniteOverlay;
 using Content.Shared.Damage;
 using Content.Shared.FixedPoint;
+using Content.Shared.Mech.Components;
+using Content.Shared.Tools.Components;
+using Content.Shared.Tools.Systems;
 using Robust.Client.GameObjects;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Maths;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
+
+[TestFixture]
+public sealed class MountedNaniteOverlayTests : InteractionTest
+{
+    protected override string PlayerPrototype => "MobHuman";
+
+    [Test]
+    public async Task MountedApplicatorRestoresColorOnModeChangeAndEjection()
+    {
+        var target = await SpawnTarget("WallSolidDiagonal");
+        var wall = CTarget.Value;
+        var original = Color.LightGray;
+        await Client.WaitPost(() => CEntMan.System<SpriteSystem>().SetColor(wall, original));
+        var mechs = SEntMan.System<MechSystem>();
+        EntityUid chassis = default, clamp = default;
+
+        void Select(string quality)
+        {
+            var modes = SEntMan.GetComponent<MultipleToolComponent>(clamp);
+            var index = Array.FindIndex(modes.Entries, mode => mode.Behavior.Contains(quality));
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+            modes.CurrentEntry = (uint) index;
+            SEntMan.System<SharedToolSystem>().SetMultipleTool(clamp, modes);
+        }
+
+        async Task CheckTint(bool active)
+        {
+            await RunSeconds(1.6f);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(CEntMan.HasComponent<NaniteOverlayEyeComponent>(CPlayer), Is.EqualTo(active));
+                var sprite = CEntMan.GetComponent<SpriteComponent>(wall);
+                Assert.That(sprite.Color != original, Is.EqualTo(active));
+                if (active)
+                    return;
+                CEntMan.System<NaniteOverlaySystem>().OnNaniteOverlayMessage(new NaniteOverlayMessage([target], [500]), default);
+                Assert.That(sprite.Color, Is.EqualTo(original));
+            });
+        }
+
+        await Server.WaitAssertion(() =>
+        {
+            var coords = SEntMan.GetCoordinates(PlayerCoords);
+            chassis = SEntMan.SpawnEntity("MechRipley2Battery", coords);
+            clamp = SEntMan.SpawnEntity("MechEquipmentRipleyEngineeringClamp", coords);
+            mechs.InsertEquipment(chassis, clamp);
+            Assert.That(mechs.TryInsert(chassis, SPlayer), Is.True);
+            var mech = SEntMan.GetComponent<MechComponent>(chassis);
+            mech.CurrentSelectedEquipment = clamp;
+            SEntMan.Dirty(chassis, mech);
+            Select("Applicating");
+            var damage = new DamageSpecifier { DamageDict = { ["Blunt"] = 490 } };
+            SEntMan.System<DamageableSystem>().TryChangeDamage(STarget.Value, damage,
+                ignoreResistances: true, ignoreGlobalModifiers: true);
+        });
+        await CheckTint(true);
+        await Server.WaitAssertion(() => Select(SharedToolSystem.PulseQuality));
+        await CheckTint(false);
+        await Server.WaitAssertion(() => Select("Applicating"));
+        await CheckTint(true);
+        await Server.WaitAssertion(() => Assert.That(mechs.TryEject(chassis), Is.True));
+        await CheckTint(false);
+    }
+}
 
 [TestFixture]
 public sealed class NaniteOverlayTests : InteractionTest

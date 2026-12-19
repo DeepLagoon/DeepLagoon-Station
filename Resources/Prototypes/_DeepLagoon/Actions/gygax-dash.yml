@@ -1,0 +1,13 @@
+- type: entity
+  id: ActionGygaxDash
+  name: Dash
+  description: Dash in the direction of your movement keys. Briefly disables mounted weapons.
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: _DeepLagoon/Modsuits/modules.rsi
+      state: noslip
+    event: !type:GygaxDashActionEvent
+    useDelay: 6

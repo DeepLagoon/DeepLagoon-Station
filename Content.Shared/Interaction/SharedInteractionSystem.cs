@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using Content.Shared._DeepLagoon.Mech;
 using Content.Shared._DeepLagoon.Modsuits;
 using Content.Shared._NF.LoggingExtensions;
 using Content.Shared.ActionBlocker;
@@ -17,11 +18,14 @@ using Content.Shared.Interaction.Events;
 using Content.Shared.Inventory;
 using Content.Shared.Inventory.Events;
 using Content.Shared.Item;
+using Content.Shared.Mech;
+using Content.Shared.Mech.Components;
 using Content.Shared.Movement.Components;
 using Content.Shared.Movement.Pulling.Systems;
 using Content.Shared.Physics;
 using Content.Shared.Players.RateLimiting;
 using Content.Shared.Popups;
+using Content.Shared.RCD;
 using Content.Shared.Storage;
 using Content.Shared.Strip;
 using Content.Shared.Tag;
@@ -29,6 +33,7 @@ using Content.Shared.Timing;
 using Content.Shared.UserInterface;
 using Content.Shared.Verbs;
 using Content.Shared.Wall;
+using Content.Shared.Wires;
 using Content.Shared._Goobstation.DoAfter; // Goobstation
 using JetBrains.Annotations;
 using Robust.Shared.Containers;
@@ -85,6 +90,10 @@ namespace Content.Shared.Interaction
         private EntityQuery<WallMountComponent> _wallMountQuery;
         private EntityQuery<UseDelayComponent> _delayQuery;
         private EntityQuery<ActivatableUIComponent> _uiQuery;
+        private EntityQuery<MechEngineeringPoweredToolComponent> _poweredMechToolQuery;
+        private EntityQuery<MechComponent> _mechQuery;
+        private EntityQuery<MechPilotComponent> _mechPilotQuery;
+        private EntityQuery<RipleyEngineeringClampComponent> _ripleyClampQuery;
 
         private const CollisionGroup InRangeUnobstructedMask = CollisionGroup.Impassable | CollisionGroup.InteractImpassable;
 
@@ -109,6 +118,10 @@ namespace Content.Shared.Interaction
             _wallMountQuery = GetEntityQuery<WallMountComponent>();
             _delayQuery = GetEntityQuery<UseDelayComponent>();
             _uiQuery = GetEntityQuery<ActivatableUIComponent>();
+            _poweredMechToolQuery = GetEntityQuery<MechEngineeringPoweredToolComponent>();
+            _mechQuery = GetEntityQuery<MechComponent>();
+            _mechPilotQuery = GetEntityQuery<MechPilotComponent>();
+            _ripleyClampQuery = GetEntityQuery<RipleyEngineeringClampComponent>();
 
             SubscribeLocalEvent<BoundUserInterfaceCheckRangeEvent>(HandleUserInterfaceRangeCheck);
             SubscribeLocalEvent<BoundUserInterfaceMessageAttempt>(OnBoundInterfaceInteractAttempt);
@@ -171,13 +184,25 @@ namespace Content.Shared.Interaction
 
             var range = _ui.GetUiRange(ev.Target, ev.UiKey);
 
-            // As long as range>0, the UI frame updates should have auto-closed the UI if it is out of range.
-            DebugTools.Assert(range <= 0 || UiRangeCheck(ev.Actor, ev.Target, ev.UiKey, range));
-
-            if (range <= 0 && !IsAccessible(ev.Actor, ev.Target))
+            if (ev.UiKey is WiresUiKey.Key || ev.UiKey is RcdUiKey.Key && _poweredMechToolQuery.HasComp(ev.Target))
             {
-                ev.Cancel();
-                return;
+                // A mounted tool or its target may go out of reach between UI updates.
+                if (!UiRangeCheck(ev.Actor, ev.Target, ev.UiKey, range))
+                {
+                    ev.Cancel();
+                    return;
+                }
+            }
+            else
+            {
+                // As long as range>0, the UI frame updates should have auto-closed the UI if it is out of range.
+                DebugTools.Assert(range <= 0 || UiRangeCheck(ev.Actor, ev.Target, ev.UiKey, range));
+
+                if (range <= 0 && !IsAccessible(ev.Actor, ev.Target))
+                {
+                    ev.Cancel();
+                    return;
+                }
             }
 
             if (uiComp == null)
@@ -197,6 +222,31 @@ namespace Content.Shared.Interaction
         {
             if (!Resolve(target, ref target.Comp))
                 return false;
+
+            // The seated pilot operates a selected RCD in the mech's separate equipment container.
+            if (key is RcdUiKey.Key && _poweredMechToolQuery.HasComp(target))
+            {
+                var chassis = target.Comp.ParentUid;
+                return _mechPilotQuery.TryComp(user, out var pilot) && pilot.Mech == chassis &&
+                    _mechQuery.TryComp(chassis, out var mech) && !mech.Broken &&
+                    mech.PilotSlot.ContainedEntity == user.Owner &&
+                    mech.CurrentSelectedEquipment == target.Owner && mech.EquipmentContainer.Contains(target.Owner);
+            }
+
+            // Wires are outside the cockpit. Validate the ordinary access and range from the
+            // seated pilot's physical chassis, not from the pilot's internal container.
+            if (key is WiresUiKey.Key && TryGetMountedEngineeringClamp(user.Owner, out var wireChassis, out _))
+                return range > 0 ? InRangeAndAccessible(wireChassis, target, range) : IsAccessible(wireChassis, target);
+
+            // Clarke's pilot and ore bag occupy sibling slots. Only the seated pilot shares this UI.
+            if (key is StorageComponent.StorageUiKey.Key &&
+                _mechQuery.TryComp(target.Comp.ParentUid, out var clarke) &&
+                _containerSystem.TryGetContainer(target.Comp.ParentUid, ClarkeOreMagnet.SlotId, out var oreSlot) &&
+                oreSlot.Contains(target.Owner))
+            {
+                return !clarke.Broken && clarke.PilotSlot.ContainedEntity == user.Owner &&
+                    _mechPilotQuery.TryComp(user, out var rider) && rider.Mech == target.Comp.ParentUid;
+            }
 
             // A MOD storage UI belongs to its installed module, but the user reaches it through the suit.
             if (key is StorageComponent.StorageUiKey.Key &&
@@ -224,6 +274,22 @@ namespace Content.Shared.Interaction
                 return _ignoreUiRangeQuery.HasComp(user) || IsAccessible(user, target) && _transform.InRange(user, target, range);
 
             return InRangeAndAccessible(user, target, range) || _ignoreUiRangeQuery.HasComp(user);
+        }
+
+        public bool TryGetMountedEngineeringClamp(EntityUid actor, out EntityUid chassis, out EntityUid tool)
+        {
+            chassis = default;
+            tool = default;
+            if (!_mechPilotQuery.TryComp(actor, out var pilot) ||
+                !_mechQuery.TryComp(pilot.Mech, out var mech) || mech.Broken ||
+                mech.PilotSlot.ContainedEntity != actor || mech.Energy <= 0 || mech.IsPowerDisabled(_gameTiming.CurTime) ||
+                mech.CurrentSelectedEquipment is not { } selected || !mech.EquipmentContainer.Contains(selected) ||
+                !_ripleyClampQuery.HasComp(selected))
+                return false;
+
+            chassis = pilot.Mech;
+            tool = selected;
+            return true;
         }
 
         /// <summary>
@@ -277,10 +343,16 @@ namespace Content.Shared.Interaction
             if (Deleted(uid))
                 return false;
 
-            if (!InRangeUnobstructed(userEntity.Value, uid, popup: true))
+            if (!_pullSystem.TryGetControlledPuller(userEntity.Value, out var puller) || puller == uid)
                 return false;
 
-            _pullSystem.TogglePull(uid, userEntity.Value);
+            if (puller != userEntity.Value && !_actionBlockerSystem.CanInteract(userEntity.Value, uid))
+                return false;
+
+            if (!InRangeUnobstructed(puller, uid, popup: puller == userEntity.Value))
+                return false;
+
+            _pullSystem.TogglePull(uid, puller);
             return false;
         }
 

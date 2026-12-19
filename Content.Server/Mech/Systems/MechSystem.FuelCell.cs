@@ -3,6 +3,7 @@ using Content.Shared.Emp;
 using Content.Shared.FixedPoint;
 using Content.Shared.Mech.Components;
 using Content.Shared.Power.Components;
+using Robust.Shared.Containers;
 
 namespace Content.Server.Mech.Systems;
 
@@ -20,6 +21,16 @@ public sealed partial class MechSystem
 
         mech = default;
         return false;
+    }
+
+    internal void SyncInstalledBattery(EntityUid uid)
+    {
+        // Restoring a populated slot does not raise an insertion event. Component startup
+        // may also run before SharedMechSystem has cached the slot on the chassis.
+        if (TryComp<MechComponent>(uid, out var mech) &&
+            _container.TryGetContainer(uid, mech.BatterySlotId, out var slot) &&
+            slot is ContainerSlot { ContainedEntity: { } cell } && TryComp<BatteryComponent>(cell, out var battery))
+            SyncBattery((uid, mech), cell, battery);
     }
 
     private void SyncBattery(Entity<MechComponent> mech, EntityUid cell, BatteryComponent battery)

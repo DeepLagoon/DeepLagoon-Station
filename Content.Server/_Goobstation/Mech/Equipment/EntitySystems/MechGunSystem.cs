@@ -12,6 +12,7 @@ using Content.Shared.Weapons.Ranged.Events;
 using Content.Shared.Weapons.Ranged.Components;
 using Robust.Shared.Physics.Systems;
 using Robust.Shared.Spawners;
+using Robust.Shared.Timing;
 
 namespace Content.Server.Mech.Equipment.EntitySystems;
 public sealed partial class MechGunSystem : EntitySystem
@@ -19,6 +20,7 @@ public sealed partial class MechGunSystem : EntitySystem
     [Dependency] private MechSystem _mech = default!;
     [Dependency] private BatterySystem _battery = default!;
     [Dependency] private SharedPhysicsSystem _physics = default!;
+    [Dependency] private IGameTiming _timing = default!;
 
     public override void Initialize()
     {
@@ -63,6 +65,12 @@ public sealed partial class MechGunSystem : EntitySystem
             || !TryComp<MechComponent>(component.EquipmentOwner.Value, out var mech)
             || !TryComp<BatteryComponent>(uid, out var battery)
         )
+            return;
+
+        // Clarke overdrive draws directly from the chassis only for issued rounds.
+        if (TryComp<MechClarkePkaOverdriveComponent>(uid, out var pka) &&
+            HasComp<MechClarkePkaControlComponent>(component.EquipmentOwner.Value) &&
+            mech.EquipmentContainer.Contains(uid) && pka.UsesChassisPower(_timing.CurTime))
             return;
 
         // S4 pays when ammo is issued. An attempt can be repeated while the gun is on cooldown.

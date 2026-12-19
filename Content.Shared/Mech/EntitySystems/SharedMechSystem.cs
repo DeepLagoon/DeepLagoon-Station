@@ -588,7 +588,7 @@ public abstract partial class SharedMechSystem : EntitySystem
 
     private void OnDragDrop(EntityUid uid, MechComponent component, ref DragDropTargetEvent args)
     {
-        if (args.Handled)
+        if (args.Handled || !CanDragPilotIntoMech(uid, args.Dragged, component))
             return;
 
         args.Handled = true;
@@ -615,7 +615,16 @@ public abstract partial class SharedMechSystem : EntitySystem
     {
         args.Handled = true;
 
-        args.CanDrop |= CanInsert(uid, args.Dragged, component); // Mono: moved mech broken check to CanInsert
+        args.CanDrop |= CanDragPilotIntoMech(uid, args.Dragged, component);
+    }
+
+    private bool CanDragPilotIntoMech(EntityUid uid, EntityUid dragged, MechComponent mech)
+    {
+        // Dragging onto the chassis is for entering the cockpit, not for mounting equipment.
+        return !HasComp<MechEquipmentComponent>(dragged) &&
+            HasComp<DoAfterComponent>(dragged) &&
+            !_whitelistSystem.IsWhitelistFail(mech.PilotWhitelist, dragged) &&
+            CanInsert(uid, dragged, mech);
     }
     //private void OnEmagged(EntityUid uid, MechComponent component, ref GotEmaggedEvent args) // Goobstation
     //{

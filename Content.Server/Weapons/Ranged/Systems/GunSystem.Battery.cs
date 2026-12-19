@@ -1,4 +1,5 @@
 using Content.Shared.Damage;
+using Content.Server.Mech.Equipment.EntitySystems;
 using Content.Server.Mech.Systems;
 using Content.Shared.Mech.Components;
 using Content.Shared.Mech.Equipment.Components;
@@ -22,6 +23,14 @@ public sealed partial class GunSystem
 
     protected override int? PayExternalShots(EntityUid uid, BatteryAmmoProviderComponent component, int shots)
     {
+        if (HasComp<MechClarkePkaOverdriveComponent>(uid))
+        {
+            var payment = new ClarkePkaPaymentEvent(component.FireCost, shots);
+            RaiseLocalEvent(uid, ref payment);
+            if (payment.Paid is { } clarkePaid)
+                return clarkePaid;
+        }
+
         if (!TryComp<MechEquipmentComponent>(uid, out var equipment) ||
             equipment.EquipmentOwner is not { } owner || !TryComp<MechUpgradesComponent>(owner, out var upgrades))
             return null;

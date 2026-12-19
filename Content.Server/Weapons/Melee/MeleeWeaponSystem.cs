@@ -77,6 +77,10 @@ public sealed partial class MeleeWeaponSystem : SharedMeleeWeaponSystem
 
         // Could also check the arc though future effort + if they're aimbotting it's not really going to make a difference.
 
+        // A wide swing can arrive after a previously predicted target was deleted.
+        if (!targetUid.IsValid() || TerminatingOrDeleted(targetUid) || !HasComp<TransformComponent>(targetUid))
+            return false;
+
         // (This runs lagcomp internally and is what clickattacks use)
         if (!Interaction.InRangeUnobstructed(ignore, targetUid, range + 0.1f, overlapCheck: false))
             return false;

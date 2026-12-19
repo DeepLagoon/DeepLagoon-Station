@@ -1,4 +1,5 @@
 using System.Linq;
+using Content.Shared._DeepLagoon.Mech;
 using Content.Shared.Interaction;
 using Content.Shared.Prying.Components;
 using Content.Shared.Tools.Components;
@@ -28,7 +29,8 @@ public abstract partial class SharedToolSystem
 
     private void OnMultipleToolActivated(EntityUid uid, MultipleToolComponent multiple, ActivateInWorldEvent args)
     {
-        if (args.Handled || !args.Complex)
+        // On the Mk-II, mode changes come from the cockpit window, not from an item interaction.
+        if (args.Handled || !args.Complex || HasComp<RipleyEngineeringClampComponent>(uid))
             return;
 
         args.Handled = CycleMultipleTool(uid, multiple, args.User);

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Content.Client.Mech.Ui.Equipment;
 using Content.Server.Mech.Components;
 using Content.Server.Mech.Systems;
 using Content.Shared.Mech;
@@ -8,6 +9,8 @@ using Content.Shared.Mech.Components;
 using Content.Shared.Shuttles.BUIStates;
 using Content.Shared.Storage;
 using Content.Shared.Tag;
+using Robust.Client.UserInterface;
+using ItemList = Robust.Client.UserInterface.Controls.ItemList;
 using Robust.Shared.Containers;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
@@ -17,6 +20,38 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture]
 public sealed class MechCargoTests
 {
+    [Test]
+    public async Task GrabberSkipsUnknownItemsAndBindsTheDisplayedRows()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, Destructive = true });
+        var map = await pair.CreateTestMap();
+        NetEntity first = default, last = default;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var pilot = em.SpawnEntity("MobHuman", map.GridCoords);
+            pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), pilot);
+            first = em.GetNetEntity(em.SpawnEntity("SteelOre1", map.GridCoords));
+            last = em.GetNetEntity(em.SpawnEntity("GoldOre1", map.GridCoords));
+        });
+        await pair.RunTicksSync(15);
+        await pair.Client.WaitAssertion(() =>
+        {
+            var client = pair.Client.EntMan;
+            using var fragment = new MechGrabberUiFragment();
+            var rows = fragment.FindControl<ItemList>("ItemList");
+            var ejected = new List<EntityUid>();
+            fragment.OnEjectAction += ejected.Add;
+            fragment.UpdateContents(new MechGrabberUiState { Contents = [last] });
+            fragment.UpdateContents(new MechGrabberUiState { Contents = [first, new NetEntity(1000000000), last] });
+            Assert.That(rows.Count, Is.EqualTo(2));
+            rows[0].Selected = true;
+            rows[1].Selected = true;
+            Assert.That(ejected, Is.EqualTo(new[] { client.GetEntity(first), client.GetEntity(last) }));
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task CargoIsExclusiveToS4AndDoesNotReplaceMechInterfaces()
     {

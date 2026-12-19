@@ -1,0 +1,27 @@
+- type: entity
+  id: MechDurandSyndie
+  parent: MechDurand
+  name: Dark Durand
+  description: A dark-finished Durand equipped with a Bastion shield.
+  components:
+  - type: Sprite
+    drawdepth: Mobs
+    noRot: true
+    sprite: Objects/Specific/Mech/mecha.rsi
+    layers:
+    - map: ["enum.MechVisualLayers.Base"]
+      state: durand
+      color: "#76717E"
+    - map: ["enum.PaperLabelVisuals.Layer"]
+      sprite: Structures/Storage/Crates/labels.rsi
+      state: paper
+
+- type: entity
+  id: MechDurandSyndieBattery
+  parent: MechDurandSyndie
+  suffix: Battery
+  components:
+  - type: ContainerFill
+    containers:
+      mech-battery-slot:
+      - PowerCageMedium

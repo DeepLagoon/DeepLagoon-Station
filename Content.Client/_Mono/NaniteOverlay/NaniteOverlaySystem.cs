@@ -67,7 +67,8 @@ public sealed partial class NaniteOverlaySystem : EntitySystem
 
         // Use the same fixture intersections for requests, cleanup and delayed replies.
         _candidates.Clear();
-        _lookup.GetEntitiesInRange(Transform(player.Value).Coordinates, eye.Range, _candidates, LookupFlags.Uncontained);
+        // A seated pilot's coordinates are relative to the mech. Query on the grid or map.
+        _lookup.GetEntitiesInRange(_transform.GetMoverCoordinates(player.Value), eye.Range, _candidates, LookupFlags.Uncontained);
 
         List<EntityUid> toRemove = new();
         foreach (var uid in _modifiedEntities.Keys)
@@ -102,7 +103,9 @@ public sealed partial class NaniteOverlaySystem : EntitySystem
         for (var i = 0; i < message.Responses.Length; i++)
         {
             // The server returns a threshold. Damage and range may have changed in transit.
-            var uid = GetEntity(message.Targets[i]);
+            if (!TryGetEntity(message.Targets[i], out var target) || target is not { } uid)
+                continue;
+
             var threshold = message.Responses[i];
             if (threshold <= 0 || !TryGetOverlayDamage(uid, out var damage) ||
                 !StillInRange(uid, position, eye.Range) ||

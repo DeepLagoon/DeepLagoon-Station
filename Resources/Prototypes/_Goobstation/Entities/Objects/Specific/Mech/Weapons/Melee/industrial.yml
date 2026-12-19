@@ -11,6 +11,8 @@
     tags:
     - Pickaxe
     - IndustrialMech
+    - ClarkeMechEquipment
+  - type: MechClarkeDrillBit
   - type: MeleeWeapon
     canWideSwing: true # Mono
     heavyStaminaCost: 0 # Mono
@@ -42,6 +44,11 @@
     tags:
     - Pickaxe
     - IndustrialMech
+    - ClarkeMechEquipment
+  - type: MechClarkeDrillBit
+    depth: 6
+    energyPerTile: 9
+    recovery: 0.55
   - type: MeleeWeapon
     canWideSwing: true # Mono
     heavyStaminaCost: 0 # Mono

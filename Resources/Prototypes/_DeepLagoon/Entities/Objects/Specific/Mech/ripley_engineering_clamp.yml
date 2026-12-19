@@ -1,0 +1,95 @@
+- type: entity
+  id: MechEquipmentRipleyEngineeringClamp
+  parent: BaseMechEquipment
+  name: engineering clamp
+  description: An all-in-one Mk-II attachment with a welder, a powered drill and hydraulic jaws.
+  components:
+  - type: Sprite
+    state: mecha_clamp
+  - type: Tag
+    tags:
+    - RipleyMKIIEngineeringEquipment
+  - type: RipleyEngineeringClamp
+  - type: Tool
+    qualities: [Welding]
+    useSound:
+      collection: Welder
+    speedModifier: 3
+  # This reservoir is only used by the applicator mode; the other tools remain battery-operated.
+  - type: Welder
+    fuelReagent: NaniteFuel
+    onlyDisplayFuel: true
+    fuelConsumption: 0
+    fuelLitCost: 0
+  - type: SolutionContainerManager
+    solutions:
+      Welder:
+        reagents:
+        - ReagentId: NaniteFuel
+          Quantity: 50
+        maxVol: 50
+  - type: SolutionRegeneration
+    solution: Welder
+    generated:
+      reagents:
+      - ReagentId: NaniteFuel
+        Quantity: 2
+  - type: WeldingHealing
+    qualityNeeded: Applicating
+    damageContainers:
+    - Silicon
+    fuelCost: 5
+    damage:
+      types:
+        Blunt: -12.5
+        Piercing: -12.5
+        Slash: -12.5
+        Heat: -9
+        Shock: -9
+        Radiation: -9
+  - type: ToolTileCompatible
+    delay: 0.5
+  - type: UseDelay
+    delay: 0.5
+  - type: Prying
+    enabled: false
+    pryPowered: true
+    speedModifier: 3
+    useSound: /Audio/Items/jaws_pry.ogg
+  - type: MultipleTool
+    entries:
+    - behavior: [Welding]
+      useSound:
+        collection: Welder
+      changeSound: /Audio/Items/change_drill.ogg
+    - behavior: [Screwing]
+      useSound: /Audio/Items/drill_use.ogg
+      changeSound: /Audio/Items/change_drill.ogg
+    - behavior: [Anchoring]
+      useSound: /Audio/Items/drill_use.ogg
+      changeSound: /Audio/Items/change_drill.ogg
+    - behavior: [Prying]
+      useSound: /Audio/Items/jaws_pry.ogg
+      changeSound: /Audio/Items/change_jaws.ogg
+    - behavior: [Cutting]
+      useSound: /Audio/Items/jaws_cut.ogg
+      changeSound: /Audio/Items/change_jaws.ogg
+    - behavior: [Pulsing]
+      changeSound: /Audio/Items/change_drill.ogg
+    - behavior: [Applicating]
+      useSound:
+        collection: Welder
+      changeSound: /Audio/Items/change_drill.ogg
+
+- type: entity
+  id: ActionRipleyEngineeringCycle
+  name: Engineering tools
+  description: Open the selected Mk-II engineering clamp’s tool menu.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: Objects/Tools/drill.rsi
+      state: drill_screw
+    event: !type:RipleyEngineeringCycleEvent
+    useDelay: 0.25

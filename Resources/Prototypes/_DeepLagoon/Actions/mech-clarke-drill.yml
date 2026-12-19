@@ -1,0 +1,15 @@
+- type: entity
+  id: ActionMechClarkeDrillDeep
+  name: Deep drilling
+  description: Toggles an extended drill pass into rock on a normal click, using battery charge.
+  components:
+  - type: InstantAction
+    itemIconStyle: NoItem
+    icon:
+      sprite: Objects/Specific/Mech/mecha_equipment.rsi
+      state: mecha_drill
+    backgroundOn:
+      sprite: _DeepLagoon/Modsuits/actions.rsi
+      state: bg_tech_blue_on
+    event: !type:MechClarkeDrillEvent
+    useDelay: 0.25

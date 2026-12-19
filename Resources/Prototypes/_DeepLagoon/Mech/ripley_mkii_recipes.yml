@@ -1,0 +1,36 @@
+- type: latheRecipe
+  id: MechEquipmentRipleyMKIIRCD
+  result: MechEquipmentRipleyMKIIRCD
+  categories: [RipleyMKII]
+  completetime: 25
+  materials:
+    Steel: 6300
+    Plasteel: 3300
+    Plastic: 2400
+    Glass: 1500
+    Gold: 1100
+
+- type: latheRecipe
+  id: MechEquipmentRipleyMKIISRK
+  result: MechEquipmentRipleyMKIISRK
+  categories: [RipleyMKII]
+  completetime: 32
+  materialDiscountScale: 0
+  materials:
+    Steel: 5000
+    Plasteel: 2800
+    Plasma: 1200
+    Gold: 1000
+    Bluespace: 100
+    Diamond: 200
+
+- type: latheRecipe
+  id: MechEquipmentRipleyEngineeringClamp
+  result: MechEquipmentRipleyEngineeringClamp
+  categories: [RipleyMKII]
+  completetime: 23
+  materials:
+    Steel: 5300
+    Plasteel: 2100
+    Plastic: 1200
+    Plasma: 6000

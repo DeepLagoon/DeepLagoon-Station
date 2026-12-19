@@ -20,16 +20,17 @@ public sealed partial class MechGrabberUiFragment : BoxContainer
 
     public void UpdateContents(MechGrabberUiState state)
     {
-        SpaceLabel.Text = $"{state.Contents.Count}/{state.MaxContents}";
         ItemList.Clear();
-        foreach (var id in state.Contents)
+        SpaceLabel.Text = $"{state.Contents.Count}/{state.MaxContents}";
+        foreach (var netEntity in state.Contents)
         {
-            if (!_entity.TryGetEntity(id, out var ent) ||
-                !_entity.TryGetComponent<MetaDataComponent>(ent.Value, out var meta))
+            if (!_entity.TryGetEntity(netEntity, out var entity) ||
+                !_entity.TryGetComponent<MetaDataComponent>(entity.Value, out var meta))
                 continue;
 
-            var uid = ent.Value;
-            ItemList.AddItem(meta.EntityName).OnSelected += _ => OnEjectAction?.Invoke(uid);
+            var uid = entity.Value;
+            var row = ItemList.AddItem(meta.EntityName);
+            row.OnSelected += _ => OnEjectAction?.Invoke(uid);
         }
     }
 }

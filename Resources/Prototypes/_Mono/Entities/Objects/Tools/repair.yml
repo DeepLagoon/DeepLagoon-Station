@@ -99,6 +99,9 @@
   id: ShipRepairDeviceAmmo
   description: Ammo cartridge for a ship repair device.
   components:
+  - type: Tag
+    tags:
+    - RipleyMKIICartridge
   - type: LimitedChargesAmmo
     charges: 100
     whitelist:

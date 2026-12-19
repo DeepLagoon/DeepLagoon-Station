@@ -20,15 +20,26 @@ public record struct ShipRepairSnapshotCreatedEvent;
 public record struct ShipRepairReinstateQueryEvent(bool Repairable = true, bool Handled = false);
 
 [Serializable, NetSerializable]
-public sealed partial class ShipRepairDoAfterEvent : SimpleDoAfterEvent
+public sealed partial class ShipRepairDoAfterEvent : DoAfterEvent
 {
     public Vector2i TargetGridIndices;
     public int Cost;
+    public NetEntity? EngineeringPilot;
     // if we're repairing an entity, store what we're repairing
     public int? RepairId = null;
 
     [NonSerialized]
     public EntityUid? TargetGrid = null;
+
+    public override DoAfterEvent Clone() => new ShipRepairDoAfterEvent
+    {
+        TargetGridIndices = TargetGridIndices,
+        Cost = Cost,
+        EngineeringPilot = EngineeringPilot,
+        RepairId = RepairId,
+        TargetGrid = TargetGrid,
+        Repeat = Repeat,
+    };
 
     public override bool IsDuplicate(DoAfterEvent other)
     {

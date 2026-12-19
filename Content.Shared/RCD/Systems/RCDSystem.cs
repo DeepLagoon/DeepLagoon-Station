@@ -9,6 +9,7 @@ using Content.Shared.Examine;
 using Content.Shared.Hands.Components;
 using Content.Shared.Interaction;
 using Content.Shared.Maps;
+using Content.Shared.Mech;
 using Content.Shared.Physics;
 using Content.Shared.Popups;
 using Content.Shared.RCD.Components;
@@ -45,6 +46,7 @@ namespace Content.Shared.RCD.Systems;
 public partial class RCDSystem : EntitySystem
 {
     [Dependency] private SharedHandsSystem _hands = default!;
+    [Dependency] private SharedMechEngineeringToolsSystem _engineering = default!;
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private INetManager _net = default!;
     [Dependency] private ISharedAdminLogManager _adminLogger = default!;
@@ -106,19 +108,21 @@ public partial class RCDSystem : EntitySystem
         // DeepLagoon: authorize the RCD held by a cyborg.
         if (!TryComp<RCDComponent>(target, out var rcd))
         {
-            if (!HasComp<BorgChassisComponent>(target))
-                return;
+            if (_engineering.TryGetRcdForSwipe(target, out var equipment))
+                target = equipment;
+            else
+            {
+                if (!HasComp<BorgChassisComponent>(target) || !_hands.TryGetActiveItem(target, out var activeItem))
+                    return;
 
-            if (!_hands.TryGetActiveItem(target, out var activeItem))
-                return;
-
-            target = activeItem.Value;
+                target = activeItem.Value;
+            }
 
             if (!TryComp<RCDComponent>(target, out rcd))
                 return;
         }
 
-        if (!rcd.RequireGridAccess || rcd.IsRpd)
+        if ((!rcd.RequireGridAccess && !HasComp<MechEngineeringPoweredToolComponent>(target)) || rcd.IsRpd)
             return;
 
         args.Handled = true;
@@ -160,6 +164,19 @@ public partial class RCDSystem : EntitySystem
         Dirty(target, rcd);
     }
 
+    private void ShowToolWarning(EntityUid uid, EntityUid user, string message)
+    {
+        if (!HasComp<MechEngineeringPoweredToolComponent>(uid))
+        {
+            _popup.PopupClient(message, uid, user);
+            return;
+        }
+
+        // Mounted interactions are relayed through the chassis. Only the pilot has a session.
+        if (_net.IsServer && _engineering.TryGetOperator(uid, user, out var chassis, out var pilot, out _))
+            _popup.PopupEntity(message, chassis, pilot);
+    }
+
     private bool HasRCDGridAccess(
     EntityUid uid,
     RCDComponent component,
@@ -167,22 +184,19 @@ public partial class RCDSystem : EntitySystem
     EntityUid user,
     bool popMsgs)
     {
-        if (!component.RequireGridAccess || component.IsRpd)
+        var mounted = HasComp<MechEngineeringPoweredToolComponent>(uid);
+        if ((!component.RequireGridAccess && !mounted) || component.IsRpd)
             return true;
 
-        // Unowned grids do not require shuttle authorization, regardless of the tool's link.
-        if (!HasComp<ShuttleDeedComponent>(gridUid) && !HasComp<ShipOwnershipComponent>(gridUid))
+        // The handheld tool can operate on unowned grids; the mounted tool is deed-bound.
+        if (!mounted &&
+            !HasComp<ShuttleDeedComponent>(gridUid) && !HasComp<ShipOwnershipComponent>(gridUid))
             return true;
 
         if (component.LinkedShuttleUid == null)
         {
             if (popMsgs)
-            {
-                _popup.PopupClient(
-                    Loc.GetString("rcd-grid-access-no-link"),
-                    uid,
-                    user);
-            }
+                ShowToolWarning(uid, user, Loc.GetString("rcd-grid-access-no-link"));
 
             return false;
         }
@@ -190,12 +204,7 @@ public partial class RCDSystem : EntitySystem
         if (component.LinkedShuttleUid != gridUid)
         {
             if (popMsgs)
-            {
-                _popup.PopupClient(
-                    Loc.GetString("rcd-grid-access-denied"),
-                    uid,
-                    user);
-            }
+                ShowToolWarning(uid, user, Loc.GetString("rcd-grid-access-denied"));
 
             return false;
         }
@@ -224,6 +233,10 @@ public partial class RCDSystem : EntitySystem
 
     private void OnRCDSystemMessage(EntityUid uid, RCDComponent component, RCDSystemMessage args)
     {
+        if (HasComp<MechEngineeringPoweredToolComponent>(uid) &&
+            !_engineering.TryGetOperator(uid, args.Actor, out _, out _, out _))
+            return;
+
         // Exit if the RCD doesn't actually know the supplied prototype
         if (!component.AvailablePrototypes.Contains(args.ProtoId))
             return;
@@ -269,6 +282,15 @@ public partial class RCDSystem : EntitySystem
             return;
 
         var user = args.User;
+        EntityUid? engineeringPilot = null;
+        if (HasComp<MechEngineeringPoweredToolComponent>(uid))
+        {
+            if (!_engineering.TryGetOperator(uid, user, out var chassis, out var pilot, out _))
+                return;
+
+            user = chassis;
+            engineeringPilot = pilot;
+        }
         var location = args.ClickLocation;
 
         // Initial validity checks
@@ -281,7 +303,7 @@ public partial class RCDSystem : EntitySystem
             return;
         }
 
-        if (!IsRCDOperationStillValid(uid, component, mapGridData.Value, args.Target, args.User))
+        if (!IsRCDOperationStillValid(uid, component, mapGridData.Value, args.Target, user))
             return;
 
         if (!_net.IsServer)
@@ -342,6 +364,18 @@ public partial class RCDSystem : EntitySystem
 
         #endregion
 
+        if (engineeringPilot != null)
+        {
+            if (_charges.HasInsufficientCharges(uid, cost))
+            {
+                ShowToolWarning(uid, user, Loc.GetString("rcd-component-insufficient-ammo-message"));
+                return;
+            }
+
+            if (!_engineering.TryUsePower(uid, user, cost, GetNetEntity(engineeringPilot)))
+                return;
+        }
+
         // Try to start the do after
         // <Mono>
         var gridData = mapGridData.Value;
@@ -349,7 +383,10 @@ public partial class RCDSystem : EntitySystem
         _transform.SetParent(effect, gridData.GridUid);
         _transform.SetLocalPositionNoLerp(effect, gridData.Position + new Vector2(0.5f, 0.5f));
         // </Mono>
-        var ev = new RCDDoAfterEvent(GetNetCoordinates(mapGridData.Value.Location), component.ConstructionDirection, component.ProtoId, cost, GetNetEntity(effect));
+        var ev = new RCDDoAfterEvent(GetNetCoordinates(mapGridData.Value.Location), component.ConstructionDirection, component.ProtoId, cost, GetNetEntity(effect))
+        {
+            EngineeringPilot = GetNetEntity(engineeringPilot)
+        };
 
         var doAfterArgs = new DoAfterArgs(EntityManager, user, delay*component.DelayMultiplier, ev, uid, target: args.Target, used: uid) // Mono - add delay multiplier.
         {
@@ -357,6 +394,7 @@ public partial class RCDSystem : EntitySystem
             BreakOnHandChange = true,
             BreakOnMove = true,
             AttemptFrequency = AttemptFrequency.EveryTick,
+            ShowTo = engineeringPilot,
             CancelDuplicate = false,
             BlockDuplicate = false,
             MultiplyDelay = false, // Goobstation
@@ -374,7 +412,8 @@ public partial class RCDSystem : EntitySystem
             return;
 
         // Exit if the RCD prototype has changed
-        if (component.ProtoId != args.Event.StartingProtoId)
+        if (component.ProtoId != args.Event.StartingProtoId ||
+            !_engineering.TryUsePower(uid, args.Event.User, args.Event.Cost, args.Event.EngineeringPilot, showPopup: false))
         {
             args.Cancel();
             return;
@@ -412,6 +451,15 @@ public partial class RCDSystem : EntitySystem
         if (!IsRCDOperationStillValid(uid, component, mapGridData.Value, args.Target, args.User))
             return;
 
+        if (HasComp<MechEngineeringPoweredToolComponent>(uid) &&
+            (args.EngineeringPilot == null || _charges.HasInsufficientCharges(uid, args.Cost) ||
+             !_engineering.TryUsePower(uid, args.User, args.Cost, args.EngineeringPilot, pay: true)))
+        {
+            if (_net.IsServer)
+                QueueDel(GetEntity(args.Effect));
+            return;
+        }
+
         // Finalize the operation
         FinalizeRCDOperation(uid, component, mapGridData.Value, args.Direction, args.Target, args.User);
 
@@ -425,11 +473,15 @@ public partial class RCDSystem : EntitySystem
         var uid = GetEntity(ev.NetEntity);
 
         // Determine if player that send the message is carrying the specified RCD in their active hand
-        if (session.SenderSession.AttachedEntity == null)
+        if (session.SenderSession.AttachedEntity is not { } user)
             return;
 
-        if (!TryComp<HandsComponent>(session.SenderSession.AttachedEntity, out var hands) ||
-            uid != hands.ActiveHand?.HeldEntity)
+        if (HasComp<MechEngineeringPoweredToolComponent>(uid))
+        {
+            if (!_engineering.TryGetOperator(uid, user, out _, out _, out _))
+                return;
+        }
+        else if (!TryComp<HandsComponent>(user, out var hands) || uid != hands.ActiveHand?.HeldEntity)
             return;
 
         if (!TryComp<RCDComponent>(uid, out var rcd))
@@ -471,7 +523,7 @@ public partial class RCDSystem : EntitySystem
              targetTransform.GridUid != mapGridData.GridUid))
         {
             if (popMsgs)
-                _popup.PopupClient(Loc.GetString("rcd-grid-access-denied"), uid, user);
+                ShowToolWarning(uid, user, Loc.GetString("rcd-grid-access-denied"));
 
             return false;
         }
@@ -483,7 +535,7 @@ public partial class RCDSystem : EntitySystem
         if (_charges.IsEmpty(uid, charges))
         {
             if (popMsgs)
-                _popup.PopupClient(Loc.GetString("rcd-component-no-ammo-message"), uid, user);
+                ShowToolWarning(uid, user, Loc.GetString("rcd-component-no-ammo-message"));
 
             return false;
         }
@@ -491,7 +543,7 @@ public partial class RCDSystem : EntitySystem
         if (_charges.HasInsufficientCharges(uid, component.CachedPrototype.Cost, charges))
         {
             if (popMsgs)
-                _popup.PopupClient(Loc.GetString("rcd-component-insufficient-ammo-message"), uid, user);
+                ShowToolWarning(uid, user, Loc.GetString("rcd-component-insufficient-ammo-message"));
 
             return false;
         }
@@ -833,6 +885,9 @@ public sealed partial class RCDDoAfterEvent : DoAfterEvent
     [DataField("fx")]
     public NetEntity? Effect { get; private set; } = null;
 
+    [DataField]
+    public NetEntity? EngineeringPilot;
+
     private RCDDoAfterEvent() { }
 
     public RCDDoAfterEvent(NetCoordinates location, Direction direction, ProtoId<RCDPrototype> startingProtoId, int cost, NetEntity? effect = null)
@@ -844,5 +899,9 @@ public sealed partial class RCDDoAfterEvent : DoAfterEvent
         Effect = effect;
     }
 
-    public override DoAfterEvent Clone() => this;
+    public override DoAfterEvent Clone() => new RCDDoAfterEvent(Location, Direction, StartingProtoId, Cost, Effect)
+    {
+        EngineeringPilot = EngineeringPilot,
+        Repeat = Repeat,
+    };
 }

@@ -71,6 +71,34 @@ public abstract partial class SharedChargesSystem : EntitySystem
         RefillAmmo(ent, target, args.User);
     }
 
+    public int GetMissingCharges(EntityUid target)
+    {
+        return Query.TryGetComponent(target, out var charges)
+            ? charges.MaxCharges - charges.Charges
+            : 0;
+    }
+
+    /// <summary>Transfers only usable charges, retaining any remaining ammo in the cartridge.</summary>
+    public bool TryTransferAmmo(EntityUid target, EntityUid cartridge)
+    {
+        if (!Query.TryGetComponent(target, out var charges) || TerminatingOrDeleted(cartridge) ||
+            !TryComp<LimitedChargesAmmoComponent>(cartridge, out var ammo) ||
+            _whitelist.IsWhitelistFail(ammo.Whitelist, target))
+            return false;
+
+        Entity<LimitedChargesAmmoComponent> source = (cartridge, ammo);
+        var amount = Math.Min(charges.MaxCharges - charges.Charges, GetAmmoCharges(source));
+        if (amount <= 0)
+            return false;
+
+        var taken = TakeCharges(source, amount);
+        if (taken <= 0)
+            return false;
+
+        AddCharges(target, taken, charges);
+        return true;
+    }
+
     public int GetAmmoCharges(Entity<LimitedChargesAmmoComponent> ent)
     {
         if (TryComp<StackComponent>(ent, out var stack))
