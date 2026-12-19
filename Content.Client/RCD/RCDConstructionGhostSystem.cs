@@ -18,7 +18,7 @@ public sealed partial class RCDConstructionGhostSystem : EntitySystem
     [Dependency] private RCDSystem _rcdSystem = default!;
     [Dependency] private SharedMechEngineeringToolsSystem _engineering = default!;
     [Dependency] private IPrototypeManager _prototypes = default!;
-    [Dependency] private IPlacementManager _placementManager = default!;
+    [Dependency] private PlacementSystem _placementManager = default!;
 
     private string _placementMode = typeof(AlignRCDConstruction).Name;
     private Direction _placementDirection = default;

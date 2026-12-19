@@ -53,7 +53,7 @@ public sealed class DurandBastionVisualSystem : EntitySystem
                     if (xform.MapID != args.MapId)
                         continue;
 
-                    var matrix = transform.GetRenderWorldMatrix((uid, xform));
+                    var matrix = transform.GetWorldMatrix(xform);
                     if (!args.WorldAABB.Intersects(matrix.TransformBox(ArcBounds)))
                         continue;
 
