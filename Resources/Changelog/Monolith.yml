@@ -25778,4 +25778,27 @@ Entries:
     id: 2916
     time: '2026-12-22T14:20:14.000Z'
     url: https://github.com/DeepLagoon/DeepLagoon-Station/pull/157
-GeneratedThrough: '2026-12-22T14:20:26.000Z'
+  - author: AziDRAGON
+    changes:
+      - type: Fix
+        message: >-
+          Исправлена доступность действий в ERP-панели с учётом анатомии, одежды, масок и
+          скафандров.
+      - type: Fix
+        message: Персонажи в масках больше не раскрывают своё имя через панель взаимодействий.
+      - type: Fix
+        message: Исправлена вероятность успешного объятия ариралов.
+      - type: Add
+        message: Добавлен Аринакс для защиты от токсинов пота и крови ариралов.
+      - type: Add
+        message: Добавлены расовые голосовые реакции ариралов и арахнидов в панели взаимодействий.
+      - type: Tweak
+        message: Переработаны последствия контакта с ариралами и способы защиты от их токсинов.
+      - type: Tweak
+        message: Обновлена озвучка эмоций арахнидов и звуки взаимодействий.
+      - type: Tweak
+        message: Оптимизирована работа панели взаимодействий.
+    id: 2917
+    time: '2026-12-22T15:54:00.000Z'
+    url: https://github.com/DeepLagoon/DeepLagoon-Station/pull/161
+GeneratedThrough: '2026-12-22T15:54:00.000Z'
