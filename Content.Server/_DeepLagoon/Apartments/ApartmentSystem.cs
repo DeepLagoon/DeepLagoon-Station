@@ -668,6 +668,9 @@ public sealed partial class ApartmentSystem : EntitySystem
         args.Verbs.Add(new AlternativeVerb { Text = Loc.GetString("dl-apartment-exit"), Act = () => { RequestLeave(session.UserId, out var message); Result(session, false, message, _visits.ContainsKey(session.UserId) ? visit.Apartment.Delta.Revision : -1); } });
         if (visit.Apartment.Owner == session.UserId)
             args.Verbs.Add(new AlternativeVerb { Text = Loc.GetString("dl-apartment-edit"), Act = () => OpenEditor(session, terminal.Owner) });
+        if (HasComp<Content.Shared._DeepLagoon.DigitalCamera.DigitalCameraGalleryComponent>(terminal))
+            args.Verbs.Add(new AlternativeVerb { Text = Loc.GetString("dl-property-workshop-verb"),
+                Act = () => EntityManager.System<Content.Server._DeepLagoon.DigitalCamera.DigitalCameraSystem>().OpenApartmentWorkshop(terminal.Owner, session.AttachedEntity ?? EntityUid.Invalid) });
     }
 
     private void OnAction(ApartmentActionEvent ev, EntitySessionEventArgs args)

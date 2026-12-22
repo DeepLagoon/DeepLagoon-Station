@@ -219,6 +219,12 @@
     - state: computer
     - state: generic
   - type: ApartmentTerminal
+  - type: DigitalCameraGallery
+    capacityBytes: 33554432
+  - type: UserInterface
+    interfaces:
+      enum.DigitalCameraUiKey.Key:
+        type: DigitalCameraBoundUserInterface
 
 - type: entity
   id: DLApartmentElevatorPanel

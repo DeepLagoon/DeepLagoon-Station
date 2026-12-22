@@ -270,8 +270,7 @@ public partial class ChatBox : UIWidget
     {
         if (args.Function == EngineKeyFunctions.TextReleaseFocus)
         {
-            ChatInput.Input.ReleaseKeyboardFocus();
-            ChatInput.Input.Clear();
+            CancelNativeInput();
             args.Handle();
             return;
         }
@@ -290,6 +289,12 @@ public partial class ChatBox : UIWidget
         }
     }
 
+    private void CancelNativeInput()
+    {
+        ChatInput.Input.ReleaseKeyboardFocus();
+        ChatInput.Input.Clear();
+    }
+
     private void OnTextChanged(LineEditEventArgs args)
     {
         // Update channel select button to correct channel if we have a prefix.
@@ -302,6 +307,8 @@ public partial class ChatBox : UIWidget
 
     private void OnFocusEnter(LineEditEventArgs args)
     {
+        _nativeInputFocused = true;
+        _controller.UpdateCompositionPriority(this);
         // Warn typing indicator about focus
         if (_composer == null)
             _controller.NotifyChatFocus(this, true);
@@ -309,6 +316,8 @@ public partial class ChatBox : UIWidget
 
     private void OnFocusExit(LineEditEventArgs args)
     {
+        _nativeInputFocused = false;
+        _controller.UpdateCompositionPriority(this);
         // Warn typing indicator about focus
         if (_composer == null)
             _controller.NotifyChatFocus(this, false);

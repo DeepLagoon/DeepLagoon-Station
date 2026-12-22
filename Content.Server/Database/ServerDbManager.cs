@@ -407,7 +407,8 @@ namespace Content.Server.Database
         Task<WayfarerSafetyDepositBox> PurchaseSafetyDepositBox(Guid ownerUserId, int characterIndex, string ownerName, string boxSize, CancellationToken cancel = default, Guid? identity = null);
         Task<List<WayfarerSafetyDepositBox>> GetPlayerSafetyDepositBoxes(Guid ownerUserId, int characterIndex, CancellationToken cancel = default);
         Task<WayfarerSafetyDepositBox?> GetSafetyDepositBox(Guid boxId, CancellationToken cancel = default);
-        Task DepositSafetyDepositBoxItems(Guid boxId, List<string> entityDataList, CancellationToken cancel = default, string? nickname = null);
+        Task<bool> DepositSafetyDepositBoxItems(Guid boxId, List<WayfarerSafetyDepositBoxItem> items, CancellationToken cancel = default, string? nickname = null);
+        Task<List<SafetyDepositPart>> GetSafetyDepositParts(int itemId, CancellationToken cancel = default);
         Task UpdateSafetyDepositBoxNickname(Guid boxId, string? nickname, CancellationToken cancel = default);
         Task<bool> ClearSafetyDepositBoxItems(Guid boxId, int roundId, CancellationToken cancel = default);
         Task<int> DeleteStaleSafetyDepositBoxes(int daysStale, CancellationToken cancel = default);
@@ -1232,10 +1233,17 @@ namespace Content.Server.Database
             return RunDbCommand(() => _db.GetSafetyDepositBox(boxId, cancel));
         }
 
-        public Task DepositSafetyDepositBoxItems(Guid boxId, List<string> entityDataList, CancellationToken cancel = default, string? nickname = null)
+        public Task<bool> DepositSafetyDepositBoxItems(Guid boxId, List<WayfarerSafetyDepositBoxItem> items, CancellationToken cancel = default, string? nickname = null)
         {
             DbWriteOpsMetric.Inc();
-            return RunDbCommand(() => _db.DepositSafetyDepositBoxItems(boxId, entityDataList, cancel, nickname));
+            var limit = Math.Max(0, _cfg.GetCVar(SafetyDepositCVars.DeviceStorageGiB)) * (1L << 30);
+            return RunDbCommand(() => _db.DepositSafetyDepositBoxItems(boxId, items, limit, cancel, nickname));
+        }
+
+        public Task<List<SafetyDepositPart>> GetSafetyDepositParts(int itemId, CancellationToken cancel = default)
+        {
+            DbReadOpsMetric.Inc();
+            return RunDbCommand(() => _db.GetSafetyDepositParts(itemId, cancel));
         }
 
         public Task UpdateSafetyDepositBoxNickname(Guid boxId, string? nickname, CancellationToken cancel = default)

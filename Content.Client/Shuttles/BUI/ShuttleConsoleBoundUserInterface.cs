@@ -1,4 +1,5 @@
 using Content.Client.Shuttles.UI;
+using Content.Shared._DeepLagoon.Loadouts;
 using Content.Shared.Salvage.Expeditions;
 using Content.Shared.Shuttles.BUIStates;
 using Content.Shared.Shuttles.Events;
@@ -32,6 +33,7 @@ public sealed partial class ShuttleConsoleBoundUserInterface : BoundUserInterfac
     {
         base.Open();
         _window = this.CreateWindow<ShuttleConsoleWindow>();
+        UpdatePropertyAccent();
 
         _window.RequestFTL += OnFTLRequest;
         _window.RequestFinishExpedition += () => SendMessage(new FinishSalvageMessage());
@@ -166,9 +168,18 @@ public sealed partial class ShuttleConsoleBoundUserInterface : BoundUserInterfac
             return;
 
         _window?.UpdateState(Owner, cState);
+        UpdatePropertyAccent();
         _window?.RefreshWeaponBindings();
         _window?.UpdateShieldState(cState.ShieldState);
         _window?.UpdateHullState(cState.HullState);
         UpdateSelectedWeapons();
+    }
+
+    private void UpdatePropertyAccent()
+    {
+        var appearance = EntMan.System<SharedAppearanceSystem>();
+        var accent = appearance.TryGetData<Color>(Owner, PersonalLoadoutVisuals.Color, out var tint) && tint != Color.White
+            ? tint : (Color?) null;
+        _window?.SetPropertyAccent(accent);
     }
 }

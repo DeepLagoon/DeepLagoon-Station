@@ -669,6 +669,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
         base.Draw(handle);
 
         DrawBacking(handle);
+        DrawPropertyRadarAccent(handle);
         var tacticalRadar = IsMechRadar && _consoleEntity is { } tacticalMech &&
             EntManager.System<MechCombatFeedbackSystem>().IsActiveMech(tacticalMech);
         if (tacticalRadar)

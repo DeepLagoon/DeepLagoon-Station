@@ -5,6 +5,7 @@ using Content.Shared.Interaction;
 using Content.Shared.VendingMachines;
 using Robust.Shared.Network;
 using Robust.Shared.Player;
+using Robust.Shared.Prototypes;
 
 namespace Content.Server.VendingMachines;
 
@@ -32,11 +33,14 @@ public sealed partial class VendingMachineSystem
     private async void VendForLagoonCoins(EntityUid vendor, EntityUid buyer, InventoryType type, string item,
         int price, VendingMachineComponent component)
     {
-        if (!TryComp<ActorComponent>(buyer, out var actor) || !_lagoonVendBusy.Add(vendor)) return;
+        if (!TryComp<ActorComponent>(buyer, out var actor) ||
+            !_prototypeManager.TryIndex<EntityPrototype>(item, out var prototype) || !_lagoonVendBusy.Add(vendor))
+            return;
         var session = actor.PlayerSession;
         var user = session.UserId;
         if (!_lagoonBuyerBusy.Add(user)) { _lagoonVendBusy.Remove(vendor); return; }
         var order = $"vendor:{Guid.NewGuid():N}";
+        var reason = Loc.GetString("vending-machine-lc-purchase-receipt", ("item", prototype.Name));
         var paid = false;
         var debitStarted = false;
         var delivered = false;
@@ -48,7 +52,7 @@ public sealed partial class VendingMachineSystem
                 IsAuthorized(vendor, buyer, component) && GetEntry(vendor, item, type, component) is { Amount: > 0 };
             if (!CanDeliver()) return;
             debitStarted = true;
-            await _lagoonCoins.Spend(user, price, order, "Набор экспедиционного улучшения");
+            await _lagoonCoins.Spend(user, price, order, reason);
             paid = true;
             if (!CanDeliver()) throw new InvalidOperationException("Vending access changed before delivery.");
             var product = Spawn(item, Transform(vendor).Coordinates);
@@ -70,7 +74,7 @@ public sealed partial class VendingMachineSystem
         {
             if (!TerminatingOrDeleted(vendor))
             {
-                _popupSystem.PopupEntity(Loc.GetString("expedition-upgrade-lc-insufficient"), vendor, buyer);
+                _popupSystem.PopupEntity(Loc.GetString("vending-machine-lc-insufficient", ("price", price)), vendor, buyer);
                 Deny(vendor, component);
             }
         }
@@ -81,14 +85,19 @@ public sealed partial class VendingMachineSystem
                 try
                 {
                     // Resolve an ambiguous debit response using the SAME receipt before refunding.
-                    if (!paid) await _lagoonCoins.Spend(user, price, order, "Набор экспедиционного улучшения");
+                    if (!paid) await _lagoonCoins.Spend(user, price, order, reason);
                     await _lagoonCoins.RefundVendingSpend(user, price, order);
                 }
                 catch (Content.Server.Database.InsufficientLagoonCoinsException) { }
                 catch (Exception refundError) { Log.Error($"LC vendor refund requires reconciliation: user={user}, operation={order}, amount={price}: {refundError}"); }
             }
             Log.Error($"LC vending operation {order} failed; paid={paid}, delivered={delivered}: {error}");
-            if (!TerminatingOrDeleted(vendor)) Deny(vendor, component);
+            if (!delivered && !TerminatingOrDeleted(vendor))
+            {
+                if (!TerminatingOrDeleted(buyer))
+                    _popupSystem.PopupEntity(Loc.GetString("vending-machine-lc-delivery-failed"), vendor, buyer);
+                Deny(vendor, component);
+            }
         }
         finally
         {

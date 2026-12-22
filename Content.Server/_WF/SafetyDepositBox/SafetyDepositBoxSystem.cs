@@ -1,32 +1,41 @@
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
+using System.Threading;
 using Content.Server.Administration.Logs;
 using Content.Server.Database;
 using Content.Server.GameTicking;
 using Content.Server.Hands.Systems;
 using Content.Server.Popups;
+using Content.Server.Power.Components;
 using Content.Server.Preferences.Managers;
+using Content.Server._DeepLagoon.DigitalCamera;
 using Content.Server._NF.Bank;
+using Content.Shared.Chemistry.EntitySystems;
+using Content.Shared.Construction;
+using Content.Shared.Containers.ItemSlots;
+using Content.Shared.Database;
+using Content.Shared.Item;
+using Content.Shared.Labels.Components;
+using Content.Shared.Labels.EntitySystems;
+using Content.Shared.PowerCell.Components;
+using Content.Shared.PowerCell;
+using Content.Shared.Preferences;
+using Content.Shared.Storage.EntitySystems;
+using Content.Shared.Storage;
+using Content.Shared.Whitelist;
+using Content.Shared._DeepLagoon.DigitalCamera;
 using Content.Shared._NF.Bank.Components;
 using Content.Shared._WF.SafetyDepositBox.BUI;
 using Content.Shared._WF.SafetyDepositBox.Components;
 using Content.Shared._WF.SafetyDepositBox.Events;
-using Content.Shared.Construction;
-using Content.Shared.Database;
-using Content.Shared.Storage;
-using Content.Shared.Storage.EntitySystems;
-using Content.Shared.Containers.ItemSlots;
-using Content.Shared.Item;
-using Content.Shared.Labels.Components;
-using Content.Shared.Labels.EntitySystems;
-using Content.Shared.Preferences;
 using Robust.Server.GameObjects;
 using Robust.Shared.Audio.Systems;
 using Robust.Shared.Containers;
+using Robust.Shared.EntitySerialization.Systems;
 using Robust.Shared.Map;
 using Robust.Shared.Player;
 using Robust.Shared.Prototypes;
-using Robust.Shared.EntitySerialization.Systems;
 
 namespace Content.Server._WF.SafetyDepositBox;
 
@@ -47,12 +56,16 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
     [Dependency] private IServerPreferencesManager _prefsManager = default!;
     [Dependency] private GameTicker _gameTicker = default!;
     [Dependency] private IComponentFactory _componentFactory = default!;
+    [Dependency] private DigitalCameraSystem _devices = default!;
     [Dependency] private MapLoaderSystem _loader = default!;
     [Dependency] private ISharedPlayerManager _playerManager = default!;
     [Dependency] private SharedContainerSystem _container = default!;
-    [Dependency] private Content.Shared.Whitelist.EntityWhitelistSystem _whitelist = default!;
+    [Dependency] private SharedSolutionContainerSystem _solutions = default!;
+    [Dependency] private EntityWhitelistSystem _whitelist = default!;
     [Dependency] private SharedItemSystem _items = default!;
 
+    // Bound transient binary buffers when several terminals withdraw full laptops together.
+    private readonly SemaphoreSlim _mediaReads = new(1, 1);
     private readonly HashSet<Guid> _pendingBoxes = new();
     private readonly HashSet<EntityUid> _savingBoxes = new();
 
@@ -72,15 +85,57 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
         SubscribeLocalEvent<SafetyDepositBoxComponent, ContainerIsRemovingAttemptEvent>(OnBoxRemoveAttempt);
         SubscribeLocalEvent<SafetyDepositBoxComponent, StorageInteractAttemptEvent>(OnBoxStorageInteractAttempt);
         SubscribeLocalEvent<ItemSlotsComponent, ItemSlotInsertAttemptEvent>(OnItemSlotInsert);
+        SubscribeLocalEvent<ItemSlotsComponent, ItemSlotEjectAttemptEvent>(OnItemSlotEject);
         SubscribeLocalEvent<ItemComponent, ConstructionInteractDoAfterEvent>(OnConstructionInteractDoAfter);
     }
 
-    private bool CanDepositItem(EntityUid item, EntityUid box)
+    private void OnItemSlotEject(Entity<ItemSlotsComponent> ent, ref ItemSlotEjectAttemptEvent args)
+    {
+        if (_savingBoxes.Count > 0 && TryFindDepositBox(args.SlotEntity, out var box) && _savingBoxes.Contains(box))
+            args.Cancelled = true;
+    }
+
+    // Ordinary power cells have an injectable battery reservoir. Only waive
+    // this single blacklist entry for a clean cell in an actual device slot.
+    private bool IsCleanDeviceCell(EntityUid device, EntityUid cell, ItemSlot? incoming)
+    {
+        if (!HasComp<DigitalCameraComponent>(device) && !HasComp<LagoonLaptopComponent>(device) ||
+            !HasComp<PowerCellComponent>(cell) || TryComp<RiggableComponent>(cell, out var rig) && rig.IsRigged ||
+            !TryComp<PowerCellSlotComponent>(device, out var power) ||
+            !_itemSlots.TryGetSlot(device, power.CellSlotId, out var slot) ||
+            (incoming == null ? slot.Item != cell : slot != incoming))
+            return false;
+
+        var found = false;
+        foreach (var (name, solution) in _solutions.EnumerateSolutions((cell, null)))
+        {
+            if (name != "battery" || solution.Comp.Solution.Volume != 0)
+                return false;
+            found = true;
+        }
+
+        return found;
+    }
+
+    private bool CanDepositItem(EntityUid item, EntityUid box, EntityUid parent, ItemSlot? incoming = null)
     {
         if (!TryComp<StorageComponent>(box, out var storage) || !TryComp<ItemComponent>(item, out var itemComp))
             return false;
-        if (_whitelist.IsWhitelistFail(storage.Whitelist, item) || _whitelist.IsBlacklistPass(storage.Blacklist, item))
+        if (_whitelist.IsWhitelistFail(storage.Whitelist, item))
             return false;
+        var blacklist = storage.Blacklist;
+        if (blacklist != null && _whitelist.IsBlacklistPass(blacklist, item))
+        {
+            if (!IsCleanDeviceCell(parent, item, incoming) || blacklist.RequireAll ||
+                _whitelist.IsBlacklistPass(new EntityWhitelist
+                {
+                    Tags = blacklist.Tags,
+                    MindRoles = blacklist.MindRoles,
+                    Sizes = blacklist.Sizes,
+                    Components = blacklist.Components?.Where(c => c != "SolutionContainerManager").ToArray(),
+                }, item))
+                return false;
+        }
         var maxSize = _storage.GetMaxItemSize((box, storage));
         return _items.GetSizePrototype(itemComp.Size) <= maxSize
             && (!TryComp<StorageComponent>(item, out var nested) || _storage.GetMaxItemSize((item, nested)) < maxSize);
@@ -91,7 +146,7 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
         var children = Transform(item).ChildEnumerator;
         while (children.MoveNext(out var child))
         {
-            if (HasComp<ItemComponent>(child) && !CanDepositItem(child, box)
+            if (HasComp<ItemComponent>(child) && !CanDepositItem(child, box, item)
                 || !CanInsertContents(child, box))
                 return false;
         }
@@ -136,7 +191,7 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
     {
         if (!TryFindDepositBox(args.SlotEntity, out var box))
             return;
-        if (!CanDepositItem(args.Item, box)
+        if (_savingBoxes.Contains(box) || !CanDepositItem(args.Item, box, args.SlotEntity, args.Slot)
             || !CanInsertContents(args.Item, box))
         {
             args.Cancelled = true;
@@ -456,7 +511,12 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
             try
             {
                 _uiSystem.CloseUi(boxEntity, StorageComponent.StorageUiKey.Key);
-                await _dbManager.DepositSafetyDepositBoxItems(boxId, contents, nickname: nickname);
+                if (!await _dbManager.DepositSafetyDepositBoxItems(boxId, contents, nickname: nickname))
+                {
+                    ConsolePopup(player, Loc.GetString("safety-deposit-device-full"));
+                    PlayDenySound(consoleUid, component);
+                    return;
+                }
             }
             finally
             {
@@ -485,14 +545,18 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
         UpdateUI(consoleUid, component, player);
     }
 
-    private bool TrySerializeContents(Guid boxId, StorageComponent storageComp, out List<string> contents)
+    private bool TrySerializeContents(Guid boxId, StorageComponent storageComp, out List<WayfarerSafetyDepositBoxItem> contents)
     {
-        contents = new List<string>(storageComp.Container.ContainedEntities.Count);
+        contents = new List<WayfarerSafetyDepositBoxItem>(storageComp.Container.ContainedEntities.Count);
         foreach (var item in storageComp.Container.ContainedEntities)
         {
             string? snapshot;
+            var stored = new WayfarerSafetyDepositBoxItem();
+            var marked = new List<EntityUid>();
             try
             {
+                if (!_devices.SnapshotDeposit(item, stored.Parts, marked))
+                    return false;
                 using var writer = new StringWriter();
                 snapshot = _loader.TrySaveEntity(item, writer) ? writer.ToString() : null;
             }
@@ -501,6 +565,11 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
                 Log.Error($"Failed to serialize item {ToPrettyString(item)} in safety deposit box {boxId}: {ex}");
                 return false;
             }
+            finally
+            {
+                foreach (var device in marked)
+                    RemComp<DepositDeviceComponent>(device);
+            }
 
             if (string.IsNullOrWhiteSpace(snapshot))
             {
@@ -508,7 +577,8 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
                 return false;
             }
 
-            contents.Add(snapshot);
+            stored.EntityData = snapshot;
+            contents.Add(stored);
         }
 
         return true;
@@ -701,14 +771,15 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
                     continue;
                 }
 
-                if (!TryRestoreItem(boxId, (boxEntity, storageComp), item))
+                if (!await TryRestoreItemAsync(boxId, (boxEntity, storageComp), item))
                 {
-                    ShowOperationFailure(consoleUid, component, player);
+                    ShowOperationFailure(consoleUid, component, player, "safety-deposit-restore-failed");
                     return;
                 }
             }
 
-            if (!await _dbManager.ClearSafetyDepositBoxItems(boxId, _gameTicker.RoundId))
+            if (TerminatingOrDeleted(boxEntity) ||
+                !await _dbManager.ClearSafetyDepositBoxItems(boxId, _gameTicker.RoundId))
             {
                 ShowOperationFailure(consoleUid, component, player);
                 return;
@@ -736,12 +807,12 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
         finally
         {
             _pendingBoxes.Remove(boxId);
-            if (stagedBox is { } unissuedBox)
+            if (stagedBox is { } unissuedBox && !TerminatingOrDeleted(unissuedBox))
                 Del(unissuedBox);
         }
     }
 
-    private bool TryRestoreItem(Guid boxId, Entity<StorageComponent> box, WayfarerSafetyDepositBoxItem item)
+    private async Task<bool> TryRestoreItemAsync(Guid boxId, Entity<StorageComponent> box, WayfarerSafetyDepositBoxItem item)
     {
         using var reader = new StringReader(item.EntityData);
         if (!_loader.TryLoadEntity(reader, $"safety deposit box {boxId}, item {item.Id}", out var loaded))
@@ -751,6 +822,25 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
         var inserted = false;
         try
         {
+            if (_devices.HasDepositData(entity))
+            {
+                await _mediaReads.WaitAsync();
+                try
+                {
+                    var parts = await _dbManager.GetSafetyDepositParts(item.Id);
+                    if (TerminatingOrDeleted(entity) || TerminatingOrDeleted(box.Owner) ||
+                        !_devices.RestoreDeposit(entity, parts))
+                    {
+                        Log.Warning($"Cannot restore device contents for deposit box {boxId}, item {item.Id}");
+                        return false;
+                    }
+                }
+                finally
+                {
+                    _mediaReads.Release();
+                }
+            }
+
             EnsureComp<SafetyDepositStoredComponent>(entity);
             inserted = _storage.Insert(box.Owner, entity, out _, storageComp: box.Comp, playSound: false);
             if (!inserted)
@@ -759,15 +849,16 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
         }
         finally
         {
-            if (!inserted)
+            if (!inserted && !TerminatingOrDeleted(entity))
                 Del(entity);
         }
     }
 
-    private void ShowOperationFailure(EntityUid consoleUid, SafetyDepositConsoleComponent component, EntityUid player)
+    private void ShowOperationFailure(EntityUid consoleUid, SafetyDepositConsoleComponent component, EntityUid player,
+        string message = "safety-deposit-operation-failed")
     {
         if (Exists(player))
-            ConsolePopup(player, Loc.GetString("safety-deposit-operation-failed"));
+            ConsolePopup(player, Loc.GetString(message));
         if (Exists(consoleUid))
             PlayDenySound(consoleUid, component);
     }

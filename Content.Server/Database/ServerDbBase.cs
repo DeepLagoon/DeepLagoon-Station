@@ -2277,45 +2277,62 @@ INSERT INTO player_round (players_id, rounds_id) VALUES ({players[player]}, {id}
                 .FirstOrDefaultAsync(b => b.BoxId == boxId, cancel);
         }
 
-        public async Task DepositSafetyDepositBoxItems(
+        public async Task<List<SafetyDepositPart>> GetSafetyDepositParts(int itemId, CancellationToken cancel)
+        {
+            await using var db = await GetDb(cancel);
+            return await db.DbContext.SafetyDepositParts.AsNoTracking()
+                .Where(p => p.ItemId == itemId).OrderBy(p => p.Part).ToListAsync(cancel);
+        }
+
+        public async Task<bool> DepositSafetyDepositBoxItems(
             Guid boxId,
-            List<string> entityDataList,
+            List<WayfarerSafetyDepositBoxItem> items,
+            long limit,
             CancellationToken cancel = default,
             string? nickname = null)
         {
+            if (items.Any(i => string.IsNullOrWhiteSpace(i.EntityData)))
+                throw new ArgumentException("Safety deposit box snapshots cannot be empty.", nameof(items));
+
             await using var db = await GetDb(cancel);
-
-            var box = await db.DbContext.WayfarerSafetyDepositBox
-                .Include(b => b.Items)
-                .FirstOrDefaultAsync(b => b.BoxId == boxId, cancel);
-
-            if (box == null)
-                throw new InvalidOperationException($"Safety deposit box {boxId} no longer exists.");
-
-            if (entityDataList.Any(string.IsNullOrWhiteSpace))
-                throw new ArgumentException("Safety deposit box snapshots cannot be empty.", nameof(entityDataList));
-
-            // Clear existing items
-            db.DbContext.WayfarerSafetyDepositBoxItem.RemoveRange(box.Items);
-
-            // Add new items
-            foreach (var entityData in entityDataList)
+            var context = db.DbContext;
+            await using var transaction = await context.Database.BeginTransactionAsync(cancel);
+            var incoming = items.SelectMany(i => i.Parts).Sum(p => p.Data.LongLength);
+            if (incoming > 0)
             {
-                box.Items.Add(new WayfarerSafetyDepositBoxItem
-                {
-                    BoxId = box.Id,
-                    EntityData = entityData,
-                    DepositDate = DateTime.UtcNow
-                });
+                // Serialize quota reservations even if two processes serve this database.
+                // SQLite already takes the writer lock when beginning the transaction.
+                if (context.Database.IsNpgsql())
+                    await context.Database.ExecuteSqlRawAsync(
+                        "LOCK TABLE safety_deposit_parts IN SHARE ROW EXCLUSIVE MODE", cancel);
+                var used = await context.SafetyDepositParts.SumAsync(p => (long) p.Size, cancel);
+                if (incoming > limit - used)
+                    return false;
             }
 
-            // Clear LastWithdrawn since the box is now safely stored
-            box.LastWithdrawn = null;
-            box.LastWithdrawnRoundId = null;
+            // Claim a withdrawn box exactly once. A duplicate deposit cannot replace a stored copy.
+            var claimed = await context.WayfarerSafetyDepositBox
+                .Where(b => b.BoxId == boxId && b.LastWithdrawn != null)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(b => b.LastWithdrawn, (DateTime?) null)
+                    .SetProperty(b => b.LastWithdrawnRoundId, (int?) null), cancel);
+            if (claimed != 1)
+                throw new InvalidOperationException($"Safety deposit box {boxId} is not withdrawn.");
+
+            var box = await context.WayfarerSafetyDepositBox.SingleAsync(b => b.BoxId == boxId, cancel);
             if (!string.IsNullOrEmpty(nickname))
                 box.Nickname = nickname;
+            foreach (var item in items)
+            {
+                item.DepositDate = DateTime.UtcNow;
+                foreach (var part in item.Parts)
+                    part.Size = part.Data.Length;
+                box.Items.Add(item);
+            }
 
-            await db.DbContext.SaveChangesAsync(cancel);
+            await context.SaveChangesAsync(cancel);
+            await transaction.CommitAsync(cancel);
+            return true;
         }
 
         public async Task UpdateSafetyDepositBoxNickname(

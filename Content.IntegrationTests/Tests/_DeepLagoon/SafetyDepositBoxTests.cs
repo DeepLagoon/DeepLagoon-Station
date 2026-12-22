@@ -1,16 +1,26 @@
-using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
-using Content.Server._WF.SafetyDepositBox;
+using System;
 using Content.Server.Database;
-using Content.Shared._WF.SafetyDepositBox.Components;
+using Content.Server.PowerCell;
+using Content.Server._DeepLagoon.Apartments;
+using Content.Server._DeepLagoon.DigitalCamera;
+using Content.Server._DeepLagoon.LagoonSites;
+using Content.Server._WF.SafetyDepositBox;
+using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Containers.ItemSlots;
-using Content.Shared.Storage;
+using Content.Shared.Interaction;
+using Content.Shared.PowerCell.Components;
 using Content.Shared.Storage.EntitySystems;
+using Content.Shared.Storage;
+using Content.Shared._DeepLagoon.DigitalCamera;
+using Content.Shared._WF.SafetyDepositBox.Components;
 using Moq;
 using Robust.Shared.Asynchronous;
+using Robust.Shared.Configuration;
 using Robust.Shared.EntitySerialization.Systems;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Log;
@@ -28,6 +38,189 @@ public sealed class SafetyDepositBoxTests
           id: DepositTestUnsavableItem
           save: false
         """;
+
+    [Test]
+    public async Task DeviceContentsFollowTheirOwnItemUntilTheBoxIsWithdrawn()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
+        var server = pair.Server;
+        var map = await pair.CreateTestMap();
+        await server.WaitAssertion(() =>
+        {
+            var entities = server.EntMan;
+            var actor = entities.SpawnAttachedTo("MobHuman", map.GridCoords);
+            server.PlayerMan.SetAttachedEntity(pair.Player!, actor);
+            entities.EnsureComponent<ApartmentHubComponent>(map.Grid.Owner);
+            var terminal = entities.SpawnEntity("SafetyDepositConsole", map.GridCoords);
+            var console = entities.GetComponent<SafetyDepositConsoleComponent>(terminal);
+            var deposits = entities.System<SafetyDepositBoxSystem>();
+            var storageSystem = entities.System<SharedStorageSystem>();
+            var slots = entities.System<ItemSlotsSystem>();
+            var cameras = entities.System<DigitalCameraSystem>();
+            var cells = entities.System<PowerCellSystem>();
+            var ui = entities.System<SharedUserInterfaceSystem>();
+            var tasks = server.ResolveDependency<ITaskManager>();
+            var database = server.ResolveDependency<IServerDbManager>();
+            var cfg = server.ResolveDependency<IConfigurationManager>();
+            var owner = pair.Player!.UserId.UserId;
+            var record = Complete(tasks, database.PurchaseSafetyDepositBox(owner, 0, "Test owner", "SafetyDepositBoxLarge"));
+            Assert.That(Complete(tasks, database.ClearSafetyDepositBoxItems(record.BoxId, 1)), Is.True);
+            var box = entities.SpawnEntity("SafetyDepositBoxLarge", map.GridCoords);
+            var storage = entities.GetComponent<StorageComponent>(box);
+            var guestBookmarks = (Dictionary<EntityUid, SortedSet<string>>) typeof(DigitalCameraSystem)
+                .GetField("_guestBookmarks", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cameras)!;
+            var dirtyCamera = entities.SpawnAttachedTo("DLPhotoCamera", map.GridCoords);
+            var solutions = entities.System<SharedSolutionContainerSystem>();
+            Assert.That(cells.TryGetBatteryFromSlot(dirtyCamera, out var cell, out _), Is.True);
+            Assert.That(solutions.TryGetSolution(cell!.Value, "battery", out var reservoir), Is.True);
+            Assert.That(solutions.TryAddReagent(reservoir!.Value, "Water", 1), Is.True);
+            Assert.That(storageSystem.Insert(box, dirtyCamera, out _, storageComp: storage, playSound: false), Is.False);
+            entities.DeleteEntity(dirtyCamera);
+
+            var laptop = entities.SpawnAttachedTo("DLLagoonLaptop", map.GridCoords);
+            entities.EventBus.RaiseLocalEvent(laptop, new ActivateInWorldEvent(actor, laptop, true));
+            Assert.That(ui.IsUiOpen(laptop, DigitalCameraUiKey.Key, actor), Is.True);
+            ui.RaiseUiMessage(laptop, DigitalCameraUiKey.Key,
+                new LagoonNoteCommandMessage(LagoonNoteAction.Create, 1, 0, "Эскиз", "Строка 1\n画 🎨") { Actor = actor });
+            ui.RaiseUiMessage(laptop, DigitalCameraUiKey.Key,
+                new LagoonBrowserCommandMessage(new LagoonBrowserCommand(LagoonBrowserAction.Add, LagoonBrowserPage.News))
+                    { Actor = actor });
+            guestBookmarks[laptop] = new SortedSet<string>(StringComparer.Ordinal) { "golf" };
+            Assert.That(cameras.GetNotes(laptop), Has.Length.EqualTo(1));
+            Assert.That(cameras.GetBrowserBookmarks(laptop), Is.EqualTo(new[] { LagoonBrowserPage.News }));
+            Assert.That(storageSystem.Insert(box, laptop, out _, storageComp: storage, playSound: false), Is.False);
+            Assert.That(cameras.TrySetLaptopLid(laptop, actor, false), Is.True);
+
+            var expected = new Dictionary<string, (byte[] Bytes, float? Charge)>();
+            var source = new ArtworkCredit(Guid.NewGuid(), new string('A', 64), "Рассвет", "Алиса");
+            var art = ArtworkCredits.Attach([0xff, 0xd8, 0xff, 0xd9], [source]);
+            var visibility = (ArtworkVisibility) typeof(DigitalCameraSystem)
+                .GetField("_artVisibility", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cameras)!;
+            visibility.Ready = true;
+            void Add(string prototype, byte[] payload, bool video = false, bool emptySlot = false)
+            {
+                var item = prototype == "DLLagoonLaptop" ? laptop : entities.SpawnEntity(prototype, map.GridCoords);
+                var gallery = entities.GetComponent<DigitalCameraGalleryComponent>(item);
+                Assert.That(cameras.AddCapture((item, gallery), payload, video, video ? 1234 : 0,
+                    payload == art, payload == art), Is.Positive);
+                Assert.That(cells.TryUseCharge(item, 42.5f), Is.True);
+                Assert.That(cells.TryGetBatteryFromSlot(item, out var battery), Is.True);
+                if (emptySlot)
+                {
+                    var slot = entities.GetComponent<PowerCellSlotComponent>(item).CellSlotId;
+                    Assert.That(slots.TryEject(item, slot, user: null, out _), Is.True);
+                }
+                expected.Add(prototype, (payload, emptySlot ? null : battery!.CurrentCharge));
+                Assert.That(storageSystem.Insert(box, item, out _, storageComp: storage, playSound: false), Is.True, prototype);
+            }
+
+            Add("DLLagoonLaptop", art);
+            Add("DLPhotoCamera", [1, 2, 3]);
+            Add("DLVideoCamera", [5, 6, 8, 9], video: true, emptySlot: true);
+            Add("DLDigitalCamera", [7, 6, 4, 9, 8], video: true);
+            Assert.That(slots.TryInsert(terminal, console.BoxSlot, box, user: null), Is.True);
+            var limit = cfg.GetCVar(SafetyDepositCVars.DeviceStorageGiB);
+            try
+            {
+                cfg.SetCVar(SafetyDepositCVars.DeviceStorageGiB, 0);
+                Complete(tasks, deposits.DepositBoxAsync(terminal, console, actor, box, record.BoxId, storage));
+                Assert.That(console.BoxSlot.Item, Is.EqualTo(box));
+                Assert.That(cameras.GetUsed(laptop), Is.EqualTo(art.Length));
+                Assert.That(entities.HasComponent<DepositDeviceComponent>(laptop), Is.False);
+                Assert.That(Complete(tasks, database.GetSafetyDepositBox(record.BoxId))!.Items, Is.Empty);
+            }
+            finally
+            {
+                cfg.SetCVar(SafetyDepositCVars.DeviceStorageGiB, limit);
+            }
+
+            Complete(tasks, deposits.DepositBoxAsync(terminal, console, actor, box, record.BoxId, storage));
+            Assert.That(entities.EntityExists(box), Is.False);
+            Assert.That(cameras.GetUsed(laptop), Is.Zero);
+            Assert.That(cameras.GetNotes(laptop), Is.Empty);
+            Assert.That(guestBookmarks.ContainsKey(laptop), Is.False);
+            var stored = Complete(tasks, database.GetSafetyDepositBox(record.BoxId))!;
+            Assert.That(stored.Items, Has.Count.EqualTo(expected.Count));
+            foreach (var item in stored.Items)
+            {
+                Assert.That(item.Parts, Is.Empty);
+                Assert.That(item.EntityData, Does.Not.Contain("Строка 1"));
+                Assert.That(Complete(tasks, database.GetSafetyDepositParts(item.Id)), Has.Count.EqualTo(2));
+            }
+
+            typeof(DigitalCameraSystem).GetMethod("ResetRound", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cameras, null);
+            cameras.HideArchivedArtwork(source.Work, source.Hash);
+            void Withdraw(Guid user) => Complete(tasks, deposits.WithdrawBoxAsync(terminal, console, actor, user, 0, record.BoxId));
+            Withdraw(Guid.NewGuid());
+            Assert.That(Complete(tasks, database.GetSafetyDepositBox(record.BoxId))!.LastWithdrawn, Is.Null);
+            // Simulate losing a file in transit after one item has already been staged.
+            var damaged = new Mock<IServerDbManager>();
+            damaged.Setup(d => d.GetSafetyDepositBox(record.BoxId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+            var reads = 0;
+            damaged.Setup(d => d.GetSafetyDepositParts(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .Returns((int item, CancellationToken token) =>
+                {
+                    var parts = Complete(tasks, database.GetSafetyDepositParts(item, token));
+                    if (++reads == 2)
+                        parts.RemoveAt(1);
+                    return Task.FromResult(parts);
+                });
+            var dependency = typeof(SafetyDepositBoxSystem).GetField("_dbManager", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            try
+            {
+                dependency.SetValue(deposits, damaged.Object);
+                Withdraw(owner);
+            }
+            finally
+            {
+                dependency.SetValue(deposits, database);
+            }
+            Assert.That(reads, Is.EqualTo(2));
+            damaged.Verify(d => d.ClearSafetyDepositBoxItems(record.BoxId, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(entities.EntityQuery<SafetyDepositBoxComponent>(includePaused: true).Any(c => c.BoxId == record.BoxId), Is.False);
+            Assert.That(entities.EntityQuery<SafetyDepositStoredComponent>(includePaused: true), Is.Empty);
+            Withdraw(owner);
+            Withdraw(owner);
+            var issued = entities.EntityQuery<SafetyDepositBoxComponent>(includePaused: true)
+                .Single(c => c.BoxId == record.BoxId);
+            var restored = entities.GetComponent<StorageComponent>(issued.Owner).Container.ContainedEntities;
+            Assert.That(restored, Has.Count.EqualTo(expected.Count));
+            foreach (var item in restored)
+            {
+                var prototype = entities.GetComponent<MetaDataComponent>(item).EntityPrototype!.ID;
+                var entry = expected[prototype];
+                Assert.That(entities.HasComponent<DepositDeviceComponent>(item), Is.False);
+                Assert.That(cameras.GetUsed(item), Is.EqualTo(entry.Bytes.Length), prototype);
+                Assert.That(cells.TryGetBatteryFromSlot(item, out var battery), Is.EqualTo(entry.Charge.HasValue), prototype);
+                if (entry.Charge.HasValue)
+                    Assert.That(battery!.CurrentCharge, Is.EqualTo(entry.Charge.Value).Within(0.01f), prototype);
+                var parts = new List<SafetyDepositPart>();
+                var marked = new List<EntityUid>();
+                Assert.That(cameras.SnapshotDeposit(item, parts, marked), Is.True);
+                entities.RemoveComponent<DepositDeviceComponent>(item);
+                Assert.That(parts[1].Data, Is.EqualTo(entry.Bytes), prototype);
+                if (prototype != "DLLagoonLaptop")
+                {
+                    var video = prototype != "DLPhotoCamera";
+                    var file = cameras.GetFiles(item).Single();
+                    Assert.That((file.Video, file.DurationMs), Is.EqualTo((video, video ? 1234 : 0)));
+                    continue;
+                }
+                Assert.That(entities.GetComponent<LagoonLaptopComponent>(item).Open, Is.False);
+                Assert.That(cameras.GetBrowserBookmarks(item), Is.EqualTo(new[] { LagoonBrowserPage.News }));
+                Assert.That(guestBookmarks[item], Is.EqualTo(new[] { "golf" }));
+                Assert.That(cameras.TryGetNote(item, cameras.GetNotes(item).Single().Id, out var title, out var body), Is.True);
+                Assert.That((title, body), Is.EqualTo(("Эскиз", "Строка 1\n画 🎨")));
+                Assert.That(ArtworkCredits.Read(parts[1].Data).Single(), Is.EqualTo(source));
+                Assert.That(cameras.GetFiles(item), Is.Empty, "Artwork removed during storage must stay hidden.");
+            }
+
+            foreach (var item in stored.Items)
+                Assert.That(Complete(tasks, database.GetSafetyDepositParts(item.Id)), Is.Empty);
+            server.PlayerMan.SetAttachedEntity(pair.Player!, null);
+        });
+        await pair.CleanReturnAsync();
+    }
 
     [Test]
     public async Task SerializationFailureLeavesTheOriginalBoxIntact()

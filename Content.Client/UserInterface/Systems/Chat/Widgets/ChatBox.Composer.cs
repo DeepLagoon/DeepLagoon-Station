@@ -6,6 +6,7 @@ using Content.Shared.Chat;
 using Robust.Client.UserInterface.CustomControls;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.Input;
+using Robust.Client.UserInterface;
 using Robust.Shared.Input;
 
 namespace Content.Client.UserInterface.Systems.Chat.Widgets;
@@ -18,6 +19,31 @@ public partial class ChatBox
     private int _composerRevision;
     private IInputManager? _composerInput;
     private bool _composerComposing;
+    private bool _nativeInputFocused;
+
+    internal Control? ComposerControl => _composer is { IsOpen: true } ? _composer : null;
+    internal bool HasPriorityComposition => ComposerControl != null || _nativeInputFocused;
+
+    internal void FocusPriorityComposition()
+    {
+        if (_composer?.Panel.Web is { HasInputFocus: false } web)
+            web.FocusTextInput();
+    }
+
+    internal bool ClosePriorityComposition()
+    {
+        if (_composer != null)
+        {
+            CloseComposer();
+            return true;
+        }
+
+        if (!_nativeInputFocused)
+            return false;
+
+        CancelNativeInput();
+        return true;
+    }
 
     private sealed class ComposerWindow : BaseWindow
     {
@@ -109,6 +135,7 @@ public partial class ChatBox
             window.Panel.SetNativeFallback(OnComposerFailed);
             window.Open();
             window.Fit();
+            _controller.UpdateCompositionPriority(this);
         }
         _composerRevision++;
         PublishComposer();
@@ -214,6 +241,16 @@ public partial class ChatBox
 
     private void OnComposerKey(KeyEventArgs args, KeyEventType type)
     {
+        // The browser handles Escape with the current draft once its text input is ready.
+        if (args.Key == Keyboard.Key.Escape && !args.Handled && type != KeyEventType.Up &&
+            _composer?.Panel.Web is not { IsReady: true, HasInputFocus: true })
+        {
+            args.Handle();
+            if (type == KeyEventType.Down)
+                CloseComposer();
+            return;
+        }
+
         if (Content.Client._DeepLagoon.WebUI.WebViewCapabilities.NativeLifecycle)
             return;
         var tab = args.Key == Keyboard.Key.Tab && !args.Shift && !args.Control && !args.Alt;
@@ -240,6 +277,7 @@ public partial class ChatBox
         window.Panel.Web.Failed -= OnComposerFailed;
         window.Panel.Web.ReleaseTextInput();
         window.Close();
+        _controller.UpdateCompositionPriority(this);
         _controller.NotifyChatFocus(this, false);
     }
 

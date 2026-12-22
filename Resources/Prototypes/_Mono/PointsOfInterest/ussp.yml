@@ -37,6 +37,7 @@
     USSPCamelot:
       stationProto: RecordsFrontierOutpostCargo
       gridComponents:
+        - type: LagoonNetworkStation
         - type: VesselMusic
           ambientMusicPrototype: CamelotMusic
         - type: VesselInfo

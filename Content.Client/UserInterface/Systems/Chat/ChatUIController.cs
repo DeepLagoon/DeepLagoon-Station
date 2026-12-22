@@ -144,6 +144,28 @@ public sealed partial class ChatUIController : UIController
     private readonly HashSet<ChatBox> _chats = new();
     public IReadOnlySet<ChatBox> Chats => _chats;
 
+    internal event Action? CompositionPriorityChanged;
+
+    internal ChatBox? PriorityComposition
+    {
+        get
+        {
+            foreach (var chat in _chats)
+            {
+                if (chat.Main && chat.HasPriorityComposition)
+                    return chat;
+            }
+
+            return null;
+        }
+    }
+
+    internal void UpdateCompositionPriority(ChatBox chat)
+    {
+        if (chat.Main)
+            CompositionPriorityChanged?.Invoke();
+    }
+
     /// <summary>
     ///     The max amount of characters an entity can send in one message
     /// </summary>
@@ -331,6 +353,7 @@ public sealed partial class ChatUIController : UIController
         }
 
         chatBox.Main = setting;
+        CompositionPriorityChanged?.Invoke();
     }
 
     private void SetChatSizing(string sizing, InGameScreen screen, bool setting)
@@ -997,6 +1020,7 @@ public sealed partial class ChatUIController : UIController
     public void UnregisterChat(ChatBox chat)
     {
         _chats.Remove(chat);
+        UpdateCompositionPriority(chat);
     }
 
     public ChatSelectChannel GetPreferredChannel()

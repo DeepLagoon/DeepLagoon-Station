@@ -105,7 +105,8 @@ public static partial class ExchangeOperations
             recipientRow.Data = JsonSerializer.Serialize(destination);
             Audit(db, request.Sender, from, "terminal_crypto_payment", 0,
                 new(request.Invoice, request.Currency, request.Units, request.SenderAddress, before, senderBalance,
-                    RecipientAddress: request.RecipientAddress, RecipientBefore: targetBefore, RecipientAfter: recipientBalance),
+                    RecipientAddress: request.RecipientAddress, RecipientBefore: targetBefore, RecipientAfter: recipientBalance,
+                    WalletCharacter: (await Recipient(db, request.SenderAddress, cancel)).Profile.CharacterName),
                 request.Recipient, to);
         }
 

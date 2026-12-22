@@ -125,6 +125,17 @@ public sealed partial class ExchangeBankTests
         Assert.That(after.Bank, Is.EqualTo(bank));
         Assert.That((await ExchangeOperations.Read(read, recipient, 0, 2)).Wallet[asset], Is.EqualTo(1234));
         Assert.That(await read.BankFinancialOperations.CountAsync(p => p.Kind == "terminal_crypto_payment"), Is.EqualTo(1));
+        var recipientAccess = await ExchangeOperations.LoginAccess(read, recipient, 0,
+            new(receiver.Address, "terminal-destination", receiver.ProfileId));
+        var now = DateTimeOffset.UtcNow.AddSeconds(1).ToUnixTimeMilliseconds();
+        var outgoing = await ExchangeOperations.ReadDeepTradeHistory(read, request.SenderAddress, request.WalletVersion!.Value,
+            now, asset, "terminalOut", 0, 0, 0);
+        var incoming = await ExchangeOperations.ReadDeepTradeHistory(read, receiver.Address, recipientAccess.Version,
+            now, asset, "terminalIn", 0, 0, 0);
+        var debit = outgoing.Rows.Single();
+        var credit = incoming.Rows.Single();
+        Assert.That((debit.Units, debit.Balance, debit.Address), Is.EqualTo((-1234L, 766L, receiver.Address)));
+        Assert.That((credit.Units, credit.Balance, credit.Address), Is.EqualTo((1234L, 1234L, request.SenderAddress)));
     }
 
     [Test]

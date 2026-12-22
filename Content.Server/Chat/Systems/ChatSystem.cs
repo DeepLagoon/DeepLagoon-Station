@@ -7,6 +7,7 @@ using Content.Server.Administration.Managers;
 using Content.Server.Chat.Managers;
 using Content.Server.Discord.DiscordLink;
 using Content.Server.GameTicking;
+using Content.Server._DeepLagoon.DigitalCamera;
 using Content.Server._DeepLagoon.Speech;
 using Content.Server._EinsteinEngines.Language; // Einstein Engines - Language
 using Content.Server.Speech; // Einstein Engines - Language
@@ -75,6 +76,7 @@ public sealed partial class ChatSystem : SharedChatSystem
     [Dependency] private CollectiveMindUpdateSystem _collectiveMind = default!; // Goobstation - Starlight collective mind port
     [Dependency] private TelepathicChatSystem _telepath = default!;
     [Dependency] private SpeechBarkSystem _speechBarks = default!;
+    [Dependency] private CameraCaptureSystem _cameraCapture = default!;
 
     public const int VoiceRange = 10; // how far voice goes in world units
     public const int WhisperClearRange = 2; // how far whisper goes while still being understandable, in world units
@@ -594,12 +596,17 @@ public sealed partial class ChatSystem : SharedChatSystem
         // Einstein Engines - Language end
 
         var barkListeners = _speechBarks.ShouldPlay(source, language) ? Filter.Empty() : null;
+        var cameraListeners = Filter.Empty();
         SendInVoiceRange(ChatChannel.Local, name, message, wrappedMessage, obfuscated, wrappedObfuscated,
-            source, range, languageOverride: language, barkListeners: barkListeners);
+            source, range, languageOverride: language, barkListeners: barkListeners, cameraListeners: cameraListeners);
         if (barkListeners != null)
-            _speechBarks.Play(barkListeners, source, message, VoiceRange, whisper: false);
+            _speechBarks.Play(barkListeners, source, message, VoiceRange, whisper: false, cameraBarkListeners: cameraListeners);
 
-        var ev = new EntitySpokeEvent(source, message, null, false, language) { SpeechBarks = barkListeners != null };
+        var ev = new EntitySpokeEvent(source, message, null, false, language)
+        {
+            SpeechBarks = barkListeners != null,
+            CameraListeners = cameraListeners,
+        };
         RaiseLocalEvent(source, ev, true);
 
         // To avoid logging any messages sent by entities that are not players, like vendors, cloning, etc.
@@ -960,11 +967,13 @@ public sealed partial class ChatSystem : SharedChatSystem
     /// </summary>
     private void SendInVoiceRange(ChatChannel channel, string name, string message, string wrappedMessage,
         string obfuscated, string obfuscatedWrappedMessage, EntityUid source, ChatTransmitRange range,
-        NetUserId? author = null, LanguagePrototype? languageOverride = null, Filter? barkListeners = null)
+        NetUserId? author = null, LanguagePrototype? languageOverride = null, Filter? barkListeners = null,
+        Filter? cameraListeners = null)
     {
         var language = languageOverride ?? _language.GetLanguage(source); // Einstein Engines - Language
 
-        foreach (var (session, data) in GetRecipients(source, VoiceRange))
+        var recipients = GetRecipients(source, VoiceRange);
+        foreach (var (session, data) in recipients)
         {
             var entRange = MessageRangeCheck(session, data, range);
             if (entRange == MessageRangeCheckResult.Disallowed)
@@ -982,11 +991,39 @@ public sealed partial class ChatSystem : SharedChatSystem
             _speechBarks.AddListener(barkListeners, source, session, listener, VoiceRange);
 
             // If the channel does not support languages, or the entity can understand the message, send the original message, otherwise send the obfuscated version
-            if (channel == ChatChannel.LOOC || channel == ChatChannel.Emotes || _language.CanUnderstand(listener, language.ID))
-                _chatManager.ChatMessageToOne(channel, message, wrappedMessage, source, entHideChat, session.Channel, author: author);
-            else
-                _chatManager.ChatMessageToOne(channel, obfuscated, obfuscatedWrappedMessage, source, entHideChat, session.Channel, author: author);
+            var understood = channel == ChatChannel.LOOC || channel == ChatChannel.Emotes || _language.CanUnderstand(listener, language.ID);
+            var deliveredText = understood ? message : obfuscated;
+            _chatManager.ChatMessageToOne(channel, deliveredText, understood ? wrappedMessage : obfuscatedWrappedMessage,
+                source, entHideChat, session.Channel, author: author);
+            if ((channel != ChatChannel.Local || language.SpeechOverride.RequireSpeech) &&
+                _cameraCapture.CaptureHandheldChat(session, source, channel, deliveredText, entHideChat))
+                _speechBarks.AddListener(cameraListeners, source, session, listener, VoiceRange);
             // Einstein Engines - Language end
+        }
+
+        var audibleSpeech = channel == ChatChannel.Local && language.SpeechOverride.RequireSpeech;
+        if ((audibleSpeech || channel == ChatChannel.Emotes) && range is
+            ChatTransmitRange.Normal or ChatTransmitRange.GhostRangeLimit or ChatTransmitRange.GhostRangeLimitNoAdminCheck or ChatTransmitRange.NoGhosts)
+        {
+            // The camera is a physical receiver. Use the operator's language knowledge without
+            // adding the operator to normal chat delivery or expanding any private channels.
+            foreach (var (actor, camera, session) in _cameraCapture.GetTripodChatTargets(source))
+            {
+                if (HasComp<GhostComponent>(actor) ||
+                    recipients.TryGetValue(session, out var recipient) &&
+                    MessageRangeCheck(session, recipient, range) != MessageRangeCheckResult.Full)
+                    continue;
+
+                if (audibleSpeech && actor != source &&
+                    TryComp<Content.Shared._DeepLagoon.LustWish.LustWishWornEffectsComponent>(actor, out var sensory) &&
+                    sensory.Deaf)
+                    continue;
+
+                var text = !audibleSpeech || _language.CanUnderstand(actor, language.ID) ? message : obfuscated;
+                _cameraCapture.SendCameraChat(session, camera, source, channel, text);
+                if (audibleSpeech)
+                    _speechBarks.AddListener(cameraListeners, source, session, camera, VoiceRange);
+            }
         }
 
         _replay.RecordServerMessage(new ChatMessage(channel, message, wrappedMessage, GetNetEntity(source), null, MessageRangeHideChatForReplay(range)));
@@ -1311,6 +1348,7 @@ public sealed class EntitySpokeEvent : EntityEventArgs
     public readonly bool WasRadioSpeech;
     public readonly LanguagePrototype Language;
     internal bool SpeechBarks { get; init; }
+    internal Filter? CameraListeners { get; init; }
 
     /// <summary>
     ///     If the entity was trying to speak into a radio, this was the channel they were trying to access. If a radio

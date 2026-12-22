@@ -24,8 +24,10 @@ export const ShuttleConsole = () => {
   const nav = data.nav || {}, weapons = data.weapons || {}, map = data.map || {}, dock = data.dock || {};
   const shield = data.shield || {}, hull = data.hull || {};
   const mode = data.mode || 0;
+  const accent = /^#[\da-f]{6}$/i.test(data.propertyAccent || '') ? data.propertyAccent : undefined;
   const send = (channel, id, value) => act(channel, { id, ...(value === undefined ? {} : { value: String(value) }) });
-  return <ShipConsoleFrame className="ShuttleConsole" data-mode={mode}>
+  return <ShipConsoleFrame className="ShuttleConsole" data-mode={mode} data-custom-accent={!!accent}
+    style={accent ? { '--property-accent': accent } : undefined}>
     <header><span className="ShuttleConsole__sticker">{nav.name || 'Консоль шаттла'}</span>
       <nav>{['Пилот / орудия', 'Карта / FTL', 'Стыковка', 'Состояние'].map((name, i) =>
         <Key key={name} selected={mode === i} onClick={() => act('mode', { value: i })}>{name}</Key>)}</nav>

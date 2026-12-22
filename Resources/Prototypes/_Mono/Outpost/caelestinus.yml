@@ -10,6 +10,8 @@
     Frontier:
       stationProto: StandardFrontierStation
       gridComponents:
+      - type: LagoonNetworkStation
+      - type: LagoonNetworkRelayOrigin
       - type: IFF
         color: "#37946e"
         readOnly: true # mono
