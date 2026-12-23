@@ -1,4 +1,5 @@
 using Content.Shared._DeepLagoon.Reconstruction;
+using Content.Server._DeepLagoon.Reserved;
 using System.Diagnostics.CodeAnalysis;
 using Content.Server._NF.Bank; // Frontier
 using Content.Server.Cargo.Components;
@@ -35,6 +36,14 @@ namespace Content.Server.Cargo.Systems
         /// How much time to wait (in seconds) before increasing bank accounts balance.
         /// </summary>
         private const int Delay = 10;
+
+        private static readonly ProtoId<CargoProductPrototype> ReservedProduct = "DLReservedLustWish";
+        // CargoOrderData retains the delivered entity ID, not the catalogue ID.
+        private const string ReservedVendor = "VendingMachineLustWish";
+
+        private bool IsReservedConsole(EntityUid uid)
+            => MetaData(uid).EntityPrototype?.ID == "ComputerCargoOrders" &&
+               Transform(uid).GridUid is { } grid && HasComp<DLReservedHotelGridComponent>(grid);
 
         // A console can be deleted before delivery. Bind the real order object, not its station-local number.
         private sealed record CargoTrace(EntityUid Console, EntityUid Actor, long Link);
@@ -222,7 +231,8 @@ namespace Content.Server.Cargo.Systems
             }
 
             // Invalid order
-            if (!_protoMan.HasIndex<EntityPrototype>(order.ProductId))
+            if (!_protoMan.HasIndex<EntityPrototype>(order.ProductId) ||
+                order.ProductId == ReservedVendor && !IsReservedConsole(uid))
             {
                 _trace.Record(TraceKind.Refusal, player, uid, detail: "Карго · недопустимый товар");
                 ConsolePopup(args.Actor, Loc.GetString("cargo-console-invalid-product"));
@@ -469,7 +479,9 @@ namespace Content.Server.Cargo.Systems
                 return;
             }
 
-            if (!component.AllowedGroups.Contains(product.Group))
+            if (product.Group == CargoProductPrototype.ReservedGroup
+                ? !IsReservedConsole(uid)
+                : !component.AllowedGroups.Contains(product.Group))
             {
                 _trace.Record(TraceKind.Refusal, player, uid, detail: "Карго · запрещённая группа товаров");
                 return;
@@ -541,7 +553,15 @@ namespace Content.Server.Cargo.Systems
 
                 if (EntityManager.System<Content.Server._DeepLagoon.Economy.SectorEconomySystem>().Enabled)
                     foreach (var product in _protoMan.EnumeratePrototypes<CargoProductPrototype>())
-                        if (component.AllowedGroups.Contains(product.Group)) state.Prices[product.ID] = CargoPrice(product.Product.Id, product.Cost);
+                        if (product.Group != CargoProductPrototype.ReservedGroup && component.AllowedGroups.Contains(product.Group))
+                            state.Prices[product.ID] = CargoPrice(product.Product.Id, product.Cost);
+
+                // This entry also publishes availability when dynamic prices are disabled.
+                if (IsReservedConsole(uid))
+                {
+                    var vendor = _protoMan.Index(ReservedProduct);
+                    state.Prices[vendor.ID] = vendor.Cost;
+                }
                 _uiSystem.SetUiState(uid, CargoConsoleUiKey.Orders, state);
             }
         }
@@ -558,7 +578,9 @@ namespace Content.Server.Cargo.Systems
         }
 
         private int CargoPrice(string prototype, int basis)
-            => (int)EntityManager.System<Content.Server._DeepLagoon.Economy.SectorEconomySystem>().Quote("cargo:" + prototype, basis, _protoMan.Index<EntityPrototype>(prototype));
+            => prototype == ReservedVendor
+                ? _protoMan.Index(ReservedProduct).Cost
+                : (int)EntityManager.System<Content.Server._DeepLagoon.Economy.SectorEconomySystem>().Quote("cargo:" + prototype, basis, _protoMan.Index<EntityPrototype>(prototype));
 
         private CargoOrderData GetOrderData(NetEntity consoleUid, CargoConsoleAddOrderMessage args, CargoProductPrototype cargoProduct, int id)
         {
@@ -681,6 +703,10 @@ namespace Content.Server.Cargo.Systems
                 var order = orderDB.Orders[index];
                 if (!order.Approved || order.NumDispatched >= order.OrderQuantity
                     || order.Computer is not { } console || !consoleUidList.Contains(console))
+                    continue;
+
+                // A telepad on another grid must not redirect local stock through a relinked console.
+                if (order.ProductId == ReservedVendor && !HasComp<DLReservedHotelGridComponent>(spawn.EntityId))
                     continue;
 
                 if (!FulfillOrder(order, spawn, paperProto))

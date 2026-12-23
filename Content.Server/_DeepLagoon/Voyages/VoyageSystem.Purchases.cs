@@ -28,7 +28,8 @@ public sealed partial class VoyageSystem
     }
     private readonly Dictionary<Guid, CargoArrival> _arrivals = new();
     private IEnumerable<CargoProductPrototype> Products(EntityUid console) => _prototypes.EnumeratePrototypes<CargoProductPrototype>()
-        .Where(p => !p.Abstract && (TryComp<CargoOrderConsoleComponent>(console, out var order) ? order.AllowedGroups.Contains(p.Group) : p.Group == "market"));
+        .Where(p => !p.Abstract && p.Group != CargoProductPrototype.ReservedGroup &&
+            (TryComp<CargoOrderConsoleComponent>(console, out var order) ? order.AllowedGroups.Contains(p.Group) : p.Group == "market"));
     private long SupplyPrice(CargoProductPrototype product, string destination) => Math.Max(1, (long)Math.Ceiling(
         _economy.Quote("cargo:" + product.Product.Id, product.Cost, _prototypes.Index<EntityPrototype>(product.Product)) *
         VoyageGalaxy.PriceFactor(_galaxy.System(destination).Position)));

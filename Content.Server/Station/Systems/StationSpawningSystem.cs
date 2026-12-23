@@ -100,7 +100,15 @@ public sealed partial class StationSpawningSystem : SharedStationSpawningSystem
 
         // Delta-V: Set desired spawn point type.
         // Frontier: add session
-        var ev = new PlayerSpawningEvent(job, profile, station, spawnPointType, session, deferStartingGear);
+        var requireCryosleep = stationSpawning?.RequireJobCryosleep == true && spawnPointType != SpawnPointType.Observer;
+        if (requireCryosleep && (station == null || job == null))
+            return null;
+
+        var ev = new PlayerSpawningEvent(job, profile, station,
+            requireCryosleep ? SpawnPointType.Job : spawnPointType, session, deferStartingGear)
+        {
+            RequireJobCryosleep = requireCryosleep,
+        };
 
         RaiseLocalEvent(ev);
         DebugTools.Assert(ev.SpawnResult is { Valid: true } or null);
@@ -656,6 +664,9 @@ public sealed class PlayerSpawningEvent : EntityEventArgs
     public readonly ICommonSession? Session;
 
     public readonly bool DeferStartingGear;
+
+    /// <summary>Only this job's cryosleep containers may fulfill the request, including on late join.</summary>
+    public bool RequireJobCryosleep { get; init; }
 
     public PlayerSpawningEvent(ProtoId<JobPrototype>? job, HumanoidCharacterProfile? humanoidCharacterProfile, EntityUid? station, SpawnPointType spawnPointType = SpawnPointType.Unset, ICommonSession? session = null, bool deferStartingGear = false) // Frontier: added session
     {

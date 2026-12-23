@@ -29,7 +29,7 @@ public static partial class ExchangeOperations
         if (request.Invoice == Guid.Empty || request.Sender == Guid.Empty || request.Units is < 1 or > 1000000000 ||
             request.Currency is not ("spessos" or "LC" or "contrib" or "ideas" or "goida") ||
             request.Organization.Length > 0 && (request.Currency != "spessos" ||
-                request.Organization is not ("Frontier" or "Nfsd" or "Medical" or "Mieyo" or "BlackMarket")))
+                request.Organization is not ("Frontier" or "Nfsd" or "Medical" or "Mieyo" or "BlackMarket" or ReservedHotel)))
             throw new InvalidOperationException("invalid_invoice");
 
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
@@ -71,6 +71,8 @@ public static partial class ExchangeOperations
             from.BankBalance -= request.Units;
             senderBalance = from.BankBalance;
             if (to != null) recipientBalance = to.BankBalance = checked(to.BankBalance + request.Units);
+            if (request.Organization == ReservedHotel)
+                recipientBalance = await ChangeReservedBalance(db, request.Units, cancel);
             BankFinancialOperation.Record(db, request.Sender, from, request.Units, "terminal_payment",
                 recipientId: to == null ? null : request.Recipient, recipient: to);
         }
