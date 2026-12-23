@@ -121,6 +121,9 @@ public sealed partial class GridEditorSystem
                 entries.Add(new("added", null, item));
         }
 
+        if (entries.Count > 0 && _discord.MappingAuditEnabled)
+            AccumulateChanges(draft, entries);
+
         var added = entries.Count(entry => entry.Action == "added");
         var removed = entries.Count(entry => entry.Action == "removed");
         var changed = entries.Count - added - removed;

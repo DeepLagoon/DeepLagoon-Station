@@ -24,6 +24,8 @@ public sealed partial class PlacementLoggerSystem : EntitySystem
     private void OnEntityPlacement(PlacementEntityEvent ev)
     {
         _player.TryGetSessionById(ev.PlacerNetUserId, out var actor);
+        if (actor != null && _discord.MappingAuditEnabled && _console.ExecutingSession == null)
+            ReportEntities(ev, actor);
         var actorEntity = actor?.AttachedEntity;
 
         var logType = ev.PlacementEventAction switch
@@ -51,6 +53,8 @@ public sealed partial class PlacementLoggerSystem : EntitySystem
     private void OnTilePlacement(PlacementTileEvent ev)
     {
         _player.TryGetSessionById(ev.PlacerNetUserId, out var actor);
+        if (actor != null && _discord.MappingAuditEnabled && _console.ExecutingSession == null)
+            ReportTiles(ev, actor);
         var actorEntity = actor?.AttachedEntity;
 
         var tile = _tileDefinitionManager[ev.Tile.TypeId].Name;

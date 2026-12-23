@@ -53,6 +53,7 @@ public sealed partial class GridEditorSystem : EntitySystem
         public readonly EntityUid Grid = grid;
         public int X = x, Y = y, Width = width, Height = height;
         public readonly Guid Token = Guid.NewGuid();
+        public SessionDiff? Changes;
         public List<GridEditorItem> Items = new();
         public readonly Dictionary<string, GridEditorItem> KnownItems = new();
         public readonly Dictionary<string, GridEditorItem> Preview = new();
@@ -278,12 +279,17 @@ public sealed partial class GridEditorSystem : EntitySystem
 
         SynchronizeGrid(draft.Grid);
         var audit = new GridEditAudit(draft.Items.ToDictionary(item => item.Id), ToPrettyString(draft.Grid), player);
+        var contained = LiveClipboardContents(draft);
         try
         {
             ApplyDraft(ev, player, draft, audit);
         }
         finally
         {
+            if (contained != null)
+                foreach (var (id, uid) in contained)
+                    if (TerminatingOrDeleted(uid))
+                        draft.Changes!.Items.Remove(id);
             LogGridEdit(draft, audit);
         }
     }
