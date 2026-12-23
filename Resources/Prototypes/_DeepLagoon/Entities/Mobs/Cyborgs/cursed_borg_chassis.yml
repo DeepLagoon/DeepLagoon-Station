@@ -656,6 +656,7 @@
     fireStacks: 0.5
   - type: Firestarter
     ignitionRadius: 3
+    ignitionEffect: DLCursedBorgFireBurstEffect
   - type: PersonalShield
     shield:
       requiredSlot: NONE
