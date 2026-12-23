@@ -1,3 +1,4 @@
+import { ClassicEditor } from './classic/CharacterEditor';
 import { Action } from './character/Controls';
 import { EditorFrame, usePages } from './character/EditorFrame';
 import { Looks } from './character/Looks';
@@ -162,6 +163,9 @@ export const CharacterEditor = () => {
   // A transport retry or a throttled input may outlive this particular opening.
   const send = useCallback((action, payload) => act(action, { ...payload, _editor: config.presentation }),
     [act, config.presentation]);
+  if (data.classicEditor) {
+    return <div className="ClassicEditor"><ClassicEditor key={data.setup?.selected ?? 'none'} data={data} act={send} /></div>;
+  }
   return <EditorSession key={data.setup?.selected ?? 'none'} data={data} act={send} />;
 };
 

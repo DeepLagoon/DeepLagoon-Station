@@ -31,6 +31,13 @@ public sealed partial class DeltaTab : Control
                 new(2, Loc.GetString("dl-ui-style-classic")),
             });
         interfaceStyle.ImmediateValueChanged += style => VanillaChat.Pressed = !WebUiCVars.UseTgui(style);
+        Control.AddOptionDropDown(WebUiCVars.CharacterEditorStyle, CharacterEditorStyle,
+            new OptionDropDownCVar<int>.ValueOption[]
+            {
+                new(0, Loc.GetString("dl-editor-style-ask")),
+                new(1, Loc.GetString("dl-editor-style-new")),
+                new(2, Loc.GetString("dl-editor-style-old")),
+            });
         Control.AddOptionCheckBox(WebUiCVars.VanillaChat, VanillaChat);
         Control.AddOptionCheckBox(CCVars.LobbyAnimatedBackground, LobbyAnimatedBackgroundCheckBox);
         Control.AddOptionCheckBox(TattooCVars.Enabled, TattoosEnabled);

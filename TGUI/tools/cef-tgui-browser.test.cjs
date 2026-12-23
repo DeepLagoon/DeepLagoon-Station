@@ -122,8 +122,23 @@ const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
         static_data: catalogue,
         config: { interface: 'CharacterEditor', status: 2, window: { key: 'deeplagoon', fancy: false } }, data: dynamic } }));
     }, data);
+    // Both renderers use the same presentation and profile actions.
+    await publish({ ...state, classicEditor: true });
+    const classic = page.locator('.ClassicEditor .CharacterEditor');
+    await classic.getByRole('tab', { name: 'Внешность' }).click();
+    await page.waitForFunction(() => window.__sent.some(m => m.type === 'act/select-tab' && m.payload.value === 4));
+    assert.equal(await page.locator('.Graphite').count(), 0);
+    await publish({ ...state, classicEditor: true, mode: 'traits', traitGroups: [{ id: 'speech', name: 'Речь' }],
+      traits: [{ id: 'Dwarven', name: 'Дворфийский', group: 'speech', available: true, canSelect: true, points: -1 }],
+      traitBudget: { points: 2, slots: 0, maxSlots: 3, valid: true, reasons: [] } });
+    await classic.getByText('Дворфийский', { exact: true }).first().waitFor();
+    await publish({ ...state, classicEditor: true, mode: 'equipment',
+      equipment: { categories: [], items: [], jobs: [], jobItems: [], points: 0, maxPoints: 0 } });
+    await classic.locator('.EquipmentBrowser').first().waitFor();
+    await page.evaluate(() => { window.__sent.length = 0; });
     await publish(state);
     await page.getByRole('button', { name: 'Внешность', exact: true }).waitFor();
+    assert.equal(await classic.count(), 0);
     const ageInput = page.getByRole('spinbutton', { name: 'Возраст' });
     await ageInput.fill('25.0');
     await ageInput.blur();

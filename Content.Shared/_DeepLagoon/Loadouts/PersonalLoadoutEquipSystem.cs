@@ -169,7 +169,8 @@ public sealed partial class PersonalLoadoutEquipSystem : EntitySystem
     }
 
     public bool IsBackpackItem(LoadoutPrototype loadout, int index) =>
-        !loadout.PersonalInhand && !_prototypes.Index(loadout.PersonalItems[index]).TryGetComponent<ClothingComponent>(out _);
+        !loadout.PersonalInhand && _prototypes.TryIndex(loadout.PersonalItems[index], out var entity) &&
+        !entity.TryGetComponent<ClothingComponent>(out _);
 
     public static StartingGearStorageItem GetBackpackItem(LoadoutPrototype loadout, int index, PersonalLoadoutCustomization? customization = null) =>
         new("back", loadout.PersonalItems[index], customization, $"personal/{loadout.ID}/{index}/{loadout.PersonalItems[index].Id}");

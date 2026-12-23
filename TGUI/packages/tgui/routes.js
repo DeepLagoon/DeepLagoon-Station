@@ -18,6 +18,7 @@ const interfaceModules = import.meta.glob(
     './interfaces/**/*.{js,jsx,tsx}',
     // Tablet and its editor must work on the standalone single-script HTTP route.
     '!./interfaces/ArtTablet.jsx',
+    '!./interfaces/classic/**',
     '!./interfaces/ArtStudio.jsx',
     '!./interfaces/ArtStudioColorPalette.jsx',
     '!./interfaces/useArtDraft.js',

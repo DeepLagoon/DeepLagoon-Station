@@ -1,3 +1,6 @@
+using System.Numerics;
+using Content.Shared._DeepLagoon.WebUI;
+using Robust.Shared.Maths;
 using Content.Client._NF.LateJoin;
 using Content.Client.Audio;
 using Content.Client.Eui;
@@ -50,6 +53,7 @@ namespace Content.Client.Lobby
         private CryoLobbySystem _cryoLobby = default!;
         private DefaultWindow? _cryoWindow;
         private Label? _cryoStatus;
+        private Popup? _editorChoice;
 
 
         protected override void Startup()
@@ -111,7 +115,7 @@ namespace Content.Client.Lobby
         private void OnCryoCharactersReceived(
             CryoCharacterListResponse response)
         {
-            if (Lobby == null || _userInterfaceManager.GetUIController<LobbyUIController>().IsCharacterEditorOpen)
+            if (Lobby == null || _editorChoice != null || _userInterfaceManager.GetUIController<LobbyUIController>().IsCharacterEditorOpen)
                 return;
 
             if (response.Characters.Count == 0)
@@ -245,10 +249,19 @@ namespace Content.Client.Lobby
                         return;
                     }
 
-                    create.Disabled = true;
-                    var slot = _preferences.CreateCharacter(HumanoidCharacterProfile.Random());
-                    _preferences.SelectCharacter(slot);
-                    OnSetupPressed(args);
+                    ChooseEditor(() =>
+                    {
+                        if (!window.IsOpen || !CanCreate())
+                        {
+                            _cryoLobby.RequestCharacters();
+                            return;
+                        }
+
+                        create.Disabled = true;
+                        var slot = _preferences.CreateCharacter(HumanoidCharacterProfile.Random());
+                        _preferences.SelectCharacter(slot);
+                        EnterEditor();
+                    });
                 };
                 content.AddChild(create);
                 if (create.Disabled)
@@ -303,6 +316,7 @@ namespace Content.Client.Lobby
 
         protected override void Shutdown()
         {
+            _editorChoice?.Close();
             // Close the background browser before switching to gameplay, including observing.
             Lobby?.Background.Stop();
             var chatController = _userInterfaceManager.GetUIController<ChatUIController>();
@@ -336,7 +350,70 @@ namespace Content.Client.Lobby
             Lobby?.SwitchState(state);
         }
 
-        private void OnSetupPressed(BaseButton.ButtonEventArgs args)
+        private void OnSetupPressed(BaseButton.ButtonEventArgs args) => ChooseEditor(EnterEditor);
+
+        private void ChooseEditor(Action open)
+        {
+            if (_editorChoice != null || Lobby == null)
+                return;
+            if (_cfg.GetCVar(WebUiCVars.CharacterEditorStyle) is 1 or 2)
+            {
+                open();
+                return;
+            }
+
+            // Do not change readiness, the selected profile or the cryo picker until a choice is made.
+            var popup = _editorChoice = new Popup { CloseOnClick = false };
+            var frame = new PanelContainer();
+            frame.AddStyleClass("AngleRect");
+            popup.AddChild(frame);
+            var contents = new BoxContainer
+            {
+                Orientation = BoxContainer.LayoutOrientation.Vertical,
+                SeparationOverride = 14,
+                Margin = new Thickness(18),
+            };
+            frame.AddChild(contents);
+            var heading = new BoxContainer();
+            var question = new RichTextLabel { HorizontalExpand = true };
+            question.SetMessage(Loc.GetString("dl-editor-style-question"));
+            question.AddStyleClass("LabelKeyText");
+            heading.AddChild(question);
+            var close = new Button { Text = "×", MinWidth = 32 };
+            close.OnPressed += _ => popup.Close();
+            heading.AddChild(close);
+            contents.AddChild(heading);
+            var choices = new BoxContainer { SeparationOverride = 10 };
+            foreach (var (value, key) in new[] { (1, "dl-editor-style-new"), (2, "dl-editor-style-old") })
+            {
+                var button = new Button { Text = Loc.GetString(key), HorizontalExpand = true, MinHeight = 42 };
+                button.OnPressed += _ =>
+                {
+                    if (_editorChoice != popup) return;
+                    _cfg.SetCVar(WebUiCVars.CharacterEditorStyle, value);
+                    _cfg.SaveToFile();
+                    popup.Close();
+                    open();
+                };
+                choices.AddChild(button);
+            }
+            contents.AddChild(choices);
+            var hint = new RichTextLabel();
+            hint.SetMessage(Loc.GetString("dl-editor-style-hint"));
+            contents.AddChild(hint);
+            popup.OnPopupHide += () =>
+            {
+                _editorChoice = null;
+                popup.Orphan();
+                popup.Dispose();
+            };
+            var root = _userInterfaceManager.ModalRoot;
+            root.AddChild(popup);
+            var size = Vector2.Min(root.Size, new Vector2(510, 186));
+            popup.Open(UIBox2.FromDimensions((root.Size - size) / 2, size));
+        }
+
+        private void EnterEditor()
         {
             _cryoWindow?.Close();
             SetReady(false);

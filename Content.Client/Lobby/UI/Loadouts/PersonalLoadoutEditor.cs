@@ -435,10 +435,8 @@ public sealed partial class PersonalLoadoutEditor : BoxContainer
         };
     }
 
-    private bool FitsSlot(LoadoutPrototype loadout, SlotDefinition slot)
-    {
-        return !loadout.PersonalInhand && loadout.PersonalItems.Any(id => _prototypes.Index(id).TryGetComponent<ClothingComponent>(out var clothing) && (clothing.Slots & slot.SlotFlags) != 0);
-    }
+    private bool FitsSlot(LoadoutPrototype loadout, SlotDefinition slot) =>
+        _entities.System<PersonalLoadoutSystem>().FitsPersonalSlot(loadout, slot);
 
     private SlotFlags? _personalSlots;
 
@@ -451,9 +449,9 @@ public sealed partial class PersonalLoadoutEditor : BoxContainer
         {
             var system = _entities.System<PersonalLoadoutSystem>();
             var flags = SlotFlags.NONE;
-            foreach (var item in _prototypes.EnumeratePrototypes<LoadoutPrototype>())
+            foreach (var item in system.CatalogueItems(_session))
             {
-                if (item.PersonalInhand || !system.HasAccess(item, _session)) continue;
+                if (item.PersonalInhand) continue;
                 foreach (var id in item.PersonalItems)
                     if (_prototypes.Index(id).TryGetComponent<ClothingComponent>(out var clothing))
                         flags |= clothing.Slots;

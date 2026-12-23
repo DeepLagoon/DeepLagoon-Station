@@ -19,6 +19,7 @@ public sealed class TguiEditorHost : Container
     private Vector2 _previewSize;
     private bool _previewOccluded;
     private bool _zoom;
+    public bool ClassicPreview { get; set; }
     private SpriteView? _original;
     private Vector2 _originalPosition;
 
@@ -110,6 +111,20 @@ public sealed class TguiEditorHost : Container
     {
         _tabs.Arrange(UIBox2.FromDimensions(Vector2.Zero, finalSize));
         _panel.Arrange(UIBox2.FromDimensions(Vector2.Zero, finalSize));
+        // The original TGUI keeps its preview in a fixed sidebar except on the markings tab.
+        if (ClassicPreview)
+        {
+            _previewPosition = null;
+            _sprite.Visible = !_previewOccluded && finalSize.X >= 700 && finalSize.Y >= 520;
+            _sprite.SetSize = new Vector2(232, 320);
+            _sprite.Margin = new Thickness(4);
+            _sprite.Scale = new Vector2(7);
+            _sprite.Stretch = SpriteView.StretchMode.Fit;
+            if (_sprite.Visible)
+                _sprite.Arrange(UIBox2.FromDimensions(new Vector2(78, 110), _sprite.SetSize));
+            if (_original != null) _original.Visible = false;
+            return finalSize;
+        }
         // A single reserved rectangle works for all tabs, including compact windows.
         // Hide stale rectangles until the WebView reports its new position.
         var scale = _original == null

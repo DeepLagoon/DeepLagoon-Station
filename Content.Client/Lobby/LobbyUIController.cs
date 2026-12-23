@@ -227,6 +227,7 @@ public sealed partial class LobbyUIController : UIController, IOnStateEntered<Lo
         {
             // Start the local document only on an explicit open. CEF can read the
             // interface while the client prepares the catalog and dressed preview.
+            profileEditor.SelectEditorStyle();
             _editorWindow?.ShowEditor();
             profileEditor.StartEditorDocument();
         }
@@ -457,7 +458,7 @@ public sealed partial class LobbyUIController : UIController, IOnStateEntered<Lo
             if (_savePanel is { IsOpen: true }) return;
             // TGUI resolves switches in NavigateSetup. The native picker uses the same
             // save/discard/cancel dialog as closing the editor.
-            if (_profileEditor.UsingNativeEditor && (_profileEditor.IsDirty || _profileEditor.UnfinishedDrawing))
+            if ((_profileEditor.UsingNativeEditor || _profileEditor.ClassicEditor) && (_profileEditor.IsDirty || _profileEditor.UnfinishedDrawing))
                 OpenSavePanel(args);
             else
                 SelectProfile(args);

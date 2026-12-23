@@ -13,11 +13,11 @@ namespace Content.Shared._DeepLagoon.Loadouts;
 
 public sealed partial class PersonalLoadoutSystem
 {
-    public SlotDefinition[] EditableSlots(HumanoidCharacterProfile profile)
-    {
-        return InventorySlots(profile).Where(slot =>
-            (slot.SlotFlags & (SlotFlags.POCKET | SlotFlags.SUITSTORAGE | SlotFlags.PREVENTEQUIP)) == 0).ToArray();
-    }
+    private static bool IsEditable(SlotDefinition slot) =>
+        (slot.SlotFlags & (SlotFlags.POCKET | SlotFlags.SUITSTORAGE | SlotFlags.PREVENTEQUIP)) == 0;
+
+    public SlotDefinition[] EditableSlots(HumanoidCharacterProfile profile) =>
+        InventorySlots(profile).Where(IsEditable).ToArray();
 
     private SlotDefinition[] InventorySlots(HumanoidCharacterProfile profile)
     {
@@ -38,13 +38,16 @@ public sealed partial class PersonalLoadoutSystem
         if (equipment.Any(name => !slots.Any(slot => slot.Name == name && (slot.SlotFlags & SlotFlags.PREVENTEQUIP) == 0)))
             return false;
 
-        // Items explicitly carried in hand do not need a clothing slot.
-        if (item.PersonalInhand)
-            return true;
-        var editable = EditableSlots(profile);
-        return item.PersonalItems.All(id =>
-            !_prototypes.Index(id).TryGetComponent<ClothingComponent>(out var clothing) ||
-            editable.Any(slot => (slot.SlotFlags & clothing.Slots) != 0));
+        // An unavailable bundle must never be partially applied, including items carried in hand.
+        foreach (var id in item.PersonalItems)
+        {
+            if (!_prototypes.TryIndex(id, out var entity))
+                return false;
+            if (!item.PersonalInhand && entity.TryGetComponent<ClothingComponent>(out var clothing) &&
+                !slots.Any(slot => IsEditable(slot) && (slot.SlotFlags & clothing.Slots) != 0))
+                return false;
+        }
+        return true;
     }
 
     public string EquipmentRole(string job) => _prototypes.HasIndex<RoleLoadoutPrototype>(LoadoutSystem.GetJobPrototype(job))
@@ -56,8 +59,11 @@ public sealed partial class PersonalLoadoutSystem
     public bool UsesSlot(LoadoutPrototype item, SlotDefinition slot) =>
         item.Equipment.ContainsKey(slot.Name) ||
         _prototypes.TryIndex(item.StartingGear, out var gear) && gear.Equipment.ContainsKey(slot.Name) ||
-        !item.PersonalInhand && item.PersonalItems.Any(id => _prototypes.Index(id).TryGetComponent<ClothingComponent>(out var clothing) &&
-            (clothing.Slots & slot.SlotFlags) != 0);
+        FitsPersonalSlot(item, slot);
+
+    public bool FitsPersonalSlot(LoadoutPrototype item, SlotDefinition slot) =>
+        !item.PersonalInhand && item.PersonalItems.Any(id => _prototypes.TryIndex(id, out var entity) &&
+            entity.TryGetComponent<ClothingComponent>(out var clothing) && (clothing.Slots & slot.SlotFlags) != 0);
 
     public bool HasUnequippedSlots(HumanoidCharacterProfile profile, string job, LoadoutPrototype item)
     {
@@ -99,11 +105,8 @@ public sealed partial class PersonalLoadoutSystem
         var equipment = jobItem.Equipment.Keys.AsEnumerable();
         if (_prototypes.TryIndex(jobItem.StartingGear, out var gear))
             equipment = equipment.Concat(gear.Equipment.Keys);
-        var slots = template.Slots.Where(slot => (targetSlot == null || slot.Name == targetSlot) && equipment.Contains(slot.Name) &&
-            (slot.SlotFlags & (SlotFlags.POCKET | SlotFlags.SUITSTORAGE | SlotFlags.PREVENTEQUIP)) == 0);
-        return slots.Any(slot => personal.PersonalItems.Any(id =>
-            _prototypes.Index(id).TryGetComponent<ClothingComponent>(out var clothing) &&
-            (clothing.Slots & slot.SlotFlags) != 0));
+        return template.Slots.Any(slot => (targetSlot == null || slot.Name == targetSlot) &&
+            equipment.Contains(slot.Name) && IsEditable(slot) && FitsPersonalSlot(personal, slot));
     }
 
     public HumanoidCharacterProfile RemovePersonalConflicts(HumanoidCharacterProfile profile, LoadoutPrototype jobItem)
@@ -162,10 +165,17 @@ public sealed partial class PersonalLoadoutSystem
             item => CanUse(item, profile, job, session, out _)));
     }
 
+    // A resource reload can register a loadout before all of its entities are available.
+    // Filter before grouping, slot discovery and icon/name lookup, without changing the saved profile.
+    public IEnumerable<LoadoutPrototype> CatalogueItems(ICommonSession? session) =>
+        _prototypes.EnumeratePrototypes<LoadoutPrototype>().Where(item =>
+            item.PersonalItems.Count > 0 && HasAccess(item, session) &&
+            item.PersonalItems.All(id => _prototypes.HasIndex(id)));
+
     // The editor invalidates these groups when species, prototypes or private access change.
     public IEnumerable<IEnumerable<LoadoutPrototype>> CatalogueGroups(HumanoidCharacterProfile profile, ICommonSession? session)
     {
-        return _prototypes.EnumeratePrototypes<LoadoutPrototype>().Where(item => item.PersonalItems.Count > 0 && HasAccess(item, session))
+        return CatalogueItems(session)
             .GroupBy(item => (PrivateId: item.PersonalPrivate ? item.ID : null, Items: string.Join("\n", item.PersonalItems), Slot: PersonalSlot(profile, item),
                 item.PersonalCost, item.PersonalExclusive, item.PersonalDonor, item.PersonalDonorTier, item.PersonalHeirloom));
     }

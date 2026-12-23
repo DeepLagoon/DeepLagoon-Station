@@ -199,6 +199,16 @@ public sealed partial class HumanoidProfileEditor
     private Control? _nativeSpriteParent;
     private bool _clothesBeforeMarkings;
 
+    internal bool ClassicEditor { get; private set; }
+
+    internal void SelectEditorStyle()
+    {
+        ClassicEditor = _cfgManager.GetCVar(Content.Shared._DeepLagoon.WebUI.WebUiCVars.CharacterEditorStyle) == 2;
+        _catalogKey = null;
+        if (_tguiHost != null)
+            _tguiHost.ClassicPreview = ClassicEditor && _tguiMode != "markings";
+    }
+
     internal void StartEditorDocument()
     {
         if (_tguiMode == "native" || _profileWeb is not { VisibleInTree: true, UsingNative: false } panel)
@@ -401,6 +411,8 @@ public sealed partial class HumanoidProfileEditor
         CloseCatalog();
         var wasMarkings = _tguiMode == "markings";
         _tguiMode = TguiTabMode(tab);
+        if (_tguiHost != null)
+            _tguiHost.ClassicPreview = ClassicEditor && _tguiMode != "markings";
         if (_tguiMode != "markings") UnfinishedDrawing = false;
         if (_tguiMode != "equipment") CloseBackpackEditor();
         if (_tguiMode == "markings" && !wasMarkings)
@@ -495,7 +507,7 @@ public sealed partial class HumanoidProfileEditor
     private void PublishProfileState(TguiPanel panel, string mode, string key, ref string? lastKey, string? kind = null)
     {
         var catalog = key != lastKey ? new TguiData() : null;
-        var state = BuildProfileState(mode, catalog != null, catalog, splitEquipment: true);
+        var state = BuildProfileState(mode, catalog != null, catalog, splitEquipment: !ClassicEditor);
         if (catalog != null)
         {
             panel.SetStaticData(catalog.ToString());
@@ -567,7 +579,7 @@ public sealed partial class HumanoidProfileEditor
     {
         var data = splitEquipment && mode == "equipment" && Profile != null
             ? _personalLoadoutEditor.CreateTguiState(split: true) : new TguiData();
-        data.String("mode", mode).Bool("available", Profile != null)
+        data.Bool("classicEditor", ClassicEditor).String("mode", mode).Bool("available", Profile != null)
             .Bool("maximized", EditorWindow?.Maximized == true).Bool("dirty", IsDirty).Bool("showClothes", ShowClothes.Pressed).Bool("libraryOpen", _libraryWindow != null);
         data.Bool("colorPickerOpen", _colorWindow != null).Object("colorPickerResult", _colorPickerResult)
             .Array("combinedMarkingCategories", _combineMarkings.Select(key => new TguiData().String("id", key)))
@@ -594,7 +606,7 @@ public sealed partial class HumanoidProfileEditor
             .Bool("plantigradeLegs", p.Appearance.PlantigradeLegs);
         data.String("previewJob", (JobOverride ?? _controller.GetPreferredJob(p)).LocalizedName);
         // Standalone snapshots include the inventory. Live panels attach it only on demand.
-        if (!splitEquipment && (mode == "equipment" || _tguiSlotsOpen))
+        if (!splitEquipment && (ClassicEditor || mode == "equipment" || _tguiSlotsOpen))
         {
             data.Array("previewSlots", _personalLoadoutEditor.CreateTguiSlots(PreviewDummy));
             data.Array("previewHands", _personalLoadoutEditor.CreateTguiHands());
@@ -906,7 +918,9 @@ public sealed partial class HumanoidProfileEditor
         if (action == "icons") return _profileWeb != null && SendTguiIcons(_profileWeb, args!);
         if (action.StartsWith("setup/", StringComparison.Ordinal))
         {
-            var accepted = NavigateSetup(action[6..], args!);
+            var accepted = ClassicEditor && action == "setup/select"
+                ? !_tattooFileBusy && SetupAction?.Invoke("select", args!) == true
+                : NavigateSetup(action[6..], args!);
             PublishTguiProfile();
             return accepted;
         }

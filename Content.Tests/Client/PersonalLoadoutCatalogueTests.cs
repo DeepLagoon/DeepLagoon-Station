@@ -40,6 +40,7 @@ public sealed class PersonalLoadoutCatalogueTests : ContentUnitTest
         foreach (var path in new[]
                  {
                      "_DL/EinsteinCatalogue/loadouts.yml", "_DL/EinsteinCatalogue/groups.yml",
+                     "_DL/EinsteinCatalogue/cameras.yml", "_DL/EinsteinCatalogue/laptop.yml",
                      "_DL/EinsteinCatalogue/portable_jukebox.yml", "_DeepLagoon/Loadouts/groups.yml",
                      "_DeepLagoon/Loadouts/underwear.yml",
                  })
