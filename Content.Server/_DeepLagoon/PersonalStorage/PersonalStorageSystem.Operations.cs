@@ -1,3 +1,5 @@
+using Content.Shared.Administration.Logs;
+using Content.Shared.Database;
 using System.IO;
 using System.Linq;
 using Content.Server._DeepLagoon.CrashRecovery;
@@ -10,6 +12,12 @@ namespace Content.Server._DeepLagoon.PersonalStorage;
 
 public sealed partial class PersonalStorageSystem
 {
+    [Dependency] private ISharedAdminLogManager _adminLogs = default!;
+
+    // The operation may finish after a disconnect or a mind transfer.
+    private EntityStringRepresentation StorageActor(Work work) =>
+        ToPrettyString(work.Context.Actor) with { Session = work.Context.Session };
+
     private EntityUid Stage(Work work)
     {
         if (work.Staging is { } existing) return existing;
@@ -122,6 +130,12 @@ public sealed partial class PersonalStorageSystem
                 while (_timing.RealTime < retry) yield return true;
             }
         }
+        var storedItem = snapshot.Item.Id;
+        var count = work.Graph.Count;
+        var method = work.Context.Magnet ? "автосбор магнитом" :
+            work.Context.RequiresNearbyTerminal ? "транспортёр" : "вручную";
+        _adminLogs.Add(LogType.PersonalStorage, LogImpact.Medium,
+            $"Личное хранилище. {StorageActor(work):actor} сдал ({method:method}) {ToPrettyString(root):item} через {ToPrettyString(work.Context.Console):terminal}. Запись {storedItem}, сущностей {count}.");
         _items.Stored(work.Request, capture.TraceManifest, "личное хранилище", root,
             work.Context.Actor, work.Context.Console);
         _recovery.Persisted(work.Graph);
@@ -222,8 +236,16 @@ public sealed partial class PersonalStorageSystem
         if (work.CancelRequested) yield break;
         if (delivery != null) _recovery.AcceptExternalDelivery(delivery, work.Graph);
         work.BridgeAccepted = true;
-        if (work.Graph.Count == 0) work.Released = true;
-        else ReleaseWithdrawal(work);
+        if (work.Graph.Count == 0)
+        {
+            work.Released = true;
+            var storedItem = item;
+            var removed = work.InvalidatedEntities;
+            _adminLogs.Add(LogType.PersonalStorage, LogImpact.High,
+                $"Личное хранилище. Для {StorageActor(work):actor} запись {storedItem} списана без выдачи через {ToPrettyString(work.Context.Console):terminal}. Исключено сущностей {removed}.");
+        }
+        else
+            ReleaseWithdrawal(work);
         foreach (var uid in work.Graph)
         { RemComp<PersonalStorageMechStateComponent>(uid); _recovery.ExternalDeliveryPublished(uid); yield return true; }
 #else
@@ -242,6 +264,15 @@ public sealed partial class PersonalStorageSystem
         else if (!TerminatingOrDeleted(work.Context.Actor)) _transform.DropNextTo(root, work.Context.Actor);
         else throw new InvalidOperationException("storage_delivery_unavailable");
         work.Released = true;
+        // Voucher deliveries share this method but do not withdraw a stored item.
+        if (work.ClaimedItem != Guid.Empty)
+        {
+            var storedItem = work.ClaimedItem;
+            var count = work.Graph.Count;
+            var removed = work.InvalidatedEntities;
+            _adminLogs.Add(LogType.PersonalStorage, LogImpact.Medium,
+                $"Личное хранилище. {StorageActor(work):actor} получил {ToPrettyString(root):item} через {ToPrettyString(work.Context.Console):terminal}. Запись {storedItem}, сущностей {count}, исключено {removed}.");
+        }
         _items.Published(work.ClaimedItem, "личное хранилище", root, work.Graph,
             work.Context.Actor, work.Context.Console);
     }

@@ -500,7 +500,7 @@ public abstract partial class SharedSurgerySystem
     {
         if (TryComp<CorticalBorerInfestedComponent>(args.Body, out var infested) &&
             infested.InfestationContainer.ContainedEntities.Count != 0)
-            _corticalBorer.TryEjectBorer(infested.Borer);
+            _corticalBorer.TryEjectBorer(infested.Borer, BorerExitReason.Surgery, args.User);
     }
 
     private void OnCorticalBorerRemovalCheck(Entity<SurgeryStepRemoveCorticalBorerComponent> ent, ref SurgeryStepCompleteCheckEvent args)

@@ -376,6 +376,11 @@ public sealed partial class GhostRoleSystem : EntitySystem
 
     public void RegisterGhostRole(Entity<GhostRoleComponent> role)
     {
+        // Deferred removal still allows TryComp after shutdown. A same-tick mind transfer
+        // must not register the role again because it won't get a second shutdown.
+        if (role.Comp.LifeStage >= ComponentLifeStage.Stopping)
+            return;
+
         if (role.Comp.RequiresBorgBrain && !IsBorgAvailable(role.Owner, role.Comp))
             return;
 

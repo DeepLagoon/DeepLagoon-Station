@@ -329,6 +329,7 @@ public sealed partial class ExchangeSystem
                 var transfer = await _database.TransferExchangeAsync(player.UserId,
                     new(quote.Id, slot, profile, recipient.Address, recipient.ProfileId, quote.Asset, quote.Units,
                         wallet.Address, wallet.WalletVersion), Now);
+                LogTransfer(transfer.Transfer, device, "DeepTrade");
                 ensureCurrent();
                 return new(transfer, Status: "transferred");
         }

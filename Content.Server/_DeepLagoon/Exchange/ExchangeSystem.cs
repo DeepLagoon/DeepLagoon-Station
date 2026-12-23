@@ -178,6 +178,7 @@ public sealed partial class ExchangeSystem : EntitySystem
                         throw new InvalidOperationException("quote_expired");
                     transferResult = await _database.TransferExchangeAsync(session.UserId,
                         new(transfer.Id, slot, transfer.Profile, address, transfer.Recipient.ProfileId, request.Asset, request.Units, transfer.SenderAddress, access!.Version), Now);
+                    LogTransfer(transferResult.Transfer, device, "Биржа");
                 }
                 var display = _quotes.GetValueOrDefault(user);
                 Publish(session, device, transferResult, display?.Asset ?? "contrib", display?.Units ?? ExchangeMarket.UnitsPerCoin,

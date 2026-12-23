@@ -261,6 +261,7 @@ namespace Content.Server.Database
 
         Task<int> AddNewRound(Server server, params Guid[] playerIds);
         Task<Round> GetRound(int id);
+        Task<Dictionary<Guid, string>> GetAdminLogPlayers(int id, Guid[]? cachedParticipants);
         Task AddRoundPlayers(int id, params Guid[] playerIds);
 
         #endregion
@@ -807,6 +808,12 @@ namespace Content.Server.Database
         {
             DbReadOpsMetric.Inc();
             return RunDbCommand(() => _db.GetRound(id));
+        }
+
+        public Task<Dictionary<Guid, string>> GetAdminLogPlayers(int id, Guid[]? cachedParticipants)
+        {
+            DbReadOpsMetric.Inc();
+            return RunDbCommand(() => _db.GetAdminLogPlayers(id, cachedParticipants));
         }
 
         public Task AddRoundPlayers(int id, params Guid[] playerIds)

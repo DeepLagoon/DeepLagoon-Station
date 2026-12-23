@@ -233,15 +233,20 @@ public static partial class ExchangeOperations
         recipientRow.Data = JsonSerializer.Serialize(target);
         row.Data = JsonSerializer.Serialize(market);
         db.LagoonEconomyRecords.Add(new() { Id = key, UserId = user, Data = JsonSerializer.Serialize(new Receipt(fingerprint)) });
+        var (senderOwner, senderProfile) = await Recipient(db, address, cancel);
         Audit(db, user, profile, "crypto_transfer", 0,
             new(request.Operation, request.Asset, request.Units, address, before, wallet[request.Asset],
                 RecipientAddress: request.Address.ToUpperInvariant(), RecipientBefore: targetBefore, RecipientAfter: target[request.Asset],
-                WalletCharacter: (await Recipient(db, address, cancel)).Profile.CharacterName),
+                WalletCharacter: senderProfile.CharacterName),
             owner.User, recipient);
         var result = await Result(db, user, profile, market, true, address, cancel);
         await db.SaveChangesAsync(cancel);
         await tx.CommitAsync(cancel);
-        return result;
+        return result with
+        {
+            Transfer = new(request.Operation, user, profile.CharacterName, senderOwner.User, senderProfile.CharacterName,
+                address, owner.User, recipient.CharacterName, request.Address.Trim().ToUpperInvariant(), request.Asset, request.Units),
+        };
     }
 
     private static void Audit(ServerDbContext db, Guid user, Profile profile, string kind, long amount, ExchangeAudit details,

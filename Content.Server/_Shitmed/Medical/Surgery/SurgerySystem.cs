@@ -1,3 +1,5 @@
+using Content.Shared.Administration.Logs;
+using Content.Shared.Database;
 using Content.Server.Atmos.Rotting;
 using Content.Server.Body.Systems;
 using Content.Server.Chat.Systems;
@@ -36,6 +38,7 @@ namespace Content.Server._Shitmed.Medical.Surgery;
 
 public sealed partial class SurgerySystem : SharedSurgerySystem
 {
+    [Dependency] private ISharedAdminLogManager _adminLogs = default!;
     [Dependency] private BodySystem _body = default!;
     [Dependency] private ChatSystem _chat = default!;
     [Dependency] private IConfigurationManager _config = default!;
@@ -235,6 +238,21 @@ public sealed partial class SurgerySystem : SharedSurgerySystem
                     origin: args.User, canSever: false, originFlag: treatment);
             }
         }
+    }
+
+    protected override void LogSurgeryStep(EntityUid step, SurgeryStepEvent args, EntityUid? operatorUid)
+    {
+        // Step handlers may reject an individual effect (e.g. an incompatible organ).
+        // Report the intervention, without claiming the entire procedure succeeded.
+        if (operatorUid is { } user)
+        {
+            _adminLogs.Add(LogType.Surgery, LogImpact.Medium,
+                $"Оператор {ToPrettyString(user):operator} через автодок {ToPrettyString(args.User):machine} применил этап {ToPrettyString(step):step} операции {ToPrettyString(args.Surgery):surgery} к пациенту {ToPrettyString(args.Body):patient}, участок {ToPrettyString(args.Part):part}.");
+            return;
+        }
+
+        _adminLogs.Add(LogType.Surgery, LogImpact.Medium,
+            $"Хирург {ToPrettyString(args.User):surgeon} применил этап {ToPrettyString(step):step} операции {ToPrettyString(args.Surgery):surgery} к пациенту {ToPrettyString(args.Body):patient}, участок {ToPrettyString(args.Part):part}.");
     }
 
     protected override void TraceIntegrity(EntityUid step, SurgeryStepEvent args, bool before)

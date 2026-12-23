@@ -1,3 +1,5 @@
+using Content.Shared.Administration.Logs;
+using Content.Shared.Database;
 using Content.Shared._DeepLagoon.Medical;
 using Content.Shared._Shitmed.Medical.Surgery;
 using Content.Shared._Shitmed.Medical.Surgery.Traumas;
@@ -25,6 +27,7 @@ namespace Content.Server._DeepLagoon.Medical;
 /// <summary>One bounded treatment cycle, driven by the existing do-after system.</summary>
 public sealed class DeepLagoonAutodocSystem : EntitySystem
 {
+    [Dependency] private ISharedAdminLogManager _adminLogs = default!;
     [Dependency] private SharedSurgerySystem _surgery = default!;
     [Dependency] private SharedBodySystem _body = default!;
     [Dependency] private DeepLagoonNerveEffectsSystem _anatomy = default!;
@@ -409,6 +412,8 @@ public sealed class DeepLagoonAutodocSystem : EntitySystem
                 Stop(machine, "dl-autodoc-interrupted");
                 return;
             }
+            _adminLogs.Add(LogType.Surgery, LogImpact.High,
+                $"Оператор {ToPrettyString(session.User):operator} через автодок {ToPrettyString(machine):machine} пересадил {ToPrettyString(donor):donor} пациенту {ToPrettyString(session.Patient):patient}, участок {ToPrettyString(session.SwapPart):part}.");
             // Close the prepared site before the next queued job.
             var site = session.SwapPart;
             Next(session);
@@ -422,7 +427,7 @@ public sealed class DeepLagoonAutodocSystem : EntitySystem
         else if (!_surgery.CompleteAutodocStep(machine, session.Patient,
                 item.Donor == null ? item.Part : session.SwapPart,
                 item.Donor == null ? item.Surgery : session.Preparation,
-                session.ActualSurgery, session.ActualStep, out var complete))
+                session.ActualSurgery, session.ActualStep, out var complete, session.User))
         {
             if (item.Donor != null)
             {

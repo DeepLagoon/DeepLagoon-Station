@@ -1,3 +1,5 @@
+using Content.Shared.Administration.Logs;
+using Content.Shared.Database;
 using System.Linq;
 using Content.Server.Ghost;
 using Content.Server.Mind;
@@ -39,6 +41,7 @@ public sealed partial class BitrunAvatarComponent : Component
     public EntityUid Pod;
     public EntityUid Server;
     public NetUserId User;
+    public Guid RunId;
     public BitrunSide Side;
     public bool TookDamage;
 }
@@ -53,6 +56,7 @@ public sealed partial class BitrunSystem
 {
     private const string PodContainer = "body";
 
+    [Dependency] private ISharedAdminLogManager _adminLogs = default!;
     [Dependency] private SharedContainerSystem _containers = default!;
     [Dependency] private SharedHandsSystem _hands = default!;
     [Dependency] private MindSystem _mind = default!;
@@ -183,6 +187,7 @@ public sealed partial class BitrunSystem
             connection.Server = run.Server;
             connection.Side = side;
             connection.User = user;
+            connection.RunId = run.Id;
             EnsureComp<BitrunBodyComponent>(body).Avatar = player;
 
             _humanoid.CloneAppearance(body, player);
@@ -226,13 +231,16 @@ public sealed partial class BitrunSystem
             _appearance.SetData(pod, BitrunMachineVisuals.Occupied, true);
             var objective = side == BitrunSide.Attackers ? Loc.GetString(run.Domain.Description) : Loc.GetString("bitrun-defender-objective");
             _popup.PopupEntity(objective, player, player);
+            var runId = run.Id;
+            _adminLogs.Add(LogType.Bitrunning, LogImpact.Medium,
+                $"Битраннинг. Тело {ToPrettyString(body):body} подключено к аватару {ToPrettyString(player):avatar} через капсулу {ToPrettyString(pod):pod}. Сеанс {runId}, домен {run.Domain.ID:domain}, сторона {sideName:side}.");
             return true;
         }
         catch (Exception error)
         {
             Log.Error($"Could not connect bitrun avatar: {error}");
             if (avatar is { } failedAvatar && _pods.ContainsKey(pod))
-                Disconnect(failedAvatar, false);
+                Disconnect(failedAvatar, false, "ошибка подключения");
             else
             {
                 RemComp<BitrunBodyComponent>(body);
@@ -290,25 +298,36 @@ public sealed partial class BitrunSystem
             return;
         }
 
-        if (!CanJoinSession(link.Pod, run.Server) || !HasComp<BitrunBodyComponent>(link.Body) ||
-            !IsSeated(link.Pod, link.Body) || Transform(avatar).MapUid != run.Map ||
-            !_mobState.IsAlive(link.Body) || !_mobState.IsAlive(avatar))
+        var reason = !CanJoinSession(link.Pod, run.Server) ? "потеря связи с сервером" :
+            !HasComp<BitrunBodyComponent>(link.Body) || !IsSeated(link.Pod, link.Body) ? "потеря связи с телом" :
+            Transform(avatar).MapUid != run.Map ? "аватар покинул домен" :
+            !_mobState.IsAlive(link.Body) ? "тело в критическом состоянии или погибло" :
+            !_mobState.IsAlive(avatar) ? "поражение аватара" : null;
+        if (reason != null)
         {
-            Disconnect(avatar, true, defeated: !_mobState.IsAlive(avatar));
+            Disconnect(avatar, true, reason, defeated: !_mobState.IsAlive(avatar));
             return;
         }
 
         if (!TryComp<ActorComponent>(avatar, out _) || !TryComp<MindComponent>(link.Mind, out var mind) ||
             mind.OwnedEntity != avatar)
-            Disconnect(avatar, false);
+            Disconnect(avatar, false, "потеря управления аватаром");
     }
 
-    private void Disconnect(EntityUid avatar, bool shock, bool defeated = false)
+    private void Disconnect(EntityUid avatar, bool shock, string reason, bool defeated = false,
+        EntityUid? initiator = null)
     {
         if (!TryComp<BitrunAvatarComponent>(avatar, out var link) ||
             !_pods.TryGetValue(link.Pod, out var occupant) || occupant != avatar)
             return;
 
+        var avatarInfo = ToPrettyString(avatar);
+        // The avatar may already be detached when the pod or the connection is lost.
+        if (avatarInfo.Session == null && _rewardPlayers.TryGetSessionById(link.User, out var owner))
+            avatarInfo = avatarInfo with { Session = owner };
+        var outcome = "без переноса разума";
+        var paralyzed = false;
+        var damage = FixedPoint2.Zero;
         _pods.Remove(link.Pod);
 
         if (_runs.TryGetValue(link.Server, out var run))
@@ -333,13 +352,14 @@ public sealed partial class BitrunSystem
             if (!TerminatingOrDeleted(link.Body))
             {
                 _mind.TransferTo(link.Mind, link.Body, ghostCheckOverride: true, mind: mind);
+                outcome = mind.OwnedEntity == link.Body ? "возврат в тело" : "возврат в тело не состоялся";
                 if (shock)
-                    _stun.TryParalyze(link.Body, TimeSpan.FromSeconds(2), true);
+                    paralyzed = _stun.TryParalyze(link.Body, TimeSpan.FromSeconds(2), true);
                 if (defeated)
                 {
-                    _damage.TryChangeDamage(link.Body,
+                    damage = _damage.TryChangeDamage(link.Body,
                         new DamageSpecifier(_prototypes.Index<DamageTypePrototype>("Blunt"), FixedPoint2.New(7.5f)),
-                        ignoreResistances: true, canSever: false, partMultiplier: 0f);
+                        ignoreResistances: true, canSever: false, partMultiplier: 0f)?.GetTotal() ?? FixedPoint2.Zero;
                 }
             }
             else
@@ -348,8 +368,16 @@ public sealed partial class BitrunSystem
                     ? podTransform.Coordinates
                     : (EntityCoordinates?) null;
                 _ghosts.SpawnGhost((link.Mind, mind), origin, canReturn: false);
+                outcome = "тело удалено, переход в призрака";
             }
         }
+
+        var actor = initiator is { } user ? ToPrettyString(user) : (EntityStringRepresentation?) null;
+        var runId = link.RunId;
+        var damageAmount = damage.Float();
+        var effect = paralyzed ? "паралич" : "без паралича";
+        _adminLogs.Add(LogType.Bitrunning, shock ? LogImpact.High : LogImpact.Medium,
+            $"Битраннинг. Сеанс {runId}. Аватар {avatarInfo:avatar} отключён от капсулы {ToPrettyString(link.Pod):pod}, тело {ToPrettyString(link.Body):body}. Причина — {reason:reason}{(actor.HasValue ? ", инициатор " : "")}{actor:initiator}. Итог — {outcome:outcome}, {effect:effect}, урон {damageAmount}.");
 
         if (!TerminatingOrDeleted(avatar))
             QueueDel(avatar);
@@ -361,7 +389,7 @@ public sealed partial class BitrunSystem
             return;
 
         if (_pods.TryGetValue(uid, out var avatar))
-            Disconnect(avatar, true);
+            Disconnect(avatar, true, "тело извлечено из капсулы");
         else if (_queuedPods.ContainsKey(uid))
             LeaveQueue(uid);
         else
@@ -385,16 +413,16 @@ public sealed partial class BitrunSystem
     private void OnPodTerminating(Entity<BitrunPodComponent> ent, ref EntityTerminatingEvent args)
     {
         if (_pods.TryGetValue(ent, out var avatar))
-            Disconnect(avatar, true);
+            Disconnect(avatar, true, "капсула удалена");
         else if (GetPodBody(ent) is { } body)
             LeavePod(ent, body);
     }
 
     private void OnAvatarTerminating(Entity<BitrunAvatarComponent> ent, ref EntityTerminatingEvent args) =>
-        Disconnect(ent, true, defeated: true);
+        Disconnect(ent, true, "аватар удалён", defeated: true);
 
     private void OnBodyTerminating(Entity<BitrunBodyComponent> ent, ref EntityTerminatingEvent args) =>
-        Disconnect(ent.Comp.Avatar, true);
+        Disconnect(ent.Comp.Avatar, true, "тело удалено");
 
     private void OnAvatarDamaged(EntityUid uid, BitrunAvatarComponent component, DamageChangedEvent args)
     {
@@ -406,7 +434,7 @@ public sealed partial class BitrunSystem
     private void OnDisconnectAction(EntityUid uid, BitrunAvatarComponent component, BitrunDisconnectEvent args)
     {
         args.Handled = true;
-        Disconnect(uid, false);
+        Disconnect(uid, false, "добровольное отключение");
     }
 
     private void OnExitInteract(EntityUid uid, BitrunExitComponent component, InteractHandEvent args)
@@ -415,7 +443,7 @@ public sealed partial class BitrunSystem
             return;
 
         args.Handled = true;
-        Disconnect(args.User, false);
+        Disconnect(args.User, false, "выход через точку выхода");
     }
 
     private void NotifyAvatars(Run run, string message)

@@ -1027,6 +1027,24 @@ namespace Content.Server.Database
             return round;
         }
 
+        // Wallet owners can appear in the logs without having played in the round.
+        // Keep this selection separate from the actual round roster.
+        public async Task<Dictionary<Guid, string>> GetAdminLogPlayers(int id, Guid[]? cachedParticipants)
+        {
+            await using var db = await GetDb();
+            var players = db.DbContext.Player;
+            var roster = db.DbContext.Round.Where(round => round.Id == id).SelectMany(round => round.Players);
+            var participants = cachedParticipants != null
+                ? players.Where(player => cachedParticipants.Contains(player.UserId))
+                : players.Where(player => db.DbContext.AdminLogPlayer
+                    .Where(entry => entry.RoundId == id)
+                    .Select(entry => entry.PlayerUserId).Contains(player.UserId));
+
+            return await roster.Select(player => new { player.UserId, player.LastSeenUserName })
+                .Union(participants.Select(player => new { player.UserId, player.LastSeenUserName }))
+                .ToDictionaryAsync(player => player.UserId, player => player.LastSeenUserName);
+        }
+
         public async Task AddRoundPlayers(int id, Guid[] playerIds)
         {
             await using var db = await GetDb();

@@ -106,12 +106,15 @@ public abstract partial class SharedSurgerySystem : EntitySystem
         RefreshUI(ent);
     }
 
-    private void ApplySurgeryStep(EntityUid step, ref SurgeryStepEvent args)
+    private void ApplySurgeryStep(EntityUid step, ref SurgeryStepEvent args, EntityUid? operatorUid = null)
     {
         TraceIntegrity(step, args, before: true);
         RaiseLocalEvent(step, ref args);
         TraceIntegrity(step, args, before: false);
+        LogSurgeryStep(step, args, operatorUid);
     }
+
+    protected virtual void LogSurgeryStep(EntityUid step, SurgeryStepEvent args, EntityUid? operatorUid) { }
 
     protected virtual void TraceIntegrity(EntityUid step, SurgeryStepEvent args, bool before) { }
 

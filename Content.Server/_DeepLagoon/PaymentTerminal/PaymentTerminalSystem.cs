@@ -288,7 +288,11 @@ public sealed partial class PaymentTerminalSystem : EntitySystem
         job.Running = true;
         try
         {
-            job.Result ??= await _db.PayTerminalAsync(job.Request);
+            if (job.Result == null)
+            {
+                job.Result = await _db.PayTerminalAsync(job.Request);
+                _exchange.LogTransfer(job.Result.Transfer, job.Terminal, "Платёжный терминал");
+            }
             if (!Complete(job, job.Result)) { job.RetryAt = _timing.RealTime + TimeSpan.FromSeconds(5); return; }
             _jobs.Remove(job.Request.Invoice);
             if (_trace.Enabled)

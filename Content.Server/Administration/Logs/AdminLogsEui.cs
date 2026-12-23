@@ -205,16 +205,13 @@ public sealed partial class AdminLogsEui : BaseEui
         _isLoading = true;
         StateDirty();
 
-        var round = _adminLogs.Round(roundId);
+        var players = _adminLogs.LogPlayers(roundId);
         var count = _adminLogs.CountLogs(roundId);
-        await Task.WhenAll(round, count);
-
-        var players = (await round).Players
-            .ToDictionary(player => player.UserId, player => player.LastSeenUserName);
+        await Task.WhenAll(players, count);
 
         _players.Clear();
 
-        foreach (var (id, name) in players)
+        foreach (var (id, name) in await players)
         {
             _players.Add(id, name);
         }
