@@ -21,6 +21,11 @@ ROOT = Path(__file__).resolve().parents[1]
 # pacing of bulk creation states. Local input origin and compression timing
 # never enter the packet. Login decisions and wire layouts stay official.
 REVIEWED_SOURCE_SHA256 = {
+    # Server send-queue diagnostics and regression test. No change to wire formats or queue limits.
+    "Robust.Shared/Network/NetManager.SendDiagnostics.cs":
+        "3a0c55cb86b7906e31cf8371cfda26531d02e2ea0b9e10fd8594e3aef4cad50c",
+    "Robust.Shared.IntegrationTests/Networking/EncryptionQueueDiagnosticsTest.cs":
+        "773452eb5d1acd85399825bfd48200fdc3583561a4934d495830af1479d214ff",
     "Robust.Shared/Network/Messages/MsgEntity.cs":
         "af667314f58be6ed01fb4c0134ba9bc289de13e56f9857a04299a0c865e944e9",
     "Robust.Shared/Network/Messages/MsgState.cs":
