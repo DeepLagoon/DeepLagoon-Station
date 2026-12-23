@@ -37,6 +37,16 @@ public sealed class PaperStateTests
     }
 
     [Test]
+    public void AnotherReaderCannotEditTheWritersSheet()
+    {
+        var paper = new PaperComponent { Writer = new(1), Mode = PaperAction.Write, Content = "Draft" };
+        var reader = new PaperComponentState(paper, true, new(2));
+        Assert.That(reader.Text, Is.EqualTo(paper.Content));
+        Assert.That(reader.Mode, Is.EqualTo(PaperAction.Read));
+        Assert.That(new PaperComponentState(paper, true, paper.Writer).Mode, Is.EqualTo(PaperAction.Write));
+    }
+
+    [Test]
     public void BlankAndUnopenedWrittenSheetsRemainDistinct()
     {
         var paper = new PaperComponent();

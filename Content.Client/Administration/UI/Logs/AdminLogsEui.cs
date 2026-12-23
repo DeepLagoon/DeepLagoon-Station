@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using Content.Client.Eui;
 using Content.Shared.Administration.Logs;
 using Content.Shared.Eui;
@@ -26,6 +26,11 @@ public sealed partial class AdminLogsEui : BaseEui
         LogsControl.RefreshButton.OnPressed += _ => RequestLogs();
         LogsControl.NextButton.OnPressed += _ => NextLogs();
         LogsControl.PopOutButton.OnPressed += _ => PopOut();
+        LogsControl.ReviewButton.OnPressed += _ => SendMessage(new ReviewLog(LogsControl.SelectedRoundId,
+            0, LogsControl.SelectedPlayers.FirstOrDefault()));
+        LogsControl.Review += log => SendMessage(new ReviewLog(LogsControl.SelectedRoundId,
+            new DateTimeOffset(DateTime.SpecifyKind(log.Date, DateTimeKind.Utc)).ToUnixTimeMilliseconds(),
+            log.Players.FirstOrDefault()));
     }
 
     private WindowRoot? Root { get; set; }

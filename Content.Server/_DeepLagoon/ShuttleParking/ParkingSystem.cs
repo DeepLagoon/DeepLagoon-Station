@@ -14,6 +14,7 @@ using Content.Server.Shuttles;
 using Content.Server.Shuttles.Systems;
 using Content.Server.Station.Systems;
 using Content.Shared._DeepLagoon.ShuttleParking;
+using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Shared._DeepLagoon.Apartments;
 using Content.Shared.Station.Components;
 using Content.Shared._Mono.Ships.Components;
@@ -47,6 +48,8 @@ namespace Content.Server._DeepLagoon.ShuttleParking;
 /// <summary>Independent implementation; LuaCorp parking was consulted only as a behaviour reference.</summary>
 public sealed partial class ParkingSystem : EntitySystem
 {
+    [Dependency] private Reconstruction.ItemHistorySystem _items = default!;
+    [Dependency] private SharedReconstructionSystem _trace = default!;
     [Dependency] private UserInterfaceSystem _ui = default!;
     [Dependency] private ItemSlotsSystem _slots = default!;
     [Dependency] private SharedTransformSystem _transform = default!;
@@ -361,7 +364,9 @@ public sealed partial class ParkingSystem : EntitySystem
                 case "park":
                     var parkingGrid = OwnedShip(context) ?? throw new InvalidOperationException("На карте нет вашего шаттла.");
                     RememberFreeParkingCard(parkingGrid, context.Card);
-                    Park(uid, parkingGrid, context.Character); message = "Шаттл заморожен на бесплатной парковке."; break;
+                    Park(uid, parkingGrid, context.Character);
+                    _trace.Record(TraceKind.Store, context.Actor, parkingGrid, uid, detail: "бесплатная парковка");
+                    message = "Шаттл заморожен на бесплатной парковке."; break;
                 case "recall":
                     await RecallParked(context, ev.Dock); message = "Шаттл возвращён бесплатно."; break;
                 case "preview": PrepareReview(context, ev.Slot); message = "Проверьте список исключаемых предметов. Существа на борту будут высажены у стыковочного порта."; break;
@@ -392,9 +397,14 @@ public sealed partial class ParkingSystem : EntitySystem
                     message = "Шаттл выдан. Управление привязано к вашей ID-карте."; break;
             }
         }
-        catch (InsufficientLagoonCoinsException) { message = "Недостаточно Lagoon Coin."; }
+        catch (InsufficientLagoonCoinsException)
+        {
+            message = "Недостаточно Lagoon Coin.";
+            _trace.Record(TraceKind.Refusal, context.Actor, uid, detail: message);
+        }
         catch (Exception e)
         {
+            _trace.Record(TraceKind.Refusal, context.Actor, uid, detail: ev.Action);
             Log.Error($"Parking operation {ev.Action} for {user} failed: {e}");
             message = e is InvalidOperationException or ArgumentException ? e.Message : "Операция не завершена. Попробуйте ещё раз; учтённая оплата повторно не списывается.";
         }
@@ -625,6 +635,8 @@ public sealed partial class ParkingSystem : EntitySystem
             else
                 _store.CompleteRedeem(user, slotId);
             _activeShips[snapshot.Identity] = grid;
+            _items.Published(snapshot.Identity, "платная парковка", grid, restoration.Load.Entities,
+                context.Actor, context.Console);
             EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(restoration.Map);
         }
         catch

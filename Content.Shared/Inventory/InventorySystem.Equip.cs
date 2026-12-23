@@ -1,6 +1,7 @@
 using Robust.Shared.Prototypes;
 using System.Diagnostics.CodeAnalysis;
 using Content.Shared.Armor;
+using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Shared.Body.Components;
 using Content.Shared.Body.Systems;
 using Content.Shared.Clothing.Components;
@@ -26,6 +27,7 @@ namespace Content.Shared.Inventory;
 
 public abstract partial class InventorySystem
 {
+    [Dependency] private SharedReconstructionSystem _trace = default!;
     [Dependency] private SharedPopupSystem _popup = default!;
     [Dependency] private MovementSpeedModifierSystem _movementSpeed = default!;
     [Dependency] private SharedInteractionSystem _interactionSystem = default!;
@@ -188,6 +190,7 @@ public abstract partial class InventorySystem
             return false;
         }
 
+        _trace.Record(TraceKind.Transfer, actor, itemUid, target, detail: slot);
         if (!silent && clothing != null)
         {
             _audio.PlayPredicted(clothing.EquipSound, target, actor);
@@ -483,6 +486,7 @@ public abstract partial class InventorySystem
         if (!_containerSystem.Remove(removedItem.Value, slotContainer, force: force, reparent: reparent))
             return false;
 
+        _trace.Record(TraceKind.Transfer, actor, removedItem.Value, source: target, detail: slot);
         // this is in order to keep track of whether this is the first instance of a recursion call
         var firstRun = itemsDropped == 0;
         ++itemsDropped;

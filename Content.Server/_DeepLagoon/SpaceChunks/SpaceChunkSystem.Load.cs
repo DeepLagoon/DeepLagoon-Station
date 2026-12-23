@@ -62,6 +62,7 @@ public sealed partial class SpaceChunkSystem
             try
             {
                 staging = _maps.CreateMap(out var mapId, runMapInit: false);
+                EnsureComp<Reconstruction.ItemStagingComponent>(staging);
                 _maps.SetPaused(mapId, true);
                 _staging.Add(staging);
                 var reader = _loader.BeginIncrementalRegionLoad(region.Map, staging, region.Alias,
@@ -140,6 +141,8 @@ public sealed partial class SpaceChunkSystem
                         foreach (var (a, b) in work.Docks)
                             EntityManager.System<DockingSystem>().Dock((a, Comp<DockingComponent>(a)), (b, Comp<DockingComponent>(b)), restoreSavedState: true);
                         work.Published = true;
+                        _items.Published(work.Region.Id, "загрузка сектора", work.Reader.ResolveYaml(work.Region.Roots[0]),
+                            work.Reader.Entities);
                         // SetCoordinates can inherit the live map's pause state. Restore
                         // explicit self-pauses before any system can simulate this graph.
                         foreach (var id in work.Region.OriginallyPaused) _meta.SetEntityPaused(work.Reader.ResolveYaml(id), true);

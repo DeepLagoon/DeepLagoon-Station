@@ -24,6 +24,7 @@ namespace Content.Server._DeepLagoon.PersonalStorage;
 /// </summary>
 public sealed class PersonalStorageCapture(IEntityManager entities, IDependencyCollection dependencies)
 {
+    internal Reconstruction.ItemManifest? TraceManifest { get; set; }
     public static bool Forbidden(IEntityManager entities, EntityUid uid)
         => entities.Deleted(uid) || entities.IsQueuedForDeletion(uid) ||
            entities.HasComponent<ActorComponent>(uid) || entities.HasComponent<MobStateComponent>(uid) ||
@@ -92,7 +93,8 @@ public sealed class PersonalStorageCapture(IEntityManager entities, IDependencyC
         // Reserve references before writing dictionaries keyed by another item in the same graph.
         foreach (var uid in graph)
         {
-            serializer.GetYamlUid(uid);
+            var yaml = serializer.GetYamlUid(uid);
+            TraceManifest?.Add(yaml, uid);
             yield return true;
         }
         foreach (var uid in graph)

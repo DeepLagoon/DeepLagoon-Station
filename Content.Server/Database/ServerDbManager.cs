@@ -407,7 +407,9 @@ namespace Content.Server.Database
         Task<WayfarerSafetyDepositBox> PurchaseSafetyDepositBox(Guid ownerUserId, int characterIndex, string ownerName, string boxSize, CancellationToken cancel = default, Guid? identity = null);
         Task<List<WayfarerSafetyDepositBox>> GetPlayerSafetyDepositBoxes(Guid ownerUserId, int characterIndex, CancellationToken cancel = default);
         Task<WayfarerSafetyDepositBox?> GetSafetyDepositBox(Guid boxId, CancellationToken cancel = default);
-        Task<bool> DepositSafetyDepositBoxItems(Guid boxId, List<WayfarerSafetyDepositBoxItem> items, CancellationToken cancel = default, string? nickname = null);
+        /// <summary>Returns generated item row ids mapped to request-local tokens after commit,
+        /// or null if device storage is full. Tokens are never persisted.</summary>
+        Task<Dictionary<int, int>?> DepositSafetyDepositBoxItems(Guid boxId, List<(int Token, WayfarerSafetyDepositBoxItem Row)> items, CancellationToken cancel = default, string? nickname = null);
         Task<List<SafetyDepositPart>> GetSafetyDepositParts(int itemId, CancellationToken cancel = default);
         Task UpdateSafetyDepositBoxNickname(Guid boxId, string? nickname, CancellationToken cancel = default);
         Task<bool> ClearSafetyDepositBoxItems(Guid boxId, int roundId, CancellationToken cancel = default);
@@ -1233,7 +1235,7 @@ namespace Content.Server.Database
             return RunDbCommand(() => _db.GetSafetyDepositBox(boxId, cancel));
         }
 
-        public Task<bool> DepositSafetyDepositBoxItems(Guid boxId, List<WayfarerSafetyDepositBoxItem> items, CancellationToken cancel = default, string? nickname = null)
+        public Task<Dictionary<int, int>?> DepositSafetyDepositBoxItems(Guid boxId, List<(int Token, WayfarerSafetyDepositBoxItem Row)> items, CancellationToken cancel = default, string? nickname = null)
         {
             DbWriteOpsMetric.Inc();
             var limit = Math.Max(0, _cfg.GetCVar(SafetyDepositCVars.DeviceStorageGiB)) * (1L << 30);

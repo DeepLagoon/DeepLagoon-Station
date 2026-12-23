@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Reconstruction;
 using System.Linq;
 using System.Numerics;
 using Content.Server._Mono.FireControl;
@@ -45,15 +46,24 @@ public sealed partial class ShuttleConsoleSystem
         if (!Transform(ent).Anchored || !this.IsPowered(ent.Owner, EntityManager)
             || !_blocker.CanInteract(args.Actor, ent.Owner) || !_access.IsAllowed(args.Actor, ent.Owner)
             || !_tags.HasTag(args.Actor, CanPilotTag))
+        {
+            _trace.Record(TraceKind.Refusal, args.Actor, ent.Owner, detail: "Сброс схемы · консоль недоступна или нет прав");
             return;
+        }
         if (TryComp<ShuttleConsoleLockComponent>(ent, out var locked)
             && EntityManager.System<Content.Shared.Shuttles.Systems.SharedShuttleConsoleLockSystem>().GetEffectiveLockState(ent.Owner, locked))
+        {
+            _trace.Record(TraceKind.Refusal, args.Actor, ent.Owner, detail: "Сброс схемы · консоль заблокирована");
             return;
+        }
         var ev = new ConsoleShuttleEvent { Console = ent.Owner };
         RaiseLocalEvent(ent.Owner, ref ev);
         if (ev.Console is not { } console || Transform(console).GridUid is not { } grid
             || !HasComp<ShuttleComponent>(grid))
+        {
+            _trace.Record(TraceKind.Refusal, args.Actor, ent.Owner, detail: "Сброс схемы · корабль не найден");
             return;
+        }
         _hullBaselines.Remove(grid);
         _hullEntityNames.Remove(grid);
         _destroyedWeapons.Remove(grid);
@@ -62,6 +72,7 @@ public sealed partial class ShuttleConsoleSystem
         GetHullState(grid);
         RefreshShuttleConsoles(grid);
         EntityManager.System<FireControlSystem>().QueueGridConsoleUiUpdates(grid);
+        _trace.Record(TraceKind.Action, args.Actor, ent.Owner, grid, detail: "Схема корпуса сброшена");
     }
 
     private void OnHullMapInit(EntityUid uid, ShuttleComponent component, MapInitEvent args)

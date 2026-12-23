@@ -99,7 +99,7 @@ public sealed class TradeDeliveryFailureTests
                     Assert.That(e.System<SharedContainerSystem>().Insert(e.SpawnEntity(id, map.GridCoords), container), Is.True);
             }
             var item = (TradeItem)typeof(PlayerTradeSystem).GetMethod("Capture", Flags)!.Invoke(market,
-                [cargo, typeof(PlayerTradeSystem).GetMethod("Bundle", Flags)!.Invoke(market, [cargo])!])!;
+                [cargo, typeof(PlayerTradeSystem).GetMethod("Bundle", Flags)!.Invoke(market, [cargo])!, null])!;
             if (oldFactionCargo)
                 item = item with { SavedRun = Guid.Empty };
             var offer = Guid.NewGuid(); otherOffer = Guid.NewGuid();

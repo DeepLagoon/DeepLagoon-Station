@@ -2,6 +2,7 @@ using System.Numerics;
 using Content.Shared.Interaction;
 using Content.Shared.Projectiles;
 using Content.Server._Mono.FireControl;
+using Content.Server._DeepLagoon.Reconstruction;
 using Content.Shared._Mono.FireControl;
 using Content.Shared._Mono.Weapons.Ranged.Components;
 using Robust.Server.GameObjects;
@@ -19,6 +20,7 @@ public sealed partial class TargetGuidedSystem : EntitySystem
     [Dependency] private RotateToFaceSystem _rotateToFace = null!;
     [Dependency] private PhysicsSystem _physics = null!;
     [Dependency] private FireControlSystem _fireControl = null!;
+    [Dependency] private CombatTraceSystem _combatTrace = default!;
 
     public override void Initialize()
     {
@@ -45,6 +47,7 @@ public sealed partial class TargetGuidedSystem : EntitySystem
             guidedComp.CurrentLifetime += frameTime;
             if (guidedComp.CurrentLifetime >= guidedComp.MaxLifetime)
             {
+                _combatTrace.End(uid, "истекло время полёта ракеты");
                 QueueDel(uid);
                 continue;
             }

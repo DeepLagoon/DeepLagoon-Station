@@ -1,4 +1,5 @@
 using Content.Server._DeepLagoon.Administration;
+using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Server._DeepLagoon.Economy;
 using Content.Server._Mono.Cargo;
 using Content.Server.Cargo.Systems;
@@ -21,6 +22,7 @@ namespace Content.Server.Stack
     [UsedImplicitly]
     public sealed partial class StackSystem : SharedStackSystem
     {
+        [Dependency] private SharedReconstructionSystem _trace = default!;
         [Dependency] private EntityLookupSystem _materialLookup = default!;
         [Dependency] private SharedPhysicsSystem _materialPhysics = default!;
         [Dependency] private IPrototypeManager _prototypeManager = default!;
@@ -49,6 +51,8 @@ namespace Content.Server.Stack
 
             var oldCount = component.Count;
             base.SetCount(uid, amount, component);
+            if (component.Count != oldCount && _trace.Enabled)
+                _trace.Record(TraceKind.Stack, subject: uid, count: component.Count, value: oldCount);
             if (component.Count < oldCount)
                 ConsumeCashOrigins(uid, oldCount - component.Count);
 
@@ -94,6 +98,7 @@ namespace Content.Server.Stack
             _industrialParts.CopyUnitPrice(uid, entity);
             AppendCashOrigins(entity, cashOrigins);
 
+            _trace.Record(TraceKind.Split, subject: entity, source: uid, count: amount);
             var ev = new StackSplitEvent(entity);
             RaiseLocalEvent(uid, ref ev);
 
@@ -144,6 +149,8 @@ namespace Content.Server.Stack
                 return false;
 
             SetCount(recipient.Owner, recipient.Comp.Count + count, recipient.Comp);
+            _trace.Record(TraceKind.Craft, subject: recipient.Owner, source: input,
+                detail: "переработка", count: count);
             return true;
         }
 
@@ -256,6 +263,8 @@ namespace Content.Server.Stack
                 donor, donorStack, recipient, recipientStack, amount);
 
             AppendCashOrigins(recipient, origins);
+            if (amount > 0)
+                _trace.Record(TraceKind.Merge, subject: recipient, source: donor, count: amount);
         }
 
         // Mixed stacks consume tracked units first, in insertion order.

@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.InteropServices;
+using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Server.Administration;
 using Content.Server.Administration.Logs;
 using Content.Server.Administration.Managers;
@@ -199,6 +200,9 @@ internal sealed partial class ChatManager : IChatManager
         }
         var wrappedMessage = Loc.GetString("chat-manager-send-hook-ooc-wrap-message", ("senderName", sender), ("message", FormattedMessage.EscapeText(message)));
         ChatMessageToAll(ChatChannel.OOC, message, wrappedMessage, source: EntityUid.Invalid, hideChat: false, recordReplay: true);
+        var trace = _entityManager.System<SharedReconstructionSystem>();
+        if (trace.Enabled)
+            trace.Record(TraceKind.Chat, detail: $"OOC · {message}");
         _adminLogger.Add(LogType.Chat, LogImpact.Low, $"Hook OOC from {sender}: {message}");
     }
 
@@ -217,6 +221,9 @@ internal sealed partial class ChatManager : IChatManager
         var wrappedMessage = Loc.GetString("chat-manager-send-hook-dead-wrap-message", ("senderName", sender), ("message", FormattedMessage.EscapeText(message)));
 
         ChatMessageToMany(ChatChannel.Dead, message, wrappedMessage, source: EntityUid.Invalid, hideChat: false, recordReplay: true, clients);
+        var trace = _entityManager.System<SharedReconstructionSystem>();
+        if (trace.Enabled)
+            trace.Record(TraceKind.Chat, detail: $"Чат мёртвых · {message}");
         _adminLogger.Add(LogType.Chat, LogImpact.Low, $"Hook dead chat from {sender}: {message}");
     }
 
@@ -319,6 +326,9 @@ internal sealed partial class ChatManager : IChatManager
             wrappedMessage = Loc.GetString("chat-manager-send-ooc-patron-wrap-message", ("patronColor", supporterColor),
                 ("playerName", FormattedMessage.EscapeText(player.Name)), ("message", FormattedMessage.EscapeText(message)));
         ChatMessageToAll(ChatChannel.OOC, message, wrappedMessage, EntityUid.Invalid, hideChat: false, recordReplay: true, colorOverride: colorOverride, author: player.UserId);
+        var trace = _entityManager.System<SharedReconstructionSystem>();
+        if (trace.Enabled)
+            trace.Record(TraceKind.Chat, player.AttachedEntity, detail: $"OOC · {message}", user: player.UserId.UserId);
         _discordLink.SendMessage(message, player.Name, ChatChannel.OOC);
         _adminLogger.Add(LogType.Chat, LogImpact.Low, $"OOC from {player:Player}: {message}");
     }

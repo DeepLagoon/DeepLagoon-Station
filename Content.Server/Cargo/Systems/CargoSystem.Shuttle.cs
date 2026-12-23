@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Server.Cargo.Components;
 using Content.Shared.Stacks;
 using Content.Shared.Cargo;
@@ -351,6 +352,8 @@ public sealed partial class CargoSystem
 
         foreach (var ent in allEntsToDelete)
         {
+            if (_trace.Enabled)
+                _trace.Record(TraceKind.Action, actor, ent, consoleUid.Owner, detail: "Продано с грузового поддона");
             Del(ent);
         }
 
@@ -680,13 +683,17 @@ public sealed partial class CargoSystem
 
         if (xform.GridUid is not { Valid: true } gridUid)
         {
+            _trace.Record(TraceKind.Refusal, args.Actor, uid, detail: "Поддоны · грид недоступен");
             _uiSystem.SetUiState(uid, CargoPalletConsoleUiKey.Sale,
             new CargoPalletConsoleInterfaceState(0, 0, false));
             return;
         }
 
         if (!SellPallets((uid, component), gridUid, out var price, out var noMultiplierPrice, out var blackMarketTaxAmount, out var frontierTaxAmount, out var nfsdTaxAmount, out var medicalTaxAmount, out var currencyInjections, out var injectionCompany, out var observation, args.Actor)) // Frontier: convert first arg to Entity, add noMultiplierPrice
+        {
+            _trace.Record(TraceKind.Refusal, args.Actor, uid, detail: "Поддоны · нет доступного груза");
             return;
+        }
 
         price += noMultiplierPrice;
 
@@ -729,7 +736,10 @@ public sealed partial class CargoSystem
         // Mono End
         var stackPrototype = _protoMan.Index<StackPrototype>(component.CashType);
         if (price > 0)
-            _stack.Spawn((int)price, stackPrototype, xform.Coordinates);
+        {
+            var payment = _stack.Spawn((int)price, stackPrototype, xform.Coordinates);
+            _trace.Record(TraceKind.Payment, args.Actor, uid, payment, detail: "Выплата за груз", count: (int)price);
+        }
         _procurement.CommitPallet(observation);
         _audio.PlayPvs(ApproveSound, uid);
         UpdatePalletConsoleInterface((uid, component)); // Frontier: EntityUid<Entity

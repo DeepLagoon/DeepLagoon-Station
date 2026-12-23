@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Reconstruction;
 using System.Linq;
 using Content.Server._NF.Bank;
 using System.Numerics;
@@ -41,6 +42,7 @@ namespace Content.Server.VendingMachines
 {
     public sealed partial class VendingMachineSystem : SharedVendingMachineSystem
     {
+        [Dependency] private SharedReconstructionSystem _trace = default!;
         [Dependency] private IRobustRandom _random = default!;
         [Dependency] private Content.Server._DeepLagoon.Salvage.ExpeditionLootSystem _expeditionLoot = default!;
         [Dependency] private AccessReaderSystem _accessReader = default!;
@@ -63,12 +65,25 @@ namespace Content.Server.VendingMachines
         [Dependency] private TradeMallQuotaSystem _tradeMallQuota = default!;
 
         private const float WallVendEjectDistanceFromWall = 1f;
+        // Ejection runs after the animation. Do not attribute a forced dispense to an earlier buyer.
+        private readonly Dictionary<EntityUid, (EntityUid Buyer, long Link, Guid? User)> _pendingTrace = new();
+
+        private void RejectPurchase(EntityUid buyer, EntityUid vendor, string reason, long link = 0)
+        {
+            if (_trace.Enabled)
+                _trace.Record(TraceKind.Refusal, buyer, vendor, detail: "Автомат · " + reason, link: link);
+        }
 
         public override void Initialize()
         {
             base.Initialize();
 
             SubscribeLocalEvent<VendingMachineComponent, PowerChangedEvent>(OnPowerChanged);
+            SubscribeLocalEvent<VendingMachineComponent, ComponentShutdown>((uid, _, _) =>
+            {
+                if (_pendingTrace.Remove(uid, out var issued))
+                    RejectPurchase(issued.Buyer, uid, "автомат отключён до выдачи", issued.Link);
+            });
             SubscribeLocalEvent<VendingMachineComponent, BreakageEventArgs>(OnBreak);
             SubscribeLocalEvent<VendingMachineComponent, DamageChangedEvent>(OnDamageChanged);
             SubscribeLocalEvent<VendingMachineComponent, PriceCalculationEvent>(OnVendingPrice);
@@ -131,13 +146,19 @@ namespace Content.Server.VendingMachines
         private void OnInventoryEjectMessage(EntityUid uid, VendingMachineComponent component, VendingMachineEjectMessage args)
         {
             if (!this.IsPowered(uid, EntityManager))
+            {
+                RejectPurchase(args.Actor, uid, "нет питания");
                 return;
+            }
 
             if (args.Actor is not { Valid: true } entity || Deleted(entity))
                 return;
 
             if (component.Ejecting)
+            {
+                RejectPurchase(entity, uid, "уже идёт выдача");
                 return;
+            }
 
             AuthorizedVend(uid, entity, args.Type, args.ID, component);
         }
@@ -198,6 +219,7 @@ namespace Content.Server.VendingMachines
             }
 
             TryRestockInventory(uid, component);
+            _trace.Record(TraceKind.Action, args.Args.User, uid, source: args.Args.Used, detail: "Автомат пополнен");
             RefreshPrices(uid, component);
 
             Popup.PopupEntity(Loc.GetString("vending-machine-restock-done", ("this", args.Args.Used), ("user", args.Args.User), ("target", uid)), args.Args.User, PopupType.Medium);
@@ -347,21 +369,33 @@ namespace Content.Server.VendingMachines
                 VendForLagoonCoins(uid, sender, type, itemId, coinPrice, component);
                 return;
             }
-            if (_lagoonVendBusy.Contains(uid)) return;
-            if (!_prototypeManager.TryIndex<EntityPrototype>(itemId, out var proto))
+            if (_lagoonVendBusy.Contains(uid))
+            {
+                RejectPurchase(sender, uid, "занят");
                 return;
+            }
+            if (!_prototypeManager.TryIndex<EntityPrototype>(itemId, out var proto))
+            {
+                RejectPurchase(sender, uid, "товар не найден");
+                return;
+            }
 
             var totalPrice = GetPurchasePrice(uid, proto, component);
+            var link = _trace.NewLink();
+            if (_trace.Enabled)
+                _trace.Record(TraceKind.Order, sender, uid, detail: $"Автомат · {proto.ID} · {totalPrice} кр.", link: link);
             if (EntityManager.System<Content.Server._DeepLagoon.Economy.SectorEconomySystem>().Enabled &&
                 (type == InventoryType.Contraband ? component.ContrabandInventory : type == InventoryType.Emagged ? component.EmaggedInventory : component.Inventory).GetValueOrDefault(itemId) is { } displayed &&
                 (displayed.Price == null || totalPrice > displayed.Price))
             {
                 RefreshPrices(uid, component);
+                RejectPurchase(sender, uid, "изменилась цена", link);
                 Deny(uid, component);
                 return;
             }
             if (totalPrice > 0 && !_crashRecovery.CanProtectBuyer(sender))
             {
+                RejectPurchase(sender, uid, "нет подтверждения защиты покупки", link);
                 Deny(uid, component);
                 return;
             }
@@ -376,6 +410,7 @@ namespace Content.Server.VendingMachines
 
                 if (totalPrice > bankBalance && totalPrice - bankBalance > cashSlotBalance)
                 {
+                    RejectPurchase(sender, uid, "недостаточно средств", link);
                     _popupSystem.PopupEntity(Loc.GetString("bank-insufficient-funds"), uid);
                     Deny(uid, component);
                     return;
@@ -383,6 +418,7 @@ namespace Content.Server.VendingMachines
 
                 if (!_tradeMallQuota.TryReservePurchase(uid, sender, proto, out var tradeMallReservation))
                 {
+                    RejectPurchase(sender, uid, "исчерпана квота", link);
                     Deny(uid, component);
                     return;
                 }
@@ -407,8 +443,14 @@ namespace Content.Server.VendingMachines
                         component.LastPurchasePrice = 0;
                         if (GetEntry(uid, itemId, type, component) is { } entry && entry.Amount != uint.MaxValue) entry.Amount++;
                         var refund = Math.Clamp(cashSlotBalance - _cash.GetCashBalance(uid), 0, totalPrice);
-                        if (refund > 0) EntityManager.System<Content.Server.Stack.StackSystem>().Spawn(refund,
-                            _prototypeManager.Index<Content.Shared.Stacks.StackPrototype>("Credit"), Transform(uid).Coordinates);
+                        RejectPurchase(sender, uid, "платёж отклонён", link);
+                        if (refund > 0)
+                        {
+                            var cash = EntityManager.System<Content.Server.Stack.StackSystem>().Spawn(refund,
+                                _prototypeManager.Index<Content.Shared.Stacks.StackPrototype>("Credit"), Transform(uid).Coordinates);
+                            if (_trace.Enabled)
+                                _trace.Record(TraceKind.Refund, sender, cash, source: uid, detail: $"Возврат · {refund} кр.", link: link);
+                        }
                         Deny(uid, component);
                         Dirty(uid, component);
                         return;
@@ -417,6 +459,14 @@ namespace Content.Server.VendingMachines
                     if (paidFully)
                     {
                         _crashRecovery.AttachPurchase(component, recoveryPayment, cashOnly: totalPrice <= cashSlotBalance);
+                        if (_trace.Enabled)
+                        {
+                            Guid? user = TryComp<Robust.Shared.Player.ActorComponent>(sender, out var actor)
+                                ? actor.PlayerSession.UserId.UserId : null;
+                            _pendingTrace[uid] = (sender, link, user);
+                            if (totalPrice > 0)
+                                _trace.Record(TraceKind.Payment, sender, uid, detail: $"Автомат · {proto.ID} · {totalPrice} кр. · наличными {Math.Min(totalPrice, cashSlotBalance)}", link: link);
+                        }
                         if (totalPrice > 0)
                         {
                             var purchases = component.Purchases.GetValueOrDefault(itemId);
@@ -442,8 +492,13 @@ namespace Content.Server.VendingMachines
                 else
                 {
                     _tradeMallQuota.CancelPurchase(tradeMallReservation);
+                    RejectPurchase(sender, uid, component.Broken ? "сломан" :
+                        component.Ejecting ? "занят" : !this.IsPowered(uid, EntityManager) ? "нет питания" :
+                        GetEntry(uid, itemId, type, component) is { Amount: 0 } ? "товар закончился" : "товар недоступен", link);
                 }
             }
+            else
+                RejectPurchase(sender, uid, "отказ в доступе", link);
             // End Frontier
         }
 
@@ -632,6 +687,12 @@ namespace Content.Server.VendingMachines
 
             var ent = _expeditionLoot.SpawnLoot(uid, vendComponent.NextItemToEject, spawnCoordinates);
             _crashRecovery.BindPurchasedProduct(vendComponent, ent);
+            if (!forceEject && _pendingTrace.Remove(uid, out var issued))
+                _trace.Record(TraceKind.Dispense, issued.Buyer, ent, source: uid, detail: vendComponent.NextItemToEject,
+                    link: issued.Link, user: issued.User);
+            else
+                _trace.Record(TraceKind.Dispense, subject: ent, source: uid,
+                    detail: forceEject ? "Принудительная выдача" : "Выдача без связанного заказа");
 
             // Mono: Track vending machine purchases for pricing modifications
             // Only track if this was a paid purchase (not a random eject or force eject)

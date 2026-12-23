@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Reconstruction;
 using System.Linq;
 using System.Threading.Tasks;
 using Content.Server._DeepLagoon.CrashRecovery;
@@ -40,6 +41,8 @@ public sealed partial class CargoSystem
     private sealed class NpcSale
     {
         public required EntityUid Console, Escrow;
+        public EntityUid Seller;
+        public long TraceLink;
         public required EntityUid[] Roots, Entities;
         public required Dictionary<EntityUid, EntityCoordinates> Positions;
         public required EntityCoordinates RewardCoordinates, MapRewardCoordinates;
@@ -266,7 +269,11 @@ public sealed partial class CargoSystem
     private async void BeginEconomySale(EntityUid console, CargoPalletConsoleComponent component, EntityUid actor, Guid confirmation = default)
     {
         var economy = EntityManager.System<SectorEconomySystem>();
-        if (!economy.Ready || _economySales.Count >= 64 || !TryComp<ActorComponent>(actor, out var actorComp) || !_economyConsoles.Add(console)) return;
+        if (!economy.Ready || _economySales.Count >= 64 || !TryComp<ActorComponent>(actor, out var actorComp) || !_economyConsoles.Add(console))
+        {
+            _trace.Record(TraceKind.Refusal, actor, console, detail: "Поддоны · нет оператора или система занята");
+            return;
+        }
         var session = actorComp.PlayerSession;
         var payment = false;
         var handedOff = false;
@@ -283,6 +290,7 @@ public sealed partial class CargoSystem
             var offer = CalculatePalletOffer(console, component, actor, grid, session.UserId.UserId, account.Finance, out var error);
             if (offer == null)
             {
+                _trace.Record(TraceKind.Refusal, actor, console, detail: "Поддоны · продажа недоступна");
                 if (error.Length > 0) EconomyStatus(console, error);
                 else UpdatePalletConsoleInterface((console, component));
                 return;
@@ -295,6 +303,7 @@ public sealed partial class CargoSystem
             {
                 var replacement = StoreSaleQuote(quoteKey, offer, fingerprint);
                 if (replacement == null) { EconomyStatus(console, "busy"); return; }
+                _trace.Record(TraceKind.Action, actor, console, detail: "Поддоны · требуется подтверждение цены");
                 _uiSystem.ServerSendUiMessage(console, CargoPalletConsoleUiKey.Sale,
                     offer.Message(replacement.Id), actor);
                 return;
@@ -359,6 +368,12 @@ public sealed partial class CargoSystem
                 CashBonus = component.CashType != "Credit" ? (int)creditPayout : 0,
                 Injections = injections, Company = offer.Company };
             _economySales.Add(request.Operation, job);
+            job.Seller = actor;
+            if (_trace.Enabled)
+            {
+                job.TraceLink = _trace.NewLink();
+                _trace.Record(TraceKind.Order, actor, console, detail: "Груз принят для продажи", count: job.Roots.Length, link: job.TraceLink);
+            }
             handedOff = true;
             EconomyStatus(console, "processing");
             await CompleteEconomySale(job);
@@ -521,17 +536,24 @@ public sealed partial class CargoSystem
             }
             if (!job.ForeignIssued && job.ForeignPayout > 0)
             {
-                _stack.Spawn(job.ForeignPayout, _protoMan.Index<StackPrototype>(job.Currency), rewardCoordinates);
+                var payout = _stack.Spawn(job.ForeignPayout, _protoMan.Index<StackPrototype>(job.Currency), rewardCoordinates);
+                _trace.Record(TraceKind.Dispense, job.Seller, payout, source: job.Console, detail: "Выплата за груз", count: job.ForeignPayout, link: job.TraceLink);
                 job.ForeignIssued = true;
             }
             if (!job.CashBonusIssued && job.CashBonus > 0)
             {
-                _stack.Spawn(job.CashBonus, _protoMan.Index<StackPrototype>("Credit"), rewardCoordinates);
+                var payout = _stack.Spawn(job.CashBonus, _protoMan.Index<StackPrototype>("Credit"), rewardCoordinates);
+                _trace.Record(TraceKind.Dispense, job.Seller, payout, source: job.Console, detail: "Выплата за груз", count: job.CashBonus, link: job.TraceLink);
                 job.CashBonusIssued = true;
             }
             if (!job.Injected && job.Company != null && job.Injections != null)
             { job.Injected = true; _currencyInjection.InjectCurrency(job.Company.Value, job.Injections); }
-            foreach (var root in job.Roots.Where(Exists)) Del(root);
+            foreach (var root in job.Roots.Where(Exists))
+            {
+                if (_trace.Enabled)
+                    _trace.Record(TraceKind.Action, job.Seller, job.Console, root, detail: "Груз продан", link: job.TraceLink);
+                Del(root);
+            }
             if (!job.Journaled) { job.Journaled = true; _procurement.CommitPallet(job.Observation); }
             FinishEconomySale(job, "procurement-paid");
         }
@@ -544,6 +566,14 @@ public sealed partial class CargoSystem
     }
     private void FinishEconomySale(NpcSale job, string status)
     {
+        _trace.Record(status == "procurement-paid" ? TraceKind.Payment : TraceKind.Refusal, job.Seller, job.Console,
+            detail: status switch
+            {
+                "procurement-paid" => "Продажа груза завершена",
+                "sale-quote-changed" => "Поддоны · цена изменилась",
+                "character-missing" => "Поддоны · персонаж недоступен",
+                _ => "Поддоны · закупка отклонена",
+            }, count: job.Roots.Length, link: job.TraceLink);
         foreach (var key in job.Bounties) _economyBounties.Remove(key);
         _economySales.Remove(job.Request.Operation);
         _economyConsoles.Remove(job.Console);

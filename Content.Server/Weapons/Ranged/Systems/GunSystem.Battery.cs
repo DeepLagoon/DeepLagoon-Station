@@ -96,13 +96,16 @@ public sealed partial class GunSystem
         var shots = (int)(charge / component.FireCost);
         var maxShots = (int)(maxCharge / component.FireCost);
 
-        if (component.Shots != shots || component.Capacity != maxShots)
+        var changed = component.Shots != shots || component.Capacity != maxShots;
+        if (changed)
         {
             Dirty(uid, component);
         }
 
         component.Shots = shots;
         component.Capacity = maxShots;
+        if (changed)
+            UpdateAmmoCount(uid);
         UpdateBatteryAppearance(uid, component);
     }
 

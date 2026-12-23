@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using Content.Server._DeepLagoon.Administration;
 using Content.Shared._DeepLagoon.Mapping;
 using Content.Shared.Administration;
 using Robust.Shared.EntitySerialization;
@@ -119,13 +120,29 @@ public sealed partial class GridEditorSystem
     private static MappingDataNode EntityDocument(IEnumerable<(string Prototype, MappingDataNode Node)> entities)
     {
         var entries = entities.ToArray();
+        MappingDataNode CopyWithoutOrigin(MappingDataNode original)
+        {
+            var copy = (MappingDataNode) original.Copy();
+            if (!copy.TryGet<SequenceDataNode>("components", out var components))
+                return copy;
+
+            // Clipboard fragments are shared with the client. A paste receives its own server origin.
+            for (var i = components.Count - 1; i >= 0; i--)
+            {
+                if (components[i] is MappingDataNode component && component.TryGet<ValueDataNode>("type", out var type) &&
+                    type.Value == GridEditorOriginComponent.SerializationName)
+                    components.RemoveAt(i);
+            }
+            return copy;
+        }
+
         return new MappingDataNode
         {
             { "meta", new MappingDataNode { { "format", "7" }, { "category", "Unknown" }, { "entityCount", entries.Length.ToString(CultureInfo.InvariantCulture) } } },
             { "maps", new SequenceDataNode() }, { "grids", new SequenceDataNode() },
             { "orphans", new SequenceDataNode() }, { "nullspace", new SequenceDataNode() }, { "tilemap", new MappingDataNode() },
             { "entities", new SequenceDataNode(entries.GroupBy(entry => entry.Prototype).Select(group => (DataNode) new MappingDataNode
-                { { "proto", group.Key }, { "entities", new SequenceDataNode(group.Select(entry => (DataNode) entry.Node.Copy()).ToArray()) } }).ToArray()) },
+                { { "proto", group.Key }, { "entities", new SequenceDataNode(group.Select(entry => (DataNode) CopyWithoutOrigin(entry.Node)).ToArray()) } }).ToArray()) },
         };
     }
 
@@ -151,7 +168,8 @@ public sealed partial class GridEditorSystem
 
     // The native loader remaps component entity references before starting the scene.
     // Retry without the failing root, so one malformed machine cannot stop the queue.
-    private Dictionary<string, EntityUid> RestoreEntityData(EntityUid grid, IEnumerable<GridEditorItem> items, Action<GridEditorItem, Exception> failed)
+    private Dictionary<string, EntityUid> RestoreEntityData(EntityUid grid, IEnumerable<GridEditorItem> items,
+        Action<GridEditorItem, Exception> failed, Action<EntityUid>? recordPlacement = null)
     {
         var result = new Dictionary<string, EntityUid>();
         foreach (var group in items.Where(item => item.EntityData.Length > 0).GroupBy(item => item.EntityGroup.Length > 0 ? item.EntityGroup : item.Id))
@@ -196,6 +214,11 @@ public sealed partial class GridEditorSystem
                     }
                     Seed(data); loader.UidMap[0] = grid;
                     loader.CreateEntities(); loader.StartEntities();
+                    if (recordPlacement != null)
+                    {
+                        foreach (var entity in loader.Entities.Keys)
+                            recordPlacement(entity);
+                    }
                     foreach (var fragment in pending)
                     {
                         var uid = loader.UidMap[fragment.Root];

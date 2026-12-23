@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System;
+using Content.Server._DeepLagoon.Reconstruction;
 using Content.Server.Database;
 using Content.Server.PowerCell;
 using Content.Server._DeepLagoon.Apartments;
@@ -11,6 +12,7 @@ using Content.Server._DeepLagoon.DigitalCamera;
 using Content.Server._DeepLagoon.LagoonSites;
 using Content.Server._WF.SafetyDepositBox;
 using Content.Shared.Chemistry.EntitySystems;
+using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Shared.Containers.ItemSlots;
 using Content.Shared.Interaction;
 using Content.Shared.PowerCell.Components;
@@ -272,6 +274,104 @@ public sealed class SafetyDepositBoxTests
                 Assert.That(persisted.Items, Is.Empty);
             });
         });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task DepositPreservesExactRowIdentityForDuplicateItemsAndReorderedWithdrawal()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        var server = pair.Server;
+        var map = await pair.CreateTestMap();
+        var folder = Directory.CreateTempSubdirectory("dl-box-history-");
+        TraceArchive archive = null;
+        EntityUid first = default, second = default, third = default;
+        EntityUid[] tools = [];
+        EntityUid pen = default;
+        try
+        {
+            await server.WaitAssertion(() =>
+            {
+                var em = server.EntMan;
+                var tasks = server.ResolveDependency<ITaskManager>();
+                var database = server.ResolveDependency<IServerDbManager>();
+                var owner = Guid.NewGuid();
+                var record = Complete(tasks, database.PurchaseSafetyDepositBox(owner, 0, "Test owner", "SafetyDepositBoxLarge"));
+                var id = record.BoxId;
+                // Identical bytes must yield two independent row keys, regardless of provider order.
+                Assert.That(Complete(tasks, database.ClearSafetyDepositBoxItems(id, 0)), Is.True);
+                var keys = Complete(tasks, database.DepositSafetyDepositBoxItems(id,
+                    [(73, new() { EntityData = "same" }), (19, new() { EntityData = "same" }),
+                        (52, new() { EntityData = "different" })]));
+                Assert.That(keys, Is.Not.Null);
+                var persisted = Complete(tasks, database.GetSafetyDepositBox(id))!;
+                Assert.That(keys.Keys, Is.EquivalentTo(persisted.Items.Select(row => row.Id)));
+                Assert.That(persisted.Items.Where(row => row.EntityData == "same").Select(row => keys[row.Id]),
+                    Is.EquivalentTo(new[] { 73, 19 }));
+                Assert.That(keys[persisted.Items.Single(row => row.EntityData == "different").Id], Is.EqualTo(52));
+                Assert.That(Complete(tasks, database.ClearSafetyDepositBoxItems(id, 1)), Is.True);
+
+                var trace = em.System<ReconstructionSystem>();
+                Assert.That(trace.Journal, Is.Null);
+                trace.StartRecording(folder.FullName, 37, () => true);
+                archive = trace.Journal;
+                var actor = em.SpawnAttachedTo("MobHumanDummy", map.GridCoords);
+                var terminal = em.SpawnAttachedTo("SafetyDepositConsole", map.GridCoords);
+                var console = em.GetComponent<SafetyDepositConsoleComponent>(terminal);
+                var box = em.SpawnAttachedTo("SafetyDepositBoxLarge", map.GridCoords);
+                var storage = em.GetComponent<StorageComponent>(box);
+                Assert.That(em.System<ItemSlotsSystem>().TryInsert(terminal, console.BoxSlot, box, user: null), Is.True);
+                first = em.SpawnAttachedTo("Screwdriver", map.GridCoords);
+                second = em.SpawnAttachedTo("Screwdriver", map.GridCoords);
+                third = em.SpawnAttachedTo("Pen", map.GridCoords);
+                foreach (var item in new[] { first, second, third })
+                    Assert.That(em.System<SharedStorageSystem>().Insert(box, item, out _, storageComp: storage, playSound: false), Is.True);
+                var system = em.System<SafetyDepositBoxSystem>();
+                Complete(tasks, system.DepositBoxAsync(terminal, console, actor, box, id, storage));
+                var stored = Complete(tasks, database.GetSafetyDepositBox(id))!;
+                Assert.That(stored.Items, Has.Count.EqualTo(3));
+                stored.Items.Reverse();
+                var reversed = new Mock<IServerDbManager>();
+                reversed.Setup(d => d.GetSafetyDepositBox(id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+                reversed.Setup(d => d.ClearSafetyDepositBoxItems(id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                    .Returns((Guid key, int round, CancellationToken cancel) => database.ClearSafetyDepositBoxItems(key, round, cancel));
+                var field = typeof(SafetyDepositBoxSystem).GetField("_dbManager", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                try
+                {
+                    field.SetValue(system, reversed.Object);
+                    Complete(tasks, system.WithdrawBoxAsync(terminal, console, actor, owner, 0, id));
+                }
+                finally
+                {
+                    field.SetValue(system, database);
+                }
+                var restored = em.EntityQuery<SafetyDepositStoredComponent>(includePaused: true).Select(c => c.Owner).ToArray();
+                string Prototype(EntityUid uid) => em.GetComponent<MetaDataComponent>(uid).EntityPrototype!.ID;
+                tools = restored.Where(uid => Prototype(uid) == "Screwdriver").ToArray();
+                pen = restored.Single(uid => Prototype(uid) == "Pen");
+                Assert.That(tools, Has.Length.EqualTo(2));
+            });
+            await server.WaitPost(() => server.EntMan.System<ReconstructionSystem>().StopRecording());
+            await archive.Completion.WaitAsync(TimeSpan.FromSeconds(30));
+            var reader = new TraceReader(folder.FullName);
+            int Original(EntityUid uid) => reader.Read(new TraceRequest(TraceAction.History) { Round = 37, Selected = (int)uid })
+                .Events.Single(row => row.Kind == TraceKind.Alias && row.Subject == (int)uid).Target;
+            Assert.That(tools.Select(Original), Is.EquivalentTo(new[] { (int)first, (int)second }));
+            Assert.That(Original(pen), Is.EqualTo((int)third));
+        }
+        finally
+        {
+            if (archive != null)
+            {
+                await server.WaitPost(() =>
+                {
+                    var trace = server.EntMan.System<ReconstructionSystem>();
+                    if (trace.Journal == archive) trace.StopRecording();
+                });
+                await archive.Completion.WaitAsync(TimeSpan.FromSeconds(30));
+            }
+            folder.Delete(recursive: true);
+        }
         await pair.CleanReturnAsync();
     }
 

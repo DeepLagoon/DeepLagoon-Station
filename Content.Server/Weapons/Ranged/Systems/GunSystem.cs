@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Numerics;
+using Content.Server._DeepLagoon.Reconstruction;
 using Content.Server._Mono.FireControl;
 using Content.Server._Mono.Projectiles.TargetGuided;
 using Content.Server._Mono.Projectiles.TargetSeeking;
@@ -37,6 +38,11 @@ namespace Content.Server.Weapons.Ranged.Systems;
 
 public sealed partial class GunSystem : SharedGunSystem
 {
+    [Dependency] private CombatTraceSystem _combatTrace = default!;
+
+    protected override void RecordShotDenial(EntityUid user, EntityUid gunUid, EntityCoordinates? aim, string reason) =>
+        _combatTrace.Denied(gunUid, user, aim, reason, DeferredShot?.Gun == gunUid);
+
     [Dependency] private DamageExamineSystem _damageExamine = default!;
     [Dependency] private PricingSystem _pricing = default!;
     [Dependency] private SharedColorFlashEffectSystem _color = default!;
@@ -103,6 +109,7 @@ public sealed partial class GunSystem : SharedGunSystem
             RaiseLocalEvent(user.Value, selfEvent);
             if (selfEvent.Cancelled)
             {
+                RecordShotDenial(user.Value, gunUid, toCoordinates, "выстрел отменён стрелком или снаряжением");
                 userImpulse = false;
                 return;
             }
@@ -115,7 +122,8 @@ public sealed partial class GunSystem : SharedGunSystem
             fromCoordinates = Transform(gunUid).Coordinates;
 
         var fromMap = TransformSystem.ToMapCoordinates(fromCoordinates);
-        var toMap = TransformSystem.ToMapCoordinates(toCoordinates).Position;
+        var aim = TransformSystem.ToMapCoordinates(toCoordinates);
+        var toMap = aim.Position;
         var mapDirection = toMap - fromMap.Position;
         var mapAngle = mapDirection.ToAngle();
 
@@ -146,7 +154,7 @@ public sealed partial class GunSystem : SharedGunSystem
             // pneumatic cannon doesn't shoot bullets it just throws them, ignore ammo handling
             if (throwItems && ent != null)
             {
-                ShootOrThrow(ent.Value, mapDirection, gunVelocity, gun, gunUid, user, offset);
+                ShootOrThrow(ent.Value, mapDirection, gunVelocity, gun, gunUid, user, offset, shot: Fire(ent));
                 continue;
             }
 
@@ -161,7 +169,7 @@ public sealed partial class GunSystem : SharedGunSystem
                         var muzzleFlash = cartridge.MuzzleFlash;
                         if (gun.MuzzleFlash != null)
                             muzzleFlash = gun.MuzzleFlash;
-                        CreateAndFireProjectiles(uid, offset, muzzleFlash, cartridge.SoundGunshot);
+                        CreateAndFireProjectiles(uid, Fire(ent), offset, muzzleFlash, cartridge.SoundGunshot);
 
                         RaiseLocalEvent(ent!.Value, new AmmoShotEvent()
                         {
@@ -175,6 +183,7 @@ public sealed partial class GunSystem : SharedGunSystem
                     }
                     else
                     {
+                        RecordShotDenial(user ?? gunUid, gunUid, toCoordinates, "стреляная гильза");
                         userImpulse = false;
                         Audio.PlayPredicted(gun.SoundEmpty, gunUid, user);
                     }
@@ -193,14 +202,14 @@ public sealed partial class GunSystem : SharedGunSystem
                     var newMuzzleFlash = newAmmo.MuzzleFlash;
                     if (gun.MuzzleFlash != null)
                         newMuzzleFlash = gun.MuzzleFlash;
-                    CreateAndFireProjectiles(ent.Value, offset, newMuzzleFlash);
+                    CreateAndFireProjectiles(ent.Value, Fire(ent), offset, newMuzzleFlash);
 
                     break;
 
                 case HitscanAmmoComponent hitscanammo:
                     if (ent == null)
                         break;
-                    CreateAndFireProjectiles(ent.Value, offset);
+                    CreateAndFireProjectiles(ent.Value, Fire(ent), offset);
 
                     Del(ent);
                     break;
@@ -215,7 +224,10 @@ public sealed partial class GunSystem : SharedGunSystem
             FiredProjectiles = shotProjectiles,
         });
 
-        void CreateAndFireProjectiles(EntityUid ammoEnt, float offset = 0f, EntProtoId? muzzle = null, SoundSpecifier? sound = null)
+        CombatTraceSystem.Shot Fire(EntityUid? round) =>
+            _combatTrace.Fired(gunUid, user, round, fromMap, aim, DeferredShot?.Gun == gunUid);
+
+        void CreateAndFireProjectiles(EntityUid ammoEnt, CombatTraceSystem.Shot shot, float offset = 0f, EntProtoId? muzzle = null, SoundSpecifier? sound = null)
         {
             if (TryComp<ProjectileSpreadComponent>(ammoEnt, out var ammoSpreadComp))
             {
@@ -225,19 +237,19 @@ public sealed partial class GunSystem : SharedGunSystem
                 var angles = LinearSpread(mapAngle - spreadEvent.Spread / 2,
                     mapAngle + spreadEvent.Spread / 2, ammoSpreadComp.Count);
 
-                ShootOrThrow(ammoEnt, angles[0].ToVec(), gunVelocity, gun, gunUid, user, offset, fromCoordinates);
+                ShootOrThrow(ammoEnt, angles[0].ToVec(), gunVelocity, gun, gunUid, user, offset, fromCoordinates, shot);
                 shotProjectiles.Add(ammoEnt);
 
                 for (var i = 1; i < ammoSpreadComp.Count; i++)
                 {
                     var newuid = Spawn(ammoSpreadComp.Proto, fromEnt);
-                    ShootOrThrow(newuid, angles[i].ToVec(), gunVelocity, gun, gunUid, user, offset, fromCoordinates);
+                    ShootOrThrow(newuid, angles[i].ToVec(), gunVelocity, gun, gunUid, user, offset, fromCoordinates, shot);
                     shotProjectiles.Add(newuid);
                 }
             }
             else
             {
-                ShootOrThrow(ammoEnt, mapDirection, gunVelocity, gun, gunUid, user, offset, fromCoordinates);
+                ShootOrThrow(ammoEnt, mapDirection, gunVelocity, gun, gunUid, user, offset, fromCoordinates, shot);
                 shotProjectiles.Add(ammoEnt);
             }
             MuzzleFlash(gunUid, muzzle, mapDirection.ToAngle(), user);
@@ -246,7 +258,7 @@ public sealed partial class GunSystem : SharedGunSystem
     }
 
     private void ShootOrThrow(EntityUid uid, Vector2 mapDirection, Vector2 gunVelocity, GunComponent gun, EntityUid gunUid, EntityUid? user,
-                              float offset = 0f, EntityCoordinates? fromCoordinates = null) // Mono - add offset and fromCoordinates
+                              float offset = 0f, EntityCoordinates? fromCoordinates = null, CombatTraceSystem.Shot shot = default)
     {
         if (gun.Target is { } target && !TerminatingOrDeleted(target))
         {
@@ -264,13 +276,15 @@ public sealed partial class GunSystem : SharedGunSystem
             if (_hitscanDamageQuery.TryComp(uid, out var hitscanDamageComp))
                 hitscanDamageComp.Damage *= damageModifier.Modifier;
 
-            ShootHitscan(
-                uid,
-                fromCoordinates,
-                mapDirection,
-                gunUid,
-                user,
-                gun.Target);
+            var previous = _combatTrace.BeginRay(shot);
+            try
+            {
+                ShootHitscan(uid, fromCoordinates, mapDirection, gunUid, user, gun.Target);
+            }
+            finally
+            {
+                _combatTrace.EndRay(uid, previous);
+            }
 
             return;
         }
@@ -281,6 +295,7 @@ public sealed partial class GunSystem : SharedGunSystem
             RemoveShootable(uid);
             // TODO: Someone can probably yeet this a billion miles so need to pre-validate input somewhere up the call stack.
             ThrowingSystem.TryThrow(uid, mapDirection, gun.ProjectileSpeedModified, user);
+            _combatTrace.Launched(uid, gunUid, user, shot, thrown: true);
             return;
         }
 
@@ -349,13 +364,13 @@ public sealed partial class GunSystem : SharedGunSystem
             }
         }
 
-        ShootProjectile(uid,
+        ShootTrackedProjectile(uid,
             mapDirection,
             gunVelocity,
             gunUid,
             user,
             gun.ProjectileSpeedModified,
-            offset); // Mono - add offset
+            offset, shot); // Mono - add offset
 
         if (HasComp<FireControllableComponent>(gunUid)) {
             EnsureComp<ProjectileGridPhaseComponent>(uid);

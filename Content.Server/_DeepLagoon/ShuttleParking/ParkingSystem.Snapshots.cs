@@ -267,7 +267,7 @@ public sealed partial class ParkingSystem
         _reviews[context.Session.UserId.UserId] = new(Guid.NewGuid(), slot, grid, ReviewHash(grid), _timing.RealTime + TimeSpan.FromMinutes(2));
     }
     private sealed record SnapshotWrite(string Data, Dictionary<int, EntityUid> Written, HashSet<EntityUid> Omitted, Guid[]? RecoveryAssets = null,
-        Dictionary<EntityUid, Robust.Shared.Timing.GameTick>? Revisions = null);
+        Dictionary<EntityUid, Robust.Shared.Timing.GameTick>? Revisions = null, Reconstruction.ItemManifest? Manifest = null);
 
     public string SerializeSnapshot(EntityUid grid) => SerializeSnapshot(grid, recover: false).Data;
 
@@ -456,8 +456,11 @@ public sealed partial class ParkingSystem
             inside.ExceptWith(serializer.ErroringEntities);
         }
         var recoveryAssets = new HashSet<Guid>();
+        var manifest = idleParking ? _items.BeginManifest() : null;
         foreach (var entity in serializer.EntityData.Values)
         {
+            if (manifest != null)
+                _items.Remember(manifest, serializer.YamlUidMap[entity.Uid], entity.Uid);
             if (idleParking && TryComp<Content.Server._DeepLagoon.CrashRecovery.RecoveryIdentityComponent>(entity.Uid, out var recovery))
                 recoveryAssets.Add(recovery.Identity);
             if (!entity.Node.TryGet<SequenceDataNode>("components", out var components)) continue;
@@ -517,7 +520,7 @@ public sealed partial class ParkingSystem
         }
         else result = Encode();
         yield return new(result, recover ? serializer.EntityData.ToDictionary(pair => pair.Key, pair => pair.Value.Uid) : [], omitted,
-            idleParking ? recoveryAssets.ToArray() : null, revisions);
+            idleParking ? recoveryAssets.ToArray() : null, revisions, manifest);
     }
     public EntityUid LoadSnapshot(string snapshot) => LoadSnapshot(snapshot, connectDevices: true);
 
@@ -693,13 +696,19 @@ public sealed partial class ParkingSystem
             $"пропало: {missing.Length}, лишних: {unexpected}. Пропавшее оборудование: {examples}");
     }
 
-    private Dictionary<EntityUid, EntityUid> MatchSnapshotEntities(SnapshotWrite snapshot, EntityUid restored)
+    private Dictionary<EntityUid, EntityUid> MatchSnapshotEntities(SnapshotWrite snapshot, EntityUid restored,
+        Dictionary<EntityUid, EntityUid>? origins = null, Reconstruction.ItemManifest? manifest = null)
     {
         var matches = new Dictionary<EntityUid, EntityUid>();
         foreach (var entity in Descendants(restored))
         {
             if (TryComp<YamlUidComponent>(entity, out var id) && snapshot.Written.TryGetValue(id.Uid, out var original))
+            {
                 matches.Add(entity, original);
+                // Map the final YAML id through the filtered clone to the original live item.
+                if (manifest != null && origins != null && origins.TryGetValue(original, out var live))
+                    _items.Remember(manifest, id.Uid, live);
+            }
         }
         return matches;
     }
@@ -727,7 +736,8 @@ public sealed partial class ParkingSystem
         return result.Data;
     }
 
-    private sealed record FilteredSnapshotResult(string Data, HashSet<EntityUid> Omitted, HashSet<EntityUid> Retained);
+    private sealed record FilteredSnapshotResult(string Data, HashSet<EntityUid> Omitted, HashSet<EntityUid> Retained,
+        Reconstruction.ItemManifest? Manifest = null);
 
     private IEnumerable<FilteredSnapshotResult?> FilteredSnapshotSteps(EntityUid grid, bool backgroundEncode, bool preserveUpgrades = false)
     {
@@ -785,7 +795,8 @@ public sealed partial class ParkingSystem
                     if (_docking.GetDocks(grid).Count != 0 && _docking.GetDocks(check).Count == 0)
                         throw new InvalidDataException("После загрузки шаттл потерял все стыковочные порты и его нельзя вернуть с парковки.");
 
-                    var matches = MatchSnapshotEntities(snapshot, check);
+                    var manifest = backgroundEncode ? _items.BeginManifest() : null;
+                    var matches = MatchSnapshotEntities(snapshot, check, origins, manifest);
                     var lostDuringLoad = false;
                     foreach (var missing in ReportSnapshotOmissions(grid, snapshot, matches))
                     {
@@ -801,7 +812,7 @@ public sealed partial class ParkingSystem
                     {
                         var retained = origins.Values.ToHashSet();
                         ReportOriginalEquipmentMismatch(grid, check);
-                        yield return new(snapshot.Data, omitted, retained);
+                        yield return new(snapshot.Data, omitted, retained, manifest);
                         yield break;
                     }
 
@@ -863,7 +874,7 @@ public sealed partial class ParkingSystem
         if (researchSale.Recipes.Count > 0 && researchSale.Price == 0)
             researchNotice += " Штатная стоимость проданных техдисков равна нулю.";
         return new(stored, payout, retained, excluded, confiscated, confiscatedValue, materialValue,
-            researchSale.Price, researchSale.Unsupported, researchNotice);
+            researchSale.Price, researchSale.Unsupported, researchNotice, snapshot.Manifest);
     }
 
     private string FinishSavedShip(SaveWork work, SavePlan plan)
@@ -874,6 +885,7 @@ public sealed partial class ParkingSystem
         var ship = Comp<ParkingShuttleComponent>(grid);
         ForgetFreeParkingAfterPaidSave(ship.Identity);
         RecordPaidSave(plan);
+        _items.Stored(ship.Identity, plan.Manifest, "платная парковка", grid, context.Actor, context.Console);
         ReturnParkingItems(grid, context.Console, plan.Excluded, plan.Confiscated, plan.Retained);
         RemoveParkedShip(grid, ship);
         _reviews.Remove(user);

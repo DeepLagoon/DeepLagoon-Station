@@ -24,6 +24,9 @@ public sealed partial class FireControllableComponent : Component
     [ViewVariables]
     internal ConsoleFireSource? ActiveFireSource;
     internal uint ConsoleRequestId;
+    // Local to the accepted request, never serialized with the ship.
+    internal long TraceSalvo;
+    internal (EntityUid Pilot, uint Request, EntityCoordinates Aim)? TraceNpc;
 
     /// <summary>
     /// Aim supplied with the current request. Other firing paths can replace the gun's aim.

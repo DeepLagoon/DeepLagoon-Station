@@ -54,7 +54,7 @@ public sealed partial class ParkingSystem
         try
         {
             var load = _loader.BeginIncrementalGridLoad(id, () => new StringReader(snapshot.Grid),
-                new DeserializationOptions { LogInvalidEntities = false }, allowPostMapInit: true);
+                new DeserializationOptions { LogInvalidEntities = false, StoreYamlUids = _items.Enabled }, allowPostMapInit: true);
             var work = _storedRestoration = new(context, shift, map, load, resetEquipment, !snapshot.IsEquipmentFrom(shift));
             return work.Completion.Task;
         }

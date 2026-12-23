@@ -1,4 +1,5 @@
 using Content.Server.Power.Components;
+using Content.Server._DeepLagoon.Reconstruction;
 using Content.Shared._Crescent.ShipShields;
 using Content.Shared._Mono.SpaceArtillery;
 using Content.Shared.Physics;
@@ -26,6 +27,7 @@ public sealed partial class ShipShieldsSystem : EntitySystem
     private const float EmitterUpdateRate = 1.5f;
 
     [Dependency] private SharedTransformSystem _transformSystem = default!;
+    [Dependency] private CombatTraceSystem _combatTrace = default!;
     [Dependency] private FixtureSystem _fixtureSystem = default!;
     [Dependency] private PhysicsSystem _physicsSystem = default!;
     [Dependency] private PvsOverrideSystem _pvsSys = default!;

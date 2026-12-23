@@ -6,6 +6,7 @@ using Content.Server.Database;
 using Content.Server.GameTicking;
 using Content.Server.Popups;
 using Content.Shared._DeepLagoon.PersonalStorage;
+using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Shared.GameTicking;
 using Content.Shared.Interaction;
 using Content.Shared.Interaction.Events;
@@ -25,6 +26,8 @@ namespace Content.Server._DeepLagoon.PersonalStorage;
 /// <summary>Shared physical access points; all state and authorization are keyed by the acting account.</summary>
 public sealed partial class PersonalStorageSystem : EntitySystem
 {
+    [Dependency] private Reconstruction.ItemHistorySystem _items = default!;
+    [Dependency] private SharedReconstructionSystem _trace = default!;
     private const float TransporterRange = 10f;
 
     [Dependency] private IServerDbManager _db = default!;
@@ -221,6 +224,7 @@ public sealed partial class PersonalStorageSystem : EntitySystem
         if (args.Action == "magnet" && IsOwnedTerminal(uid, context.User))
         {
             component.MagnetEnabled = !component.MagnetEnabled;
+            _trace.Record(TraceKind.Action, args.Actor, uid, detail: component.MagnetEnabled ? "магнит включён" : "магнит отключён");
             component.NextMagnet = _timing.RealTime + TimeSpan.FromSeconds(5);
             await Publish(uid, args.Actor); return;
         }
@@ -251,6 +255,7 @@ public sealed partial class PersonalStorageSystem : EntitySystem
         catch (InsufficientLagoonCoinsException) { message = "dl-storage-insufficient-coins"; }
         catch (Exception error) { message = "dl-storage-error"; Log.Error($"Storage expansion failed: {error}"); }
         finally { _busy.Remove(context.User); }
+        _trace.Record(message == "dl-storage-expanded" ? TraceKind.Action : TraceKind.Refusal, args.Actor, uid, detail: message);
         await Publish(uid, args.Actor, message);
     }
 
@@ -328,6 +333,10 @@ public sealed partial class PersonalStorageSystem : EntitySystem
                         }
                     }
                     var cleanupFailed = work.Cleanup != null;
+                    if (!work.Committed && !cleanupFailed)
+                        _trace.Record(TraceKind.Refusal, work.Context.Actor, work.Context.Console, work.Source,
+                            detail: error is InvalidOperationException && error.Message.StartsWith("storage_")
+                                ? error.Message : "storage_error");
                     work.Cleanup?.Dispose();
                     if (error is InvalidOperationException business && business.Message.StartsWith("storage_"))
                         Log.Debug($"Storage operation {work.Request} rejected: {business.Message}");

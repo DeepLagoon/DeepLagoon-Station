@@ -1,4 +1,4 @@
-﻿using Content.Shared.Database;
+using Content.Shared.Database;
 using Content.Shared.Eui;
 using Robust.Shared.Serialization;
 
@@ -26,6 +26,14 @@ public sealed class AdminLogsEuiState : EuiStateBase
 
 public static class AdminLogsEuiMsg
 {
+    [Serializable, NetSerializable]
+    public sealed class ReviewLog(int round, long at, Guid player) : EuiMessageBase
+    {
+        public int Round = round;
+        public long At = at;
+        public Guid Player = player;
+    }
+
     [Serializable, NetSerializable]
     public sealed class SetLogFilter : EuiMessageBase
     {

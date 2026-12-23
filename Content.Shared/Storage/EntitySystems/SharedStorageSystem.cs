@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Content.Shared.ActionBlocker;
+using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Shared.Administration.Logs;
 using Content.Shared.CCVar;
 using Content.Shared.Containers.ItemSlots;
@@ -45,6 +46,7 @@ namespace Content.Shared.Storage.EntitySystems;
 
 public abstract partial class SharedStorageSystem : EntitySystem
 {
+    [Dependency] private SharedReconstructionSystem _trace = default!;
     [Dependency] private   IConfigurationManager _cfg = default!;
     [Dependency] protected IGameTiming Timing = default!;
     [Dependency] private   IPrototypeManager _prototype = default!;
@@ -1208,6 +1210,8 @@ public abstract partial class SharedStorageSystem : EntitySystem
             if (!ContainerSystem.Insert(insertEnt, storageComp.Container))
                 return false;
 
+            if (user != null && _trace.Enabled)
+                _trace.Record(TraceKind.Transfer, user, insertEnt, uid, detail: storageComp.Container.ID);
             if (playSound)
                 Audio.PlayPredicted(storageComp.StorageInsertSound, uid, user, _audioParams);
 
@@ -1238,6 +1242,9 @@ public abstract partial class SharedStorageSystem : EntitySystem
             return false;
         }
 
+        if (user != null && _trace.Enabled)
+            _trace.Record(TraceKind.Transfer, user, insertEnt, uid, detail: storageComp.Container.ID,
+                count: storageComp.Container.Contains(insertEnt) ? toInsertCount : toInsertCount - insertStack.Count);
         if (playSound)
             Audio.PlayPredicted(storageComp.StorageInsertSound, uid, user, _audioParams);
 

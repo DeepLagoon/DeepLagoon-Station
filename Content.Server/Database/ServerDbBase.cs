@@ -2284,6 +2284,24 @@ INSERT INTO player_round (players_id, rounds_id) VALUES ({players[player]}, {id}
                 .Where(p => p.ItemId == itemId).OrderBy(p => p.Part).ToListAsync(cancel);
         }
 
+        public async Task<Dictionary<int, int>?> DepositSafetyDepositBoxItems(
+            Guid boxId,
+            List<(int Token, WayfarerSafetyDepositBoxItem Row)> items,
+            long limit,
+            CancellationToken cancel = default,
+            string? nickname = null)
+        {
+            var rows = items.Select(item => item.Row).ToList();
+            if (!await DepositSafetyDepositBoxItems(boxId, rows, limit, cancel, nickname))
+                return null;
+
+            // The generated key belongs to this exact row even for identical snapshots.
+            var keys = new Dictionary<int, int>(items.Count);
+            foreach (var (token, row) in items)
+                keys[row.Id] = token;
+            return keys;
+        }
+
         public async Task<bool> DepositSafetyDepositBoxItems(
             Guid boxId,
             List<WayfarerSafetyDepositBoxItem> items,

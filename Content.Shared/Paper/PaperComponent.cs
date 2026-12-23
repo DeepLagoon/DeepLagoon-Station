@@ -10,6 +10,8 @@ public sealed partial class PaperComponent : Component
     public override bool SessionSpecific => true;
 
     public PaperAction Mode;
+    // A reader opening the same sheet must not acquire or cancel the current writer's edit.
+    public EntityUid? Writer;
 
     // A non-reader knows the sheet is written without receiving the text.
     public bool ContentHidden;
@@ -51,13 +53,13 @@ public sealed partial class PaperComponent : Component
     // End Frontier
 
     [Serializable, NetSerializable]
-    public sealed class PaperComponentState(PaperComponent paper, bool reading) : ComponentState
+    public sealed class PaperComponentState(PaperComponent paper, bool reading, EntityUid? actor = null) : ComponentState
     {
         public readonly string? Text = paper.ContentHidden || !reading && paper.HasContent ? null : paper.Content;
         public readonly StampDisplayInfo[] StampedBy = paper.StampedBy.ToArray();
         public readonly string? StampState = paper.StampState;
         public readonly bool EditingDisabled = paper.EditingDisabled;
-        public readonly PaperAction Mode = reading ? paper.Mode : PaperAction.Read;
+        public readonly PaperAction Mode = reading && paper.Writer == actor ? paper.Mode : PaperAction.Read;
     }
 
     [Serializable, NetSerializable]

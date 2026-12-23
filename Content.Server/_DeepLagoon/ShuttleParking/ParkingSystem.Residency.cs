@@ -204,6 +204,8 @@ public sealed partial class ParkingSystem
         _freeParkingCaptures.Remove(grid);
         _parkingRetirements.Add(work.Snapshot.Identity, new(map, new TaskCompletionSource()));
         _parkingRetirementChecks.Enqueue(work.Snapshot.Identity);
+        if (work.Manifest != null)
+            _items.Stored(work.Snapshot.Revision, work.Manifest, "выгрузка с парковки", grid);
         work.Revisions = null;
         RemComp<ShipOwnershipComponent>(grid);
         Log.Info($"Parked shuttle {work.Snapshot.Identity} unloaded to durable snapshot {work.Snapshot.Revision}.");

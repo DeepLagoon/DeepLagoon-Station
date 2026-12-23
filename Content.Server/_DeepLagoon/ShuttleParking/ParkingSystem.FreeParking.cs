@@ -43,6 +43,8 @@ public sealed partial class ParkingSystem
 
     private sealed class FreeParkingCapture(EntityUid grid, FreeParkingSnapshot snapshot)
     {
+        public Reconstruction.ItemManifest? Manifest;
+        public IReadOnlyCollection<EntityUid>? Loaded;
         public readonly EntityUid Grid = grid;
         public FreeParkingSnapshot Snapshot = snapshot;
         public Task<int?>? Profile;
@@ -168,6 +170,7 @@ public sealed partial class ParkingSystem
                     work.Steps.Dispose(); work.Steps = null;
                     work.Commit = _store.CommitFreeParkingAsync(work.Snapshot, result.Data, result.RecoveryAssets ?? []);
                     work.Revisions = result.Revisions;
+                    work.Manifest = result.Manifest;
                     _freeParkingWrite = work.Commit;
                     return;
                 }
@@ -260,6 +263,7 @@ public sealed partial class ParkingSystem
         {
             if (!Comp<ParkingShuttleComponent>(live).Parked) throw new InvalidOperationException("Шаттл не находится на парковке.");
             CheckVoucherParkingAllowed(live); ValidateParkingOrigin(context.Actor, Comp<ParkingShuttleComponent>(live));
+            var loaded = _freeParkingCaptures.GetValueOrDefault(live)?.Loaded;
             await CancelFreeParkingSnapshot(live);
             if (generation != _freeParkingGeneration || TerminatingOrDeleted(live))
                 throw new OperationCanceledException("Parking lifecycle ended.");
@@ -281,6 +285,11 @@ public sealed partial class ParkingSystem
                 ValidateParkingOrigin(context.Actor, Comp<ParkingShuttleComponent>(live));
                 Deliver(context, live, dock);
                 if (snapshot != null) CompleteFreeParkingPublication(snapshot);
+                if (loaded != null && snapshot != null)
+                    _items.Published(snapshot.Revision, "бесплатная парковка", live, loaded, context.Actor, context.Console);
+                else
+                    _trace.Record(Content.Shared._DeepLagoon.Reconstruction.TraceKind.Restore,
+                        context.Actor, live, context.Console, detail: "бесплатная парковка");
             }
             catch
             {
@@ -324,7 +333,7 @@ public sealed partial class ParkingSystem
             var map = _map.CreateMap(out var mapId, runMapInit: false); _map.SetPaused(mapId, true);
             EnsureComp<ParkingStagingSnapshotComponent>(map);
             var load = _loader.BeginIncrementalGridLoad(mapId, () => new StringReader(yaml),
-                new DeserializationOptions { LogInvalidEntities = false }, allowPostMapInit: true);
+                new DeserializationOptions { LogInvalidEntities = false, StoreYamlUids = _items.Enabled }, allowPostMapInit: true);
             var recall = _freeParkingRecall = new FreeParkingRecall(context, snapshot, map, load);
             var grid = await recall.Completion.Task;
             try
@@ -350,7 +359,8 @@ public sealed partial class ParkingSystem
                 // Merely opening the UI must not rewrite the durable snapshot. Keep
                 // the post-normalization fingerprint; actual repairs replace it normally.
                 recall.Revisions[grid] = MetaData(grid).EntityLastModifiedTick;
-                var resident = new FreeParkingCapture(grid, snapshot) { Saved = true, Revisions = recall.Revisions };
+                var resident = new FreeParkingCapture(grid, snapshot)
+                    { Saved = true, Revisions = recall.Revisions, Loaded = _items.Enabled ? load.Entities : null };
                 _freeParkingCaptures.Add(grid, resident);
                 _parkingEvictions.Enqueue(resident);
             }

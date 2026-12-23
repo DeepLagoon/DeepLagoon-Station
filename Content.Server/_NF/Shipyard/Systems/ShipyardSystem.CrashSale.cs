@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Reconstruction;
 using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
@@ -49,7 +50,11 @@ public sealed partial class ShipyardSystem
             !TryComp<ActorComponent>(message.Actor, out var actor) || identity.Account != body.User ||
             !TryComp<ParkingShuttleComponent>(grid, out var parked) || parked.Parked ||
             TrySellShuttle(station, grid, console, out _, validateOnly: true).Error != ShipyardSaleError.Success)
-        { ConsolePopup(message.Actor, Loc.GetString("shipyard-console-sale-invalid-ship")); return; }
+        {
+            _trace.Record(TraceKind.Refusal, message.Actor, console, grid, card, "Верфь · корабль недоступен для продажи");
+            ConsolePopup(message.Actor, Loc.GetString("shipyard-console-sale-invalid-ship"));
+            return;
+        }
         var work = new CrashSale(grid, Transform(grid).Coordinates, _crashRecovery.RunIdentity);
         identity.InFlight = true;
         work.Steps = CrashSaleSteps(work, console, terminal, message.Actor, actor.PlayerSession, body, card, identity, parked,
@@ -123,6 +128,9 @@ public sealed partial class ShipyardSystem
                 while (PreparationClock.GetElapsedTime(work.RetryAt).TotalSeconds < 2) yield return true;
             }
         }
+        if (_trace.Enabled)
+            _trace.Record(TraceKind.Market, player, console, work.Grid, card,
+                $"Верфь · продажа подтверждена · {bill} кр.", user: body.User);
         // Taxes retain the existing secondary-sector accounting. Main payout and voucher revocation
         // already committed together, so replay cannot pay the owner twice.
         foreach (var tax in taxes)

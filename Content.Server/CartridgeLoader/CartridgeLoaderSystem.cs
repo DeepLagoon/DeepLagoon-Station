@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Reconstruction;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Content.Server.DeviceNetwork.Systems;
@@ -16,6 +17,7 @@ namespace Content.Server.CartridgeLoader;
 
 public sealed partial class CartridgeLoaderSystem : SharedCartridgeLoaderSystem
 {
+    [Dependency] private SharedReconstructionSystem _trace = default!;
     [Dependency] private ContainerSystem _containerSystem = default!;
     [Dependency] private ItemSlotsSystem _slots = default!;
     [Dependency] private UserInterfaceSystem _userInterfaceSystem = default!;
@@ -445,15 +447,24 @@ public sealed partial class CartridgeLoaderSystem : SharedCartridgeLoaderSystem
         {
             case CartridgeUiMessageAction.Activate:
                 ActivateProgram(loaderUid, cartridge, component);
+                _trace.Record(component.ActiveProgram == cartridge ? TraceKind.Open : TraceKind.Refusal,
+                    message.Actor, cartridge, source: loaderUid, detail: "Запуск программы КПК");
                 break;
             case CartridgeUiMessageAction.Deactivate:
+                var active = component.ActiveProgram == cartridge;
                 DeactivateProgram(loaderUid, cartridge, component);
+                _trace.Record(active && component.ActiveProgram != cartridge ? TraceKind.Close : TraceKind.Refusal,
+                    message.Actor, cartridge, source: loaderUid, detail: "Закрытие программы КПК");
                 break;
             case CartridgeUiMessageAction.Install:
-                InstallCartridge(loaderUid, cartridge, component);
+                var installed = InstallCartridge(loaderUid, cartridge, component);
+                _trace.Record(installed ? TraceKind.Action : TraceKind.Refusal, message.Actor, cartridge,
+                    source: loaderUid, detail: "Установка программы КПК");
                 break;
             case CartridgeUiMessageAction.Uninstall:
-                UninstallProgram(loaderUid, cartridge, component);
+                var removed = UninstallProgram(loaderUid, cartridge, component);
+                _trace.Record(removed ? TraceKind.Action : TraceKind.Refusal, message.Actor, cartridge,
+                    source: loaderUid, detail: "Удаление программы КПК");
                 break;
             case CartridgeUiMessageAction.UIReady:
                 if (component.ActiveProgram.HasValue)

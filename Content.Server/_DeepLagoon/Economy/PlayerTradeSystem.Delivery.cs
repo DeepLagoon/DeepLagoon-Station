@@ -73,7 +73,11 @@ public sealed partial class PlayerTradeSystem
         if (work.Delivery == Guid.Empty || _allowNewTradeCycle && work.Cycle == _tradeCycle)
             return false;
 
-        if (!work.Issued) Restore(work);
+        if (!work.Issued)
+        {
+            TraceRejected(work, "торги закрыты до выдачи");
+            Restore(work);
+        }
         Finish(work);
         return true;
     }
@@ -84,6 +88,7 @@ public sealed partial class PlayerTradeSystem
         {
             if (_automaticDeliveries.ContainsKey(delivery)) continue;
             var shipment = new Work { Session = purchase.Session, Access = purchase.Access, Delivery = delivery, Lease = Guid.NewGuid(),
+                Actor = purchase.Actor, Link = purchase.Link,
                 Automatic = true, ToTelepad = true, Cycle = purchase.Cycle, Query = purchase.Query, Apply = () => System.Threading.Tasks.Task.CompletedTask };
             shipment.Apply = () => Claim(shipment);
             _automaticDeliveries.Add(delivery, shipment); _deliveryQueue.Enqueue(delivery);

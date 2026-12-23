@@ -27,7 +27,7 @@ public sealed partial class ParkingSystem
 
     private sealed record SavePlan(StoredShuttle Stored, ParkingPayout? Payout, HashSet<EntityUid> Retained,
         HashSet<EntityUid> Excluded, HashSet<EntityUid> Confiscated, double ConfiscatedValue, double MaterialValue,
-        double ResearchPrice, int UnsupportedResearch, string ResearchNotice);
+        double ResearchPrice, int UnsupportedResearch, string ResearchNotice, Reconstruction.ItemManifest? Manifest = null);
 
     private sealed class SaveWork(Context context, Guid slot, EntityUid grid, IEnumerator<FilteredSnapshotResult?> steps)
     {

@@ -102,15 +102,27 @@ public sealed partial class FireControlSystem : EntitySystem
         if (component.ConnectedServer == null
             || !TryComp<FireControlServerComponent>(component.ConnectedServer, out var server)
             || !server.Consoles.Contains(uid))
+        {
+            if (args.Selected.Count > 0)
+                _combatTrace.Denied(uid, args.Actor, null, "консоль не подключена");
             return;
+        }
 
         var xform = Transform(uid);
         var grid = xform.GridUid;
         if (grid == null || server.ConnectedGrid != grid)
+        {
+            if (args.Selected.Count > 0)
+                _combatTrace.Denied(uid, args.Actor, null, "нет связи с кораблём");
             return;
+        }
         var coordinates = GetCoordinates(args.Coordinates);
         if (!coordinates.IsValid(EntityManager) || _transform.ToMapCoordinates(coordinates).MapId != xform.MapID)
+        {
+            if (args.Selected.Count > 0)
+                _combatTrace.Denied(uid, args.Actor, null, "недопустимые координаты");
             return;
+        }
         if (args.Selected.Count == 0)
         {
             TrackConsoleCursor(new(uid, args.Actor), coordinates);

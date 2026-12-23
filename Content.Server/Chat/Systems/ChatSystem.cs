@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Reconstruction;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
@@ -54,6 +55,7 @@ namespace Content.Server.Chat.Systems;
 /// </summary>
 public sealed partial class ChatSystem : SharedChatSystem
 {
+    [Dependency] private SharedReconstructionSystem _trace = default!;
     [Dependency] private IReplayRecordingManager _replay = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private IChatManager _chatManager = default!;
@@ -374,7 +376,9 @@ public sealed partial class ChatSystem : SharedChatSystem
         string? sender = null,
         bool playSound = true,
         SoundSpecifier? announcementSound = null,
-        Color? colorOverride = null
+        Color? colorOverride = null,
+        EntityUid? issuer = null,
+        EntityUid? console = null
         )
     {
         sender ??= Loc.GetString("chat-manager-sender-announcement");
@@ -385,6 +389,8 @@ public sealed partial class ChatSystem : SharedChatSystem
         {
             _audio.PlayGlobal(announcementSound == null ? DefaultAnnouncementSound : _audio.ResolveSound(announcementSound), Filter.Broadcast(), true, AudioParams.Default.WithVolume(-2f));
         }
+        if (_trace.Enabled)
+            _trace.Record(TraceKind.Announcement, issuer, console, detail: $"Общее объявление · {sender} · {message}");
         _adminLogger.Add(LogType.Chat, LogImpact.Low, $"Global station announcement from {sender}: {message}");
     }
 
@@ -415,6 +421,8 @@ public sealed partial class ChatSystem : SharedChatSystem
         {
             _audio.PlayGlobal(announcementSound?.ToString() ?? DefaultAnnouncementSound, filter, true, AudioParams.Default.WithVolume(-2f));
         }
+        if (_trace.Enabled)
+            _trace.Record(TraceKind.Announcement, subject: source, detail: $"Объявление · {sender} · {message}");
         _adminLogger.Add(LogType.Chat, LogImpact.Low, $"Station Announcement from {sender}: {message}");
     }
 
@@ -432,7 +440,8 @@ public sealed partial class ChatSystem : SharedChatSystem
         string? sender = null,
         bool playDefaultSound = true,
         SoundSpecifier? announcementSound = null,
-        Color? colorOverride = null)
+        Color? colorOverride = null,
+        EntityUid? issuer = null)
     {
         sender ??= Loc.GetString("chat-manager-sender-announcement");
 
@@ -456,6 +465,8 @@ public sealed partial class ChatSystem : SharedChatSystem
             _audio.PlayGlobal(announcementSound?.ToString() ?? DefaultAnnouncementSound, filter, true, AudioParams.Default.WithVolume(-2f));
         }
 
+        if (_trace.Enabled)
+            _trace.Record(TraceKind.Announcement, issuer, source, target: station, detail: $"Объявление · {sender} · {message}");
         _adminLogger.Add(LogType.Chat, LogImpact.Low, $"Station Announcement on {station} from {sender}: {message}");
     }
 
@@ -505,6 +516,8 @@ public sealed partial class ChatSystem : SharedChatSystem
             ("channel", collectiveMind.LocalizedName),
             ("number", Number));
 
+        if (_trace.Enabled)
+            _trace.Record(TraceKind.Chat, source, detail: $"Коллективный разум · {message}");
         _adminLogger.Add(LogType.Chat, LogImpact.Low, $"CollectiveMind chat from {ToPrettyString(source):Player}: {message}");
 
         // send to normal clients
@@ -613,6 +626,9 @@ public sealed partial class ChatSystem : SharedChatSystem
         // Also doesn't log if hideLog is true.
         if (!HasComp<ActorComponent>(source) || hideLog)
             return;
+
+        if (_trace.Enabled)
+            _trace.Record(TraceKind.Chat, source, detail: $"Речь · {name} · {message}");
 
         if (originalMessage == message)
         {
@@ -724,6 +740,8 @@ public sealed partial class ChatSystem : SharedChatSystem
 
         var ev = new EntitySpokeEvent(source, message, channel, true, language) { SpeechBarks = barkListeners != null };
         RaiseLocalEvent(source, ev, true);
+        if (!hideLog && _trace.Enabled)
+            _trace.Record(TraceKind.Chat, source, detail: $"Шёпот · {name} · {message}");
         if (!hideLog)
             if (originalMessage == message)
             {
@@ -794,6 +812,9 @@ public sealed partial class ChatSystem : SharedChatSystem
             _chatManager.ChatMessageToOne(ChatChannel.CollectiveMind, message, wrappedMessage, source, false, session.Channel);
         }
 
+        if (!hideLog && _trace.Enabled)
+            _trace.Record(TraceKind.Chat, source, target: recipients.Count == 1 ? recipients[0] : null,
+                detail: $"Личное сообщение · {name} · {message}");
         if (!hideLog)
             if (originalMessage == message)
             {
@@ -841,6 +862,8 @@ public sealed partial class ChatSystem : SharedChatSystem
         if (checkEmote)
             TryEmoteChatInput(source, action);
         SendInVoiceRange(ChatChannel.Emotes, name, action, wrappedMessage, obfuscated: "", obfuscatedWrappedMessage: "", source, range, author); // Einstein Engines - Language
+        if (!hideLog && _trace.Enabled)
+            _trace.Record(TraceKind.Chat, source, detail: $"Эмоция · {name} · {action}");
         if (!hideLog)
             if (name != Name(source))
                 _adminLogger.Add(LogType.Chat, LogImpact.Low, $"Emote from {ToPrettyString(source):user} as {name}: {action}");
@@ -874,6 +897,8 @@ public sealed partial class ChatSystem : SharedChatSystem
             hideChat ? ChatTransmitRange.HideChat : ChatTransmitRange.Normal,
             player.UserId,
             languageOverride: LanguageSystem.Universal); // Einstein Engines - Language
+        if (_trace.Enabled)
+            _trace.Record(TraceKind.Chat, source, detail: $"LOOC · {message}", user: player.UserId.UserId);
         _adminLogger.Add(LogType.Chat, LogImpact.Low, $"LOOC from {player:Player}: {message}");
     }
 
@@ -901,6 +926,8 @@ public sealed partial class ChatSystem : SharedChatSystem
             _adminLogger.Add(LogType.Chat, LogImpact.Low, $"Dead chat from {player:Player}: {message}");
         }
 
+        if (_trace.Enabled)
+            _trace.Record(TraceKind.Chat, source, detail: $"Чат мёртвых · {message}", user: player.UserId.UserId);
         _chatManager.ChatMessageToMany(ChatChannel.Dead, message, wrappedMessage, source, hideChat, true, clients.ToList(), author: player.UserId);
 
         // Format author name as "Character Name (Username)" for Discord

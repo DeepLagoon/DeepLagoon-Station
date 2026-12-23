@@ -34,6 +34,7 @@ namespace Content.Server._DeepLagoon.SpaceChunks;
 
 public sealed partial class SpaceChunkSystem
 {
+    [Dependency] private Reconstruction.ItemHistorySystem _items = default!;
     private sealed record Owned(int Entity, Vector2i Chunk, System.Numerics.Vector2 Point);
     private sealed record Link(int Parent, int Child);
     private sealed class Region
@@ -52,6 +53,7 @@ public sealed partial class SpaceChunkSystem
     }
     private sealed class Work(EntityUid seed, EntityUid map)
     {
+        public Reconstruction.ItemManifest? Manifest;
         public readonly EntityUid Seed = seed, Map = map;
         public readonly HashSet<EntityUid> Graph = new(), Roots = new(), PausedByUs = new();
         public readonly List<EntityUid> Linked = new();
@@ -186,6 +188,7 @@ public sealed partial class SpaceChunkSystem
         var writer = new EntitySerializer(_dependencies, new SerializationOptions
         { Category = FileCategory.Save, MissingEntityBehaviour = MissingEntityBehaviour.Ignore, RejectExternalReferences = true });
         var alias = writer.ReserveExternalMap(work.Map);
+        work.Manifest = _items.BeginManifest();
         writer.OnIsSerializeable += (Entity<MetaDataComponent> entity, ref bool allowed) => allowed &= work.Graph.Contains(entity.Owner);
         foreach (var uid in work.Graph) { writer.ReserveYamlIds([uid]); yield return true; }
         var ownership = new List<Owned>(); var lifecycle = new List<Link>();
@@ -193,6 +196,8 @@ public sealed partial class SpaceChunkSystem
         foreach (var uid in work.Graph)
         {
             if (++inspected % 16 == 0) yield return true;
+            if (work.Manifest != null)
+                _items.Remember(work.Manifest, writer.YamlUidMap[uid], uid);
             if (HasComp<MapGridComponent>(uid)) foreach (var _ in writer.PrepareGridComponentSteps(uid)) yield return true;
             if (TryComp<DamageableComponent>(uid, out var damaged) && damaged.Damage.DamageDict.Values.Any(value => value != 0))
                 foreach (var _ in writer.PrepareComponentSteps(uid, "Damageable",
@@ -305,6 +310,7 @@ public sealed partial class SpaceChunkSystem
                 IsolateOriginals(work, registered);
                 registered.Ready = true;
                 work.Committed = true;
+                _items.Stored(registered.Region.Id, work.Manifest, "выгрузка сектора", work.Seed);
                 work.Steps = RetireGraph(work).GetEnumerator();
                 Log.Info($"Space region sleeping: id={registered.Region.Id}, roots={work.Roots.Count}, entities={registered.Region.Count}, hash={registered.Region.Hash}");
                 return;
@@ -366,6 +372,7 @@ public sealed partial class SpaceChunkSystem
         // A live grid can take a paused item as it crosses the item's position.
         // Move every verified original off the live map before queued deletion.
         batch.Staging = _maps.CreateMap(out var id, runMapInit: false);
+        EnsureComp<Reconstruction.ItemStagingComponent>(batch.Staging);
         _staging.Add(batch.Staging);
         _maps.SetPaused(id, true);
         foreach (var root in work.Roots)

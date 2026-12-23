@@ -808,6 +808,7 @@ public sealed partial class AhelpWindow : FancyWindow
             ("vv", "VV игрока", AdminFlags.VarEdit),
             ("time", "Перенос времен", AdminFlags.Moderator),
             ("logs", "Логи игрока", AdminFlags.Logs),
+            ("trace", "Реконструкция", AdminFlags.Reconstruction),
         })
         {
             var button = Button(title, () => _network.SendPlayerAction(new AhelpPlayerActionRequest(target, action)), !_admin.HasFlag(flag));

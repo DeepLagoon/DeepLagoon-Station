@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Content.Server.Administration.Managers;
@@ -105,6 +105,10 @@ public sealed partial class AdminLogsEui : BaseEui
 
         switch (msg)
         {
+            case ReviewLog review:
+                _e.System<Content.Server._DeepLagoon.Reconstruction.ReconstructionSystem>()
+                    .Open(Player,review.Round,review.At,review.Player);
+                break;
             case LogsRequest request:
             {
                 _sawmill.Info($"Admin log request from admin with id {Player.UserId.UserId} and name {Player.Name}");

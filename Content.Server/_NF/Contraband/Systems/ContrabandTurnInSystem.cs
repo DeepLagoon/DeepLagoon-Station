@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Server._NF.Contraband.Components;
 using Content.Server.Cargo.Components;
 using Content.Server.Cargo.Systems;
@@ -22,6 +23,7 @@ namespace Content.Server._NF.Contraband.Systems;
 /// </summary>
 public sealed partial class ContrabandTurnInSystem : SharedContrabandTurnInSystem
 {
+    [Dependency] private SharedReconstructionSystem _trace = default!;
     [Dependency] private IPrototypeManager _protoMan = default!;
     [Dependency] private EntityLookupSystem _lookup = default!;
     [Dependency] private StackSystem _stack = default!;
@@ -109,7 +111,7 @@ public sealed partial class ContrabandTurnInSystem : SharedContrabandTurnInSyste
         return pads;
     }
 
-    private void SellPallets(EntityUid console, EntityUid gridUid, ContrabandPalletConsoleComponent component, EntityUid? station, out int amount)
+    private void SellPallets(EntityUid console, EntityUid gridUid, ContrabandPalletConsoleComponent component, EntityUid? station, out int amount, EntityUid actor, long link)
     {
         station ??= _station.GetOwningStation(gridUid);
         GetPalletGoods(gridUid, component, out var toSell, out amount);
@@ -121,6 +123,7 @@ public sealed partial class ContrabandTurnInSystem : SharedContrabandTurnInSyste
 
         foreach (var ent in toSell)
         {
+            _trace.Record(TraceKind.Action, actor, ent, console, detail: "Сдана контрабанда", link: link);
             Del(ent);
         }
     }
@@ -205,15 +208,18 @@ public sealed partial class ContrabandTurnInSystem : SharedContrabandTurnInSyste
 
         if (Transform(uid).GridUid is not EntityUid gridUid)
         {
+            _trace.Record(TraceKind.Refusal, args.Actor, uid, detail: "Контрабанда · грид недоступен");
             _uiSystem.SetUiState(uid, ContrabandPalletConsoleUiKey.Contraband,
                 new ContrabandPalletConsoleInterfaceState(0, 0, false));
             return;
         }
 
-        SellPallets(uid, gridUid, component, null, out var price);
+        var link = _trace.Enabled ? _trace.NewLink() : 0;
+        SellPallets(uid, gridUid, component, null, out var price, args.Actor, link);
 
         var stackPrototype = _protoMan.Index<StackPrototype>(component.RewardType);
-        _stack.Spawn(price, stackPrototype, uid.ToCoordinates());
+        var payment = _stack.Spawn(price, stackPrototype, uid.ToCoordinates());
+        _trace.Record(TraceKind.Payment, args.Actor, uid, payment, detail: "Контрабанда · вознаграждение", count: price, link: link);
         UpdatePalletConsoleInterface(uid, component);
     }
 }

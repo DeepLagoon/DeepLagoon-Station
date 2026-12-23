@@ -49,6 +49,8 @@ public partial class ShipShieldsSystem
 
     private void OnShieldDeflected(EntityUid uid, ShipShieldEmitterComponent component, ShieldDeflectedEvent args)
     {
+        var oldDamage = component.Damage;
+        _combatTrace.Contact(args.Deflected, uid, detail: "корабельный щит");
         if (TryComp<EmpOnTriggerComponent>(args.Deflected, out var emp))
         {
             component.Damage += Math.Clamp(emp.EnergyConsumption, 0f, MAX_EMP_DAMAGE);
@@ -62,6 +64,7 @@ public partial class ShipShieldsSystem
 
         component.Damage += (float)args.Projectile.Damage.GetTotal();
         args.Projectile.ProjectileSpent = true;
+        _combatTrace.Result(args.Deflected, uid, component.Damage - oldDamage, true, null, "поглощено корабельным щитом");
 
         RaiseShieldStateChanged(Transform(uid).GridUid); // Exodus fire-control event-driven UI updates
 

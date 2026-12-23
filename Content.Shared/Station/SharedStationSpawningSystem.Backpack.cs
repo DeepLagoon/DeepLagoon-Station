@@ -128,6 +128,8 @@ public abstract partial class SharedStationSpawningSystem
                 continue;
 
             var spawned = Spawn(item.Prototype, _xformSystem.GetMapCoordinates(entity));
+            if (!preview)
+                TraceStartingGear(entity, spawned);
             equipment.Customize(spawned, item.Customization);
             // Adding a choice through the backpack grid also records coordinates. Use them on failure.
             if (!preview && item.InstallOnSpawn && TryUseStartingItem(entity, spawned))

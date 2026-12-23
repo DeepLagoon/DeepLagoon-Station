@@ -473,6 +473,8 @@ public sealed partial class AdminLogsControl : Control
         UpdateLogs();
     }
 
+    public event Action<SharedAdminLog>? Review;
+
     public void AddLogs(List<SharedAdminLog> logs)
     {
         var span = CollectionsMarshal.AsSpan(logs);
@@ -482,6 +484,12 @@ public sealed partial class AdminLogsControl : Control
             var separator = new HSeparator();
             var label = new AdminLogLabel(ref log, separator);
             label.Visible = ShouldShowLog(label);
+            label.MouseFilter = MouseFilterMode.Pass;
+            label.OnKeyBindDown += ev =>
+            {
+                if (ev.Function == Robust.Shared.Input.EngineKeyFunctions.UIRightClick)
+                    Review?.Invoke(label.Log);
+            };
 
             TotalLogs++;
             if (label.Visible)

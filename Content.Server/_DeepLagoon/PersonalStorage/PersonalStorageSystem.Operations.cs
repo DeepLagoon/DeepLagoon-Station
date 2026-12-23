@@ -14,6 +14,7 @@ public sealed partial class PersonalStorageSystem
     {
         if (work.Staging is { } existing) return existing;
         var map = _maps.CreateMap(out var id, runMapInit: false); _maps.SetPaused(id, true);
+        EnsureComp<Reconstruction.ItemStagingComponent>(map);
         work.Staging = map;
         return map;
     }
@@ -86,6 +87,7 @@ public sealed partial class PersonalStorageSystem
             yield return true;
         }
         PersonalStorageSnapshot? snapshot = null;
+        capture.TraceManifest = _items.BeginManifest();
         foreach (var step in capture.Capture(root, work.Graph, value => snapshot = value, work.Request)) yield return step;
         if (snapshot == null) throw new InvalidOperationException("storage_serialization_failed");
         snapshot = snapshot with { SavedRun = work.Context.Run };
@@ -120,6 +122,8 @@ public sealed partial class PersonalStorageSystem
                 while (_timing.RealTime < retry) yield return true;
             }
         }
+        _items.Stored(work.Request, capture.TraceManifest, "личное хранилище", root,
+            work.Context.Actor, work.Context.Console);
         _recovery.Persisted(work.Graph);
         for (var index = work.Graph.Count - 1; index >= 0; index--)
         {
@@ -150,7 +154,8 @@ public sealed partial class PersonalStorageSystem
         var stagingGrid = StageGrid(work);
         var mapId = Transform(work.Staging!.Value).MapID;
         work.Load = _loader.BeginIncrementalEntityLoad(mapId, () => new StringReader(snapshot.Data),
-            new DeserializationOptions { LogInvalidEntities = false }, maximumEntities: snapshot.Item.Entities, stagingParent: stagingGrid);
+            new DeserializationOptions { LogInvalidEntities = false, StoreYamlUids = _items.Enabled },
+            maximumEntities: snapshot.Item.Entities, stagingParent: stagingGrid);
         while (work.Load.MoveNext())
         {
             if (work.CancelRequested) throw new InvalidOperationException("storage_run_closed");
@@ -237,6 +242,8 @@ public sealed partial class PersonalStorageSystem
         else if (!TerminatingOrDeleted(work.Context.Actor)) _transform.DropNextTo(root, work.Context.Actor);
         else throw new InvalidOperationException("storage_delivery_unavailable");
         work.Released = true;
+        _items.Published(work.ClaimedItem, "личное хранилище", root, work.Graph,
+            work.Context.Actor, work.Context.Console);
     }
 
     private IEnumerable<bool> Retire(Work work)
