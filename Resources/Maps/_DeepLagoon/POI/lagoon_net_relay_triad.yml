@@ -5,7 +5,7 @@ meta:
   forkId: ""
   forkVersion: ""
   time: 12/21/2026 14:41:09
-  entityCount: 264
+  entityCount: 269
 maps: []
 grids:
 - 2
@@ -755,6 +755,42 @@ entities:
       parent: 2
       pos: 2.5,2.5
       anchored: true
+  - uid: 270
+    components:
+    - type: Transform
+      parent: 2
+      pos: -2.5,1.5
+      anchored: true
+  - uid: 271
+    components:
+    - type: Transform
+      parent: 2
+      pos: -2.5,2.5
+      anchored: true
+  - uid: 272
+    components:
+    - type: Transform
+      parent: 2
+      pos: -2.5,3.5
+      anchored: true
+  - uid: 273
+    components:
+    - type: Transform
+      parent: 2
+      pos: -2.5,-0.5
+      anchored: true
+  - uid: 274
+    components:
+    - type: Transform
+      parent: 2
+      pos: -2.5,-1.5
+      anchored: true
+  - uid: 275
+    components:
+    - type: Transform
+      parent: 2
+      pos: -2.5,-2.5
+      anchored: true
 - proto: CableMV
   entities:
   - uid: 118
@@ -898,12 +934,16 @@ entities:
       pos: 1.5,4.5
 - proto: DLLagoonNetworkRelay
   entities:
-  - uid: 265
+  - uid: 169
     components:
     - type: Transform
       parent: 2
-      pos: 2.5,2.5
-      anchored: true
+      pos: -2.5,3.5
+  - uid: 209
+    components:
+    - type: Transform
+      parent: 2
+      pos: -2.5,-2.5
 - proto: FireAlarm
   entities:
   - uid: 222
@@ -1551,18 +1591,6 @@ entities:
     - type: Transform
       parent: 2
       pos: 2.5,-1.5
-- proto: TelecomServer
-  entities:
-  - uid: 169
-    components:
-    - type: Transform
-      parent: 2
-      pos: -2.5,3.5
-  - uid: 209
-    components:
-    - type: Transform
-      parent: 2
-      pos: -2.5,-2.5
 - proto: ToolboxElectricalFilled
   entities:
   - uid: 225

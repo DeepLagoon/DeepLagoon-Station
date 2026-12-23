@@ -5,7 +5,7 @@ meta:
   forkId: ""
   forkVersion: ""
   time: 12/21/2026 17:51:00
-  entityCount: 553
+  entityCount: 563
 maps: []
 grids:
 - 1
@@ -2442,6 +2442,66 @@ entities:
       parent: 1
       pos: 2.5,2.5
       anchored: true
+  - uid: 558
+    components:
+    - type: Transform
+      parent: 1
+      pos: -3.5,-2.5
+      anchored: true
+  - uid: 559
+    components:
+    - type: Transform
+      parent: 1
+      pos: -3.5,-1.5
+      anchored: true
+  - uid: 560
+    components:
+    - type: Transform
+      parent: 1
+      pos: -2.5,-3.5
+      anchored: true
+  - uid: 561
+    components:
+    - type: Transform
+      parent: 1
+      pos: -1.5,-3.5
+      anchored: true
+  - uid: 562
+    components:
+    - type: Transform
+      parent: 1
+      pos: 2.5,-2.5
+      anchored: true
+  - uid: 563
+    components:
+    - type: Transform
+      parent: 1
+      pos: 2.5,-3.5
+      anchored: true
+  - uid: 564
+    components:
+    - type: Transform
+      parent: 1
+      pos: 3.5,-1.5
+      anchored: true
+  - uid: 565
+    components:
+    - type: Transform
+      parent: 1
+      pos: 4.5,-1.5
+      anchored: true
+  - uid: 566
+    components:
+    - type: Transform
+      parent: 1
+      pos: 4.5,2.5
+      anchored: true
+  - uid: 567
+    components:
+    - type: Transform
+      parent: 1
+      pos: 2.5,4.5
+      anchored: true
 - proto: CableMV
   entities:
   - uid: 193
@@ -2527,6 +2587,48 @@ entities:
     - type: Transform
       parent: 1
       pos: 2.5,-1.5
+      rot: 0
+      anchored: true
+  - uid: 473
+    components:
+    - type: Transform
+      parent: 1
+      pos: -3.5,-1.5
+      rot: 0
+      anchored: true
+  - uid: 474
+    components:
+    - type: Transform
+      parent: 1
+      pos: -1.5,-3.5
+      rot: 0
+      anchored: true
+  - uid: 475
+    components:
+    - type: Transform
+      parent: 1
+      pos: 2.5,-3.5
+      rot: 0
+      anchored: true
+  - uid: 476
+    components:
+    - type: Transform
+      parent: 1
+      pos: 4.5,-1.5
+      rot: 0
+      anchored: true
+  - uid: 477
+    components:
+    - type: Transform
+      parent: 1
+      pos: 4.5,2.5
+      rot: 0
+      anchored: true
+  - uid: 478
+    components:
+    - type: Transform
+      parent: 1
+      pos: 2.5,4.5
       rot: 0
       anchored: true
 - proto: DefaultStationBeaconFrontierDockFour
@@ -3382,15 +3484,6 @@ entities:
       rot: 90
       pos: 3.5,4.5
       anchored: true
-- proto: NFTelecomServerFilled
-  entities:
-  - uid: 473
-    components:
-    - type: Transform
-      parent: 1
-      pos: -3.5,-1.5
-      rot: 0
-      anchored: true
 - proto: PoweredSmallLight
   entities:
   - uid: 530
@@ -4173,51 +4266,6 @@ entities:
     - type: Transform
       parent: 1
       pos: -1.5,4.5
-      rot: 0
-      anchored: true
-- proto: TelecomServerFilledFreelance
-  entities:
-  - uid: 478
-    components:
-    - type: Transform
-      parent: 1
-      pos: 2.5,4.5
-      rot: 0
-      anchored: true
-- proto: TelecomServerFilledMMC
-  entities:
-  - uid: 474
-    components:
-    - type: Transform
-      parent: 1
-      pos: -1.5,-3.5
-      rot: 0
-      anchored: true
-- proto: TelecomServerFilledNfsd
-  entities:
-  - uid: 476
-    components:
-    - type: Transform
-      parent: 1
-      pos: 4.5,-1.5
-      rot: 0
-      anchored: true
-- proto: TelecomServerFilledShuttle
-  entities:
-  - uid: 475
-    components:
-    - type: Transform
-      parent: 1
-      pos: 2.5,-3.5
-      rot: 0
-      anchored: true
-- proto: TelecomServerFilledSyndicate
-  entities:
-  - uid: 477
-    components:
-    - type: Transform
-      parent: 1
-      pos: 4.5,2.5
       rot: 0
       anchored: true
 - proto: WallPlastitaniumOutpost
