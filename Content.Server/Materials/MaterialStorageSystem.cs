@@ -62,7 +62,6 @@ public sealed partial class MaterialStorageSystem : SharedMaterialStorageSystem
     [Dependency] private SharedAudioSystem _audio = default!;
     [Dependency] private SharedPopupSystem _popup = default!;
     [Dependency] private StackSystem _stackSystem = default!;
-    [Dependency] private EntityLookupSystem _lookup = default!;
     [Dependency] private IGameTiming _gameTiming = default!;
 
     private static readonly TimeSpan OreSummaryDelay = TimeSpan.FromSeconds(3);
@@ -186,7 +185,7 @@ public sealed partial class MaterialStorageSystem : SharedMaterialStorageSystem
         if (!TryComp<MapGridComponent>(grid, out var mapGrid))
             return false;
 
-        foreach (var anchored in _spillMap.GetAnchoredEntities(grid, mapGrid, _lookup.GetWorldAABB(item, xform)))
+        foreach (var anchored in _spillMap.GetAnchoredEntities(grid, mapGrid, xform.Coordinates))
         {
             if (TryComp<CargoPalletComponent>(anchored, out var pallet) && (pallet.PalletType & BuySellType.Sell) != 0)
                 return true;
@@ -213,7 +212,8 @@ public sealed partial class MaterialStorageSystem : SharedMaterialStorageSystem
 
         // All free grids, including raw asteroids, have ShuttleComponent.
         return !includeDebris || !(HasComp<ShipGridLockComponent>(grid) ||
-            HasComp<PilotedShuttleComponent>(grid) || HasComp<FTLComponent>(grid) ||
+            TryComp<PilotedShuttleComponent>(grid, out var pilots) && (pilots.ActiveSources > 0 || pilots.InputSources.Count > 0) ||
+            HasComp<FTLComponent>(grid) ||
             HasComp<ParkingStagingSnapshotComponent>(grid) || HasComp<RecoveryShipIdentityComponent>(grid) ||
             TryComp<JointComponent>(grid, out var joints) && joints.JointCount > 0);
     }

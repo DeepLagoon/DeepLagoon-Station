@@ -98,6 +98,7 @@
     - ClothingHeadsetMining
     - ClothingBackpackDuffelSalvage
     - ClothingBackpackMessengerSalvage
+    - SpawnDungeonLootClothesCM13
     chance: 1
     offset: 0.0
     rarePrototypes:
@@ -147,23 +148,44 @@
         state: questionmark
         color: red
   - type: RandomSpawner
+    # Expedition spawners filter the rare pool by tier before rolling.
     prototypes:
-    - DLClothingHeadHelmet
-    - DLClothingHeadHeavy
-    - DLClothingHeadCommandoAlt
     - DLClothingOuterArmoredVest
-    - DLClothingOuterBulletproofVest
     - DLClothingOuterRiot
-    - DLClothingOuterM3Eod
-    - DLClothingOuterM3B12
-    - DLClothingOuterM3G4
+    - DLClothingOuterBulletproofVest
+    - DLClothingOuterSecurityArmor
+    - DLClothingHeadBeret
+    - DLClothingHeadBlackCap
+    - DLClothingHeadOfficer
     chance: 1
     offset: 0.0
     rarePrototypes:
+    - DLClothingOuterM3Eod
+    - DLClothingOuterM3B12
+    - DLClothingOuterM3G4
+    - DLClothingOuterM3TankerClassic
+    - DLClothingOuterM3TankerDesert
+    - DLClothingOuterM3TankerJungle
+    - DLClothingOuterM3TankerSnow
+    - DLClothingOuterM3TankerUrban
+    - DLClothingOuterM3Warden
+    - DLClothingOuterM3Standard
+    - DLClothingOuterM3StandardCarrier
+    - DLClothingOuterM3UnM1BodyArmor
+    - DLClothingOuterM35
+    - DLClothingOuterM2Officer
+    - DLClothingOuterMl66a
+    - DLClothingOuterMarsoc
+    - DLClothingOuterPilot
+    - DLClothingOuterPmcHeavy
+    - DLClothingOuterPmcCommando
+    - DLClothingOuterPmcSniper
     - DLClothingHeadHelmet
     - DLClothingHeadHeavy
     - DLClothingHeadCommandoAlt
-    rareChance: 0.05
+    - DLClothingHeadRiot
+    - DLClothingHeadSniper
+    rareChance: 0.10
 
 # Lockers
 - type: entity

@@ -5,6 +5,7 @@ using Content.Server._DeepLagoon.SpaceEnvironment;
 using Content.Server._Mono.GridClaimer;
 using Content.Server.Destructible;
 using Content.Server.Materials;
+using Content.Server.Physics.Controllers;
 using Content.Server.Power.Components;
 using Content.Server.Shuttles.Components;
 using Content.Server.Shuttles.Systems;
@@ -333,7 +334,12 @@ public sealed class OreMagnetOriginTests
             var pos = new EntityCoordinates(wreck, edge.X + .5f, edge.Y + .5f);
             var pallet = e.SpawnAttachedTo("CargoPalletSell", pos);
             var cargo = e.SpawnAttachedTo("SteelOre1", pos);
-            e.SpawnAttachedTo("SteelOre1", new EntityCoordinates(wreck, edge.X - .5f, edge.Y + .5f));
+            var loose = e.SpawnAttachedTo("SteelOre1", new EntityCoordinates(wreck, edge.X - .1f, edge.Y + .5f));
+            var materials = e.System<MaterialStorageSystem>();
+            Assert.That(materials.IsOnSalePallet(wreck, cargo, e.GetComponent<TransformComponent>(cargo)), Is.True);
+            Assert.That(materials.IsOnSalePallet(wreck, loose, e.GetComponent<TransformComponent>(loose)), Is.False);
+            var pilots = e.EnsureComponent<PilotedShuttleComponent>(wreck);
+            pilots.InputSources.Add(pallet);
 
             maps.SetTile(map.Grid, new Vector2i(1, 0), map.Tile.Tile);
             var magnets = new[]
@@ -359,6 +365,8 @@ public sealed class OreMagnetOriginTests
                     .Sum(stack => stack.Count);
             }
 
+            Assert.That(Scan(), Is.Zero, "A controlled wreck must remain protected.");
+            pilots.InputSources.Clear();
             Assert.That(Scan(), Is.EqualTo(1));
             // Both magnets are now scheduled. Force them due together to exercise the shared cache.
             Assert.That(Scan(), Is.EqualTo(1));

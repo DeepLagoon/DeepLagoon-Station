@@ -623,7 +623,22 @@
     DLClothingHeadRiot: ClothingOuterArmorBasic
     DLClothingHeadSniper: ClothingOuterArmorBulletproof
 
+    SpawnDungeonLootClothesCM13: ClothingUniformJumpsuitSalvageSpecialist
+    DLClothingOuterRiot: ClothingOuterArmorBasic
+    DLClothingOuterSecurityArmor: ClothingOuterArmorBasic
+    DLClothingHeadBeret: ClothingHeadHatQMsoft
+    DLClothingHeadBlackCap: ClothingHeadHatQMsoft
+    DLClothingHeadOfficer: ClothingHeadHatQMsoft
     ClothingOuterHardsuitEngineeringWhite: ClothingOuterHardsuitSpatio
+    ClothingOuterHardsuitLuxury: ClothingOuterHardsuitSpatio
+    ClothingOuterHardsuitMaximPrototype: ClothingOuterHardsuitSalvage
+    ClothingOuterHardsuitMedical: ClothingOuterHardsuitSpatio
+    ClothingOuterHardsuitMercenary: ClothingOuterHardsuitSpatio
+    ClothingOuterHardsuitPrivateSecurity: ClothingOuterHardsuitSpatio
+    ClothingOuterHardsuitSalvage: ClothingOuterHardsuitSpatio
+    ClothingOuterHardsuitScaf: ClothingOuterHardsuitSpatio
+    ClothingOuterHardsuitSpatio: ClothingOuterArmorBasic
+    CognizineChemistryBottle: HandheldHealthAnalyzer
     CrossbowModernHand: SheetSteel10
     Cutlass: CombatKnife
     EnergyCutlass: PlasteelArmingSword
