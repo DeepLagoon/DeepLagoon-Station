@@ -268,3 +268,18 @@
   maxVisitors: 4
   reservedCells: ['1,22', '1,23', '1,24', '2,22', '2,23', '2,24', '3,22', '3,23', '3,24', '4,23', '5,23']
   furniture: []
+- type: apartmentTemplate
+  id: DLApartmentSakura
+  name: dl-apartment-sakura
+  description: dl-apartment-sakura-description
+  category: Квартиры
+  version: 1
+  map: /Maps/_DeepLagoon/Apartments/Sakura.yml
+  price: 550
+  width: 28
+  height: 21
+  arrival: 4,17
+  maxFurniture: 800
+  maxVisitors: 4
+  reservedCells: ['3,16', '3,17', '3,18', '4,16', '4,17', '4,18', '5,16', '5,17', '5,18', '4,15', '4,14']
+  furniture: []

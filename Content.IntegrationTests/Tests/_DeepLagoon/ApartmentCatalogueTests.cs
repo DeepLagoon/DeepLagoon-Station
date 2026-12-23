@@ -11,8 +11,10 @@ using Content.Server.NPC.HTN;
 using Content.Shared._DeepLagoon.Apartments;
 using Content.Shared._DeepLagoon.Bitrunning;
 using Content.Shared._DeepLagoon.Mapping;
+using Content.Shared.Access.Systems;
 using Content.Shared.Atmos;
 using Content.Shared.Buckle.Components;
+using Content.Shared.Doors.Components;
 using Content.Shared.NPC.Components;
 using Content.Shared.Tag;
 using Content.Shared.Weapons.Melee;
@@ -71,13 +73,14 @@ public sealed class ApartmentCatalogueTests
                 ("DLApartmentHighRise", 530), ("DLApartmentBlankCanvas", 100),
                 ("DLApartmentHotelSPA", 550), ("DLApartmentArtistCabin", 320),
                 ("DLApartmentForestCabin", 275), ("DLApartmentOrbitalOasis", 1100),
+                ("DLApartmentSakura", 550),
             })
             {
                 expected.Add(id, price);
                 TestContext.Progress.WriteLine("Loading apartment template: " + id);
                 var template = prototypes.Index<ApartmentTemplatePrototype>(id);
                 Assert.That(template.Price, Is.EqualTo(price), id);
-                Assert.That(template.FurnitureLimit, Is.EqualTo(id == "DLApartmentOrbitalOasis" ? 800 : 400), id);
+                Assert.That(template.FurnitureLimit, Is.EqualTo(id is "DLApartmentOrbitalOasis" or "DLApartmentSakura" ? 800 : 400), id);
                 Assert.That(template.Available && !template.ExistingOnly && !template.GrantOnly, Is.True, id);
                 var home = (ApartmentSystem.Instance) typeof(ApartmentSystem).GetMethod("CreateFresh", Private)!
                     .Invoke(system, new object[] { new NetUserId(Guid.NewGuid()), id, true })!;
@@ -90,6 +93,8 @@ public sealed class ApartmentCatalogueTests
                 var body = entities.SpawnEntity("MobHuman", new EntityCoordinates(home.Grid, new Vector2(template.Arrival.X + .5f, template.Arrival.Y + .5f)));
                 Assert.That(typeof(ApartmentElevatorSystem).GetMethod("Inside", Private)!.Invoke(elevator, new object[] { body, panel }), Is.True, id);
                 Assert.That(typeof(ApartmentElevatorSystem).GetMethod("CabinDoors", Private)!.Invoke(elevator, new object[] { panel }), Is.Not.Null, id);
+                if (id == "DLApartmentSakura")
+                    AssertSakuraInterior(entities, home.Grid, body);
                 var cabin = entities.GetComponent<ApartmentElevatorComponent>(panel);
                 var origin = entities.GetComponent<TransformComponent>(panel);
                 var tags = entities.System<TagSystem>();
@@ -127,6 +132,31 @@ public sealed class ApartmentCatalogueTests
             typeof(ApartmentShopSystem).GetMethod("Close", Private)!.Invoke(pair.Client.EntMan.System<ApartmentShopSystem>(), null);
         });
         await pair.CleanReturnAsync();
+    }
+
+    private static void AssertSakuraInterior(IEntityManager entities, EntityUid grid, EntityUid visitor)
+    {
+        var access = entities.System<AccessReaderSystem>();
+        var objects = entities.GetComponent<TransformComponent>(grid).ChildEnumerator;
+        var displays = new HashSet<string>();
+        while (objects.MoveNext(out var uid))
+        {
+            var id = entities.GetComponent<MetaDataComponent>(uid).EntityPrototype?.ID;
+            if (entities.HasComponent<DoorComponent>(uid))
+                Assert.That(access.IsAllowed(visitor, uid), Is.True, id);
+
+            if (entities.HasComponent<GunComponent>(uid) || entities.HasComponent<BitrunPodComponent>(uid) ||
+                entities.HasComponent<BitrunServerComponent>(uid) || entities.HasComponent<BitrunConsoleComponent>(uid) ||
+                entities.HasComponent<BitrunVendorComponent>(uid) || entities.HasComponent<BitrunExitComponent>(uid))
+                Assert.Fail($"Unexpected functional equipment in Sakura: {id}");
+
+            if (id is "DLApartmentPulsePistol" or "DLApartmentGorillaGauntlet" or "DLApartmentGunDisplay")
+            {
+                Assert.That(entities.HasComponent<MeleeWeaponComponent>(uid), Is.False, id);
+                displays.Add(id);
+            }
+        }
+        Assert.That(displays, Has.Count.EqualTo(3));
     }
 
     [Test]
