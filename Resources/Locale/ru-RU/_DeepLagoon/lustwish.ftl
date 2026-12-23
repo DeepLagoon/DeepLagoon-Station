@@ -23,3 +23,8 @@ dl-lustwish-vending-furniture = Мебель
 dl-lustwish-vending-toys = Игрушки
 dl-lustwish-vending-special = Особое
 dl-lustwish-vending-contraband = КОНТРАБАНДА
+
+ent-DLLustWishSleepInjector = усыпляющий гипо-инжектор LustWish
+    .desc = Одноразовый гипо-инжектор. Через три секунды после укола наступает глубокий сон на одну минуту. Повторный укол сон не продлевает.
+reagent-name-dl-lustwish-sedative = снотворное LustWish
+reagent-desc-dl-lustwish-sedative = Состав для одноразового усыпляющего гипо-инжектора LustWish.

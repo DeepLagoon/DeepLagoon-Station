@@ -6,6 +6,7 @@ using Content.Shared.Chat.Prototypes;
 using Content.Shared.Speech;
 using Robust.Shared.Audio;
 using Robust.Shared.Prototypes;
+using Robust.Shared.Player;
 using Robust.Shared.Random;
 using Content.Shared.Humanoid;
 
@@ -145,7 +146,8 @@ public partial class ChatSystem
     ///     Tries to find and play relevant emote sound in emote sounds collection.
     /// </summary>
     /// <returns>True if emote sound was played.</returns>
-    public bool TryPlayEmoteSound(EntityUid uid, EmoteSoundsPrototype? proto, string emoteId, AudioParams? audioParams = null)
+    public bool TryPlayEmoteSound(EntityUid uid, EmoteSoundsPrototype? proto, string emoteId, AudioParams? audioParams = null,
+        Filter? listeners = null)
     {
         // Sound resolution order:
         // 1. Specialized voice sets with a fallback sound (zombies, cluwnes, animals):
@@ -190,7 +192,10 @@ public partial class ChatSystem
 
         // optional override params > general params for all sounds in set > individual sound params
         var param = audioParams ?? (explicitSound ? sound.Params : soundCollection?.GeneralParams ?? sound.Params);
-        _audio.PlayPvs(sound, uid, param);
+        if (listeners == null)
+            _audio.PlayPvs(sound, uid, param);
+        else
+            _audio.PlayGlobal(sound, listeners, false, param);
         return true;
     }
     /// <summary>

@@ -147,7 +147,7 @@
   &__free { color: #c4dba2; font-size: 11px; margin-top: 6px; }
   &__details { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 9px; border: 1px solid #546049; border-radius: 3px; background: #192218; }
   &__details-body { flex: 1; min-height: 0; overflow: auto; scrollbar-color: #748066 #11190f; scrollbar-width: thin; }
-  &__hero { display: flex; align-items: center; justify-content: center; height: clamp(110px, 26vh, 180px); margin-bottom: 11px; border-bottom: 1px solid #4b593b; background: radial-gradient(ellipse at center, #3b492c, #192218 72%); }
+  &__hero { display: flex; align-items: center; justify-content: center; height: clamp(110px, 26vh, 180px); max-height: 100%; margin-bottom: 11px; border-bottom: 1px solid #4b593b; background: radial-gradient(ellipse at center, #3b492c, #192218 72%); }
   &__sprite--large { width: 100%; height: 100%; max-width: 100%; aspect-ratio: auto; transition: none; }
   h2 { flex: none; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.3; margin: 6px 0 8px; font-weight: bold; overflow-wrap: anywhere; color: #e6e7cf; }
   &__description { color: #c0c8b5; font-size: 12px; margin: 0 0 12px; overflow-wrap: anywhere; white-space: pre-line; }
@@ -195,7 +195,11 @@
   .VendingMachine__balance { font-size: 18px; }
   .VendingMachine__grid { --vm-product-height: 160px; }
 }
-@media (max-height: 480px) {
+@media (max-height: 680px) {
+  .VendingMachine--categorized .VendingMachine__brand { height: clamp(49px, 100vh - 520px, 110px); padding: 5px 10px; }
+  .VendingMachine--categorized .VendingMachine__details > .VendingMachine__caption { display: none; }
+}
+@media (max-height: 560px) {
   .VendingMachine { padding-top: 14px; padding-bottom: 13px; }
   .VendingMachine__brand { height: 62px; padding: 5px 10px; }
   .VendingMachine__side { gap: 6px; }
@@ -211,8 +215,22 @@
   .VendingMachine__price { margin: 4px 0; gap: 4px; }
   .VendingMachine--categorized .VendingMachine__brand { height: 49px; }
   .VendingMachine__categories button { min-height: 23px; padding: 2px 3px; }
-  .VendingMachine--categorized .VendingMachine__display { padding: 4px; }
-  .VendingMachine--categorized .VendingMachine__price { margin: 2px 0; }
+  // Keep the balance and cash visible without squeezing the product preview out of the panel.
+  .VendingMachine--categorized {
+    .VendingMachine__display { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px; padding: 4px; }
+    .VendingMachine__balance { font-size: 14px; padding: 0; }
+    .VendingMachine__cash { grid-column: 1 / -1; padding: 0; }
+    .VendingMachine__free { display: none; }
+    .VendingMachine__buy { font-size: 11px; padding: 4px; }
+    .VendingMachine__details h2 { margin: 0 0 4px; }
+    .VendingMachine__price { margin: 2px 0; }
+  }
+}
+@media (max-height: 480px) {
+  .VendingMachine__categories { display: flex; flex-wrap: wrap; }
+  .VendingMachine__categories button { flex: 1 1 86px; }
+  .VendingMachine--categorized .VendingMachine__details { padding: 3px; }
+  .VendingMachine--categorized .VendingMachine__details h2 { font-size: 12px; line-height: 1.15; }
 }
 @media (prefers-reduced-motion: reduce) {
   .VendingMachine__sprite, .VendingMachine__buy, .VendingMachine__niche-lamp, .VendingMachine__light-beam,

@@ -1,4 +1,7 @@
 using Content.Server.Body.Components;
+using Content.Server._DeepLagoon.InteractionPanel;
+using Content.Shared.IdentityManagement.Components;
+using Robust.Shared.Timing;
 using Content.Server.Popups;
 using Content.Shared._DeepLagoon.InteractionPanel;
 using Content.Shared.Chemistry.Components;
@@ -14,6 +17,8 @@ namespace Content.Server._DeepLagoon.Species.Ariral;
 
 public sealed partial class AriralContactSystem : EntitySystem
 {
+    private static readonly TimeSpan SalivaCooldown = TimeSpan.FromSeconds(15);
+    [Dependency] private IGameTiming _timing = default!;
     [Dependency] private SharedInteractionSystem _interaction = default!;
     [Dependency] private SharedSolutionContainerSystem _solutions = default!;
     [Dependency] private InventorySystem _inventory = default!;
@@ -70,11 +75,19 @@ public sealed partial class AriralContactSystem : EntitySystem
 
         if (burn > 0)
         {
+            // All saliva contacts share the recipient's cooldown, even across different partners.
+            // A refused or blocked burn must never fall through to sweat transfer.
+            if (!AllowsSaliva(user) || !AllowsSaliva(target) ||
+                !TryComp<BlueMoonPhysiologyComponent>(exposed, out var physiology) ||
+                _timing.CurTime < physiology.NextSalivaBurn)
+                return false;
+
             var damage = new DamageSpecifier { DamageDict = { ["Caustic"] = FixedPoint2.New(burn) } };
             var source = userIsAriral ? user : target;
             if (_damage.TryChangeDamage(exposed, damage, interruptsDoAfters: false, origin: source, canSever: false)?.AnyPositive() != true)
                 return false;
 
+            physiology.NextSalivaBurn = _timing.CurTime + SalivaCooldown;
             _popup.PopupEntity(Loc.GetString("ariral-saliva-contact"), exposed, exposed);
             return true;
         }
@@ -91,10 +104,16 @@ public sealed partial class AriralContactSystem : EntitySystem
         return true;
     }
 
+    private bool AllowsSaliva(EntityUid uid) =>
+        TryComp<InteractionPanelPreferencesComponent>(uid, out var prefs) &&
+        prefs.Profile.ERPConsent == InteractionPanelConsent.Yes;
+
     private bool Protected(EntityUid user, EntityUid target, InteractionPanelContact contact) => contact switch
     {
         InteractionPanelContact.Hug => HasGloves(user) || HasBodyCover(user) || HasBodyCover(target),
         InteractionPanelContact.UserHand => HasGloves(user),
+        InteractionPanelContact.Shoulder => HasGloves(user) || HasBodyCover(target),
+        InteractionPanelContact.Head => HasGloves(user) || HasHeadCover(target),
         InteractionPanelContact.BothHands => HasGloves(user) || HasGloves(target),
         InteractionPanelContact.UserFeet => HasFootwear(user),
         InteractionPanelContact.TargetFeet => HasFootwear(target),
@@ -106,6 +125,11 @@ public sealed partial class AriralContactSystem : EntitySystem
     private bool HasBodyCover(EntityUid uid) =>
         _inventory.TryGetSlotEntity(uid, "outerClothing", out var suit) &&
         TryComp<InteractionPanelCoverageComponent>(suit, out var cover) && cover.CoversBody;
+
+    private bool HasHeadCover(EntityUid uid) =>
+        _inventory.TryGetSlotEntity(uid, "head", out var helmet) &&
+        TryComp<IdentityBlockerComponent>(helmet, out var face) && face.Enabled &&
+        face.Coverage == IdentityBlockerCoverage.FULL;
 
     private bool HasGloves(EntityUid uid) => _inventory.TryGetSlotEntity(uid, "gloves", out _);
 

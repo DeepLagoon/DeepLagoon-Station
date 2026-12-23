@@ -34,6 +34,8 @@ public enum InteractionPanelContact : byte
     TargetFeet,
     Direct,
     Hug,
+    Shoulder,
+    Head,
 }
 
 public sealed record InteractionPanelActionDefinition(string Id, string Body, InteractionPanelCategory Category,
@@ -44,6 +46,9 @@ public sealed record InteractionPanelActionDefinition(string Id, string Body, In
     bool UserNeedsMouth = false, bool TargetNeedsMouth = false, InteractionPanelContact Contact = InteractionPanelContact.None,
     float SalivaDamage = 0)
 {
+    public bool UserStrap { get; init; }
+    public bool TargetStrap { get; init; }
+
     public bool HasMessageVariants(bool self) => (self ? SelfMessages : Messages) is { Length: > 0 };
 
     public string MessageKey(bool self, IRobustRandom random)

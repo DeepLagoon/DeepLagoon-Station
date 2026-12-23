@@ -328,6 +328,19 @@ const initial = { title: 'Getmore — торговый автомат', hasBankA
       message.type === 'health/presented' && message.payload.presentation === id), presentation);
     await buttons.first().locator('img').first().waitFor();
     assert.equal(await page.evaluate(() => window.__sent.filter(m => m.type === 'act/icons').length), 0);
+    // An incomplete snapshot or a late empty reply must not blank already rendered shelves.
+    await publish(initial, inlined.map(item => ({ ...item, layers: [] })));
+    await page.waitForFunction(id => window.__sent.some(message =>
+      message.type === 'health/presented' && message.payload.presentation === id), presentation);
+    await update({ iconBatch: { icons: inlined.map(item => ({ id: item.id, layers: [] })) } });
+    await buttons.first().locator('img').first().waitFor();
+    assert.equal(await page.locator('.VendingMachine__no-image').count(), 0);
+    // A new item with an empty inline array still requests its image over the live bridge.
+    await publish(initial, [{ ...items[12], layers: [] }]);
+    await page.waitForFunction(() => document.querySelector('.VendingMachine__count').textContent === '1 / 1');
+    await buttons.first().locator('img').first().waitFor();
+    assert(await page.evaluate(id => window.__sent.some(m => m.type === 'act/icons'
+      && m.payload.ids.split(',').includes(id)), items[12].id));
     // An estimate must not enable a purchase. The authoritative quote may have the same value.
     await publish(initial, [{ ...inlined[0], pricePending: true }]);
     await page.waitForFunction(() => document.querySelector('.VendingMachine__count').textContent === '1 / 1');
@@ -360,6 +373,21 @@ const initial = { title: 'Getmore — торговый автомат', hasBankA
     assert.equal(await tabs.first().getAttribute('aria-pressed'), 'true');
     await buttons.first().click();
     await buy.waitFor();
+    // The full sprite must fit above the scrollable description, even with multiple tab rows.
+    const details = page.locator('.VendingMachine__details-body');
+    const hero = page.locator('.VendingMachine__hero');
+    for (const [width, height] of [[420, 420], [760, 530], [760, 660]]) {
+      await page.setViewportSize({ width, height });
+      const panel = await details.boundingBox();
+      const image = await hero.boundingBox();
+      assert(image.height >= 32 && image.y >= panel.y && image.y + image.height <= panel.y + panel.height + 1,
+        `Product preview clipped at ${width}x${height}`);
+    }
+    await details.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    assert(await details.evaluate(element => element.scrollTop > 0));
+    await buttons.nth(1).click();
+    await page.getByRole('heading', { name: categorized[1].name, exact: true }).waitFor();
+    assert.equal(await details.evaluate(element => element.scrollTop), 0);
     const tabsTop = (await tabBar.boundingBox()).y;
     await shelf.evaluate(element => { element.scrollTop = element.scrollHeight; });
     await buttons.getByText(categorized[21].code, { exact: true }).waitFor();

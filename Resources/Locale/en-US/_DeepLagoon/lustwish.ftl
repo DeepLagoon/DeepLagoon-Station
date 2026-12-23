@@ -23,3 +23,8 @@ dl-lustwish-vending-furniture = Furniture
 dl-lustwish-vending-toys = Toys
 dl-lustwish-vending-special = Special
 dl-lustwish-vending-contraband = CONTRABAND
+
+ent-DLLustWishSleepInjector = LustWish sleep injector
+    .desc = A single-use hypospray. Deep sleep sets in three seconds after injection and lasts one minute. Further doses do not extend sleep.
+reagent-name-dl-lustwish-sedative = LustWish sedative
+reagent-desc-dl-lustwish-sedative = A formulation for the single-use LustWish sleep injector.

@@ -392,7 +392,7 @@
   targetArousalGain: 6
   targetBodyPart: breasts
   contact: Direct
-  salivaDamage: 12.5
+  salivaDamage: 5
   animation: {}
   effect: DeepLagoonInteractionPanelHearts
   sounds:
@@ -708,7 +708,7 @@
   chatColor: '#C6E8DA'
   userArousalGain: 0
   targetArousalGain: 0
-  contact: UserHand
+  contact: Head
   sounds:
   - molot-headpat-audio
 - type: interactionPanel
@@ -934,7 +934,7 @@
   chatColor: '#C6E8DA'
   userArousalGain: 0
   targetArousalGain: 0
-  contact: UserHand
+  contact: Shoulder
   sounds:
   - molot-pat-audio
 - type: interactionPanel
@@ -976,7 +976,7 @@
   targetArousalGain: 20
   rawArousalLimit: 100
   contact: Direct
-  salivaDamage: 12.5
+  salivaDamage: 5
   effect: DeepLagoonInteractionPanelHearts
   sounds:
   - molot-lewd-neckkiss-audio
@@ -1002,7 +1002,7 @@
   userArousalGain: 0
   targetArousalGain: 0
   contact: Direct
-  salivaDamage: 12.5
+  salivaDamage: 5
   effect: DeepLagoonInteractionPanelHearts
   sounds:
   - molot-lewd-kiss-audio
@@ -1021,7 +1021,7 @@
   chatColor: '#C6E8DA'
   userArousalGain: 0
   targetArousalGain: 0
-  contact: UserHand
+  contact: Head
   effect: DeepLagoonInteractionPanelHearts
   sounds:
   - molot-earscratch-audio

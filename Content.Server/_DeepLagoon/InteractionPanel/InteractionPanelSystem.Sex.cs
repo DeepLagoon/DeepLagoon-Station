@@ -1,4 +1,5 @@
 using System.Linq;
+using Content.Shared._DeepLagoon.LustWish;
 using Content.Shared._DeepLagoon.InteractionPanel;
 using Content.Shared.Humanoid;
 
@@ -9,7 +10,12 @@ public sealed partial class InteractionPanelSystem
     private InteractionPanelSexTraits BodySexTraits(EntityUid uid) => TryComp<HumanoidAppearanceComponent>(uid, out var appearance)
         ? InteractionPanelSexRules.GetTraits(appearance.Sex, appearance.BodyFeatures) : InteractionPanelSexTraits.None;
 
-    private void RefreshAvailability(EntityUid changed)
+    internal bool WearingStrap(EntityUid uid) =>
+        TryComp<LustWishWornEffectsComponent>(uid, out var worn) && worn.Items.TryGetValue("belt", out var belt) &&
+        TryGetEntity(belt, out var item) && TryComp<LustWishStudioComponent>(item, out var c) && c.Kind == StudioKind.Strap &&
+        TryComp<LustWishAccessoryComponent>(item, out var gear) && gear.Wearer == uid;
+
+    public void RefreshAvailability(EntityUid changed)
     {
         foreach (var (user, panel) in _panels)
         {

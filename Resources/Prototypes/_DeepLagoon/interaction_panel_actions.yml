@@ -40,7 +40,7 @@
 
 - type: interactionPanel
   id: pat
-  contact: UserHand
+  contact: Shoulder
   order: 30
   body: shoulders
   category: Neutral

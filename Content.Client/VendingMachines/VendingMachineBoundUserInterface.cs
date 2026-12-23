@@ -134,13 +134,16 @@ namespace Content.Client.VendingMachines
             if (selectedItem == null)
                 return;
 
-            SendMessage(new VendingMachineEjectMessage(selectedItem.Type, selectedItem.ID));
+            ConfigureOrVend(selectedItem);
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
+            {
+                _studioPicker?.Close();
                 CloseTguiWindow();
+            }
 
             base.Dispose(disposing);
             if (!disposing)

@@ -90,6 +90,13 @@ public sealed class AriralInteractionTests
             Assert.That(Can(ariral, partner, cheek), Is.True);
             Assert.That(Can(partner, ariral, neck), Is.True);
             Assert.That(inventory.TryUnequip(partner, "neck", out _, force: true), Is.True);
+            foreach (var id in new[] { "DLLustWishFilterMask", "DLLustWishCrop", "DLLustWishBallGag", "DLLustWishMouthRing" })
+            {
+                var item = e.SpawnEntity(id, coords);
+                Assert.That(inventory.TryEquip(partner, item, "mask", force: true), Is.True, id);
+                Assert.That(Can(ariral, partner, kiss), Is.EqualTo(id == "DLLustWishMouthRing"), id);
+                Assert.That(inventory.TryUnequip(partner, "mask", out _, force: true), Is.True, id);
+            }
             var mask = e.SpawnEntity("ClothingMaskGas", coords);
             Assert.That(inventory.TryEquip(partner, mask, "mask", force: true), Is.True);
             Assert.That(Can(ariral, partner, direct), Is.False);
@@ -201,6 +208,17 @@ public sealed class AriralInteractionTests
                 Assert.That(Can(a, b, direct), Is.False, "Underwear alone still covers the wearer");
                 Assert.That(inventory.TryUnequip(wearer, "underwearbottom", out _, force: true), Is.True);
                 Assert.That(Can(a, b, direct), Is.True);
+            }
+
+            foreach (var suffix in new[] { "Yubka", "Yubka18" })
+            {
+                var skirt = e.SpawnEntity("DLClothingInnerFemboykoeNeTrogatRukiOtorvetNakhuyAstolfoNg" + suffix, coords);
+                Assert.That(inventory.TryEquip(a, skirt, "jumpsuit", force: true), Is.True);
+                Assert.That(Can(b, a, "molot-lewd-finger"), Is.True);
+                Assert.That(inventory.TryEquip(a, e.SpawnEntity("ClothingUnderBottomGrey", coords), "underwearbottom", force: true), Is.True);
+                Assert.That(Can(b, a, "molot-lewd-finger"), Is.False);
+                Assert.That(inventory.TryUnequip(a, "underwearbottom", out _, force: true), Is.True);
+                Assert.That(inventory.TryUnequip(a, "jumpsuit", out _, force: true), Is.True);
             }
 
             var special = e.SpawnEntity("BitrunSourceObjItemClothingUnderSyndicateSkirt", coords);
@@ -445,6 +463,9 @@ public sealed class AriralInteractionTests
         {
             var mask = e.SpawnEntity("ClothingMaskGasSwat", coords);
             Assert.That(e.System<InventorySystem>().TryEquip(target, mask, "mask", force: true), Is.True);
+            var freshName = typeof(InteractionPanelArousalSystem).GetMethod("VisibleName", PrivateInstance)!
+                .Invoke(e.System<InteractionPanelArousalSystem>(), [target]);
+            Assert.That(freshName, Is.Not.Null.And.Not.EqualTo(original), "Do not wait a tick before masking panel messages");
             var click = typeof(InteractionPanelSystem).GetMethod("OnAction", PrivateInstance)!;
             click.Invoke(e.System<InteractionPanelSystem>(),
                 [new InteractionPanelActionEvent(e.GetNetEntity(target), "molot-lewd-neckkiss"), new EntitySessionEventArgs(viewer)]);
@@ -467,6 +488,12 @@ public sealed class AriralInteractionTests
         await pair.CleanReturnAsync();
     }
 
+    private static void SetConsent(IEntityManager entities, EntityUid uid, InteractionPanelConsent consent)
+    {
+        var prefs = entities.GetComponent<InteractionPanelPreferencesComponent>(uid);
+        prefs.Profile = prefs.Profile.WithInteractionPanelConsent(InteractionPanelCategory.Erotic, consent);
+    }
+
     [Test]
     public async Task SalivaAndSweatAreDirectionalAndNeverStack()
     {
@@ -484,26 +511,52 @@ public sealed class AriralInteractionTests
             human = e.SpawnEntity("MobHuman", coords);
             float Damage(string type) => (float)e.GetComponent<DamageableComponent>(human).Damage.DamageDict[type];
             foreach (var id in new[] { "molot-lewd-kiss", "molot-lewd-neckkiss", "molot-lewd-kiss-breasts" })
-                Assert.That(actions[id].SalivaDamage, Is.EqualTo(12.5f), id);
+                Assert.That(actions[id].SalivaDamage, Is.EqualTo(5f), id);
             single = e.SpawnEntity("MobHuman", coords);
             Assert.That(contact.TryContact(ariral, single, actions["hug"]), Is.True);
             var lick = actions["molot-lick"];
             var kiss = actions["molot-lewd-kiss"];
+            SetConsent(e, other, InteractionPanelConsent.Yes);
+            foreach (var refused in new[] { InteractionPanelConsent.No, InteractionPanelConsent.Ask })
+            {
+                SetConsent(e, ariral, refused);
+                SetConsent(e, human, InteractionPanelConsent.Yes);
+                Assert.That(contact.TryContact(human, ariral, kiss), Is.False);
+                SetConsent(e, ariral, InteractionPanelConsent.Yes);
+                SetConsent(e, human, refused);
+                Assert.That(contact.TryContact(ariral, human, lick), Is.False);
+            }
+            Assert.That(Damage("Caustic"), Is.Zero);
+            Assert.That(Reagent(e, human, "AriralSweat"), Is.Zero);
+            SetConsent(e, human, InteractionPanelConsent.Yes);
+            SetConsent(e, single, InteractionPanelConsent.Yes);
+            Assert.That(contact.TryContact(ariral, single, lick), Is.True);
+            Assert.That((float)e.GetComponent<DamageableComponent>(single).Damage.DamageDict["Caustic"], Is.EqualTo(0.5f));
+            Assert.That(contact.TryContact(other, single, kiss), Is.False);
             var distant = e.SpawnEntity("MobHuman", new EntityCoordinates(map.Grid, new Vector2(12f, .5f)));
             Assert.That(contact.TryContact(ariral, distant, kiss), Is.False);
             Assert.That(contact.TryContact(ariral, distant, actions["hug"]), Is.False);
             Assert.That(contact.TryContact(ariral, other, kiss), Is.False);
             Assert.That(contact.TryContact(ariral, human, actions["molot-cheekkiss"]), Is.False);
             Assert.That(contact.TryContact(human, ariral, kiss), Is.True);
-            Assert.That(Damage("Caustic"), Is.EqualTo(12.5f));
-            Assert.That(contact.TryContact(ariral, human, lick), Is.True);
-            Assert.That(Damage("Caustic"), Is.EqualTo(13f));
+            Assert.That(Damage("Caustic"), Is.EqualTo(5f));
+            var now = pair.Server.ResolveDependency<IGameTiming>().CurTime;
+            var state = e.GetComponent<BlueMoonPhysiologyComponent>(human);
+            Assert.That(state.NextSalivaBurn, Is.EqualTo(now + TimeSpan.FromSeconds(15)));
+            Assert.That(contact.TryContact(ariral, human, lick), Is.False);
+            Assert.That(contact.TryContact(other, human, kiss), Is.False);
+            Assert.That(Damage("Caustic"), Is.EqualTo(5f));
             Assert.That(Reagent(e, human, "AriralSweat"), Is.Zero);
             Assert.That(contact.TryContact(human, ariral, lick), Is.True);
             Assert.That(contact.TryContact(ariral, human, actions["hug"]), Is.True);
             Assert.That(Reagent(e, human, "AriralSweat"), Is.EqualTo(2f));
             Assert.That(Damage("Poison"), Is.Zero, "Metabolism, not contact, should apply poison damage");
-            Assert.That(Damage("Caustic"), Is.EqualTo(13f));
+            Assert.That(Damage("Caustic"), Is.EqualTo(5f));
+            state.NextSalivaBurn = now + TimeSpan.FromTicks(1);
+            Assert.That(contact.TryContact(other, human, lick), Is.False);
+            state.NextSalivaBurn = now;
+            Assert.That(contact.TryContact(other, human, lick), Is.True);
+            Assert.That(Damage("Caustic"), Is.EqualTo(5.5f));
         });
         await pair.RunTicksSync(pair.SecondsToTicks(4));
         await pair.Server.WaitAssertion(() =>
@@ -644,8 +697,10 @@ public sealed class AriralInteractionTests
             Assert.That(contact.TryContact(ariral, human, actions["hug"]), Is.False);
             Assert.That(contact.TryContact(ariral, clone, actions["hug"]), Is.True);
             Assert.That(Reagent(e, clone, "AriralSweat"), Is.EqualTo(1f));
+            SetConsent(e, ariral, InteractionPanelConsent.Yes);
+            SetConsent(e, human, InteractionPanelConsent.Yes);
             Assert.That(contact.TryContact(ariral, human, actions["molot-lewd-kiss"]), Is.True);
-            Assert.That(Damage(human, "Caustic"), Is.EqualTo(12.5f));
+            Assert.That(Damage(human, "Caustic"), Is.EqualTo(5f));
             Dose(human, "Toxin", 3);
         });
         await pair.RunTicksSync(pair.SecondsToTicks(3));
@@ -737,7 +792,15 @@ public sealed class AriralInteractionTests
                     Assert.That(contact.TryContact(human, ariral, hug), Is.False, suit);
                     Assert.That(contact.TryContact(ariral, human, hug), Is.False, suit);
                 }
+                var otherParticipant = suitOnAriral ? human : ariral;
+                foreach (var id in new[] { "pat", "molot-pat" })
+                    Assert.That(contact.TryContact(otherParticipant, wearer, actions[id]), Is.False, id);
+                Assert.That(inventory.TryEquip(wearer, e.SpawnEntity("ClothingHeadHelmetHardsuitEngineering", coords), "head", force: true), Is.True);
+                Assert.That(contact.TryContact(otherParticipant, wearer, actions["molot-headpat"]), Is.False);
+                Assert.That(inventory.TryUnequip(wearer, "head", out _, force: true), Is.True);
                 Assert.That(Reagent(e, human, "AriralSweat"), Is.Zero, suit);
+                SetConsent(e, ariral, InteractionPanelConsent.Yes);
+                SetConsent(e, human, InteractionPanelConsent.Yes);
                 Assert.That(contact.TryContact(ariral, human, actions["molot-lewd-kiss"]), Is.True,
                     "An uncovered mouth still allows saliva contact");
                 Assert.That(inventory.TryUnequip(wearer, "outerClothing", out _, force: true), Is.True);
@@ -861,7 +924,7 @@ public sealed class AriralInteractionTests
             Act(0, "wave");
             Assert.That(Sweat(human), Is.Zero);
             Act(0, "molot-lewd-kiss", true);
-            Assert.That(Burn(human), Is.EqualTo(12.5f));
+            Assert.That(Burn(human), Is.EqualTo(5f));
             Assert.That(Burn(ariral), Is.Zero);
             Assert.That(Sweat(human), Is.Zero);
             var repeats = (System.Collections.IDictionary)typeof(InteractionPanelSystem).GetField("_repeats", PrivateInstance)!.GetValue(panels)!;
@@ -870,22 +933,25 @@ public sealed class AriralInteractionTests
         await pair.RunTicksSync(pair.SecondsToTicks(2));
         await pair.Server.WaitAssertion(() =>
         {
-            Assert.That(Burn(human), Is.EqualTo(12.5f));
+            // Passive healing may tick between requests. Compare the damage within the same tick.
+            var beforeBurn = Burn(human);
+            Assert.That(beforeBurn, Is.InRange(0.01f, 5f));
             Act(1, "molot-cuddle");
             Assert.That(Sweat(human), Is.EqualTo(1f));
             Assert.That(e.System<InventorySystem>().TryEquip(ariral, e.SpawnEntity("ClothingHandsGlovesColorBlack", coords), "gloves", force: true), Is.True);
             Act(0, "hug");
             Assert.That(Sweat(human), Is.EqualTo(1f));
             Act(0, "molot-lewd-kiss");
-            Assert.That(Burn(human), Is.EqualTo(25f), "Gloves cannot protect a kiss");
+            Assert.That(Burn(human), Is.EqualTo(beforeBurn), "Changing the initiator does not reset the saliva cooldown");
         });
         await pair.RunTicksSync(pair.SecondsToTicks(2));
         await pair.Server.WaitAssertion(() =>
         {
             var inventory = e.System<InventorySystem>();
             Assert.That(inventory.TryEquip(human, e.SpawnEntity("ClothingMaskGas", coords), "mask", force: true), Is.True);
+            var beforeBurn = Burn(human);
             Act(1, "molot-lewd-kiss");
-            Assert.That(Burn(human), Is.EqualTo(25f), "Blocked contact cannot cause damage");
+            Assert.That(Burn(human), Is.EqualTo(beforeBurn), "Blocked contact cannot cause damage");
             var before = Sweat(human);
             Act(1, "molot-handshake");
             Assert.That(Sweat(human), Is.EqualTo(before), "Either gloved hand blocks a handshake");
@@ -898,7 +964,7 @@ public sealed class AriralInteractionTests
             Act(0, "molot-lewd-lickfeet");
             Act(1, "molot-lewd-grindface");
             Assert.That(Sweat(human), Is.EqualTo(before + 1));
-            Assert.That(Burn(human), Is.EqualTo(25f));
+            Assert.That(Burn(human), Is.EqualTo(beforeBurn));
         });
         await pair.RunTicksSync(pair.SecondsToTicks(2));
         await pair.Server.WaitAssertion(() =>
@@ -907,10 +973,11 @@ public sealed class AriralInteractionTests
             var before = Sweat(human);
             Act(1, "molot-lewd-grindface");
             Assert.That(Sweat(human), Is.EqualTo(before + 1));
+            var beforeBurn = Burn(human);
             var prefs = e.GetComponent<InteractionPanelPreferencesComponent>(human);
             prefs.Profile = prefs.Profile.WithInteractionPanelConsent(InteractionPanelCategory.Erotic, InteractionPanelConsent.No);
             Act(0, "molot-lewd-kiss");
-            Assert.That(Burn(human), Is.EqualTo(25f), "An opted-out target cannot take ERP contact damage");
+            Assert.That(Burn(human), Is.EqualTo(beforeBurn), "An opted-out target cannot take ERP contact damage");
             Assert.That(Sweat(human), Is.EqualTo(before + 1));
             Assert.That(Burn(ariral), Is.Zero);
 
@@ -946,7 +1013,7 @@ public sealed class AriralInteractionTests
             foreach (var session in sessions)
             {
                 pair.Server.PlayerMan.SetStatus(session, Robust.Shared.Enums.SessionStatus.InGame);
-                pair.Server.PlayerMan.SetAttachedEntity(session, e.SpawnEntity("Mob" + species, coords));
+                pair.Server.PlayerMan.SetAttachedEntity(session, e.SpawnEntity(session == sessions[2] ? "MobHuman" : "Mob" + species, coords));
             }
             var user = sessions[0].AttachedEntity!.Value;
             var target = sessions[1].AttachedEntity!.Value;
@@ -983,6 +1050,12 @@ public sealed class AriralInteractionTests
             Trigger();
             var trill = e.EntityQuery<AudioComponent>().Single(a => AudioPath(a).StartsWith($"/Audio/_DeepLagoon/Voice/{species}/trill", StringComparison.Ordinal));
             Assert.That(trill.IncludedEntities, Is.EquivalentTo(new[] { user, target }));
+            var custom = new InteractionPanelCustomAction { Id = "custom:voice", Sound = "moan_f" }.Definition();
+            system.PlayActionSound(user, target, custom);
+            var customTrill = e.EntityQuery<AudioComponent>().Single(a => a.Owner != trill.Owner &&
+                AudioPath(a).StartsWith($"/Audio/_DeepLagoon/Voice/{species}/trill", StringComparison.Ordinal));
+            Assert.That(customTrill.IncludedEntities, Is.EquivalentTo(new[] { user, target }));
+            Assert.That(e.EntityQuery<AudioComponent>().Any(a => AudioPath(a).Contains("/moan_f", StringComparison.Ordinal)), Is.False);
             if (species == "Arachnid")
             {
                 system.PlayActionSound(user, target, actions["molot-handwave"]);
@@ -993,10 +1066,16 @@ public sealed class AriralInteractionTests
                 typeof(InteractionPanelArousalSystem).GetMethod("Discharge", PrivateInstance)!
                     .Invoke(system, [user, target, arousal]);
                 var reactions = e.EntityQuery<AudioComponent>().Where(a => AudioPath(a).Contains("/Arachnid/trill", StringComparison.Ordinal)).ToArray();
-                Assert.That(reactions, Has.Length.EqualTo(2));
-                Assert.That(reactions[0].FileName, Is.Not.EqualTo(reactions[1].FileName));
+                Assert.That(reactions, Has.Length.EqualTo(3));
+                var next = reactions.Single(a => a.Owner != trill.Owner && a.Owner != customTrill.Owner);
+                Assert.That(next.FileName, Is.Not.EqualTo(trill.FileName));
                 Assert.That(e.EntityQuery<AudioComponent>().Any(a => AudioPath(a).Contains("/final_", StringComparison.Ordinal)), Is.False);
             }
+            var human = sessions[2].AttachedEntity!.Value;
+            SetConsent(e, human, InteractionPanelConsent.Yes);
+            system.PlayActionSound(human, target, custom);
+            var humanVoice = e.EntityQuery<AudioComponent>().Single(a => AudioPath(a).Contains("/Interaction_Panel/moan_f", StringComparison.Ordinal));
+            Assert.That(humanVoice.IncludedEntities, Is.EquivalentTo(new[] { human, target }));
             foreach (var session in sessions)
                 pair.Server.PlayerMan.SetAttachedEntity(session, null);
         });

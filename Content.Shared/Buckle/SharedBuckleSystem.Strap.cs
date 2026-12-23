@@ -141,6 +141,15 @@ public abstract partial class SharedBuckleSystem
         return avail >= buckleComp.Size;
     }
 
+    public void ConfigureFacingSeat(EntityUid carrier)
+    {
+        var strap = Comp<StrapComponent>(carrier);
+        strap.BuckleOffset = new Vector2(0f, -.26f);
+        strap.BuckleOnInteractHand = false;
+        strap.Position = StrapPosition.Stand;
+        Dirty(carrier, strap);
+    }
+
     private bool TryGetFreeBuckleSlot(StrapComponent strap, out Vector2? offset)
     {
         offset = null;
@@ -157,6 +166,16 @@ public abstract partial class SharedBuckleSystem
         }
 
         return false;
+    }
+
+    /// <summary>Change the pose of convertible furniture without moving an existing occupant.</summary>
+    public void SetEmptyStrapPose(Entity<StrapComponent> strap, StrapPosition position, Angle rotation, Vector2 offset)
+    {
+        if (strap.Comp.BuckledEntities.Count != 0) return;
+        strap.Comp.Position = position;
+        strap.Comp.Rotation = rotation;
+        strap.Comp.BuckleOffset = offset;
+        Dirty(strap);
     }
 
     /// <summary>

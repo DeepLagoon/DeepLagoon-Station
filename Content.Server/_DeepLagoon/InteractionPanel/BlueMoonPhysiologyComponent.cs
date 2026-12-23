@@ -9,6 +9,7 @@ public sealed partial class BlueMoonPhysiologyComponent : Component
     public readonly Dictionary<string, float> GrowthVolumes = new();
     public readonly Dictionary<string, TimeSpan> NextChemicalEffect = new();
     public TimeSpan NextDrip;
+    public TimeSpan NextSalivaBurn;
     public bool HexacrocinDependent;
     public int WithdrawalCycle;
     public TimeSpan NextWithdrawal;

@@ -1,4 +1,3 @@
-using Content.Server.IdentityManagement;
 using Content.Shared.IdentityManagement;
 using Content.Shared.IdentityManagement.Components;
 using Content.Shared.Database;
@@ -33,7 +32,6 @@ namespace Content.Server._DeepLagoon.InteractionPanel;
 
 public sealed partial class InteractionPanelSystem : EntitySystem
 {
-    [Dependency] private IdentitySystem _identity = default!;
     [Dependency] private SharedInteractionSystem _interaction = default!;
     [Dependency] private ActionBlockerSystem _blocker = default!;
     [Dependency] private PopupSystem _popup = default!;
@@ -133,7 +131,7 @@ public sealed partial class InteractionPanelSystem : EntitySystem
     private PanelAccess GetAccess(EntityUid uid)
     {
         var coverage = _coverage.GetCoverage(uid);
-        return new PanelAccess(coverage, _arousal.CanExposePart(uid, "mouth", coverage));
+        return new PanelAccess(coverage, _arousal.CanExposePart(uid, "mouth", snapshot: coverage));
     }
 
     private string[] AvailableActions(EntityUid user, EntityUid target)
@@ -153,6 +151,7 @@ public sealed partial class InteractionPanelSystem : EntitySystem
 
     private bool CheckAction(EntityUid user, EntityUid target, InteractionPanelActionDefinition action,
         PanelAccess? first, PanelAccess? second) =>
+        (!action.UserStrap || WearingStrap(user)) && (!action.TargetStrap || WearingStrap(target)) &&
         (!action.RequiresRecovered || !TryComp<InteractionPanelArousalComponent>(user, out var arousal) || arousal.RecoveryUntil <= _timing.CurTime) &&
         (action.Category == InteractionPanelCategory.Neutral ||
             Consent(user, InteractionPanelCategory.Erotic) != InteractionPanelConsent.No && Consent(user, action.Category) != InteractionPanelConsent.No) &&
@@ -168,12 +167,6 @@ public sealed partial class InteractionPanelSystem : EntitySystem
         if ((slots & relevant) != 0 || HasComp<InteractionPanelCoverageComponent>(item))
             RefreshAvailability(uid);
     }
-
-    // IdentitySystem queues equipment changes until the next tick. Resolve fresh names for
-    // opens and messages so a mask equipped in the same tick already hides the wearer.
-    private string VisibleName(EntityUid uid) => HasComp<IdentityComponent>(uid)
-        ? _identity.GetEntityIdentity(uid)
-        : Identity.Name(uid, EntityManager);
 
     private void OnIdentityChanged(EntityUid uid, InteractionPanelPreferencesComponent component, ref IdentityChangedEvent args)
     {
@@ -237,7 +230,7 @@ public sealed partial class InteractionPanelSystem : EntitySystem
         Stop(user);
         _panels[user] = new Panel(target, actor.PlayerSession, _timing.CurTime + TimeSpan.FromMinutes(10));
         var actions = AvailableActions(user, target);
-        RaiseNetworkEvent(new InteractionPanelPanelEvent(GetNetEntity(target), VisibleName(target), actions, user == target, InteractionPanelActions.DebugConsentOverride, HasComp<HumanoidAppearanceComponent>(target), BodySex(user), BodySex(target), BodySexTraits(user), BodySexTraits(target)), actor.PlayerSession);
+        RaiseNetworkEvent(new InteractionPanelPanelEvent(GetNetEntity(target), _arousal.VisibleName(target), actions, user == target, InteractionPanelActions.DebugConsentOverride, HasComp<HumanoidAppearanceComponent>(target), BodySex(user), BodySex(target), BodySexTraits(user), BodySexTraits(target)), actor.PlayerSession);
         SendBodyState(user);
     }
 
@@ -326,8 +319,8 @@ public sealed partial class InteractionPanelSystem : EntitySystem
     {
         // Все эффекты запускаются здесь, после серверных проверок; клиент не выбирает пути звуков/прототипы.
         var key = messageKey ?? action.MessageKey(user == target, _random);
-        var userName = VisibleName(user);
-        var targetName = user == target ? userName : VisibleName(target);
+        var userName = _arousal.VisibleName(user);
+        var targetName = user == target ? userName : _arousal.VisibleName(target);
         var message = action.Template == null ? Loc.GetString(key, ("user", userName), ("target", targetName))
             : InteractionPanelCustomRules.Render(action.Template, userName, targetName);
         _adminLog.Add(LogType.Chat, LogImpact.Low,
@@ -351,7 +344,9 @@ public sealed partial class InteractionPanelSystem : EntitySystem
             (action.Category == InteractionPanelCategory.Neutral || Consent(target, InteractionPanelCategory.Erotic) != InteractionPanelConsent.No) &&
             _ariralContact.TryContact(user, target, action))
             Stop(user, action.Category);
-        _arousal.PlayActionSound(user, target, action);
+        if (action.Id == "molot-lewd-kiss")
+            EntityManager.System<Content.Server._DeepLagoon.LustWish.LustWishEquipmentSystem>().OnStudioKiss(user, target);
+        PlayInteractionFeedback(user, target, action);
         _arousal.AdjustArousal(user, target, user == target ? action.UserArousalGain ?? action.TargetArousalGain ?? action.ArousalGain : action.TargetArousalGain ?? action.ArousalGain, interaction: action.RawArousalLimit == null,
             rawLimit: action.RawArousalLimit,
             bodyPart: user == target ? action.UserBodyPart ?? action.TargetBodyPart : action.TargetBodyPart,
@@ -359,10 +354,51 @@ public sealed partial class InteractionPanelSystem : EntitySystem
         if (user != target)
             _arousal.AdjustArousal(target, user, action.UserArousalGain ?? action.ArousalGain, interaction: action.RawArousalLimit == null, rawLimit: action.RawArousalLimit,
                 bodyPart: action.UserBodyPart, fluidDestination: action.UserFluidDestination);
-        if (action.Effect != null) Spawn(action.Effect, new EntityCoordinates(target, Vector2.Zero));
-        if (action.Animation != null && _interaction.InRangeAndAccessible(user, target)) RaiseNetworkEvent(new InteractionPanelAnimationEvent(GetNetEntity(user), GetNetEntity(target), action.Animation.Clamped()), Filter.Pvs(user));
+        if (action.Category == InteractionPanelCategory.Erotic)
+        {
+            var devices = EntityManager.System<Content.Server._DeepLagoon.LustWish.LustWishEquipmentSystem>();
+            devices.RelayPortalContact(user, action.UserBodyPart, action.UserArousalGain ?? action.ArousalGain);
+            if (user != target)
+                devices.RelayPortalContact(target, action.TargetBodyPart, action.TargetArousalGain ?? action.ArousalGain);
+        }
         if (_repeats.TryGetValue((user, action.Category), out var repeat)) repeat.Next = _timing.CurTime + TimeSpan.FromSeconds(repeat.Interval);
         Status(user);
+    }
+
+    // Tools reuse the panel presentation, without starting repeats or applying a second gain.
+    internal float PlayToolContact(EntityUid user, EntityUid target, string zone)
+    {
+        var id = zone switch
+        {
+            "mouth" => "molot-lewd-facefuck",
+            "anus" => "molot-lewd-fuck-anal",
+            "penis" => "molot-lewd-frotting",
+            _ => "molot-lewd-fuck",
+        };
+        if (FindAction(user, id) is not { } action) return 12;
+        if (user != target && !_interaction.InRangeAndAccessible(user, target))
+        {
+            // Neither participant needs to have the other in PVS to receive portal feedback.
+            _arousal.PlayActionSound(user, target, action, remote: true);
+            PlayInteractionVisuals(user, user, action);
+            PlayInteractionVisuals(target, target, action);
+        }
+        else
+            PlayInteractionFeedback(user, target, action);
+        return action.TargetArousalGain ?? action.ArousalGain;
+    }
+
+    private void PlayInteractionFeedback(EntityUid user, EntityUid target, InteractionPanelActionDefinition action)
+    {
+        _arousal.PlayActionSound(user, target, action);
+        PlayInteractionVisuals(user, target, action);
+    }
+
+    private void PlayInteractionVisuals(EntityUid user, EntityUid target, InteractionPanelActionDefinition action)
+    {
+        if (action.Effect != null) Spawn(action.Effect, new EntityCoordinates(target, Vector2.Zero));
+        if (action.Animation != null && _interaction.InRangeAndAccessible(user, target))
+            RaiseNetworkEvent(new InteractionPanelAnimationEvent(GetNetEntity(user), GetNetEntity(target), action.Animation.Clamped()), Filter.Pvs(user));
     }
 
     // Без категории останавливаем всё (закрытие панели, потеря цели, общая кнопка Стоп).
@@ -408,7 +444,10 @@ public sealed partial class InteractionPanelSystem : EntitySystem
         // registered by incoming requests, never by these maintenance passes.
         foreach (var (user, panel) in _panels)
         {
-            if (panel.Expires > now && panel.Session.AttachedEntity == user && CanUse(user, panel.Target)) continue;
+            if (panel.Expires > now && panel.Session.AttachedEntity == user &&
+                (CanUse(user, panel.Target) || user == panel.Target &&
+                    TryComp<Content.Shared._DeepLagoon.LustWish.LustWishWornEffectsComponent>(user, out var gear) &&
+                    gear.HandsBlocked && _blocker.CanConsciouslyPerformAction(user))) continue;
             Stop(user); _panels.Remove(user); Status(user, "dl-interaction-panel-unavailable");
         }
         foreach (var (key, repeat) in _repeats)

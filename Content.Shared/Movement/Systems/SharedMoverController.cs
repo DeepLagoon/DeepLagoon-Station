@@ -1,4 +1,5 @@
 using Content.Shared.Traits.Assorted.Components;
+using Content.Shared._DeepLagoon.LustWish;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Content.Shared.Mech.Components;
@@ -386,6 +387,24 @@ public abstract partial class SharedMoverController : VirtualController
                 wishDir = AssertValidWish(mover, walkSpeed, sprintSpeed);
             }
 
+            var landing = false;
+            if (TryComp<LustWishSleepbagMovementComponent>(uid, out var bag))
+            {
+                var elapsed = (float) (Timing.CurTime - bag.Started).TotalSeconds;
+                if (wishDir != Vector2.Zero && (bag.Direction == Vector2.Zero || elapsed >= LustWishSleepbagMovementComponent.Period))
+                {
+                    bag.Direction = Vector2.Normalize(wishDir);
+                    bag.Started = Timing.CurTime;
+                    Dirty(uid, bag);
+                    elapsed = 0;
+                }
+
+                // Preserve slower terrain and other restraints. Sprint never increases stride length.
+                var speed = Math.Min(1.6f, walkSpeed * 1.28f);
+                wishDir = elapsed < LustWishSleepbagMovementComponent.AirTime ? bag.Direction * speed : Vector2.Zero;
+                landing = bag.Direction != Vector2.Zero && elapsed is >= LustWishSleepbagMovementComponent.AirTime and < .47f;
+            }
+
             if (wishDir != Vector2.Zero)
             {
                 friction = moveSpeedComponent?.Friction ?? MovementSpeedModifierComponent.DefaultFriction;
@@ -394,6 +413,7 @@ public abstract partial class SharedMoverController : VirtualController
             else
             {
                 friction = moveSpeedComponent?.FrictionNoInput ?? MovementSpeedModifierComponent.DefaultFrictionNoInput;
+                if (landing) friction = Math.Max(friction, 24f);
                 friction *= tileDef?.Friction ?? 1f;
             }
 
@@ -661,6 +681,9 @@ public abstract partial class SharedMoverController : VirtualController
             return false;
 
         mobMover.StepSoundDistance -= distanceNeeded;
+
+        var step = new FootstepTakenEvent();
+        RaiseLocalEvent(uid, ref step);
 
         if (FootstepModifierQuery.TryComp(uid, out var moverModifier))
         {

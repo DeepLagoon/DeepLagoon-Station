@@ -69,8 +69,9 @@ public sealed class VendingMachineTguiData(IEntityManager entities)
             }
             if (needsQuote && entry.Price == null)
                 item.Bool("pricePending", true);
-            // Only the three initially visible rows travel with the catalogue.
-            if (items.Count < 9)
+            // Switching tabs or searching can immediately expose any shelf. Keep those
+            // previews in the static snapshot, independent of lazy icon request delivery.
+            if (categorized || items.Count < 9)
                 item.Array("layers", _images.Item(entry.ID));
             items.Add(item);
         }

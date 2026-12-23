@@ -53,7 +53,7 @@ public sealed partial class StrapComponent : Component
     /// <summary>
     /// The angle to rotate the player by when they get strapped
     /// </summary>
-    [DataField]
+    [DataField, AutoNetworkedField]
     public Angle Rotation;
 
     /// <summary>

@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.LustWish;
 using Content.Shared._DeepLagoon.Reconstruction;
 using System.Linq;
 using Content.Server._NF.Bank;
@@ -160,7 +161,7 @@ namespace Content.Server.VendingMachines
                 return;
             }
 
-            AuthorizedVend(uid, entity, args.Type, args.ID, component);
+            AuthorizedVend(uid, entity, args.Type, args.ID, component, args);
         }
 
         private void OnPowerChanged(EntityUid uid, VendingMachineComponent component, ref PowerChangedEvent args)
@@ -336,6 +337,7 @@ namespace Content.Server.VendingMachines
             // Start Ejecting, and prevent users from ordering while anim playing
             vendComponent.Ejecting = true;
             vendComponent.NextItemToEject = entry.ID;
+            if (TryComp<LustWishVendorComponent>(uid, out var lustWish)) lustWish.Selection = null;
             vendComponent.ThrowNextItem = throwItem;
 
             if (TryComp(uid, out SpeakOnUIClosedComponent? speakComponent))
@@ -362,7 +364,7 @@ namespace Content.Server.VendingMachines
         /// <param name="type">The type of inventory the item is from</param>
         /// <param name="itemId">The prototype ID of the item</param>
         /// <param name="component"></param>
-        public void AuthorizedVend(EntityUid uid, EntityUid sender, InventoryType type, string itemId, VendingMachineComponent component)
+        public void AuthorizedVend(EntityUid uid, EntityUid sender, InventoryType type, string itemId, VendingMachineComponent component, VendingMachineEjectMessage? choice = null)
         {
             if (TryGetLagoonCoinPrice(uid, itemId, out var coinPrice))
             {
@@ -377,6 +379,17 @@ namespace Content.Server.VendingMachines
             if (!_prototypeManager.TryIndex<EntityPrototype>(itemId, out var proto))
             {
                 RejectPurchase(sender, uid, "товар не найден");
+                return;
+            }
+
+            var studioOrder = TryComp<LustWishVendorComponent>(uid, out var vendor) && choice != null &&
+                (choice.Variant != -1 || choice.Tint != "" || choice.Inscription != "");
+            if (studioOrder && choice != null && (!proto.TryGetComponent<LustWishStudioComponent>(out var options) ||
+                choice!.Variant < 0 || choice.Variant >= Math.Max(1, options.Variants.Length) ||
+                choice.Tint != "" && (!proto.TryGetComponent<LustWishPaletteComponent>(out _) || !LustWishEquipment.Colors.Contains(choice.Tint)) ||
+                choice.Inscription is not { Length: <= 28 } || choice.Inscription.Length > 0 && !options.IsCollar))
+            {
+                RejectPurchase(sender, uid, "некорректная конфигурация");
                 return;
             }
 
@@ -459,6 +472,7 @@ namespace Content.Server.VendingMachines
                     if (paidFully)
                     {
                         _crashRecovery.AttachPurchase(component, recoveryPayment, cashOnly: totalPrice <= cashSlotBalance);
+                        if (studioOrder) vendor!.Selection = (choice!.Variant, choice.Tint, choice.Inscription);
                         if (_trace.Enabled)
                         {
                             Guid? user = TryComp<Robust.Shared.Player.ActorComponent>(sender, out var actor)
@@ -686,6 +700,17 @@ namespace Content.Server.VendingMachines
             }
 
             var ent = _expeditionLoot.SpawnLoot(uid, vendComponent.NextItemToEject, spawnCoordinates);
+            if (!forceEject && TryComp<LustWishVendorComponent>(uid, out var vendor) && vendor.Selection is { } selection)
+            {
+                vendor.Selection = null;
+                EntityManager.System<Content.Server._DeepLagoon.LustWish.LustWishEquipmentSystem>()
+                    .ConfigureStudio(ent, selection.Variant, selection.Inscription);
+                if (selection.Tint != "" && TryComp<LustWishPaletteComponent>(ent, out var tint))
+                {
+                    tint.Color = Color.FromHex(selection.Tint);
+                    Dirty(ent, tint);
+                }
+            }
             _crashRecovery.BindPurchasedProduct(vendComponent, ent);
             if (!forceEject && _pendingTrace.Remove(uid, out var issued))
                 _trace.Record(TraceKind.Dispense, issued.Buyer, ent, source: uid, detail: vendComponent.NextItemToEject,

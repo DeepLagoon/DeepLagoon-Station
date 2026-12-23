@@ -11,7 +11,7 @@
     "targetArousalGain": 6,
     "targetBodyPart": "breasts",
     "contact": "Direct",
-    "salivaDamage": 12.5
+    "salivaDamage": 5
   },
   "molot-lewd-nipsuck": {
     "userNeedsMouth": true,
@@ -171,7 +171,7 @@
     "targetArousalGain": 20,
     "rawArousalLimit": 100,
     "contact": "Direct",
-    "salivaDamage": 12.5
+    "salivaDamage": 5
   },
   "molot-lewd-lickfeet": {
     "userNeedsMouth": true,
@@ -341,7 +341,7 @@
   "molot-headpat": {
     "userArousalGain": 0,
     "targetArousalGain": 0,
-    "contact": "UserHand"
+    "contact": "Head"
   },
   "molot-lewd-lick-armpit": {
     "userNeedsMouth": true,
@@ -391,7 +391,7 @@
   "molot-pat": {
     "userArousalGain": 0,
     "targetArousalGain": 0,
-    "contact": "UserHand"
+    "contact": "Shoulder"
   },
   "molot-lewd-kiss": {
     "targetNeedsMouth": true,
@@ -399,12 +399,12 @@
     "userArousalGain": 0,
     "targetArousalGain": 0,
     "contact": "Direct",
-    "salivaDamage": 12.5
+    "salivaDamage": 5
   },
   "molot-earscratch": {
     "userArousalGain": 0,
     "targetArousalGain": 0,
-    "contact": "UserHand"
+    "contact": "Head"
   },
   "molot-scratch": {
     "userArousalGain": 0,

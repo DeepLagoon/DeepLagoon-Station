@@ -148,7 +148,7 @@ public sealed partial class VendingMachineBoundUserInterface
                 return;
 
             ReleaseTguiKeyboard();
-            SendMessage(new VendingMachineEjectMessage(entry.Type, entry.ID));
+            ConfigureOrVend(entry);
         }
         else if (action == "icons" && data.String("ids") is { } ids)
         {

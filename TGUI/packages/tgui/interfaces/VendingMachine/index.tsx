@@ -42,8 +42,7 @@ const NO_LABELS: Record<string, string> = {};
 
 /** Shelves already mount only nearby products, including one row for preloading icons. */
 const ProductSprite = memo(({ item, large = false, noImage }: { item: Item; large?: boolean; noImage: string }) => {
-  const lazyLayers = useIcon(item.layers ? '' : item.id);
-  const layers = item.layers ?? lazyLayers;
+  const layers = useIcon(item.id, item.layers);
   return (
     <span className={`VendingMachine__sprite${large ? ' VendingMachine__sprite--large' : ''}`} aria-hidden="true">
       {layers.length ? <>
@@ -167,7 +166,7 @@ const Storefront = () => {
             {preview ? <>
               <span className="VendingMachine__caption">{t('preview')} · {preview.code}</span>
               <h2>{preview.name}</h2>
-              <div className="VendingMachine__details-body">
+              <div key={preview.key} className="VendingMachine__details-body">
                 <div className="VendingMachine__hero"><ProductSprite item={preview} large noImage={t('no-image')} /></div>
                 <p className="VendingMachine__description">{preview.description}</p>
               </div>

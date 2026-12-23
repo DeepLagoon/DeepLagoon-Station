@@ -25,10 +25,10 @@ public sealed partial class InteractionPanelCoverageSystem : EntitySystem
 
     public static bool IsIntimate(string part) => part is "penis" or "anus" or "vagina" or "testicles";
 
-    public bool IsCovered(EntityUid uid, string? part) =>
-        part != null && GetCoverage(uid).Covers(part);
+    public bool IsCovered(EntityUid uid, string? part, EntityUid? throughItem = null) =>
+        part != null && GetCoverage(uid, throughItem).Covers(part);
 
-    public Coverage GetCoverage(EntityUid uid)
+    public Coverage GetCoverage(EntityUid uid, EntityUid? throughItem = null)
     {
         if (!TryComp<HumanoidAppearanceComponent>(uid, out var body) ||
             !TryComp<InventoryComponent>(uid, out var inventory))
@@ -40,6 +40,7 @@ public sealed partial class InteractionPanelCoverageSystem : EntitySystem
         var slots = _inventory.GetSlotEnumerator((uid, inventory), SlotFlags.WITHOUT_POCKET & ~SlotFlags.SUITSTORAGE);
         while (slots.NextItem(out var item, out var slot))
         {
+            if (item == throughItem) continue;
             TryComp<InteractionPanelCoverageComponent>(item, out var coverage);
             // Visual exposure can never bypass pants or underwear. Layers only add restrictions.
             if ((slot.SlotFlags & SlotFlags.UNDERWEARBOTTOM) != 0 ||

@@ -1,18 +1,27 @@
 #nullable enable
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using Content.Client._DeepLagoon.VendingMachines;
 using Content.Client.VendingMachines;
 using Content.Client.VendingMachines.UI;
 using Content.Client._DeepLagoon.WebUI;
 using Content.Client.UserInterface.Controls;
+using Content.Server.Power.Components;
+using Content.Shared._DeepLagoon.LustWish;
+using Content.Shared._DeepLagoon.WebUI;
 using Content.Shared.Chemistry.Reagent;
+using Content.Shared.Clothing.Components;
 using Content.Shared.Labels.Components;
 using Content.Shared.VendingMachines;
+using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface.Controls;
+using Robust.Client.UserInterface.CustomControls;
+using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Localization;
+using Robust.Shared.Maths;
 using Robust.Shared.Prototypes;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
@@ -34,7 +43,7 @@ public sealed class VendingMachineTguiTests
             var regular = pack.StartingInventory.Select(entry =>
                 new VendingMachineInventoryEntry(InventoryType.Regular, entry.Key, entry.Value)).ToList();
             Assert.That(pack.Categories.SelectMany(category => category.Items), Is.EquivalentTo(pack.StartingInventory.Keys));
-            Assert.That(pack.Categories.Select(category => category.Name.Id), Is.EqualTo(new[] { "clothing", "chemistry", "furniture", "toys", "special", "contraband" }
+            Assert.That(pack.Categories.Select(category => category.Name.Id), Is.EqualTo(new[] { "clothing", "lingerie", "chemistry", "furniture", "toys", "special", "contraband" }
                 .Select(category => $"dl-lustwish-vending-{category}")));
 
             using var menu = new VendingMachineMenu();
@@ -54,6 +63,14 @@ public sealed class VendingMachineTguiTests
                     .Select(category => category.GetProperty("name").GetString()), Is.EqualTo(names));
                 var webItems = snapshot.RootElement.GetProperty("items").EnumerateArray().ToArray();
                 Assert.That(webItems.Length, Is.EqualTo(inventory.Count));
+                foreach (var item in webItems)
+                {
+                    var id = item.GetProperty("id").GetString();
+                    Assert.That(item.TryGetProperty("layers", out var layers), Is.True, id);
+                    Assert.That(layers.GetArrayLength(), Is.Positive, id);
+                    foreach (var layer in layers.EnumerateArray())
+                        Assert.That(layer.GetProperty("url").GetString(), Does.StartWith("data:image/png;base64,iVBOR"), id);
+                }
                 for (var category = 0; category < categoryCount; category++)
                 {
                     menu.SelectCategory(category);
@@ -66,25 +83,158 @@ public sealed class VendingMachineTguiTests
                 }
             }
 
-            Verify(regular, 5, 0);
+            Verify(regular, 6, 0);
+            catalogue.Reset();
+            Verify(regular, 6, 5);
             var wire = pack.ContrabandInventory!.Select(entry =>
                 new VendingMachineInventoryEntry(InventoryType.Contraband, entry.Key, entry.Value));
             var emag = pack.EmaggedInventory!.Select(entry =>
                 new VendingMachineInventoryEntry(InventoryType.Emagged, entry.Key, entry.Value));
-            Verify(regular.Concat(wire).ToList(), 6, 4);
-            Verify(regular.Concat(emag).ToList(), 6, 5);
-            Verify(regular.Concat(wire).Concat(emag).ToList(), 6, 5);
-            Verify(regular, 5, 0);
+            Verify(regular.Concat(wire).ToList(), 7, 5);
+            Verify(regular.Concat(emag).ToList(), 7, 6);
+            Verify(regular.Concat(wire).Concat(emag).ToList(), 7, 6);
+            Verify(regular, 6, 0);
 
             var query = prototypes.Index<EntityPrototype>("DLLustWishCamphorPill").Name;
             search.SetText(query, invokeEvent: true);
-            Assert.That(tabs.Children.OfType<Button>().Count(), Is.EqualTo(5));
-            menu.SelectCategory(1);
+            Assert.That(tabs.Children.OfType<Button>().Count(), Is.EqualTo(6));
+            menu.SelectCategory(2);
             var matches = contents.Data.OfType<VendorItemsListData>().ToArray();
             Assert.That(matches.Any(item => item.ItemProtoID == "DLLustWishCamphorPill"), Is.True);
-            Assert.That(matches.Select(item => item.Category), Is.All.EqualTo(1));
+            Assert.That(matches.Select(item => item.Category), Is.All.EqualTo(2));
             Assert.That(search.Text, Is.EqualTo(query));
         });
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase(false, "DLLustWishLatexJacket")]
+    [TestCase(true, "DLLustWishLatexJacket")]
+    [TestCase(true, "DLLustWishPortalBriefs")]
+    public async Task LustWishPurchasePickerPreviewsEveryConfigurationAndVendsSelectedItem(bool tgui, string product)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, Destructive = true, PreloadClientResources = true });
+        var map = await pair.CreateTestMap();
+        var server = pair.Server.EntMan;
+        EntityUid vendor = default;
+        NetEntity netVendor = default;
+        uint stock = 0;
+        await pair.Client.WaitPost(() => pair.Client.ResolveDependency<IConfigurationManager>()
+            .SetCVar(WebUiCVars.WindowStyles, tgui ? "VendingMachine=1" : "VendingMachine=2"));
+        await pair.Server.WaitAssertion(() =>
+        {
+            var actor = server.SpawnEntity("MobHuman", map.GridCoords);
+            pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), actor);
+            vendor = server.SpawnEntity("VendingMachineLustWish", map.GridCoords);
+            netVendor = server.GetNetEntity(vendor);
+            var power = server.GetComponent<ApcPowerReceiverComponent>(vendor);
+            power.NeedsPower = false;
+            power.Powered = true;
+            var machine = server.GetComponent<VendingMachineComponent>(vendor);
+            machine.RequiresCash = false;
+            stock = machine.Inventory[product].Amount;
+            server.System<Robust.Server.GameObjects.UserInterfaceSystem>().OpenUi(vendor, VendingMachineUiKey.Key, actor);
+        });
+
+        await pair.RunTicksSync(30);
+        await pair.Client.WaitAssertion(() =>
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var prototypes = pair.Client.ResolveDependency<IPrototypeManager>();
+            var cache = pair.Client.ResolveDependency<IResourceCache>();
+            var client = pair.Client.EntMan;
+            var owner = client.GetEntity(netVendor);
+            Assert.That(client.System<Robust.Client.GameObjects.UserInterfaceSystem>()
+                .TryGetOpenUi<VendingMachineBoundUserInterface>(owner, VendingMachineUiKey.Key, out var ui), Is.True);
+            var type = typeof(VendingMachineBoundUserInterface);
+            Assert.That(type.GetField("_tguiWindow", flags)!.GetValue(ui) != null, Is.EqualTo(tgui));
+            var configure = type.GetMethod("ConfigureOrVend", flags)!;
+            var picker = type.GetField("_studioPicker", flags)!;
+            void Click(Button button)
+            {
+                var press = (Action<BaseButton.ButtonEventArgs>) typeof(BaseButton).GetField("OnPressed", flags)!.GetValue(button)!;
+                press(new BaseButton.ButtonEventArgs(button, null!));
+            }
+
+            foreach (var entry in client.System<VendingMachineSystem>().GetAllInventory(owner))
+            {
+                var prototype = prototypes.Index<EntityPrototype>(entry.ID);
+                var hasPalette = prototype.TryGetComponent<LustWishPaletteComponent>(out _);
+                if (!prototype.TryGetComponent<LustWishStudioComponent>(out var studio) || !studio.IsCollar && studio.Labels.Length == 0 && !hasPalette)
+                    continue;
+
+                // Both catalogue styles enter this picker before sending the purchase to the server.
+                configure.Invoke(ui, [entry]);
+                var window = (DefaultWindow) picker.GetValue(ui)!;
+                Assert.That(window.IsOpen, Is.True, entry.ID);
+                var body = window.Contents.Children.OfType<BoxContainer>().Single();
+                var preview = body.Children.OfType<TextureRect>().Single();
+                var path = entry.ID == "DLLustWishPortalBriefs"
+                    ? "_DeepLagoon/LustWish/LatexBriefs.rsi"
+                    : $"_DeepLagoon/LustWish/Studio/{studio.Kind}.rsi";
+                if (studio.IsCollar)
+                {
+                    Assert.That(prototype.TryGetComponent<ClothingComponent>(out var clothing), Is.True);
+                    path = clothing!.RsiPath!;
+                    Assert.That(body.Children.OfType<LineEdit>().Count(), Is.EqualTo(1));
+                }
+                var rsi = cache.GetResource<RSIResource>($"/Textures/{path}").RSI;
+                var states = studio.Kind == StudioKind.Privacy ? studio.Labels : studio.Variants;
+                var initial = states.Length == 0 ? "icon" : states[studio.Variant];
+                Assert.That(preview.Texture, Is.SameAs(rsi[initial].Frame0), entry.ID);
+                if (entry.ID == "DLLustWishPortalBriefs")
+                    Assert.That(preview.Modulate, Is.EqualTo(Color.FromHex("#AC70D4")));
+                if (studio.Labels.Length > 0)
+                {
+                    var choice = body.Children.OfType<OptionButton>().Single();
+                    var select = (Action<OptionButton.ItemSelectedEventArgs>) typeof(OptionButton)
+                        .GetField("OnItemSelected", flags)!.GetValue(choice)!;
+                    Assert.That(choice.ItemCount, Is.EqualTo(states.Length), entry.ID);
+                    for (var i = 0; i < choice.ItemCount; i++)
+                    {
+                        select(new OptionButton.ItemSelectedEventArgs(i, choice));
+                        Assert.That(preview.Texture, Is.SameAs(rsi[states[i]].Frame0), $"{entry.ID} / {states[i]}");
+                    }
+                }
+
+                if (hasPalette)
+                {
+                    var colors = body.Children.OfType<BoxContainer>().Single().Children.OfType<Button>().ToArray();
+                    Assert.That(colors.Length, Is.EqualTo(LustWishEquipment.Colors.Length), entry.ID);
+                    foreach (var color in colors)
+                    {
+                        Click(color);
+                        Assert.That(preview.Modulate, Is.EqualTo(color.Modulate), entry.ID);
+                    }
+                }
+
+                if (entry.ID == product)
+                    Click(body.Children.OfType<Button>().Single());
+                else
+                    window.Close();
+            }
+        });
+
+        await pair.RunTicksSync(120);
+        NetEntity purchase = default;
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(server.GetComponent<VendingMachineComponent>(vendor).Inventory[product].Amount, Is.EqualTo(stock - 1));
+            var delivered = server.EntityQuery<MetaDataComponent, LustWishPaletteComponent>()
+                .Single(item => item.Item1.EntityPrototype?.ID == product);
+            Assert.That(delivered.Item2.Color, Is.EqualTo(Color.FromHex(LustWishEquipment.Colors[^1])));
+            purchase = server.GetNetEntity(delivered.Item1.Owner);
+        });
+        if (product == "DLLustWishPortalBriefs")
+        {
+            await pair.Client.WaitAssertion(() =>
+            {
+                var client = pair.Client.EntMan;
+                var sprite = client.GetComponent<Robust.Client.GameObjects.SpriteComponent>(client.GetEntity(purchase));
+                var rsi = pair.Client.ResolveDependency<IResourceCache>()
+                    .GetResource<RSIResource>("/Textures/_DeepLagoon/LustWish/LatexBriefs.rsi").RSI;
+                Assert.That(sprite.Icon?.Default, Is.SameAs(rsi["icon"].Frame0));
+            });
+        }
         await pair.CleanReturnAsync();
     }
 

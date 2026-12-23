@@ -126,7 +126,7 @@ public sealed class InteractionPanelWindow : BaseWindow
         _favorites = favorites.ToHashSet();
         Interval = InteractionPanelActions.ClampInterval(interval);
         var prototypes = IoCManager.Resolve<IPrototypeManager>();
-        _definitions = _standard = InteractionPanelActionCatalog.Load(prototypes);
+        _definitions = _standard = InteractionPanelActionCatalog.WithAccessories(prototypes).ToArray();
         _sounds = prototypes.EnumeratePrototypes<InteractionPanelSoundPrototype>()
             .OrderBy(s => Loc.GetString(s.Category)).ThenBy(s => Loc.GetString(s.Name))
             .Select(s => new TguiData().String("id", s.ID).String("name", Loc.GetString(s.Name))
@@ -198,10 +198,10 @@ public sealed class InteractionPanelWindow : BaseWindow
             .Number("arousalMultiplier", InteractionPanelArousalRules.ClampMultiplier(_cfg.GetCVar(InteractionPanelCVars.ArousalMultiplier)))
             .Bool("arousalOnly", arousalOnly)
             .Bool("gearOnly", gearOnly)
-            .String("heldName", _gear?.HeldName ?? "").String("heldSlot", _gear?.HeldSlot ?? "")
+            .Bool("studioHeld", _gear?.StudioHeld == true).String("heldName", _gear?.HeldName ?? "").String("heldSlot", _gear?.HeldSlot ?? "")
             .Array("gear", (_gear?.Entries ?? []).Select(g => new TguiData().String("slot", g.Slot).String("slotName", Loc.GetString("dl-lustwish-slot-" + g.Slot)).String("name", g.Name)
                 .Bool("locked", g.Locked).Bool("active", g.Active).Bool("electronic", g.Electronic).Bool("shock", g.Shock).Bool("hypnosis", g.Hypnosis)
-                .Number("intensity", g.Intensity).Bool("colorable", g.Colorable).Bool("leashed", g.Leashed)))
+                .Number("intensity", g.Intensity).Bool("colorable", g.Colorable).Bool("leashed", g.Leashed).Bool("canUsePortal", g.CanUsePortal)))
             .Array("gearColors", LustWishEquipment.Colors.Select(c => new TguiData().String("id", c).String("name", c)))
             .Bool("chemicalSizeChanges", _chemicalSizeChanges && _cfg.GetCVar(BodyCustomizationCVars.ChemicalChanges))
             .Bool("settingsSaving", _settingsSaving)
@@ -395,7 +395,7 @@ public sealed class InteractionPanelWindow : BaseWindow
         "arousal-settings", "automatic-moans", "moan-chance", "moan-help", "arousal-multiplier", "arousal-multiplier-help",
         "custom-chance", "neutral-arousal", "recovery", "climax-part", "climax-destination", "climax", "climax-container", "pregnancy-clear",
         "climax-surface", "climax-mouth", "climax-vagina", "climax-anus", "climax-breasts", "climax-belly", "climax-penis", "climax-nipples", "climax-urethra",
-        "tab-gear", "gear-help", "gear-empty", "gear-held", "gear-attach", "gear-remove", "gear-escape", "gear-release-all",
+        "tab-gear", "gear-studio", "gear-portal", "gear-stop", "gear-help", "gear-empty", "gear-held", "gear-attach", "gear-remove", "gear-escape", "gear-release-all",
         "gear-lock", "gear-unlock", "gear-pair", "gear-toggle", "gear-mode", "gear-pulse", "gear-leash", "gear-unleash", "gear-color",
         "compact-delete-confirm", "compact-cancel", "compact-locked", "compact-all", "compact-help", "compact-seconds", "sounds-all", "compact-available-only", "compact-body-hint", "body-all",
     ];

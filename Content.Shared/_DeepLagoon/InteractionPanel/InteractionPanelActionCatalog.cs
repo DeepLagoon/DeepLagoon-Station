@@ -7,6 +7,32 @@ namespace Content.Shared._DeepLagoon.InteractionPanel;
 // Только загрузка. Все определения действий находятся в interaction_panel_actions.yml.
 public static class InteractionPanelActionCatalog
 {
+    // Keep virtual parts local to the selected action. In particular they never become fluid sources.
+    public static IEnumerable<InteractionPanelActionDefinition> WithAccessories(IPrototypeManager prototypes)
+    {
+        foreach (var a in Load(prototypes))
+        {
+            yield return a;
+            var user = a.UserBodyPart == "penis";
+            var target = a.TargetBodyPart == "penis";
+            if (user) yield return WithStrap(a, true, false);
+            if (target) yield return WithStrap(a, false, true);
+            if (user && target) yield return WithStrap(a, true, true);
+        }
+    }
+
+    private static InteractionPanelActionDefinition WithStrap(InteractionPanelActionDefinition a, bool user, bool target) =>
+        a with
+        {
+            Id = a.Id + (user && target ? "-straps" : user ? "-user-strap" : "-target-strap"),
+            UserStrap = user, TargetStrap = target,
+            UserSexes = user ? null : a.UserSexes, TargetSexes = target ? null : a.TargetSexes,
+            UserBodyPart = user ? null : a.UserBodyPart, TargetBodyPart = target ? null : a.TargetBodyPart,
+            UserFluidDestination = user || target && a.UserFluidDestination == "penis" ? null : a.UserFluidDestination,
+            TargetFluidDestination = target || user && a.TargetFluidDestination == "penis" ? null : a.TargetFluidDestination,
+            Messages = null, SelfMessages = null,
+        };
+
     public static InteractionPanelActionDefinition[] Load(IPrototypeManager prototypes) =>
         prototypes.EnumeratePrototypes<InteractionPanelPrototype>()
             .OrderBy(p => p.Order).ThenBy(p => p.ID, Comparer<string>.Create(string.CompareOrdinal))

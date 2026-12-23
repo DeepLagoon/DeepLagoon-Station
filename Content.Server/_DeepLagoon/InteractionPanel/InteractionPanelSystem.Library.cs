@@ -31,7 +31,7 @@ public sealed partial class InteractionPanelSystem
     private InteractionPanelActionDefinition[] StandardActions()
     {
         if (_standardActions != null) return _standardActions;
-        _standardActions = InteractionPanelActionCatalog.Load(_prototypes);
+        _standardActions = InteractionPanelActionCatalog.WithAccessories(_prototypes).ToArray();
         foreach (var action in _standardActions)
             _standardById.Add(action.Id, action);
         return _standardActions;

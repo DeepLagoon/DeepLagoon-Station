@@ -6,6 +6,10 @@ public sealed partial class InteractionPanelCoverageComponent : Component
     [DataField]
     public string[] Covers = [];
 
+    /// <summary>A mask can affect speech without covering the mouth.</summary>
+    [DataField]
+    public bool LeavesMouthOpen;
+
     /// <summary>Blocks direct access below the neck even when a feature is visible through clothing.</summary>
     [DataField]
     public bool CoversBody;

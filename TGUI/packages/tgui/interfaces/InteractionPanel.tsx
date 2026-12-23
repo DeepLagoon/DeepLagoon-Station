@@ -25,9 +25,9 @@ type Data = {
   arousalCurrent: number; arousalMaximum: number;
   automaticMoans: boolean; moanChance: number; arousalMultiplier: number;
   customMoanChance: boolean; neutralArousal: boolean; recoverySeconds: number; orgasms: number;
-  heldName: string; heldSlot: string; gearColors: Option[];
+  heldName: string; heldSlot: string; studioHeld: boolean; gearColors: Option[];
   gear: { slot: string; slotName: string; name: string; locked: boolean; active: boolean; electronic: boolean;
-    shock: boolean; hypnosis: boolean; intensity: number; colorable: boolean; leashed: boolean }[];
+    shock: boolean; hypnosis: boolean; intensity: number; colorable: boolean; leashed: boolean; canUsePortal: boolean }[];
 };
 const categoryIcons = ['heart', 'bolt', 'utensils', 'hand'];
 
@@ -235,6 +235,8 @@ export const InteractionPanel = () => {
       {tab === 'gear' && <main className="InteractionPanel__gear">
         <div className="InteractionPanel__gearControls"><span>{t('gear-held')}: {data.heldName || '—'}</span>
           <button disabled={!data.heldSlot} onClick={() => act('gear', { operation: 'attach' })}>{t('gear-attach')}</button>
+          {data.studioHeld && <button onClick={() => act('gear', { operation: 'studio-held' })}>{t('gear-studio')}</button>}
+          {data.self && <button onClick={() => act('gear', { operation: 'studio-stop' })}>{t('gear-stop')}</button>}
           {data.self && <button onClick={() => act('gear', { operation: 'release-all' })}>{t('gear-release-all')}</button>}
         </div>
         {!(data.gear || []).length && <p>{t('gear-empty')}</p>}
@@ -243,6 +245,7 @@ export const InteractionPanel = () => {
           return <section key={item.slot} className="InteractionPanel__gearItem">
             <strong>{item.name}</strong><span>{item.slotName || item.slot} {item.locked ? '🔒' : ''}</span>
             <div className="InteractionPanel__gearControls">
+              {item.canUsePortal && <button onClick={() => send('studio-portal')}>{t('gear-portal')}</button>}
               <button disabled={item.locked} onClick={() => send('remove')}>{t('gear-remove')}</button>
               <button onClick={() => send(item.locked ? 'unlock' : 'lock')}>{t(item.locked ? 'gear-unlock' : 'gear-lock')}</button>
               {data.self && <button onClick={() => send('escape')}>{t('gear-escape')}</button>}

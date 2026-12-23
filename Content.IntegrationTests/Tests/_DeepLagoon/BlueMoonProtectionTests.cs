@@ -73,6 +73,13 @@ public sealed class BlueMoonProtectionTests
             Assert.That(e.System<SharedSolutionContainerSystem>().TryGetSolution(condom, "captured", out _, out var contents), Is.True);
             Assert.That(contents!.Volume, Is.EqualTo(FixedPoint2.New(50)), "Protection retains the emitted fluid");
             Gear(e, sessions[0], user, "remove");
+            Assert.That(e.GetComponent<LustWishAccessoryComponent>(condom).Wearer, Is.EqualTo(user));
+        });
+        await pair.RunSeconds(2.2f);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var e = pair.Server.EntMan;
+            Assert.That(e.GetComponent<LustWishAccessoryComponent>(condom).Wearer, Is.Null);
             var hands = e.System<SharedHandsSystem>();
             foreach (var hand in hands.EnumerateHands(user).ToArray())
                 if (hand.HeldEntity != null) hands.TryDrop(user, hand, checkActionBlocker: false);
@@ -95,7 +102,20 @@ public sealed class BlueMoonProtectionTests
             Climax(e, sessions[0], user);
             Assert.That(state.Orgasms, Is.EqualTo(count));
             Gear(e, sessions[0], user, "remove");
-            Assert.That(system.CanExposePart(user, "penis"), Is.True);
+        });
+        await pair.RunSeconds(1.7f);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var e = pair.Server.EntMan;
+            Assert.That(e.GetComponent<LustWishAccessoryComponent>(cage).Wearer, Is.EqualTo(user));
+            Assert.That(e.System<InteractionPanelArousalSystem>().CanExposePart(user, "penis"), Is.False);
+        });
+        await pair.RunSeconds(.5f);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var e = pair.Server.EntMan;
+            Assert.That(e.GetComponent<LustWishAccessoryComponent>(cage).Wearer, Is.Null);
+            Assert.That(e.System<InteractionPanelArousalSystem>().CanExposePart(user, "penis"), Is.True);
             pair.Server.PlayerMan.SetAttachedEntity(sessions[0], null);
             e.DeleteEntity(map.MapUid);
         });

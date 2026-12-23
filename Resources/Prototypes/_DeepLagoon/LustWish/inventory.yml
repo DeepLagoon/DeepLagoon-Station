@@ -3,6 +3,10 @@
   categories:
   - name: dl-lustwish-vending-clothing
     items:
+    - DLLustWishLatexJacket
+    - DLLustWishFilterMask
+    - DLLustWishTagCollar
+    - DLLustWishDualHarness
     - DLLustWishChaps
     - DLLustWishBunnySuit
     - DLLustWishBunnySuitWhite
@@ -18,7 +22,6 @@
     - DLLustWishLatexHalfSuit
     - DLLustWishLatexGloves
     - DLLustWishLatexHeels
-    - DLLustWishLatexSocks
     - DLLustWishMaidHeadband
     - DLLustWishMaidUniform
     - DLLustWishLatexMaid
@@ -38,8 +41,35 @@
     - DLLustWishKinkCollar
     - DLLustWishColorMaid
     - DLLustWishColorClubSuit
+    - DLLustWishStripperGreen
+    - DLLustWishStripperPink
+    - DLLustWishStripperBlack
+    - DLLustWishNunRobe
+    - ClothingHeadHatHoodNunHood
+    - DLLustWishPerformerColor
+    - DLLustWishPerformer
+  - name: dl-lustwish-vending-lingerie
+    items:
+    - DLLustWishFishnetBra
+    - DLLustWishFishnetBriefs
+    - DLLustWishFishnetKnee
+    - DLLustWishFishnetThigh
+    - DLLustWishFishnetTights
+    - DLLustWishLatexBra
+    - DLLustWishLatexBriefs
+    - DLLustWishLatexSocks
+    - DLLustWishLatexThigh
+    - DLLustWishLatexTights
+    - DLLustWishGarterThin
+    - DLLustWishGarterPlaid
+    - DLLustWishGarterDotted
+    - DLLustWishGarterFaux
   - name: dl-lustwish-vending-chemistry
     items:
+    - DLLustWishFilter
+    - DLLustWishLipstick
+    - DLLustWishTest
+    - DLLustWishSleepInjector
     - DLLustWishCrocinPill
     - DLLustWishCamphorPill
     - DLLustWishCrocinBottle
@@ -50,6 +80,13 @@
     - DLLustWishDLPenisGrowthBottle
   - name: dl-lustwish-vending-furniture
     items:
+    - DLLustWishDaki
+    - DLLustWishPrivacy
+    - DLLustWishMotor
+    - DLLustWishHorseKit
+    - DLLustWishDriveKit
+    - DLLustWishCollectorKit
+    - DLLustWishSybianKit
     - DLLustWishPillow
     - DLLustWishPaddedBedKit
     - DLLustWishXStandKit
@@ -57,7 +94,23 @@
     - DLLustWishDancePoleKit
   - name: dl-lustwish-vending-toys
     items:
+    - DLLustWishClips
+    - DLLustWishDouble
+    - DLLustWishStrap
+    - DLLustWishTailPlug
+    - DLLustWishPaddle
+    - DLLustWishCrop
+    - DLLustWishSleepbag
+    - DLLustWishClicker
+    - DLLustWishWax
+    - DLLustWishVibroRing
+    - DLLustWishBinder
+    - DLLustWishPoly
     - DLLustWishBlindfold
+    - ClothingEyesBlindfold
+    - ClothingMaskMuzzle
+    - DLLustWishBallGag
+    - DLLustWishMouthRing
     - DLLustWishHandcuffs
     - DLLustWishMassager
     - DLLustWishFeather
@@ -74,6 +127,12 @@
     - DLLustWishShockCollar
   - name: dl-lustwish-vending-special
     items:
+    - DLLustWishPortalBriefs
+    - DLLustWishPortalHandset
+    - DLLustWishPortalSet
+    - DLLustWishStageDisk
+    - DLLustWishSynTech
+    - DLLustWishInvitation
     - DLBlueMoonCondom
     - DLBlueMoonChastityCage
     - DLLustWishPortalKit
@@ -81,6 +140,39 @@
   - name: dl-lustwish-vending-contraband
     restricted: true
   startingInventory:
+    DLLustWishPortalBriefs: 4
+    DLLustWishPortalHandset: 4
+    DLLustWishPortalSet: 4
+    DLLustWishStageDisk: 4
+    DLLustWishDaki: 4
+    DLLustWishSynTech: 4
+    DLLustWishClips: 4
+    DLLustWishDouble: 4
+    DLLustWishStrap: 4
+    DLLustWishTailPlug: 4
+    DLLustWishPaddle: 4
+    DLLustWishCrop: 4
+    DLLustWishLatexJacket: 4
+    DLLustWishFilter: 10
+    DLLustWishFilterMask: 4
+    DLLustWishSleepbag: 4
+    DLLustWishInvitation: 10
+    DLLustWishClicker: 4
+    DLLustWishTagCollar: 4
+    DLLustWishLipstick: 4
+    DLLustWishWax: 4
+    DLLustWishVibroRing: 4
+    DLLustWishDualHarness: 4
+    DLLustWishTest: 10
+    DLLustWishSleepInjector: 4
+    DLLustWishBinder: 4
+    DLLustWishPoly: 4
+    DLLustWishPrivacy: 4
+    DLLustWishMotor: 4
+    DLLustWishHorseKit: 3
+    DLLustWishDriveKit: 3
+    DLLustWishCollectorKit: 3
+    DLLustWishSybianKit: 3
     DLBlueMoonCondom: 20
     DLBlueMoonChastityCage: 4
     DLLustWishChaps: 4
@@ -98,7 +190,20 @@
     DLLustWishLatexHalfSuit: 8
     DLLustWishLatexGloves: 8
     DLLustWishLatexHeels: 4
+    DLLustWishFishnetBra: 5
+    DLLustWishFishnetBriefs: 5
+    DLLustWishFishnetKnee: 5
+    DLLustWishFishnetThigh: 5
+    DLLustWishFishnetTights: 5
+    DLLustWishLatexBra: 5
+    DLLustWishLatexBriefs: 5
     DLLustWishLatexSocks: 8
+    DLLustWishLatexThigh: 5
+    DLLustWishLatexTights: 5
+    DLLustWishGarterThin: 5
+    DLLustWishGarterPlaid: 5
+    DLLustWishGarterDotted: 5
+    DLLustWishGarterFaux: 5
     DLLustWishMaidHeadband: 5
     DLLustWishMaidUniform: 5
     DLLustWishLatexMaid: 5
@@ -139,6 +244,17 @@
     DLLustWishShockCollar: 4
     DLLustWishColorMaid: 5
     DLLustWishColorClubSuit: 5
+    DLLustWishStripperGreen: 3
+    DLLustWishStripperPink: 3
+    DLLustWishStripperBlack: 3
+    DLLustWishNunRobe: 5
+    ClothingHeadHatHoodNunHood: 5
+    DLLustWishPerformerColor: 3
+    DLLustWishPerformer: 3
+    ClothingEyesBlindfold: 4
+    ClothingMaskMuzzle: 4
+    DLLustWishBallGag: 3
+    DLLustWishMouthRing: 5
     DLLustWishWipePack: 10
     DLLustWishPaddedBedKit: 4
     DLLustWishXStandKit: 4

@@ -74,10 +74,10 @@ public sealed partial class ActionUIController : UIController, IOnStateChanged<G
         _menuDragHelper = new DragDropHelper<ActionButton>(OnMenuBeginDrag, OnMenuContinueDrag, OnMenuEndDrag);
         _dragShadow = new TextureRect
         {
-            MinSize = new Vector2(64, 64),
-            Stretch = StretchMode.Scale,
+            CanShrink = true,
+            Stretch = StretchMode.KeepAspectCentered,
             Visible = false,
-            SetSize = new Vector2(64, 64),
+            SetSize = Controls.ActionButton.SlotSize,
             MouseFilter = MouseFilterMode.Ignore
         };
     }

@@ -5,7 +5,7 @@ const http = require('node:http');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const repo = path.resolve(__dirname, '../..');
 const root = path.join(repo, 'Resources/Web/DeepLagoon');
-const labels = Object.fromEntries(['interaction_panel.ftl', 'interaction-settings.ftl', 'lustwish-equipment.ftl', 'body-customization.ftl', 'bluemoon-physiology.ftl'].flatMap(file =>
+const labels = Object.fromEntries(['interaction_panel.ftl', 'interaction-settings.ftl', 'lustwish-equipment.ftl', 'lustwish-studio.ftl', 'body-customization.ftl', 'bluemoon-physiology.ftl'].flatMap(file =>
   [...fs.readFileSync(path.join(repo, 'Resources/Locale/ru-RU/_DeepLagoon', file), 'utf8')
     .matchAll(/^dl-interaction-panel-([\w-]+)\s*=\s*(.+)$/gm)].map(m => [m[1], m[2].trim()])));
 (async () => {
@@ -101,6 +101,14 @@ const labels = Object.fromEntries(['interaction_panel.ftl', 'interaction-setting
     await button('settings-body').click();
     assert(await page.getByRole('button', { name: labels['automatic-moans'], exact: true }).isVisible());
     assert.equal(await page.getByRole('combobox', { name: 'Грудь', exact: true }).count(), 0, 'Visibility moved to its own page');
+    const briefs = { slot: 'underwearbottom', name: 'Портальные трусы', canUsePortal: true };
+    await publish({ gear: [briefs], heldName: 'Массажёр', heldSlot: 'massager', studioHeld: true });
+    await button('tab-gear').click();
+    await button('gear-portal').click();
+    assert(await page.evaluate(() => window.__sent.some(m => m.type === 'act/gear' &&
+      m.payload.operation === 'studio-portal' && m.payload.slot === 'underwearbottom')));
+    await publish({ gear: [{ ...briefs, canUsePortal: false }], heldName: '', heldSlot: '', studioHeld: false });
+    await button('gear-portal').waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
     console.log('PASS: four settings pages without redundant hint/status, visibility and all consent selectors, chemical disable, numeric limits, absent anatomy, live draft preservation, saving state, 420/360px layout');
   } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }
