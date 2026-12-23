@@ -231,14 +231,15 @@ public sealed partial class LustWishEquipmentSystem
         if (c.Kind == Strap) ReturnHandle(uid, c);
         if (c.Kind == SynTech && _scales.ContainsKey(wearer) && !Terminating(wearer)) ScaleWearer(uid, wearer, 1f);
         if (c.Kind == Sleepbag) c.Armed = false;
+        if (c.Kind == TagCollar) UnlinkClicker(uid, c);
         if (!Terminating(uid)) SyncStudio(uid, c);
-        if (c.Kind == TagCollar) c.Peer = null;
         if (!TerminatingOrDeleted(wearer)) _actions.RemoveProvidedActions(wearer, uid);
     }
 
     private void ShutdownStudio(EntityUid uid, LustWishStudioComponent c, ComponentShutdown args)
     {
         if (c.Kind == Handle) ReturnHandle(uid, c);
+        if (c.Kind is Clicker or TagCollar) UnlinkClicker(uid, c);
         if (Wearer(uid) is { } wearer) StudioRemoved(uid, wearer);
         else StopStudio(uid, c);
     }

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using Content.Shared._DeepLagoon.Reconstruction;
 using Microsoft.Data.Sqlite;
 
@@ -38,24 +39,33 @@ public sealed partial class TraceReader(string directory)
         }
         while (e.MoveNext()) yield return e.Current;
     }
-    private static long LoadBase(SqliteConnection db, TraceWorld world, long at)
+    private static long LoadBase(SqliteConnection db, TraceWorld world, long at, CancellationToken cancel = default)
     {
         using var cmd = db.CreateCommand();
         cmd.CommandText = "SELECT block,data FROM snapshots WHERE at<=$t ORDER BY block DESC LIMIT 1";
         cmd.Parameters.AddWithValue("$t", at);
         using var reader = cmd.ExecuteReader();
         if (!reader.Read()) return 0;
-        foreach (var r in TraceCodec.Decode((byte[])reader[1])) world.Apply(r);
+        foreach (var r in TraceCodec.Decode((byte[])reader[1]))
+        {
+            cancel.ThrowIfCancellationRequested();
+            world.Apply(r);
+        }
         return reader.GetInt64(0);
     }
-    internal static void Restore(SqliteConnection db, TraceWorld world, long at)
+    internal static void Restore(SqliteConnection db, TraceWorld world, long at, CancellationToken cancel = default)
     {
-        var block = LoadBase(db, world, at);
+        var block = LoadBase(db, world, at, cancel);
         using var cmd = db.CreateCommand();
         cmd.CommandText = "SELECT id,data,path FROM blocks WHERE id>$b AND first<=$t ORDER BY id";
         cmd.Parameters.AddWithValue("$t", at); cmd.Parameters.AddWithValue("$b", block);
         using var reader = cmd.ExecuteReader();
-        while (reader.Read()) foreach (var r in Rows(reader)) if (r.Time <= at && r.State) world.Apply(r);
+        while (reader.Read())
+        {
+            cancel.ThrowIfCancellationRequested();
+            foreach (var r in Rows(reader))
+                if (r.Time <= at && r.State) world.Apply(r);
+        }
     }
 
     private void Advance(SqliteConnection db, int round, long at)

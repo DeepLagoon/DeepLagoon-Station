@@ -7,6 +7,8 @@ namespace Content.Server._DeepLagoon.Reconstruction;
 /// <summary>Worker-only model. Coordinates are local to the grid. A container is a single edge.</summary>
 public sealed class TraceWorld
 {
+    // An inventory query needs ownership and positions, but no tile or spatial index.
+    internal bool InventoryOnly { get; init; }
     private readonly Dictionary<int, TraceFact> _objects = new();
     private readonly Dictionary<int, TraceFact> _inside = new(), _amount = new(), _ammo = new(), _users = new();
     private readonly HashSet<int> _occupants = new();
@@ -60,6 +62,11 @@ public sealed class TraceWorld
     }
     private void Put(TraceFact f)
     {
+        if (InventoryOnly)
+        {
+            _objects[f.Subject] = f;
+            return;
+        }
         if (f.Kind != TraceKind.Grid) Expand(f.Target, f.X, f.Y);
         if (_objects.TryGetValue(f.Subject, out var old))
         {
@@ -102,6 +109,7 @@ public sealed class TraceWorld
                 if (_inside.ContainsKey(id)) IndexOccupant(id);
                 break;
             case TraceKind.Floor:
+                if (InventoryOnly) break;
                 if (!_floors.TryGetValue(id, out var floor)) _floors[id] = floor = new();
                 var cell = (Cell(f.X), Cell(f.Y));
                 var key = ((int)f.X, (int)f.Y);
@@ -120,7 +128,7 @@ public sealed class TraceWorld
                     Put(item with { Map = f.Map, X = f.X, Y = f.Y, Target = f.Target, Value = f.Value, Time = f.Time, Tick = f.Tick });
                 break;
             case TraceKind.End:
-                if (_objects.Remove(id, out var old)) Unindex(old);
+                if (_objects.Remove(id, out var old) && !InventoryOnly) Unindex(old);
                 _amount.Remove(id); _ammo.Remove(id); _users.Remove(id); _floors.Remove(id); _extents.Remove(id); Detach(id);
                 if (_children.Remove(id, out var children))
                     foreach (var child in children) { _inside.Remove(child); _occupants.Remove(child); }

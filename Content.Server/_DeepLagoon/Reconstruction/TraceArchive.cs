@@ -147,6 +147,15 @@ public sealed class TraceArchive : IAsyncDisposable
                 CREATE INDEX IF NOT EXISTS alias_reverse ON aliases(b);
                 """ : "PRAGMA query_only=ON;";
             cmd.ExecuteNonQuery();
+            if (write)
+            {
+                cmd.CommandText = "SELECT COUNT(*) FROM pragma_table_info('names') WHERE name='prototype'";
+                if ((long)cmd.ExecuteScalar()! == 0)
+                {
+                    cmd.CommandText = "ALTER TABLE names ADD COLUMN prototype TEXT; ALTER TABLE names ADD COLUMN shape INTEGER;";
+                    cmd.ExecuteNonQuery();
+                }
+            }
             return connection;
         }
         catch { connection.Dispose(); throw; }
@@ -239,18 +248,22 @@ public sealed class TraceArchive : IAsyncDisposable
         var block = (long)cmd.ExecuteScalar()!;
         cmd.Parameters.Clear();
         cmd.CommandText = """
-            INSERT INTO names(entity,name,account,at,search) VALUES($e,$n,$u,$t,$s)
-            ON CONFLICT(entity) DO UPDATE SET name=coalesce(excluded.name,name),account=coalesce(excluded.account,account),search=CASE WHEN instr(search,excluded.search)>0 THEN search ELSE substr(search || ' ' || excluded.search,1,512) END;
+            INSERT INTO names(entity,name,account,at,search,prototype,shape) VALUES($e,$n,$u,$t,$s,$p,$k)
+            ON CONFLICT(entity) DO UPDATE SET prototype=coalesce(excluded.prototype,prototype),
+                shape=coalesce(excluded.shape,shape),name=coalesce(excluded.name,name),account=coalesce(excluded.account,account),search=CASE WHEN instr(search,excluded.search)>0 THEN search ELSE substr(search || ' ' || excluded.search,1,512) END;
             """;
         var search = cmd.Parameters.Add("$s", SqliteType.Text);
         var e = cmd.Parameters.Add("$e", SqliteType.Integer); var n = cmd.Parameters.Add("$n", SqliteType.Text);
         var u = cmd.Parameters.Add("$u", SqliteType.Text); var t = cmd.Parameters.Add("$t", SqliteType.Integer);
+        var proto = cmd.Parameters.Add("$p", SqliteType.Text);
+        var shape = cmd.Parameters.Add("$k", SqliteType.Integer);
         cmd.Prepare();
         foreach (var r in rows)
         {
             if (r.State) world.Apply(r);
             if (r.Path || r.Geometry) continue;
             if (r.WorldEvent) areas.Add((r.Map, TraceFact.Region(r.X), TraceFact.Region(r.Y)));
+            if (r.Kind is TraceKind.Gap or TraceKind.Resume) refs.Add(0);
             if (r.Subject > 0) refs.Add(r.Subject);
             if (r.Actor > 0) refs.Add(r.Actor);
             if (r.TargetEntity > 0) refs.Add(r.TargetEntity);
@@ -260,6 +273,8 @@ public sealed class TraceArchive : IAsyncDisposable
             if (r.Related > 0) refs.Add(-r.Related);
             if (r.Kind is TraceKind.Spawn or TraceKind.Grid or TraceKind.Attach)
             {
+                proto.Value = (object?)r.Prototype ?? DBNull.Value;
+                shape.Value = r.Kind == TraceKind.Attach ? DBNull.Value : r.Count;
                 search.Value = (r.Detail ?? "").ToLowerInvariant();
                 e.Value = r.Subject; n.Value = r.Kind == TraceKind.Attach ? DBNull.Value : (object?)r.Detail ?? DBNull.Value;
                 u.Value = r.User == default ? DBNull.Value : r.User.ToString("N"); t.Value = r.Time;

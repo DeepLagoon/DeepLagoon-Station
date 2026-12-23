@@ -173,23 +173,24 @@ public sealed partial class InteractionPanelArousalSystem : EntitySystem
         TryComp<InteractionPanelPreferencesComponent>(uid, out var prefs) &&
         prefs.Profile.ERPConsent != InteractionPanelConsent.No && prefs.Profile.ArousalPreferences.Enabled;
 
-    public void AdjustArousal(EntityUid source, EntityUid target, float amount, bool interaction = true,
+    /// <returns>True only when this increase actually triggered an automatic reset.</returns>
+    public bool AdjustArousal(EntityUid source, EntityUid target, float amount, bool interaction = true,
         string? bodyPart = null, string? fluidDestination = null, float? rawLimit = null, EntityUid? throughItem = null,
         bool underClothing = false)
     {
         if (!float.IsFinite(amount) || !TryComp<MobStateComponent>(target, out var mob)
-            || mob.CurrentState != Content.Shared.Mobs.MobState.Alive || !EroticEffectsAllowed(target)) return;
+            || mob.CurrentState != Content.Shared.Mobs.MobState.Alive || !EroticEffectsAllowed(target)) return false;
         var arousal = EnsureComp<InteractionPanelArousalComponent>(target);
         SyncPreferences(target, arousal);
         RefreshMaximum(target, arousal);
         if (arousal.NeverAroused || amount > 0 && (IsChastened(target, bodyPart) ||
-            !underClothing && _coverage.IsCovered(target, bodyPart, throughItem))) return;
+            !underClothing && _coverage.IsCovered(target, bodyPart, throughItem))) return false;
         if (rawLimit is { } limit)
         {
             if (arousal.Current < limit) arousal.Current = Math.Max(0, arousal.Current + amount);
             Dirty(target, arousal);
             UpdateBodyArousal(target, arousal);
-            return;
+            return false;
         }
         var preferences = Preferences(target);
         var sensitivity = preferences.Sensitivity(bodyPart);
@@ -203,8 +204,9 @@ public sealed partial class InteractionPanelArousalSystem : EntitySystem
         Dirty(target, arousal);
         TryInteractionMoan(target, source, arousal, amount * BlueMoonArousalRules.StimulationMultiplier(sensitivity));
         if (interaction && arousal.Current > arousal.Maximum)
-            TryClimax(target, source == target ? null : source, bodyPart, fluidDestination, throughItem: throughItem);
+            return TryClimax(target, source == target ? null : source, bodyPart, fluidDestination, throughItem: throughItem);
         UpdateBodyArousal(target, arousal);
+        return false;
     }
 
     public bool TryClimax(EntityUid uid, EntityUid? partner = null, string? bodyPart = null,
@@ -223,10 +225,15 @@ public sealed partial class InteractionPanelArousalSystem : EntitySystem
                 preferences.Potency, arousal.Orgasms, _random.NextFloat(30, 90), extendedBranch: true));
         }
         if (!automaticCycle || preferences.Potency == -1 || arousal.Orgasms < preferences.Potency)
-            EmitClimaxFluids(uid, partner, allParts ? null : bodyPart, destination, container, throughItem);
+        {
+            var overflow = automaticCycle && arousal.Current > arousal.Maximum;
+            var part = overflow || !allParts ? bodyPart : null;
+            EmitClimaxFluids(uid, partner, part, destination, container, throughItem, overflow);
+        }
         arousal.Current = 0;
         Dirty(uid, arousal);
-        Discharge(partner ?? uid, uid, arousal);
+        // The portal sends its own anonymous feedback instead of exposing the other character's name.
+        Discharge(throughItem == null ? partner ?? uid : uid, uid, arousal);
         UpdateBodyArousal(uid, arousal);
         return true;
     }

@@ -327,11 +327,35 @@ namespace Content.Server.Administration.Systems
                         {
                             var ui = new AdminLogsEui();
                             _euiManager.OpenEui(ui, player);
-                            ui.SetLogFilter(search:args.Target.Id.ToString());
+                            ui.SetLogFilter(search: $"({args.Target.Id}/n");
                         },
                         Impact = LogImpact.Low
                     };
                     args.Verbs.Add(logsVerbEntity);
+
+                    void AddHistoryVerb(bool inventory)
+                    {
+                        args.Verbs.Add(new Verb
+                        {
+                            Priority = -2,
+                            Text = inventory ? "История инвентаря" : "История предмета",
+                            Category = VerbCategory.Admin,
+                            Impact = LogImpact.Low,
+                            Act = () =>
+                            {
+                                if (!_adminManager.HasAdminFlag(player, AdminFlags.Logs)) return;
+                                _euiManager.OpenEui(new AdminLogsEui
+                                {
+                                    InitialEntity = (int)args.Target,
+                                    InitialInventory = inventory
+                                }, player);
+                            }
+                        });
+                    }
+
+                    if (HasComp<Content.Shared.Item.ItemComponent>(args.Target)) AddHistoryVerb(false);
+                    if (HasComp<ContainerManagerComponent>(args.Target) || HasComp<InventoryComponent>(args.Target))
+                        AddHistoryVerb(true);
                 }
 
                 // TeleportTo

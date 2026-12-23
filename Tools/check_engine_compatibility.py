@@ -21,6 +21,11 @@ ROOT = Path(__file__).resolve().parents[1]
 # pacing of bulk creation states. Local input origin and compression timing
 # never enter the packet. Login decisions and wire layouts stay official.
 REVIEWED_SOURCE_SHA256 = {
+    # Select the HTTPS transfer host from the exact UDP relay peer. No message or key changes.
+    "Robust.Server/Network/Transfer/ServerTransferImplWebSocket.cs":
+        "fc1242d6e5e350b4796e20d8214d8fe474234d223a68c694a0283f7af38108ad",
+    "Robust.UnitTesting/Server/TransferRelayTest.cs":
+        "35d2930007d5b1c51e184c8ed021f8d5daa4bbe0bff3a8f053bbc08156502278",
     # Server send-queue diagnostics and regression test. No change to wire formats or queue limits.
     "Robust.Shared/Network/NetManager.SendDiagnostics.cs":
         "3a0c55cb86b7906e31cf8371cfda26531d02e2ea0b9e10fd8594e3aef4cad50c",

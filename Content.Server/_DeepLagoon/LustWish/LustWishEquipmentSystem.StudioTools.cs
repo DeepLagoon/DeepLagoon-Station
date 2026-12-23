@@ -44,6 +44,13 @@ public sealed partial class LustWishEquipmentSystem
     private void InsertStudio(EntityUid uid, LustWishStudioComponent c, InteractUsingEvent e)
     {
         if (e.Handled || !_hands.IsHolding(e.User, e.Used, out _)) return;
+        var part = CompOrNull<LustWishStudioComponent>(e.Used);
+        if (c.Kind == TagCollar && part?.Kind == Clicker)
+        {
+            e.Handled = true;
+            PairClicker(e.User, e.Used, part, uid, c);
+            return;
+        }
         if (UseThroughPortal(uid, c, e.User, e.Used))
         {
             e.Handled = true;
@@ -58,7 +65,6 @@ public sealed partial class LustWishEquipmentSystem
             e.Handled = true;
             return;
         }
-        var part = CompOrNull<LustWishStudioComponent>(e.Used);
         if (c.Kind == PortalBriefs && part?.Kind == PortalHandset)
         {
             e.Handled = true;
@@ -175,19 +181,11 @@ public sealed partial class LustWishEquipmentSystem
         }
         if (c.Kind == Clicker)
         {
-            if (Attached(target).FirstOrDefault(t => CompOrNull<LustWishStudioComponent>(t.Uid)?.Kind == TagCollar)
-                is var pair && pair.Uid.IsValid())
+            foreach (var (collar, _) in Attached(target))
             {
-                RunWithParticipants(user, target, pair.Uid, () =>
-                {
-                    if (Wearer(pair.Uid) != target || !_hands.IsHolding(user, uid, out _) || !Accessible(user, target) ||
-                        !_blocker.CanInteract(user, target)) return;
-                    Comp<LustWishStudioComponent>(pair.Uid).Peer = uid;
-                    c.Peer = pair.Uid;
-                    RefreshHandActions(uid, c);
-                    RefreshHandActions(pair.Uid, Comp<LustWishStudioComponent>(pair.Uid));
-                    _popup.PopupEntity(L("linked"), target, user);
-                });
+                if (!TryComp<LustWishStudioComponent>(collar, out var tag) || tag.Kind != TagCollar) continue;
+                PairClicker(user, uid, c, collar, tag);
+                break;
             }
             return;
         }
@@ -224,6 +222,41 @@ public sealed partial class LustWishEquipmentSystem
                 ? Loc.GetString("dl-studio-crop-hit", ("user", Name(user)))
                 : $"{Name(user)} • {Name(uid)}", target, target);
         });
+    }
+
+    private void PairClicker(EntityUid user, EntityUid uid, LustWishStudioComponent c,
+        EntityUid collar, LustWishStudioComponent tag)
+    {
+        var wearer = Wearer(collar);
+        var endpoint = wearer ?? collar;
+        if (!CanOperate(user, uid) || c.NextUse > _timing.CurTime ||
+            !_interaction.InRangeAndAccessible(user, endpoint) || !_blocker.CanInteract(user, endpoint)) return;
+
+        if (wearer is { } target) RunWithParticipants(user, target, collar, Link);
+        else Link();
+
+        void Link()
+        {
+            if (c.Peer != collar || tag.Peer != uid)
+            {
+                UnlinkClicker(uid, c);
+                UnlinkClicker(collar, tag);
+                c.Peer = collar;
+                tag.Peer = uid;
+                RefreshHandActions(uid, c);
+                RefreshHandActions(collar, tag);
+            }
+            _popup.PopupEntity(L("linked"), endpoint, user);
+        }
+    }
+
+    private void UnlinkClicker(EntityUid uid, LustWishStudioComponent c)
+    {
+        var peer = c.Peer;
+        c.Peer = null;
+        if (!TryComp<LustWishStudioComponent>(peer, out var other) || other.Peer != uid) return;
+        other.Peer = null;
+        RefreshHandActions(peer.Value, other);
     }
 
     private void RingClicker(EntityUid user, EntityUid uid, LustWishStudioComponent c)

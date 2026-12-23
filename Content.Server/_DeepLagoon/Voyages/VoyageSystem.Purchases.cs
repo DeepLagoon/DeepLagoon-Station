@@ -16,7 +16,6 @@ public sealed partial class VoyageSystem
     [Dependency] private Content.Shared.Access.Systems.AccessReaderSystem _purchaseAccess = default!;
     private sealed record PurchaseQuote(VoyageJob Job, double Risk, TimeSpan Until, EntityUid Console);
     private readonly Dictionary<Guid, PurchaseQuote> _purchaseQuotes = new();
-    private readonly Dictionary<Guid, EntityUid> _arrivalConsoles = new();
     private sealed class CargoArrival
     {
         public required VoyageJob Job;
@@ -89,7 +88,7 @@ public sealed partial class VoyageSystem
             var job = quote.Job with { Depart = now, Arrive = now + offset, Return = now + offset * 2 };
             if (_jobs.ContainsKey(job.Id)) { await Board(session, console, account.Profile, "Рейс уже отправлен", job.Destination, request.Search); return; }
             if (_jobs.Values.Any(j => j.Crew == job.Crew && !j.Paid) || _launches.Values.Any(j => j.Job.Crew == job.Crew)) throw new InvalidOperationException("Экипаж занят");
-            await Launch(console, job, null); _arrivalConsoles[job.Id] = console;
+            await Launch(console, job, null);
             await _bank.PublishExchangeBalance(session.UserId, account.Slot);
             _economy.Purchased("cargo:" + job.Product, job.Quantity);
             _purchaseQuotes.Remove(user);
@@ -157,7 +156,7 @@ public sealed partial class VoyageSystem
             _recovery.AcceptExternalDelivery(work.Recovery, work.Entities);
             if (work.Pad is { } used) _cargo.ReleaseMarketTelepad(used, work.Lease, true);
             _audio.PlayPvs(new SoundPathSpecifier("/Audio/Effects/Cargo/ping.ogg"), work.Console);
-            QueueDel(work.Escrow); _arrivals.Remove(work.Job.Id); _arrivalConsoles.Remove(work.Job.Id);
+            QueueDel(work.Escrow); _arrivals.Remove(work.Job.Id);
         }
         catch (InvalidOperationException) when (!work.Committed)
         {

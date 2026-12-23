@@ -1,7 +1,6 @@
 using Content.Shared.Actions;
 using Content.Shared.Alert;
 using Content.Shared._DeepLagoon.LustWish;
-using Content.Shared.Verbs;
 using Robust.Shared.Player;
 
 namespace Content.Server._DeepLagoon.LustWish;
@@ -19,31 +18,6 @@ public sealed partial class LustWishEquipmentSystem
                 ev.AddAction(ref ent.Comp.SettingsAction, "ActionLustWishHypnoSettings");
         });
         SubscribeLocalEvent<LustWishAccessoryComponent, LustWishHypnoSettingsActionEvent>(OnHypnoSettingsAction);
-        SubscribeLocalEvent<LustWishAccessoryComponent, GetVerbsEvent<Verb>>(OnHypnoEscapeVerb);
-    }
-
-    private void HypnoRefusal(EntityUid wearer) =>
-        _popup.PopupEntity(Loc.GetString("dl-hypno-refusal"), wearer, wearer);
-
-    private void OnHypnoEscapeVerb(EntityUid uid, LustWishAccessoryComponent gear, GetVerbsEvent<Verb> args)
-    {
-        // An OOC exit must remain available even with bound hands, a locked item or no interaction access.
-        var user = args.User;
-        if (!gear.Hypnosis || gear.Wearer != user)
-            return;
-
-        args.Verbs.Add(new Verb
-        {
-            Text = Loc.GetString("dl-hypno-ooc-escape"),
-            Act = () =>
-            {
-                if (gear.Wearer != user || At(user, gear.Slot) != uid)
-                    return;
-                gear.Locked = false;
-                Detach(user, uid, gear);
-                SendWatchers(user);
-            },
-        });
     }
 
     private bool CanConfigure(EntityUid user, EntityUid item, LustWishAccessoryComponent gear) =>

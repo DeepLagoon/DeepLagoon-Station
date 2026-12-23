@@ -34,13 +34,13 @@ public sealed class ReconstructionCommand : IConsoleCommand
     }
 }
 
-public sealed class ReconstructionEui(ReconstructionSystem system, int round, long at, Guid initial) : BaseEui
+public sealed class ReconstructionEui(ReconstructionSystem system, int round, long at, Guid initial, int entity = 0) : BaseEui
 {
     internal string Notice = "", Url = "";
     internal TimeSpan Next;
     internal byte[]? Sent;
     internal bool PendingFrame;
-    public override void Opened() => system.Join(this, round, at, initial);
+    public override void Opened() => system.Join(this, round, at, initial, entity);
     public override void Closed() => system.Leave(this);
     public override EuiStateBase GetNewState() => system.State(this);
     public override void HandleMessage(EuiMessageBase msg)
@@ -99,10 +99,17 @@ public sealed partial class ReconstructionSystem
     {
         foreach (var v in _room.Where(v => v.Player == e.Player && !Allowed(v.Player)).ToArray()) v.Close();
     }
-    public bool Open(ICommonSession player, int round = 0, long at = 0, Guid initial = default)
+    public bool Open(ICommonSession player, int round = 0, long at = 0, Guid initial = default, int entity = 0)
     {
-        if (!Allowed(player) || _room.Any(v => v.Player == player)) return false;
-        _euis.OpenEui(new ReconstructionEui(this, round > 0 ? round : _ticker.RoundId, at, initial), player);
+        if (!Allowed(player) || entity < 0 || at < 0) return false;
+        if (_room.FirstOrDefault(v => v.Player == player) is { } existing)
+        {
+            if (existing != _leader || at == 0) return false;
+            Receive(existing, new TraceRequest(TraceAction.Seek) { Round = round, At = at, Selected = entity });
+            _focus = initial;
+            return true;
+        }
+        _euis.OpenEui(new ReconstructionEui(this, round > 0 ? round : _ticker.RoundId, at, initial, entity), player);
         return true;
     }
     private void Audit(ReconstructionEui v, string action) =>
@@ -123,7 +130,7 @@ public sealed partial class ReconstructionSystem
             }
         }
     }
-    internal void Join(ReconstructionEui v, int round, long at, Guid initial)
+    internal void Join(ReconstructionEui v, int round, long at, Guid initial, int entity)
     {
         if (!Allowed(v.Player)) { v.Close(); return; }
         _room.Add(v);
@@ -131,7 +138,7 @@ public sealed partial class ReconstructionSystem
         {
             _leader = v;
             _frame = new() { Round = round, At = at, Radius = 20, Status = _archive == null ? "Запись не настроена" : "Загрузка…" };
-            _pending = new(TraceAction.Seek) { Round = round, At = at, Radius = 20 };
+            _pending = new(TraceAction.Seek) { Round = round, At = at, Selected = entity, Radius = 20 };
             _focus = initial;
         }
         Audit(v, "open"); DirtyRoom();

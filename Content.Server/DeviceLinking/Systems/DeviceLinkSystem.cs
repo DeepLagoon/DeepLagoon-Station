@@ -78,6 +78,11 @@ public sealed partial class DeviceLinkSystem : SharedDeviceLinkSystem
         if (!Resolve(sink, ref sink.Comp))
             return;
 
+        // Filter before dispatch: the direct (non-network) path carries no payload.
+        if (sink.Comp.ActivationOnly && (sourcePort == "Off" || Transform(source).MapID != Transform(sink).MapID ||
+            data != null && data.TryGetValue(DeviceNetworkConstants.LogicState, out SignalState state) && state == SignalState.Low))
+            return;
+
         var invokeCounter = GetEffectiveInvokeCounter(sink.Comp);
         if (invokeCounter > sink.Comp.InvokeLimit)
         {
@@ -157,6 +162,11 @@ public sealed partial class DeviceLinkSystem : SharedDeviceLinkSystem
         if (!args.Data.TryGetValue(InvokedPort, out string? port) || !(component.Ports?.Contains(port) ?? false))
             return;
 
+        // A wireless packet may still be in the queue when the user disconnects the link.
+        if (component.ActivationOnly && (!component.LinkedSources.Contains(args.Sender) ||
+            args.Data.TryGetValue(DeviceNetworkConstants.LogicState, out SignalState state) && state == SignalState.Low))
+            return;
+
         var eventArgs = new SignalReceivedEvent(port, args.Sender, args.Data);
         RaiseLocalEvent(uid,  ref eventArgs);
     }
@@ -169,8 +179,8 @@ public sealed partial class DeviceLinkSystem : SharedDeviceLinkSystem
         if (args.Source != ent.Owner)
             return;
 
-        // Don't automatically send signals if the source has NoSignalOnLinkComponent
-        if (HasComp<NoSignalOnLinkComponent>(ent))
+        // Activation-only sinks must never fire from a stored signal during pairing.
+        if (HasComp<NoSignalOnLinkComponent>(ent) || CompOrNull<DeviceLinkSinkComponent>(args.Sink)?.ActivationOnly == true)
             return;
 
         // only do anything if a signal is being sent from a port

@@ -509,10 +509,7 @@ public sealed partial class LustWishEquipmentSystem
                 break;
             case "Mute": case "Range": c.Open = !c.Open; break;
             case "Feedback": c.Pattern = (c.Pattern + 1) % Feedback.Length; break;
-            case "Unlink":
-                if (TryComp<LustWishStudioComponent>(c.Peer, out var peer) && peer.Peer == uid) peer.Peer = null;
-                c.Peer = null;
-                break;
+            case "Unlink": UnlinkClicker(uid, c); break;
             case "Click": RingClicker(user, uid, c); return;
             case "Scale":
                 c.ScaleStep = (c.ScaleStep + 1) % Scales.Length;

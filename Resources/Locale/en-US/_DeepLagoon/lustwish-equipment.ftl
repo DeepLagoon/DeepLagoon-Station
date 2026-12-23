@@ -7,6 +7,7 @@ dl-interaction-panel-gear-attach = Attach
 dl-lustwish-op-attach = Attach
 dl-interaction-panel-gear-remove = Remove
 dl-lustwish-op-remove = Remove
+dl-lustwish-shock-refusal = You cannot remove this collar on your own. Ask for help or use OOC escape.
 dl-interaction-panel-gear-escape = Escape
 dl-lustwish-op-escape = Escape (10 s)
 dl-interaction-panel-gear-release-all = Release all immediately

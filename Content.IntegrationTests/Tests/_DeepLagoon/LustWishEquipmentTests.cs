@@ -5,7 +5,14 @@ using Content.Server._DeepLagoon.InteractionPanel;
 using Content.Server._DeepLagoon.LustWish;
 using Content.Shared._DeepLagoon.InteractionPanel;
 using Content.Shared._DeepLagoon.LustWish;
+using Content.Server.DeviceLinking.Systems;
 using Content.Shared.ActionBlocker;
+using Content.Shared.Actions;
+using Content.Shared.Damage;
+using Content.Shared.DeviceNetwork.Components;
+using Content.Shared.DoAfter;
+using Content.Shared.Inventory;
+using Content.Shared.Stunnable;
 using Content.Shared.Alert;
 using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Clothing.Components;
@@ -319,6 +326,155 @@ public sealed class LustWishEquipmentTests
     }
 
     [Test]
+    public async Task ShockCollarMultitoolSignalsAndAssistedRemoval()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
+        var map = await pair.CreateTestMap();
+        var e = pair.Server.EntMan;
+        EntityUid helper = default, wearer = default, tool = default, collar = default, basic = default, advanced = default;
+        var charge = 0f;
+        LustWishAccessoryComponent Gear() => e.GetComponent<LustWishAccessoryComponent>(collar);
+        DeviceLinkSystem Links() => e.System<DeviceLinkSystem>();
+        float Charge()
+        {
+            Assert.That(e.System<Content.Server.PowerCell.PowerCellSystem>().TryGetBatteryFromSlot(collar, out _, out var battery), Is.True);
+            return battery!.CurrentCharge;
+        }
+
+        await pair.Server.WaitAssertion(() =>
+        {
+            e.System<Content.Server.Atmos.EntitySystems.AtmosphereSystem>().SetSafeGridAtmosphere(map.Grid);
+            helper = e.SpawnEntity("MobHuman", map.GridCoords);
+            wearer = e.SpawnEntity("MobHuman", map.GridCoords);
+            pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), helper);
+            tool = e.SpawnEntity("Multitool", map.GridCoords);
+            collar = e.SpawnEntity("DLLustWishShockCollar", map.GridCoords);
+            basic = e.SpawnEntity("RemoteSignaller", map.GridCoords);
+            advanced = e.SpawnEntity("RemoteSignallerAdvanced", map.GridCoords);
+            charge = Charge();
+            Hold(e.System<SharedHandsSystem>(), helper, tool);
+            e.System<SharedInteractionSystem>().UserInteraction(helper, map.GridCoords, collar);
+            Assert.That(e.GetComponent<NetworkConfiguratorComponent>(tool).ActiveDeviceLink, Is.EqualTo(collar),
+                "Multitool use must reach the configurator instead of trying to insert the tool into storage");
+        });
+        await pair.RunSeconds(.6f);
+        await pair.Server.WaitAssertion(() =>
+        {
+            e.System<SharedInteractionSystem>().UserInteraction(helper, map.GridCoords, basic);
+            Assert.That(e.GetComponent<NetworkConfiguratorComponent>(tool).DeviceLinkTarget, Is.EqualTo(basic));
+            Links().LinkDefaults(helper, basic, collar);
+            Assert.That(Links().GetLinks(basic, collar), Has.Count.EqualTo(1));
+            Links().InvokePort(basic, "Pressed");
+        });
+        await pair.RunTicksSync(5);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(Charge(), Is.EqualTo(charge), "A loose collar ignores pulses");
+            var inv = e.System<InventorySystem>();
+            Assert.That(inv.TryEquip(wearer, e.SpawnEntity("ClothingHandsGlovesColorYellow", map.GridCoords), "gloves", silent: true), Is.True);
+            Hold(e.System<SharedHandsSystem>(), helper, collar);
+            Assert.That(inv.TryEquip(helper, wearer, collar, "neck", silent: true), Is.True);
+            Assert.That(Gear().ShockEquippedByOther, Is.True);
+            Assert.That(inv.TryUnequip(wearer, "neck", silent: true), Is.False);
+            var id = Gear().RemoveAction!.Value;
+            var action = e.GetComponent<InstantActionComponent>(id);
+            e.System<SharedActionsSystem>().PerformAction(wearer, null, id, action, action.Event, TimeSpan.Zero);
+            Assert.That(e.GetComponent<DoAfterComponent>(wearer).DoAfters.Values.Any(d =>
+                !d.Cancelled && d.Args.Event is LustWishRemoveAccessoryEvent), Is.False);
+
+            var toggle = e.SpawnEntity("SignalSwitch", map.GridCoords);
+            Links().SendSignal(toggle, "Status", true);
+            Links().SaveLinks(helper, toggle, collar, [("Status", "Trigger"), ("Off", "Trigger")]);
+            Links().InvokePort(toggle, "Off");
+            Links().SendSignal(toggle, "Status", false);
+            Links().LinkDefaults(helper, advanced, collar);
+            Links().SendSignal(advanced, "Pressed", false);
+            var far = new EntityCoordinates(map.Grid, new Vector2(100, 0));
+            e.System<SharedTransformSystem>().SetCoordinates(basic, far);
+            e.System<SharedTransformSystem>().SetCoordinates(advanced, far);
+            Links().InvokePort(basic, "Pressed");
+        });
+        await pair.RunTicksSync(6);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(Charge(), Is.EqualTo(charge), "Linking a high output, switching it off and a pulse beyond 90 m must be harmless");
+            Assert.That(e.System<SharedDoAfterSystem>().TryStartDoAfter(new DoAfterArgs(e, wearer,
+                TimeSpan.FromSeconds(30), new LustWishEscapeEvent(), wearer, collar)
+            {
+                NeedHand = false, RequireCanInteract = false, BreakOnDamage = false, BreakOnMove = false,
+            }), Is.True);
+            Links().SendSignal(advanced, "Pressed", true);
+        });
+        await pair.RunTicksSync(4);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(Charge(), Is.EqualTo(charge - 10), "Advanced signallers reach beyond 90 m");
+            Assert.That(e.GetComponent<DamageableComponent>(wearer).Damage.DamageDict["Shock"].Float(), Is.EqualTo(5));
+            Assert.That(e.HasComponent<KnockedDownComponent>(wearer), Is.True);
+            Assert.That(e.GetComponent<DoAfterComponent>(wearer).DoAfters.Values.Any(d => !d.Cancelled && !d.Completed), Is.False);
+            Assert.That(e.EntityQuery<MetaDataComponent>().Count(m => m.EntityPrototype?.ID == "ESEffectSparks"), Is.GreaterThanOrEqualTo(4));
+            Links().InvokePort(advanced, "Pressed");
+        });
+        await pair.RunSeconds(2.4f);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(Charge(), Is.EqualTo(charge - 10), "Repeated signals must respect cooldown");
+            Assert.That(e.HasComponent<KnockedDownComponent>(wearer), Is.False);
+            Assert.That(e.System<InventorySystem>().TryUnequip(helper, wearer, "neck", silent: true), Is.False);
+            Assert.That(Gear().Wearer, Is.EqualTo(wearer));
+        });
+        await pair.RunSeconds(2.3f);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(Gear().Wearer, Is.Null);
+            Assert.That(Gear().ShockEquippedByOther, Is.False);
+            Hold(e.System<SharedHandsSystem>(), helper, collar);
+            Assert.That(e.System<InventorySystem>().TryEquip(helper, collar, "neck", silent: true), Is.True);
+            Assert.That(Gear().ShockEquippedByOther, Is.False);
+            Assert.That(Links().GetLinks(advanced, collar), Has.Count.EqualTo(1));
+            Assert.That(Links().GetLinks(basic, collar), Has.Count.EqualTo(1));
+        });
+        await pair.RunSeconds(5.7f);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var transform = e.System<SharedTransformSystem>();
+            transform.SetCoordinates(basic, map.GridCoords);
+            transform.SetCoordinates(advanced, map.GridCoords);
+            Links().InvokePort(advanced, "Pressed");
+            Links().SaveLinks(helper, advanced, collar, []);
+            Assert.That(Links().GetLinks(advanced, collar), Is.Empty);
+            Links().InvokePort(advanced, "Pressed");
+        });
+        await pair.RunTicksSync(5);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(Charge(), Is.EqualTo(charge - 10));
+            Hold(e.System<SharedHandsSystem>(), helper, basic);
+            e.EventBus.RaiseLocalEvent(basic, new UseInHandEvent(helper));
+        });
+        await pair.RunTicksSync(4);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(Charge(), Is.EqualTo(charge - 20));
+            Assert.That(e.HasComponent<ElectrocutedComponent>(helper), Is.True);
+        });
+        await pair.RunSeconds(2.4f);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(e.System<InventorySystem>().TryUnequip(helper, "neck", silent: true), Is.False);
+            Assert.That(Gear().Wearer, Is.EqualTo(helper));
+        });
+        await pair.RunSeconds(2.3f);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(Gear().Wearer, Is.Null);
+            pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), null);
+            e.DeleteEntity(map.MapUid);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
     public async Task PanelAndNativeGearSkipPromptsButEnforceKeysAndRestrictions()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
@@ -459,7 +615,7 @@ public sealed class LustWishEquipmentTests
             Assert.That(e.GetComponent<LustWishAccessoryComponent>(shock).Active, Is.False, "Remote range must be checked before effects");
             escapeTarget = target; escapeItem = shock;
         });
-        await pair.RunSeconds(1.5f);
+        await pair.RunSeconds(2.4f);
         await pair.Server.WaitAssertion(() =>
         {
             var e = pair.Server.EntMan;
@@ -471,7 +627,16 @@ public sealed class LustWishEquipmentTests
         await pair.RunSeconds(1f);
         await pair.Server.WaitAssertion(() =>
         {
-            Assert.That(pair.Server.EntMan.GetComponent<LustWishAccessoryComponent>(escapeItem).Wearer, Is.Null, "Timed escape works without a key");
+            var e = pair.Server.EntMan;
+            var gear = e.GetComponent<LustWishAccessoryComponent>(escapeItem);
+            Assert.That(gear.Wearer, Is.EqualTo(escapeTarget), "Timed escape cannot remove another player's shock collar");
+            Assert.That(gear.ShockEquippedByOther && gear.Locked, Is.True);
+            var verbs = e.System<SharedVerbSystem>();
+            var name = Loc.GetString("dl-hypno-ooc-escape");
+            var escape = verbs.GetLocalVerbs(escapeItem, escapeTarget, typeof(Verb)).Single(v => v.Text == name);
+            verbs.ExecuteVerb(escape, escapeTarget, escapeItem);
+            Assert.That(gear.Wearer, Is.Null);
+            Assert.That(gear.Locked || gear.ShockEquippedByOther, Is.False);
             pair.Server.PlayerMan.SetAttachedEntity(sessions[0], null);
             pair.Server.PlayerMan.SetAttachedEntity(sessions[1], null);
         });

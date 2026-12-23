@@ -1,5 +1,6 @@
 using System.Linq;
 using Content.Shared.Actions;
+using Content.Shared.Verbs;
 using Content.Shared.Interaction;
 using Content.Shared._DeepLagoon.LustWish;
 using Content.Shared.DoAfter;
@@ -89,12 +90,36 @@ public sealed partial class LustWishEquipmentSystem
         }
     }
 
+    private void RemovalRefusal(EntityUid wearer, LustWishAccessoryComponent gear) =>
+        _popup.PopupEntity(Loc.GetString(gear.Shock ? "dl-lustwish-shock-refusal" : "dl-hypno-refusal"), wearer, wearer);
+
+    private void OnAccessoryEscapeVerb(EntityUid uid, LustWishAccessoryComponent gear, GetVerbsEvent<Verb> args)
+    {
+        // An OOC exit must remain available even with bound hands, a locked item or no interaction access.
+        var user = args.User;
+        if ((!gear.Hypnosis && !gear.Shock) || gear.Wearer != user)
+            return;
+
+        args.Verbs.Add(new Verb
+        {
+            Text = Loc.GetString("dl-hypno-ooc-escape"),
+            Act = () =>
+            {
+                if (gear.Wearer != user || At(user, gear.Slot) != uid)
+                    return;
+                gear.Locked = false;
+                Detach(user, uid, gear);
+                SendWatchers(user);
+            },
+        });
+    }
+
     private bool CanRemoveAccessory(EntityUid user, EntityUid target, EntityUid item, LustWishAccessoryComponent gear)
     {
         if (gear.Wearer != target || At(target, gear.Slot) != item || gear.Locked || !Accessible(user, target) ||
             !_blocker.CanConsciouslyPerformAction(user) || user != target && !_blocker.CanInteract(user, target))
             return false;
-        if (user == target && gear.HypnoEquippedByOther) { HypnoRefusal(user); return false; }
+        if (user == target && gear.RequiresAssistance) { RemovalRefusal(user, gear); return false; }
         return gear.InventorySlots.Length == 0 || _inventory.CanUnequip(user, target, gear.Slot, out _);
     }
 

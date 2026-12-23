@@ -132,7 +132,6 @@
     - DLLustWishPortalSet
     - DLLustWishStageDisk
     - DLLustWishSynTech
-    - DLLustWishInvitation
     - DLBlueMoonCondom
     - DLBlueMoonChastityCage
     - DLLustWishPortalKit
@@ -156,7 +155,6 @@
     DLLustWishFilter: 10
     DLLustWishFilterMask: 4
     DLLustWishSleepbag: 4
-    DLLustWishInvitation: 10
     DLLustWishClicker: 4
     DLLustWishTagCollar: 4
     DLLustWishLipstick: 4

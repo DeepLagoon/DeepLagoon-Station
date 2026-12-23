@@ -260,7 +260,7 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
         var name = meta.EntityName;
         if (name.Length > 128) name = name[..128];
         Emit(new(Now, _clock.CurTick.Value, kind == TraceShape.Grid ? TraceKind.Grid : TraceKind.Spawn,
-            Subject: (int)uid, Target: pose.Grid, Source: door, Map: pose.Map, X: pose.X, Y: pose.Y, Count: (int)kind, Value: pose.Angle, Detail: name));
+            Subject: (int)uid, Target: pose.Grid, Source: door, Map: pose.Map, X: pose.X, Y: pose.Y, Count: (int)kind, Value: pose.Angle, Detail: name) { Prototype = meta.EntityPrototype?.ID });
         if (kind is TraceShape.Person or TraceShape.Body or TraceShape.Ghost or TraceShape.Grid or TraceShape.Npc)
         {
             if (_sampling.Add(uid)) _paths.Enqueue(uid);

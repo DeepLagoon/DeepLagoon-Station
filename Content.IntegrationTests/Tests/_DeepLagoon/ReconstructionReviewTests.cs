@@ -4,6 +4,15 @@ using System.Linq;
 using System.Reflection;
 using Content.Server._DeepLagoon.Reconstruction;
 using Content.Server.Administration.Managers;
+using Content.Server.Administration.Logs;
+using Content.Server.EUI;
+using Content.Server.GameTicking;
+using Content.Shared.Administration.Logs;
+using Content.Shared.Database;
+using Content.Client.Administration.UI.Logs;
+using Content.Client.Administration.UI.CustomControls;
+using Robust.Shared.Timing;
+using LogWindow = Content.Server.Administration.Logs.AdminLogsEui;
 using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Shared.Administration;
 using Robust.Client.UserInterface;
@@ -21,6 +30,118 @@ public sealed class ReconstructionReviewTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     private const long Start = 1800000000000;
     private const int Round = 427;
+
+    [Test]
+    public async Task LogsOnlyInventoryAndFallbackUseRealAdminWindow()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings
+            { Destructive = true, DummyTicker = false, Connected = true, AdminLogsEnabled = true });
+        var server = pair.Server;
+        var admins = server.ResolveDependency<IAdminManager>();
+        var ui = pair.Client.ResolveDependency<IUserInterfaceManager>();
+        var host = pair.Player!;
+        var folder = Directory.CreateTempSubdirectory("dl-item-log-");
+        var system = server.EntMan.System<ReconstructionSystem>();
+        var round = server.EntMan.System<GameTicker>().RoundId;
+        var journal = (TraceArchive)null;
+        var window = (LogWindow)null;
+        AdminLogsControl Panel() => Descendants(ui.WindowRoot).OfType<AdminLogsControl>().SingleOrDefault();
+
+        async Task WaitForText(string text)
+        {
+            for (var i = 0; i < 80; i++)
+            {
+                await pair.RunTicksSync(3);
+                var found = false;
+                await pair.Client.WaitPost(() => found = Panel() != null &&
+                    Descendants(Panel()).OfType<Label>().Any(l => l.Text?.Contains(text) == true));
+                if (found) return;
+                await Task.Delay(10);
+            }
+            Assert.Fail("Admin Logs did not display " + text);
+        }
+
+        try
+        {
+            await using (var seed = new TraceArchive(folder.FullName, reserveCheck: () => true))
+            {
+                Assert.That(seed.TryWrite(round, new(Start, 1, TraceKind.Spawn, Subject: 5, Count: (int)TraceShape.Person, Detail: "Свидетель")), Is.True);
+                seed.TryWrite(round, new(Start, 1, TraceKind.Spawn, Subject: 7, Count: (int)TraceShape.Item, Detail: "Тестовый меч"));
+                seed.TryWrite(round, new(Start, 1, TraceKind.Insert, Subject: 7, Target: 5, Detail: "belt"));
+                seed.TryWrite(round, new(Start, 1, TraceKind.Checkpoint));
+            }
+            await server.WaitAssertion(() =>
+            {
+                Assert.That(system.Journal, Is.Null);
+                system.StartRecording(folder.FullName, 0, () => true);
+                journal = system.Journal!;
+                admins.PromoteHost(host);
+                admins.GetAdminData(host)!.Flags = AdminFlags.Logs;
+                Assert.That(system.Open(host, round), Is.False);
+                var manager = server.ResolveDependency<EuiManager>();
+                window = new LogWindow { InitialEntity = 5, InitialInventory = true };
+                manager.OpenEui(window, host);
+                window.HandleMessage(new AdminLogsEuiMsg.ReviewLog(round, Start, default, 5));
+            });
+            await WaitForText("Свидетель #5");
+            await pair.Client.WaitAssertion(() =>
+            {
+                Assert.That(Panel().ReviewButton.Visible, Is.False);
+                Assert.That(Descendants(ui.WindowRoot).OfType<TraceMap>(), Is.Empty);
+                Press(Panel(), "История");
+            });
+            await WaitForText("Тестовый меч #7");
+            await server.WaitPost(() =>
+            {
+                system.StopRecording();
+                var logs = server.ResolveDependency<IAdminLogManager>();
+                logs.Add(LogType.Pickup, $"Тестовый меч (7/n700, EnergySword)");
+                logs.Add(LogType.Pickup, $"Другой меч (77/n777, EnergySword)");
+            });
+            await journal.Completion;
+            await pair.Client.WaitPost(() => Press(Panel(), "Применить"));
+            await WaitForText("неполные совпадения");
+            await pair.Client.WaitAssertion(() =>
+            {
+                var panel = Panel();
+                var fallback = Descendants(panel).OfType<RichTextLabel>().Select(l => l.GetMessage()).ToArray();
+                Assert.That(fallback.Any(t => t?.Contains("(7/n700") == true), Is.True);
+                Assert.That(fallback.Any(t => t?.Contains("(77/n777") == true), Is.False);
+                Press(panel, "Общие логи");
+                panel.LogSearch.SetText("друГОЙ ме", invokeEvent: true);
+                // Integration ticks need not run the rendering loop. Advance the search debounce explicitly.
+                typeof(AdminLogsControl).GetMethod("FrameUpdate", Private)!.Invoke(panel, new object[] { new FrameEventArgs(.5f) });
+            });
+            for (var i = 0; i < 80; i++)
+            {
+                await pair.RunTicksSync(3);
+                var done = false;
+                await pair.Client.WaitPost(() => done = Panel().LogStatus.Text == "");
+                if (done) break;
+                await Task.Delay(10);
+            }
+            await pair.Client.WaitAssertion(() =>
+            {
+                var logs = Descendants(Panel()).OfType<AdminLogLabel>().ToArray();
+                Assert.That(logs, Has.Length.EqualTo(1));
+                Assert.That(logs.Single().Log.Message, Does.Contain("Другой меч"));
+            });
+            await server.WaitPost(() => admins.DeAdmin(host));
+            await pair.RunTicksSync(8);
+            await pair.Client.WaitAssertion(() => Assert.That(Panel(), Is.Null));
+        }
+        finally
+        {
+            await server.WaitPost(() =>
+            {
+                if (window is { IsShutDown: false }) window.Close();
+                if (journal != null && system.Journal == journal) system.StopRecording();
+            });
+            if (journal != null) await journal.Completion;
+            folder.Delete(true);
+        }
+        await pair.CleanReturnAsync();
+    }
 
     [Test]
     public async Task OneClientAndTenSpectatorsShareRoundAndControl()

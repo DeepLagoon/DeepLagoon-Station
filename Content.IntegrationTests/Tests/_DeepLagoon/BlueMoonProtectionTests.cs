@@ -72,6 +72,11 @@ public sealed class BlueMoonProtectionTests
             arousal.TryClimax(user, bodyPart: "penis", allParts: false);
             Assert.That(e.System<SharedSolutionContainerSystem>().TryGetSolution(condom, "captured", out _, out var contents), Is.True);
             Assert.That(contents!.Volume, Is.EqualTo(FixedPoint2.New(50)), "Protection retains the emitted fluid");
+            var now = pair.Server.ResolveDependency<IGameTiming>().CurTime;
+            e.GetComponent<BlueMoonPhysiologyComponent>(user).LastEmission["penis"] = now - TimeSpan.FromSeconds(150);
+            e.GetComponent<InteractionPanelArousalComponent>(user).Current = arousal.Maximum(user);
+            arousal.AdjustArousal(user, user, 12, bodyPart: "penis");
+            Assert.That(contents.Volume, Is.EqualTo(FixedPoint2.New(60)), "Protection also captures the reduced automatic dose.");
             Gear(e, sessions[0], user, "remove");
             Assert.That(e.GetComponent<LustWishAccessoryComponent>(condom).Wearer, Is.EqualTo(user));
         });

@@ -190,7 +190,6 @@ public sealed partial class VoyageSystem
             {
                 _jobs.TryAdd(launch.Job.Id, launch.Job);
                 RecordLaunchFunding(launch);
-                if (launch.Job.Kind == 2) _arrivalConsoles[launch.Job.Id] = work.Quote.Console;
                 QueueDel(launch.Escrow);
             }
             _lastCartCommitted[(work.Quote.User, work.Quote.Profile)] = work.Quote.Id;

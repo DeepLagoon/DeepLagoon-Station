@@ -126,9 +126,6 @@ public sealed partial class VoyageSystem : EntitySystem
             var job = await _db.AdvanceVoyageAsync(previous.Id, Now); _jobs[job.Id] = job;
             AwardCustomerReputation(job);
             await RetryWorld();
-            if (job.Paid && !job.Failed && job.Kind == 2 && !job.CargoIssued && _arrivalConsoles.TryGetValue(job.Id, out var receiving) && Exists(receiving))
-                try { await DeliverCargo(job, receiving); } catch (Exception e) { Log.Warning($"Voyage import awaits collection: {e.Message}"); }
-            if (job.Failed) _arrivalConsoles.Remove(job.Id);
             if (job.Paid)
             {
                 if (job.Failed && job.Reward > 0) { _refunds[job.Id] = job; await Refund(job); }

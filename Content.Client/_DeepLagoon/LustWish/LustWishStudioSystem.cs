@@ -2,6 +2,8 @@ using System.Numerics;
 using Content.Client._DeepLagoon.WebUI;
 using Content.Shared._DeepLagoon.LustWish;
 using Content.Shared.Hands.EntitySystems;
+using Content.Shared.Interaction;
+using Content.Shared.Storage.EntitySystems;
 using Robust.Client.Player;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.CustomControls;
@@ -20,6 +22,13 @@ public sealed partial class LustWishStudioSystem : EntitySystem
 
     public override void Initialize()
     {
+        // Pairing is authoritative on the server. Suppress the predicted pocket insertion and its size popup.
+        SubscribeLocalEvent<LustWishStudioComponent, InteractUsingEvent>((_, item, ev) =>
+        {
+            if (!ev.Handled && item.Kind == StudioKind.TagCollar &&
+                CompOrNull<LustWishStudioComponent>(ev.Used)?.Kind == StudioKind.Clicker)
+                ev.Handled = true;
+        }, before: [typeof(SharedStorageSystem)]);
         SubscribeNetworkEvent<PortalDeviceStateEvent>(OnPortalState);
         SubscribeNetworkEvent<LustWishEditLabelEvent>(EditLabel);
         SubscribeLocalEvent<LocalPlayerDetachedEvent>(_ => _editor?.Close());

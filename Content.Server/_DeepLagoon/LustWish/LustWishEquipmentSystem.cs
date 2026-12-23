@@ -8,6 +8,7 @@ using Content.Shared.ActionBlocker;
 using Content.Shared.Actions;
 using Content.Shared.Administration.Logs;
 using Content.Shared.Database;
+using Content.Shared.DeviceLinking.Events;
 using Content.Shared.DoAfter;
 using Content.Shared.Chemistry.Components;
 using Content.Shared.Chemistry.EntitySystems;
@@ -74,6 +75,8 @@ public sealed partial class LustWishEquipmentSystem : EntitySystem
         InitializeNativeInventory();
         InitializeStudio();
         InitializeHypnoGlasses();
+        SubscribeLocalEvent<LustWishAccessoryComponent, GetVerbsEvent<Verb>>(OnAccessoryEscapeVerb);
+        SubscribeLocalEvent<LustWishAccessoryComponent, SignalReceivedEvent>(OnCollarSignal);
         SubscribeNetworkEvent<LustWishSetColorEvent>(OnSetColor);
         SubscribeLocalEvent<LustWishPaletteComponent, LustWishChooseColorEvent>(OnChooseColor);
         SubscribeLocalEvent<LustWishAccessoryComponent, ComponentShutdown>(OnAccessoryShutdown);
@@ -84,10 +87,14 @@ public sealed partial class LustWishEquipmentSystem : EntitySystem
             ApplyWearSettings(ent.Owner, ev.Wearer);
             if (IsJacket(ent.Owner))
                 DropHeldItems(ev.Wearer);
+            if (ent.Comp.Hypnosis || ent.Comp.Shock)
+            {
+                var byOther = _inventory.GetSlotActor(ev.Wearer, ent.Owner, out _) is { } actor && actor != ev.Wearer;
+                ent.Comp.HypnoEquippedByOther = ent.Comp.Hypnosis && byOther;
+                ent.Comp.ShockEquippedByOther = ent.Comp.Shock && byOther;
+            }
             if (ent.Comp.Hypnosis)
             {
-                ent.Comp.HypnoEquippedByOther = _inventory.GetSlotActor(ev.Wearer, ent.Owner, out _) is { } actor &&
-                    actor != ev.Wearer;
                 ent.Comp.Active = !string.IsNullOrWhiteSpace(ent.Comp.Suggestion);
                 ent.Comp.ActiveController = null;
             }
@@ -98,7 +105,7 @@ public sealed partial class LustWishEquipmentSystem : EntitySystem
             if (ent.Comp.InventorySlots.Length == 0 || ent.Comp.Wearer != ev.Wearer) return;
             StudioRemoved(ent.Owner, ev.Wearer);
             StopLeash(ent.Comp, false); ent.Comp.Wearer = null; ent.Comp.Active = false;
-            ent.Comp.HypnoEquippedByOther = false;
+            ent.Comp.HypnoEquippedByOther = ent.Comp.ShockEquippedByOther = false;
             Refresh(ev.Wearer); SendWatchers(ev.Wearer);
         });
         SubscribeLocalEvent<LustWishWornEffectsComponent, LustWishEscapeEvent>(OnEscape);
@@ -112,7 +119,7 @@ public sealed partial class LustWishEquipmentSystem : EntitySystem
             if (!TryComp<LustWishAccessoryComponent>(ev.Entity, out var accessory) || accessory.Wearer != ent.Owner) return;
             StudioRemoved(ev.Entity, ent.Owner);
             StopLeash(accessory, false); accessory.Wearer = null; accessory.Active = false;
-            accessory.HypnoEquippedByOther = false;
+            accessory.HypnoEquippedByOther = accessory.ShockEquippedByOther = false;
 
             if (!Terminating(ent.Owner)) Refresh(ent.Owner);
         });
@@ -140,13 +147,13 @@ public sealed partial class LustWishEquipmentSystem : EntitySystem
                 ev.Cancel();
                 return;
             }
-            if (item.HypnoEquippedByOther)
+            if (item.RequiresAssistance)
             {
                 var actor = _inventory.GetSlotActor(ent.Owner, ev.EntityUid, out var query);
                 if (actor == null || actor == ent.Owner)
                 {
                     if (actor != null && !query)
-                        HypnoRefusal(ent.Owner);
+                        RemovalRefusal(ent.Owner, item);
                     ev.Cancel();
                     return;
                 }
@@ -192,10 +199,12 @@ public sealed partial class LustWishEquipmentSystem : EntitySystem
         var held = _hands.GetActiveItem(user);
         var item = args.Operation == "attach" ? held : At(target, args.Slot);
         if (item is not { } uid || !Exists(uid)) return;
-        if (user == target && (args.Operation is "remove" or "escape" || args.Operation == "toggle" && args.Value != "1") &&
-            TryComp<LustWishAccessoryComponent>(uid, out var worn) && worn.HypnoEquippedByOther)
+        if (user == target && TryComp<LustWishAccessoryComponent>(uid, out var worn) &&
+            ((args.Operation is "remove" or "escape") && worn.RequiresAssistance ||
+             args.Operation == "escape" && worn.Shock && worn.Locked ||
+             args.Operation == "toggle" && args.Value != "1" && worn.HypnoEquippedByOther))
         {
-            HypnoRefusal(user);
+            RemovalRefusal(user, worn);
             return;
         }
         if (args.Operation == "remove" || args.Operation == "escape" && (IsJacket(uid) || CompOrNull<LustWishAccessoryComponent>(uid)?.Locked != true))
@@ -291,9 +300,7 @@ public sealed partial class LustWishEquipmentSystem : EntitySystem
                     if (TryComp<LustWishStudioComponent>(item, out var signal)) SyncStudio(item, signal);
                     break;
                 case "pulse":
-                    if (!accessory.Shock || accessory.NextPulse > _timing.CurTime || !UsePower(item, 10)) return false;
-                    accessory.NextPulse = _timing.CurTime + TimeSpan.FromSeconds(10);
-                    _electrocution.TryDoElectrocution(target, item, 1, TimeSpan.FromSeconds(0.5), false);
+                    if (!TryShock(item, accessory)) return false;
                     break;
                 case "leash":
                     if (!(accessory.Slot == "neck" || accessory.InventorySlots.Contains("neck")) || held is not { } leash || !HasComp<LustWishLeashComponent>(leash) || accessory.LeashHolder != null) return false;
@@ -351,7 +358,7 @@ public sealed partial class LustWishEquipmentSystem : EntitySystem
         if (accessory.Wearer is not { } wearer) return;
         StudioRemoved(item, wearer);
         StopLeash(accessory, false); accessory.Active = false; accessory.Wearer = null;
-        accessory.HypnoEquippedByOther = false;
+        accessory.HypnoEquippedByOther = accessory.ShockEquippedByOther = false;
 
         if (accessory.InventorySlots.Length > 0)
         {
@@ -381,13 +388,38 @@ public sealed partial class LustWishEquipmentSystem : EntitySystem
     private void OnEscape(EntityUid uid, LustWishWornEffectsComponent component, LustWishEscapeEvent args)
     {
         if (args.Handled || args.Cancelled || args.Target is not { } item || !TryComp<LustWishAccessoryComponent>(item, out var accessory) || accessory.Wearer != uid) return;
-        if (accessory.HypnoEquippedByOther)
+        if (accessory.RequiresAssistance || accessory.Shock && accessory.Locked)
         {
-            HypnoRefusal(uid);
+            RemovalRefusal(uid, accessory);
             return;
         }
         args.Handled = true; accessory.Locked = false;
         Detach(uid, item, accessory); SendWatchers(uid);
+    }
+
+    private void OnCollarSignal(Entity<LustWishAccessoryComponent> ent, ref SignalReceivedEvent args)
+    {
+        if (args.Port == "Trigger" && ent.Comp.Shock)
+            TryShock(ent.Owner, ent.Comp);
+    }
+
+    private bool TryShock(EntityUid item, LustWishAccessoryComponent gear)
+    {
+        if (!gear.Shock || gear.Wearer is not { } wearer || !Alive(wearer) || At(wearer, gear.Slot) != item ||
+            gear.NextPulse > _timing.CurTime || !UsePower(item, 10)) return false;
+
+        gear.NextPulse = _timing.CurTime + TimeSpan.FromSeconds(10);
+        // The standard shock emits radial sparks at the source and knocks the wearer down.
+        // The contacts touch the neck directly, so insulated gloves cannot stop the pulse.
+        _electrocution.TryDoElectrocution(wearer, item, 5, TimeSpan.FromSeconds(2), true, ignoreInsulation: true);
+        if (TryComp<DoAfterComponent>(wearer, out var actions))
+        {
+            // Damage alone misses actions with BreakOnDamage disabled. Callbacks can modify the collection.
+            foreach (var id in actions.DoAfters.Keys.ToArray())
+                if (actions.DoAfters.TryGetValue(id, out var action) && !action.Cancelled && !action.Completed)
+                    _doAfter.Cancel(wearer, id, actions);
+        }
+        return true;
     }
 
     private void OnRemote(EntityUid uid, LustWishRemoteComponent component, UseInHandEvent args)

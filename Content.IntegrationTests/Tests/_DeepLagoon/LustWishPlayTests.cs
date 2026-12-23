@@ -2,6 +2,7 @@ using System.Linq;
 using System.Numerics;
 using System.Reflection;
 using Content.Client._DeepLagoon.LustWish;
+using Content.Client.UserInterface.Systems.Chat;
 using Content.Server._DeepLagoon.InteractionPanel;
 using Content.Server._DeepLagoon.LustWish;
 using Content.Server.PowerCell;
@@ -14,7 +15,9 @@ using Content.Shared.Actions;
 using Content.Shared.Bed.Sleep;
 using Content.Shared.Buckle;
 using Content.Shared.Buckle.Components;
+using Content.Shared.Chat;
 using Content.Shared.Chemistry.EntitySystems;
+using Content.Shared.FixedPoint;
 using Content.Shared.DoAfter;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Humanoid;
@@ -27,6 +30,7 @@ using Content.Shared.StatusEffect;
 using Content.Shared.Storage;
 using Content.Shared.Storage.EntitySystems;
 using Content.Shared.VendingMachines;
+using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.CustomControls;
 using ClientSprite = Robust.Client.GameObjects.SpriteComponent;
 using Robust.Shared.GameObjects;
@@ -35,6 +39,7 @@ using Robust.Shared.Localization;
 using Robust.Shared.Maths;
 using Robust.Shared.Player;
 using Robust.Shared.Prototypes;
+using Robust.Shared.Timing;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
 
@@ -951,6 +956,122 @@ public sealed class LustWishPlayTests
     }
 
     [Test]
+    public async Task PortalOverflowRoutesBothWaysAndKeepsTheWearerMessageAnonymous()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
+        var map = await pair.CreateTestMap();
+        var e = pair.Server.EntMan;
+        var session = pair.Server.PlayerMan.Sessions.Single();
+        EntityUid user = default, wearer = default, handset = default, briefs = default;
+        string deviceName = "", remoteMessage = "", localMessage = "", reset = "";
+        const string operatorName = "Handset Operator";
+        const string remoteName = "Portal Wearer";
+        string[] Emotes() => pair.Client.ResolveDependency<IUserInterfaceManager>().GetUIController<ChatUIController>()
+            .History.Where(entry => entry.Msg.Channel == ChatChannel.Emotes).Select(entry => entry.Msg.Message).ToArray();
+        void Fill(EntityUid sender)
+        {
+            var now = pair.Server.ResolveDependency<IGameTiming>().CurTime;
+            e.GetComponent<BlueMoonPhysiologyComponent>(sender).LastEmission["penis"] = now - TimeSpan.FromSeconds(150);
+            e.GetComponent<InteractionPanelArousalComponent>(sender).Current = e.System<InteractionPanelArousalSystem>().Maximum(sender);
+        }
+        void ClickAndCheck(EntityUid recipient)
+        {
+            e.System<SharedInteractionSystem>().UserInteraction(user, map.GridCoords, user);
+            Assert.That(e.System<SharedSolutionContainerSystem>().TryGetSolution(recipient, "bluemoon-internal-anus",
+                out _, out var contents), Is.True);
+            Assert.That(contents!.GetTotalPrototypeQuantity("DLSemen"), Is.EqualTo(FixedPoint2.New(10)));
+        }
+
+        await pair.Server.WaitAssertion(() =>
+        {
+            e.System<Content.Server.Atmos.EntitySystems.AtmosphereSystem>().SetSafeGridAtmosphere(map.Grid);
+            user = e.SpawnEntity("MobHuman", map.GridCoords);
+            wearer = e.SpawnEntity("MobHuman", map.GridCoords);
+            e.System<MetaDataSystem>().SetEntityName(user, operatorName);
+            e.System<MetaDataSystem>().SetEntityName(wearer, remoteName);
+            pair.Server.PlayerMan.SetAttachedEntity(session, wearer);
+            foreach (var id in new[] { user, wearer })
+            {
+                var prefs = e.GetComponent<InteractionPanelPreferencesComponent>(id);
+                prefs.Profile = prefs.Profile.WithArousalPreferences(new BlueMoonPreferences { ReceiveFluids = true });
+                e.GetComponent<HumanoidAppearanceComponent>(id).BodyFeatures = new[] { "penis", "testicles" }.Select(part =>
+                {
+                    var feature = BodyCustomizationCatalog.Default(part);
+                    feature.Enabled = true;
+                    return feature;
+                }).ToList();
+            }
+            handset = e.SpawnEntity("DLLustWishPortalHandset", map.GridCoords);
+            briefs = e.SpawnEntity("DLLustWishPortalBriefs", map.GridCoords);
+            Hold(e, user, handset);
+            e.System<SharedInteractionSystem>().UserInteraction(user, map.GridCoords, briefs);
+            Hold(e, wearer, briefs);
+            Assert.That(e.System<InventorySystem>().TryEquip(wearer, briefs, "underwearbottom"), Is.True);
+            e.GetComponent<TargetingComponent>(user).Target = TargetBodyPart.Groin;
+            e.GetComponent<LustWishPortalDeviceComponent>(handset).Target = "penis";
+            deviceName = e.GetComponent<MetaDataComponent>(handset).EntityName;
+            remoteMessage = Loc.GetString("dl-portal-anonymous", ("device", deviceName),
+                ("action", Loc.GetString("dl-portal-contact-penis-anus-wearer", ("instrument", Loc.GetString("dl-portal-penis-genitive")))));
+            localMessage = Loc.GetString("dl-portal-contact-anus-penis-self", ("device", deviceName));
+            reset = Loc.GetString("dl-portal-reset-penis-anus");
+        });
+        await pair.RunTicksSync(10);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Fill(user);
+            ClickAndCheck(wearer);
+        });
+        await pair.RunTicksSync(8);
+        await pair.Client.WaitAssertion(() =>
+        {
+            var lines = Emotes();
+            Assert.That(lines.Count(line => line == remoteMessage), Is.EqualTo(1));
+            Assert.That(lines.Count(line => line == reset), Is.EqualTo(1));
+            Assert.That(lines.Any(line => line.Contains(operatorName) || line.Contains(remoteName) || line.Contains('↔')),
+                Is.False, string.Join("\n", lines));
+        });
+
+        await pair.Server.WaitAssertion(() =>
+        {
+            pair.Server.PlayerMan.SetAttachedEntity(session, user);
+            e.GetComponent<LustWishPortalDeviceComponent>(handset).Target = "anus";
+            e.GetComponent<LustWishPortalDeviceComponent>(briefs).Target = "penis";
+            e.GetComponent<LustWishStudioComponent>(handset).NextUse = TimeSpan.Zero;
+        });
+        await pair.RunTicksSync(8);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Fill(wearer);
+            ClickAndCheck(user);
+        });
+        await pair.RunTicksSync(8);
+        await pair.Client.WaitAssertion(() =>
+        {
+            var lines = Emotes();
+            Assert.That(lines.Count(line => line.Contains(localMessage)), Is.EqualTo(1));
+            Assert.That(Array.LastIndexOf(lines, reset), Is.GreaterThan(Array.FindIndex(lines, line => line.Contains(localMessage))));
+            Assert.That(lines.Any(line => line.Contains(remoteName)), Is.False, string.Join("\n", lines));
+        });
+
+        const string otherName = "Local Target";
+        await pair.Server.WaitAssertion(() =>
+        {
+            var other = e.SpawnEntity("MobHuman", map.GridCoords);
+            e.System<MetaDataSystem>().SetEntityName(other, otherName);
+            e.GetComponent<TargetingComponent>(user).Target = TargetBodyPart.LeftHand;
+            e.GetComponent<LustWishStudioComponent>(handset).NextUse = TimeSpan.Zero;
+            e.System<SharedInteractionSystem>().UserInteraction(user, map.GridCoords, other);
+        });
+        await pair.RunTicksSync(8);
+        await pair.Client.WaitAssertion(() =>
+        {
+            Assert.That(Emotes().Count(line => line.Contains(operatorName) && line.Contains(otherName)
+                && line.Contains(deviceName) && !line.Contains(remoteName)), Is.EqualTo(1));
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
     public async Task ReadyHandsetUsesAimInsteadOfMountingOnSelfClick()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
@@ -1283,6 +1404,88 @@ public sealed class LustWishPlayTests
         await pair.Server.WaitPost(() => e.DeleteEntity(map.MapUid));
         await pair.ReallyBeIdle();
         await pair.Server.RemoveAllDummySessions();
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task ClickerPairsWithTagCollarBeforeStorage()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
+        var map = await pair.CreateTestMap();
+        var e = pair.Server.EntMan;
+        EntityUid user = default, collar = default, clicker = default;
+        NetEntity userNet = default, collarNet = default, clickerNet = default;
+        LustWishStudioComponent Studio(EntityUid id) => e.GetComponent<LustWishStudioComponent>(id);
+        void Use(EntityUid target) => e.System<SharedInteractionSystem>().UserInteraction(user, map.GridCoords, target);
+
+        await pair.Server.WaitAssertion(() =>
+        {
+            e.System<Content.Server.Atmos.EntitySystems.AtmosphereSystem>().SetSafeGridAtmosphere(map.Grid);
+            user = e.SpawnEntity("MobHuman", map.GridCoords);
+            pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), user);
+            collar = e.SpawnEntity("DLLustWishTagCollar", map.GridCoords);
+            clicker = e.SpawnEntity("DLLustWishClicker", map.GridCoords);
+            Hold(e, user, clicker);
+            Use(collar);
+            Assert.That(Studio(clicker).Peer, Is.EqualTo(collar));
+            Assert.That(Studio(collar).Peer, Is.EqualTo(clicker));
+            Assert.That(e.System<SharedHandsSystem>().IsHolding(user, clicker, out _), Is.True);
+            Assert.That(e.GetComponent<StorageComponent>(collar).StoredItems, Is.Empty);
+            userNet = e.GetNetEntity(user);
+            collarNet = e.GetNetEntity(collar);
+            clickerNet = e.GetNetEntity(clicker);
+        });
+        await pair.RunTicksSync(16);
+        await pair.Client.WaitAssertion(() =>
+        {
+            var client = pair.Client.EntMan;
+            var tag = client.GetEntity(collarNet);
+            // Storage also marks failed insertions handled. Disable it to check the client's own prediction.
+            var storage = client.GetComponent<StorageComponent>(tag);
+            storage.ClickInsert = false;
+            var use = new InteractUsingEvent(client.GetEntity(userNet), client.GetEntity(clickerNet), tag,
+                client.GetComponent<TransformComponent>(tag).Coordinates);
+            client.EventBus.RaiseLocalEvent(tag, use);
+            storage.ClickInsert = true;
+            Assert.That(use.Handled, Is.True);
+        });
+        await pair.Server.WaitAssertion(() =>
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                Hold(e, user, e.SpawnEntity("Paper", map.GridCoords));
+                Use(collar);
+            }
+            var storage = e.GetComponent<StorageComponent>(collar);
+            Assert.That(storage.StoredItems, Has.Count.EqualTo(2));
+            var other = e.SpawnEntity("DLLustWishClicker", map.GridCoords);
+            Hold(e, user, other);
+            var hands = e.System<SharedHandsSystem>();
+            Assert.That(hands.TryPickupAnyHand(user, collar), Is.True);
+            Assert.That(hands.IsHolding(user, other, out var active), Is.True);
+            hands.SetActiveHand(user, active);
+            Use(collar);
+            Assert.That(Studio(clicker).Peer, Is.Null);
+            Assert.That(Studio(collar).Peer, Is.EqualTo(other));
+            Assert.That(storage.StoredItems, Has.Count.EqualTo(2));
+            Assert.That(hands.TryDrop(user, collar), Is.True);
+            var wearer = e.SpawnEntity("MobHuman", map.GridCoords);
+            Hold(e, wearer, collar);
+            var inventory = e.System<InventorySystem>();
+            Assert.That(inventory.TryEquip(wearer, collar, "neck"), Is.True);
+            Press(e, wearer, collar, "Feedback");
+            Press(e, user, other, "Click");
+            Assert.That(Studio(collar).NextUse, Is.GreaterThan(TimeSpan.Zero));
+            Press(e, wearer, collar, "Unlink");
+            Assert.That(Studio(other).Peer, Is.Null);
+            Assert.That(Studio(collar).Peer, Is.Null);
+            Hold(e, user, clicker);
+            Use(wearer);
+            Assert.That(Studio(clicker).Peer, Is.EqualTo(collar));
+            Assert.That(inventory.TryUnequip(wearer, "neck", force: true), Is.True);
+            Assert.That(Studio(clicker).Peer, Is.Null);
+            Assert.That(Studio(collar).Peer, Is.Null);
+        });
         await pair.CleanReturnAsync();
     }
 

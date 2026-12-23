@@ -4,7 +4,7 @@ import json
 import re
 import yaml
 from PIL import Image
-from import_items import render_locale
+from import_items import render_locale, station_description
 from lingerie import STATION, MOLOT
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,7 +28,7 @@ def verify():
     for key, data in snapshot['items'].items():
         actual = prototypes[key]
         assert actual.get('name') == data['name'], key + ' name'
-        assert actual.get('description') == data['description'], key + ' description'
+        assert actual.get('description') == station_description(key, data), key + ' description'
     descriptions = json.loads((folder / 'descriptions.ru.json').read_text(encoding='utf-8'))
     assert descriptions.keys() == snapshot['items'].keys()
     for key, data in snapshot['items'].items():

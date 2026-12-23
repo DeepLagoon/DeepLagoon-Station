@@ -296,23 +296,26 @@ public sealed partial class LustWishEquipmentSystem
         });
     }
 
-    private void PortalStimulate(EntityUid uid, EntityUid from, EntityUid wearer, float amount, string? destination = null)
+    private bool PortalStimulate(EntityUid uid, EntityUid from, EntityUid wearer, float amount, string? destination = null, string? contactPart = null)
     {
-        if (!TryComp<Device>(uid, out var d) || !AvailableTarget(wearer, d.Target) || Blocked(d)) return;
+        if (!TryComp<Device>(uid, out var d) || !AvailableTarget(wearer, d.Target) || Blocked(d)) return false;
         var arousal = CompOrNull<InteractionPanelArousalComponent>(wearer);
         var max = _arousal.Maximum(wearer);
-        var part = d.Target == "urethra" ? "penis" : d.Target;
+        var zone = contactPart ?? d.Target;
+        var part = zone == "urethra" ? "penis" : zone;
         if (d.Edging) amount = Math.Min(amount, max * .9f - (arousal?.Current ?? 0));
-        if (amount <= 0) return;
+        if (amount <= 0) return false;
         // The portal touches its wearer from the inside. Other garments still count as coverage.
-        _arousal.AdjustArousal(from, wearer, amount, bodyPart: part, interaction: !d.Edging,
+        var overflow = _arousal.AdjustArousal(from, wearer, amount, bodyPart: part, interaction: !d.Edging,
             fluidDestination: destination, throughItem: uid);
         if (amount >= 4) _jitter.DoJitter(wearer, TimeSpan.FromSeconds(.35), true);
-        if (d.PublicEmotes && amount >= 7 && d.NextEmote <= _timing.CurTime)
+        // A handset click already has its own public action and private, anonymous sensation.
+        if (contactPart == null && d.PublicEmotes && amount >= 7 && d.NextEmote <= _timing.CurTime)
         {
             d.NextEmote = _timing.CurTime + TimeSpan.FromSeconds(30);
             _popup.PopupEntity(Loc.GetString("dl-studio-portal-emote", ("name", Name(wearer))), wearer);
         }
+        return overflow;
     }
 
     private void TickBriefs(EntityUid uid, Device d, EntityUid wearer)

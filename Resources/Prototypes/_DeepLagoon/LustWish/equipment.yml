@@ -463,7 +463,7 @@
   parent: DLLustWishCollarBase
   id: DLLustWishShockCollar
   name: "shock collar"
-  description: "A reinforced metal collar. It has some sort of wiring near the front."
+  description: "A reinforced metal collar. Link it to a signal transmitter with a multitool to trigger a shock remotely. If someone else fits it on you, you need help or an OOC escape to remove it."
   components:
   - type: Sprite
     sprite: _DeepLagoon/LustWish/ShockCollar.rsi
@@ -478,6 +478,14 @@
     - neck
     - neck2
     - neck3
+  - type: DeviceLinkSink
+    ports:
+    - Trigger
+    activationOnly: true
+  - type: DeviceNetwork
+    deviceNetId: Wireless
+    receiveFrequencyId: BasicDevice
+  - type: WirelessNetworkConnection
   - type: PowerCellSlot
     cellSlotId: cell_slot
   - type: ContainerContainer

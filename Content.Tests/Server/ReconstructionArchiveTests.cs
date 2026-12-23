@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Content.Server._DeepLagoon.Reconstruction;
 using Content.Shared._DeepLagoon.Reconstruction;
+using Content.Shared.Administration.Logs;
 using Microsoft.Data.Sqlite;
 using NUnit.Framework;
 
@@ -56,6 +57,101 @@ public sealed class ReconstructionArchiveTests
                 Assert.Fail("Timed out waiting for the archive worker.");
             await Task.Delay(20);
         }
+    }
+
+    [Test]
+    public async Task ItemReviewSeparatesInstancesAndReturnsOnlyConfirmedHistory()
+    {
+        const int round = 208;
+        ItemLogResult Read(ItemLogRequest query)
+        {
+            query.Round = round;
+            return ItemLogReader.Read(Root, query, default)!;
+        }
+
+        Assert.That(ItemLogReader.Read(Root, new() { Round = round }, default), Is.Null);
+        await using (var archive = Open())
+        {
+            Write(archive, round,
+                new(Epoch, 1, TraceKind.Grid, Subject: 99, Map: 1, Count: (int)TraceShape.Grid, Detail: "Орион"),
+                new(Epoch, 1, TraceKind.Spawn, Subject: 5, Target: 99, Map: 1, Count: (int)TraceShape.Person, Detail: "Иван"),
+                new(Epoch, 1, TraceKind.Attach, Subject: 5, Detail: "Pilot", User: Guid.NewGuid()),
+                new(Epoch, 1, TraceKind.Spawn, Subject: 6, Count: (int)TraceShape.Item, Detail: "Рюкзак"),
+                new(Epoch, 1, TraceKind.Insert, Subject: 6, Target: 5, Detail: "back"),
+                new(Epoch, 1, TraceKind.Spawn, Subject: 7, Count: (int)TraceShape.Item, Detail: "Лазерный меч") { Prototype = "EnergySword" },
+                new(Epoch, 1, TraceKind.Spawn, Subject: 8, Count: (int)TraceShape.Item, Detail: "Лазерный меч") { Prototype = "EnergySword" },
+                new(Epoch, 1, TraceKind.Checkpoint));
+            Write(archive, round,
+                new(Epoch + 1, 2, TraceKind.Relocate, Subject: 8, Target: 99, Map: 1, X: 2, Y: 3),
+                new(Epoch + 1, 2, TraceKind.Insert, Subject: 7, Target: 6, Detail: "storage", Map: 1, X: -7.25f, Y: 13),
+                new(Epoch + 2, 3, TraceKind.Transfer, Actor: 5, Subject: 7, Target: 6),
+                new(Epoch + 3, 4, TraceKind.Chat, Actor: 5, Subject: 7, Detail: "СЕКРЕТ"),
+                new(Epoch + 4, 5, TraceKind.Document, Actor: 5, Subject: 7, Detail: "СЕКРЕТ"),
+                new(Epoch + 5, 6, TraceKind.Action, Actor: 5, Subject: 7, Detail: "СЕКРЕТ"),
+                new(Epoch + 6, 7, TraceKind.Remove, Subject: 7, Target: 6, Detail: "storage"),
+                new(Epoch + 7, 8, TraceKind.Gap),
+                new(Epoch + 8, 9, TraceKind.Resume));
+        }
+
+        Assert.That(Read(new() { Search = "ЗЕРНЫЙ МЕ" }).Rows.Select(x => x.Entity), Is.EqualTo(new[] { 8, 7 }));
+        Assert.That(Read(new() { Search = "GYSwoRd" }).Rows.Length, Is.EqualTo(2));
+        Assert.That(Read(new() { Search = "#7" }).Rows.Single().Entity, Is.EqualTo(7));
+        Assert.That(Read(new() { View = ItemLogView.Holders, Search = "pILOT" }).Rows.Single().Entity, Is.EqualTo(5));
+        var position = Read(new() { View = ItemLogView.History, Entity = 8, At = Epoch + 1 }).Rows.First();
+        Assert.That(position.Text, Does.Contain("на гриде #99 (2, 3)").And.Not.Contain("карта 1"));
+        var filtered = Read(new() { Search = "меч", Player = "pilot", Container = "рюк", Ship = "#99", At = Epoch + 2 });
+        Assert.That(filtered.Rows.Single().Entity, Is.EqualTo(7));
+        var inventory = new ItemLogRequest { View = ItemLogView.Inventory, Entity = 5, At = Epoch + 2 };
+        Assert.That(Read(inventory).Rows.Select(x => x.Entity), Is.EqualTo(new[] { 6, 7 }));
+        inventory.At = Epoch + 6;
+        Assert.That(Read(inventory).Rows.Single().Entity, Is.EqualTo(6));
+        inventory.At++;
+        Assert.That(Read(inventory).Status, Does.Contain("Пробел"));
+        inventory.At++;
+        Assert.That(Read(inventory).Rows, Is.Empty);
+
+        var history = new ItemLogRequest { View = ItemLogView.History, Entity = 7, At = Epoch + 6, From = Epoch + 1 };
+        var rows = Read(history).Rows;
+        Assert.That(rows, Has.Length.EqualTo(3));
+        Assert.That(rows.Select(x => x.At), Is.Ordered.Descending);
+        Assert.That(rows.Last().Text, Does.Contain("Рюкзак #6 → Иван #5 → Орион #99").And.Contain("(-7.25, 13)"));
+        Assert.That(rows.Any(x => x.Text.Contains("СЕКРЕТ")), Is.False);
+        history.Player = "PILOT";
+        history.Container = "#6";
+        history.Ship = "ори";
+        Assert.That(Read(history).Rows.Length, Is.EqualTo(3));
+        history.Ship = "Другой";
+        Assert.That(Read(history).Rows, Is.Empty);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Assert.Throws<OperationCanceledException>(() => ItemLogReader.Read(Root, inventory, cts.Token));
+    }
+
+    [Test]
+    public async Task ItemSearchPagesAndPrePrototypeArchivesRemainReadable()
+    {
+        await using (var archive = Open())
+        {
+            for (var i = 1; i <= 63; i++)
+                archive.TryWrite(77, new(Epoch, 1, TraceKind.Spawn, Subject: i, Count: (int)TraceShape.Item, Detail: "Гайка"));
+        }
+        var q = new ItemLogRequest { Round = 77, Search = "гайка" };
+        var first = ItemLogReader.Read(Root, q, default)!;
+        Assert.That(first.More, Is.True);
+        Assert.That(first.Rows.Length, Is.EqualTo(ItemLogReader.PageSize));
+        q.Offset = ItemLogReader.PageSize;
+        var last = ItemLogReader.Read(Root, q, default)!;
+        Assert.That(last.More, Is.False);
+        Assert.That(first.Rows.Concat(last.Rows).Select(x => x.Entity).Distinct().Count(), Is.EqualTo(63));
+        using (var db = TraceArchive.Open(TraceArchive.FileName(Root, 77), true))
+        using (var cmd = db.CreateCommand())
+        {
+            cmd.CommandText = "ALTER TABLE names DROP COLUMN prototype; ALTER TABLE names DROP COLUMN shape;";
+            cmd.ExecuteNonQuery();
+        }
+        var legacy = ItemLogReader.Read(Root, q, default)!;
+        Assert.That(legacy.Rows.Length, Is.EqualTo(13));
+        Assert.That(legacy.Status, Does.Contain("без прототипов"));
     }
 
     [Test]

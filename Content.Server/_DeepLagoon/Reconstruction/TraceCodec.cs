@@ -10,6 +10,9 @@ public readonly record struct TraceFact(long Time, uint Tick, TraceKind Kind, in
     int Target = 0, int Source = 0, int Map = 0, float X = 0, float Y = 0, float EndX = 0, float EndY = 0,
     int Count = 0, float Value = 0, long Link = 0, long Related = 0, string? Detail = null, Guid User = default)
 {
+    // Consumed by the writer's name index only. Snapshots and public frames do not need prototypes.
+    public string? Prototype { get; init; }
+
     // Spawn/position payloads store grid ids and door states in these columns.
     public int TargetEntity => Kind is TraceKind.Spawn or TraceKind.Relocate or TraceKind.Grid or TraceKind.Move ? 0 : Target;
     public int SourceEntity => Kind is TraceKind.Spawn or TraceKind.Grid ? 0 : Source;

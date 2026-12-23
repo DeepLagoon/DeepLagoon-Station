@@ -397,7 +397,7 @@
   parent: BaseItem
   id: DLLustWishClicker
   name: "training clicker"
-  description: "Use on someone wearing a tagged collar to pair. The wearer controls feedback."
+  description: "Use on a tagged collar or its wearer to pair. The wearer controls feedback."
   components:
   - type: Sprite
     sprite: _DeepLagoon/LustWish/Studio/Clicker.rsi

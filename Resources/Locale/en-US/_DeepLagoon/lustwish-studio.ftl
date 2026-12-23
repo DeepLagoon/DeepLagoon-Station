@@ -59,7 +59,7 @@ ent-DLLustWishTagCollar = engraved collar
     .desc = A leash ring, two tiny pockets and a configurable clicker receiver.
 
 ent-DLLustWishClicker = training clicker
-    .desc = Use on someone wearing a tagged collar to pair. The wearer controls feedback.
+    .desc = Use on a tagged collar or its wearer to pair. The wearer controls feedback.
 
 ent-DLLustWishInvitation = signed invitation
     .desc = Enter the recipient and message. Signing seals the text and adds your name.
@@ -215,7 +215,6 @@ dl-studio-portal-zone =
 dl-studio-portal-missing = This character lacks the selected body part ({ $zone }). Select another zone.
 dl-studio-portal-covered = The selected zone ({ $zone }) is covered. Check clothing and equipment.
 dl-studio-portal-incompatible = The zones “{ $local }” and “{ $remote }” are incompatible. Change your aim or handset setting.
-dl-studio-portal-contact = Portal handset · { $local } ↔ { $remote }
 dl-studio-no-peer = The matching briefs must be worn on this map.
 dl-studio-missing = Check attachments, vessel and selected mode.
 dl-studio-penis = Penis

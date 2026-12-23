@@ -7,6 +7,7 @@ dl-interaction-panel-gear-attach = Закрепить
 dl-lustwish-op-attach = Закрепить
 dl-interaction-panel-gear-remove = Снять
 dl-lustwish-op-remove = Снять
+dl-lustwish-shock-refusal = Вы не можете снять этот ошейник самостоятельно. Попросите о помощи или выберите «OOC-побег» в меню ошейника.
 dl-interaction-panel-gear-escape = Освободиться
 dl-lustwish-op-escape = Освободиться (10 с)
 dl-interaction-panel-gear-release-all = Снять всё с себя немедленно

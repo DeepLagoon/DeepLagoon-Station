@@ -40,15 +40,23 @@ public sealed class VoyageEconomyTests
     private static void Request(VoyageSystem system, ICommonSession session, VoyageRequest request) =>
         typeof(VoyageSystem).GetMethod("OnRequest", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(system, [request, new EntitySessionEventArgs(session)]);
     private static T Field<T>(object system, string name) => (T)system.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(system)!;
-    private static void ForceSurvival(IServerDbManager manager, Guid id)
+    internal static VoyageJob ForceSurvival(IServerDbManager manager, Guid id, bool returnNow = false)
     {
-        // Test-only control of the persisted random draws, with all gameplay settlement paths intact.
+        // Control timing and random draws without bypassing server settlement.
         var backend = Field<ServerDbBase>(manager, "_db");
         var options = Field<Func<DbContextOptions<SqliteServerDbContext>>>(backend, "_options")();
         using var db = new SqliteServerDbContext(options);
         var row = db.LagoonEconomyRecords.Single(r => r.Id == "voyage:job:" + id.ToString("N"));
         var job = JsonSerializer.Deserialize<VoyageJob>(row.Data)!;
-        row.Data = JsonSerializer.Serialize(job with { OutRoll = .999999, BackRoll = .999999 }); db.SaveChanges();
+        job = job with { OutRoll = .999999, BackRoll = .999999 };
+        if (returnNow)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            job = job with { Depart = now - 2000, Arrive = now - 1000, Return = now };
+        }
+        row.Data = JsonSerializer.Serialize(job);
+        db.SaveChanges();
+        return job;
     }
     [TestCase(false)]
     [TestCase(true)]
@@ -225,7 +233,7 @@ public sealed class VoyageEconomyTests
                 .GetValueOrDefault((player.UserId.UserId, before.Profile, scheduled.Destination)), Is.EqualTo(discount ? 5 : 0),
                 "The return leg must not grant delivery reputation for a second time.");
         });
-        // A real remote purchase remains virtual until the crew returns, then uses the linked telepad exactly once.
+        // Only an explicit claim releases the returned cargo onto the linked telepad, exactly once.
         await server.WaitAssertion(() =>
         {
             server.CfgMan.SetCVar(RecoveryCVars.Scope, "voyage-import-" + Guid.NewGuid().ToString("N"));

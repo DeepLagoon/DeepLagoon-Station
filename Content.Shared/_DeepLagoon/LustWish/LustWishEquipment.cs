@@ -23,6 +23,8 @@ public sealed partial class LustWishAccessoryComponent : Component
     [ViewVariables] public int WearRevision;
     [DataField] public bool Electronic;
     [DataField] public bool Shock;
+    [DataField] public bool ShockEquippedByOther;
+    public bool RequiresAssistance => HypnoEquippedByOther || ShockEquippedByOther;
     [DataField] public bool Active;
     [DataField] public int Intensity = 1;
     [DataField] public bool Locked;

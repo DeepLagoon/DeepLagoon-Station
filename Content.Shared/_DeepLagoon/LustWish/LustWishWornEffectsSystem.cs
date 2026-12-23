@@ -1,3 +1,5 @@
+using Content.Shared.DeviceNetwork.Components;
+using Content.Shared.Storage;
 using Content.Shared.Eye.Blinding.Systems;
 using Content.Shared.Interaction.Events;
 using Content.Shared.Interaction;
@@ -21,6 +23,13 @@ public sealed partial class LustWishWornEffectsSystem : EntitySystem
 
     public override void Initialize()
     {
+        // Leave the click unhandled so the multitool receives AfterInteract on the collar.
+        SubscribeLocalEvent<LustWishAccessoryComponent, StorageInteractUsingAttemptEvent>(
+            (Entity<LustWishAccessoryComponent> ent, ref StorageInteractUsingAttemptEvent ev) =>
+            {
+                if (ent.Comp.Shock && HasComp<NetworkConfiguratorComponent>(ev.Used))
+                    ev.Cancelled = true;
+            });
         SubscribeLocalEvent<LustWishStudioComponent, CanDropDraggedEvent>(
             (Entity<LustWishStudioComponent> ent, ref CanDropDraggedEvent ev) =>
             {

@@ -1,7 +1,12 @@
 using System.Linq;
+using Content.Server.Chat.Systems;
 using Content.Shared._DeepLagoon.LustWish;
 using Content.Shared._Shitmed.Targeting;
 using Content.Shared.Body.Systems;
+using Content.Shared.Chat;
+using Content.Shared.Examine;
+using Robust.Shared.Player;
+using Robust.Shared.Utility;
 using Device = Content.Server._DeepLagoon.LustWish.LustWishPortalDeviceComponent;
 
 namespace Content.Server._DeepLagoon.LustWish;
@@ -89,32 +94,62 @@ public sealed partial class LustWishEquipmentSystem
         var remoteStrap = UsesPortalStrap(wearer, remote);
         var localGain = localStrap ? 0 : strength.Local;
         var remoteGain = remoteStrap ? 0 : strength.Remote;
+        var key = $"dl-portal-contact-{local}-{remote}";
+        SendPortalContact(user, target, wearer, uid, key, localStrap, remoteStrap);
         if (wearer == target)
         {
-            // One body may be on both sides. Apply the stronger response only once.
-            PortalStimulate(briefs, target, wearer, Math.Max(localGain, remoteGain));
-        }
-        else
-        {
-            var exchange = !localStrap && !remoteStrap;
-            PortalStimulate(briefs, target, wearer, remoteGain, exchange ? ContactDestination(remote, local) : null);
-            if (localGain > 0)
-                _arousal.AdjustArousal(wearer, target, localGain, bodyPart: local == "urethra" ? "penis" : local,
-                    fluidDestination: exchange ? ContactDestination(local, remote) : null, throughItem: briefs);
+            // One body receives one response. Prefer the actual source on a tie.
+            var useLocal = localGain > remoteGain || localGain == remoteGain && local == "penis";
+            if (PortalStimulate(briefs, target, wearer, Math.Max(localGain, remoteGain), contactPart: useLocal ? local : remote))
+                SendPortalReset(wearer, useLocal ? local : remote, useLocal ? remote : local);
+            return;
         }
 
-        var message = Loc.GetString("dl-studio-portal-contact",
-            ("local", ContactZoneName(local)), ("remote", ContactZoneName(remote)));
-        _popup.PopupEntity(message, user, user);
-        if (target != user)
-            _popup.PopupEntity(message, target, target);
-        if (wearer != user && wearer != target)
-            _popup.PopupEntity(message, wearer, wearer);
+        var exchange = !localStrap && !remoteStrap;
+        if (PortalStimulate(briefs, target, wearer, remoteGain, exchange ? local : null, contactPart: remote))
+            SendPortalReset(target, remote, local);
+        if (localGain > 0 && _arousal.AdjustArousal(wearer, target, localGain,
+            bodyPart: local == "urethra" ? "penis" : local,
+            fluidDestination: exchange ? remote : null, throughItem: briefs))
+            SendPortalReset(wearer, local, remote);
     }
 
-    private static string ContactDestination(string source, string destination) => (source, destination) switch
+    private void SendPortalContact(EntityUid user, EntityUid target, EntityUid wearer, EntityUid handset,
+        string key, bool localStrap, bool remoteStrap)
     {
-        ("penis", "vagina" or "anus" or "mouth" or "urethra") or ("vagina", "mouth") => destination,
-        _ => "surface",
-    };
+        var device = Name(handset);
+        var instrument = localStrap ? "strap" : "penis";
+        var opposite = remoteStrap ? "strap" : "penis";
+        var action = Loc.GetString(key + (user == target ? "-self" : "-other"),
+            ("target", _arousal.VisibleName(target)), ("device", device),
+            ("instrument", Loc.GetString($"dl-portal-{instrument}-instrumental")),
+            ("opposite", Loc.GetString($"dl-portal-{opposite}")));
+        var message = Loc.GetString("dl-portal-visible", ("user", _arousal.VisibleName(user)), ("action", action));
+        var origin = EntityManager.System<SharedTransformSystem>().GetMapCoordinates(user);
+        var nearby = Filter.Empty().AddInRange(origin, ChatSystem.VoiceRange);
+        // Only observers who can see the user get the public action. Keep the remote endpoint anonymous even nearby.
+        var examine = EntityManager.System<ExamineSystemShared>();
+        nearby.RemoveWhereAttachedEntity(observer => observer != user &&
+            (observer == wearer || !examine.InRangeUnOccluded(observer, user, ChatSystem.VoiceRange)));
+        _portalChat.ChatMessageToManyFiltered(nearby, ChatChannel.Emotes, message,
+            FormattedMessage.EscapeText(message), user, false, false, Color.Plum);
+
+        var sensation = Loc.GetString(key + "-wearer",
+            ("instrument", Loc.GetString($"dl-portal-{instrument}-genitive")),
+            ("opposite", Loc.GetString($"dl-portal-{opposite}")));
+        SendPortalSensation(wearer, Loc.GetString("dl-portal-anonymous", ("device", device), ("action", sensation)));
+    }
+
+    private void SendPortalReset(EntityUid recipient, string source, string destination)
+    {
+        var accessory = UsesPortalStrap(recipient, destination) ? "-strap" : "";
+        SendPortalSensation(recipient, Loc.GetString($"dl-portal-reset-{source}-{destination}{accessory}"));
+    }
+
+    private void SendPortalSensation(EntityUid recipient, string message)
+    {
+        if (TryComp<ActorComponent>(recipient, out var actor))
+            _portalChat.ChatMessageToOne(ChatChannel.Emotes, message, FormattedMessage.EscapeText(message),
+                EntityUid.Invalid, false, actor.PlayerSession.Channel, Color.Plum);
+    }
 }
