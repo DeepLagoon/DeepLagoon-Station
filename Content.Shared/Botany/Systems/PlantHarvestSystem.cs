@@ -38,7 +38,6 @@ public sealed partial class PlantHarvestSystem : EntitySystem
     [Dependency] private INetManager _net = default!;
     [Dependency] private TagSystem _tags = default!;
     [Dependency] private PlantTraitLigneousSystem _ligneous = default!;
-    [Dependency] private BotanySystem _botany = default!;
     [Dependency] private ISharedAdminLogManager _adminLogger = default!;
     [Dependency] private PlantSystem _plant = default!;
     [Dependency] private SharedPopupSystem _popup = default!;
@@ -51,7 +50,7 @@ public sealed partial class PlantHarvestSystem : EntitySystem
 
     private void OnPlantGrow(Entity<PlantHolderComponent> ent, ref PlantGrowEvent args)
     {
-        if (!_harvestQuery.TryComp(ent.Owner, out var harvest)
+        if (ent.Comp.Dead || !_harvestQuery.TryComp(ent.Owner, out var harvest)
             || !_plantQuery.TryComp(ent.Owner, out var plant))
             return;
 
@@ -121,7 +120,7 @@ public sealed partial class PlantHarvestSystem : EntitySystem
     [PublicAPI]
     public bool TryHandleHarvest(EntityUid plant, EntityUid user, EntityUid? used = null)
     {
-        if (!_holderQuery.TryComp(plant, out var holder) || !holder.ReadyForHarvest)
+        if (!_holderQuery.TryComp(plant, out var holder) || !holder.ReadyForHarvest || holder.Dead)
             return false;
 
         var ev = new PlantHarvestAttemptEvent(user, plant, used);
@@ -147,38 +146,43 @@ public sealed partial class PlantHarvestSystem : EntitySystem
             || !_harvestQuery.TryComp(ent.Owner, out var harvest))
             return;
 
-        if (!ent.Comp.ReadyForHarvest || plantData.ProductPrototypes.Count == 0 || plant.Yield == 0)
+        // The client cannot predict a grid-wide limit outside its PVS. The server replicates
+        // the resulting items and readiness, including for automatic and tool harvests.
+        if (_net.IsClient || !ent.Comp.ReadyForHarvest || ent.Comp.Dead || EntityManager.IsQueuedForDeletion(ent.Owner))
             return;
 
         var totalYield = 0;
-        if (plant.Yield >= 0)
+        if (plant.Yield > 0)
         {
             totalYield = ent.Comp.YieldMod < 0 ? plant.Yield : plant.Yield * ent.Comp.YieldMod;
             totalYield = Math.Max(1, totalYield);
         }
 
-        var position = Transform(user).Coordinates;
-        _botany.SpawnProduce(ent.Owner, position, totalYield);
+        var batch = new PlantHarvestBatchEvent(user, totalYield, harvest.HarvestRepeat);
+        RaiseLocalEvent(ent.Owner, ref batch);
+        if (batch.Issued == 0)
+            return;
+
+        var name = Loc.GetString(plantData.Name);
+        if (plantData.HarvestLogImpact is { } impact)
+        {
+            if (user == ent.Owner)
+                _adminLogger.Add(LogType.Botany, impact, $"Auto-harvested {batch.Issued} {name:seed} at Pos:{Transform(ent).Coordinates}.");
+            else
+                _adminLogger.Add(LogType.Botany, impact, $"{ToPrettyString(user):player} harvested {batch.Issued} {name:seed} at Pos:{Transform(user).Coordinates}.");
+        }
+
+        if (batch.Remaining > 0)
+            return;
 
         ent.Comp.ReadyForHarvest = false;
         ent.Comp.LastHarvest = ent.Comp.Age;
         Dirty(ent);
 
-        if (_net.IsServer)
-        {
-            var name = Loc.GetString(plantData.Name);
-            if (plantData.HarvestLogImpact is { } impact && totalYield > 0)
-            {
-                if (user == ent.Owner)
-                    _adminLogger.Add(LogType.Botany, impact, $"Auto-harvested {name:seed} at Pos:{Transform(ent).Coordinates}.");
-                else
-                    _adminLogger.Add(LogType.Botany, impact, $"{ToPrettyString(user):player} harvested {name:seed} at Pos:{Transform(user).Coordinates}.");
-            }
-
+        if (user != ent.Owner)
             _popup.PopupCursor(Loc.GetString("botany-harvest-success-message", ("name", name)), user, PopupType.Medium);
-        }
 
-        if (harvest.HarvestRepeat == HarvestType.NoRepeat)
+        if (batch.Repeat == HarvestType.NoRepeat)
             _plant.RemovePlant(ent.Owner);
 
         var ev = new PlantHarvestedEvent(user, ent.Owner);

@@ -39,10 +39,14 @@ public sealed partial class PlantSystem : EntitySystem
 
     private readonly List<Entity<PlantHolderComponent>> _holdersToUpdate = [];
 
+    /// <summary>Server diagnostics use elapsed wall time for the complete scheduled growth pass.</summary>
+    public event Action<TimeSpan>? UpdateMeasured;
+
     public override void Update(float frameTime)
     {
         base.Update(frameTime);
 
+        var start = UpdateMeasured != null ? _gameTiming.RealTime : default;
         _holdersToUpdate.Clear();
         var query = EntityQueryEnumerator<PlantHolderComponent>();
         while (query.MoveNext(out var uid, out var plantHolder))
@@ -59,6 +63,8 @@ public sealed partial class PlantSystem : EntitySystem
         {
             UpdatePlant(ent.AsNullable());
         }
+
+        UpdateMeasured?.Invoke(_gameTiming.RealTime - start);
     }
 
     private void OnMapInit(Entity<PlantComponent> ent, ref MapInitEvent args)
