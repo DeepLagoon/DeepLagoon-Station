@@ -7,6 +7,8 @@ namespace Content.Client._DeepLagoon.Music;
 
 public sealed class MusicEui : BaseEui
 {
+    private const string DisabledStateKey = "stopped";
+
     private MusicWindow? _window;
 
     public override void Opened()
@@ -70,7 +72,7 @@ public sealed class MusicEui : BaseEui
         if (!music.Enabled)
         {
             _window?.SetResults([], Loc.GetString("dl-music-not-configured"));
-            _window?.SetState("stopped", null, 0f, 0f, music.Gain, false, 0);
+            _window?.SetState(DisabledStateKey, null, 0f, 0f, music.Gain, false, 0);
             return;
         }
 
@@ -79,7 +81,7 @@ public sealed class MusicEui : BaseEui
             "playing" => "playing",
             "paused" => "paused",
             "downloading" => "loading",
-            _ => "stopped",
+            _ => DisabledStateKey,
         };
 
         _window?.SetState(status, music.Current, music.Position, music.Length, music.Gain, true, music.Listeners);
