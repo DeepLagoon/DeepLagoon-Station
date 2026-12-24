@@ -34,9 +34,11 @@ public sealed partial class DigitalCameraSystem
         public TimeSpan Started;
         public TimeSpan LastCharge;
         public TimeSpan ViewExpires;
+        public int DurationMs;
         public int Seconds = -1;
         public int Battery = -1;
         public bool Subscribed;
+        public VideoSaveTrace? Trace;
     }
 
     private readonly Dictionary<EntityUid, TripodJob> _tripodJobs = new();
@@ -131,8 +133,15 @@ public sealed partial class DigitalCameraSystem
 
         if (MountedCamera(tripod) == null)
         {
-            if (_tripodJobs.ContainsKey(tripod))
+            if (_tripodJobs.TryGetValue(tripod, out var job))
+            {
+                if (job is { Video: true, Phase: TripodPhase.Uploading })
+                {
+                    _popup.PopupEntity(Loc.GetString("dl-tripod-saving-busy"), tripod, user);
+                    return true;
+                }
                 return false;
+            }
 
             _transform.Unanchor(tripod);
             return true;
@@ -149,8 +158,21 @@ public sealed partial class DigitalCameraSystem
     {
         if (args.Handled || !HasComp<DigitalCameraComponent>(args.Used) || !Transform(ent).Anchored ||
             !CanControlTripod(ent, args.User) || !IsActiveHand(args.User, args.Used) ||
-            _tripodJobs.ContainsKey(ent) || !TryGetTripodSlot(ent, out var slot) || slot.ContainedEntity != null)
+            !TryGetTripodSlot(ent, out var slot) || slot.ContainedEntity != null)
             return;
+
+        // Ejection leaves the upload attached to the original tripod and camera.
+        if (_tripodJobs.TryGetValue(ent, out var job))
+        {
+            if (job is not { Video: true, Phase: TripodPhase.Uploading })
+                return;
+            if (job.Camera != args.Used)
+            {
+                _popup.PopupEntity(Loc.GetString("dl-tripod-saving-other"), ent, args.User);
+                args.Handled = true;
+                return;
+            }
+        }
 
         args.Handled = _hands.TryDropIntoContainer(args.User, args.Used, slot);
     }
@@ -175,7 +197,7 @@ public sealed partial class DigitalCameraSystem
         if (_tubeTripods.TryGetValue(ent, out var source))
             EndTubeSource(source, "unmounted");
         if (_tripodJobs.TryGetValue(ent, out var job) && job.Phase != TripodPhase.Uploading)
-            ClearTripodJob(ent, job, closeUi: true);
+            ClearTripodJob(ent, job, closeUi: true, "camera_unmounted");
         else if (job is { Video: true })
             RemoveTripodView(ent, job);
         else if (job == null)
@@ -193,7 +215,7 @@ public sealed partial class DigitalCameraSystem
             if (_tubeTripods.TryGetValue(ent, out var source))
                 EndTubeSource(source, "unmounted");
             if (_tripodJobs.TryGetValue(ent, out var job))
-                ClearTripodJob(ent, job, closeUi: true);
+                ClearTripodJob(ent, job, closeUi: true, "tripod_unanchored");
 
             if (!args.Detaching && !TerminatingOrDeleted(ent) && TryGetTripodSlot(ent, out var slot) &&
                 slot.ContainedEntity is { } camera && !TerminatingOrDeleted(camera))
@@ -212,7 +234,7 @@ public sealed partial class DigitalCameraSystem
         if (_tubeTripods.TryGetValue(ent, out var source))
             EndTubeSource(source, "unmounted");
         if (_tripodJobs.TryGetValue(ent, out var job))
-            ClearTripodJob(ent, job, closeUi: false);
+            ClearTripodJob(ent, job, closeUi: false, "tripod_removed");
         if (MountedCamera(ent) is { } camera)
         {
             _mountedTripods.Remove(camera);
@@ -235,7 +257,7 @@ public sealed partial class DigitalCameraSystem
     private void OnTripodClose(Entity<DigitalCameraTripodComponent> ent, ref BoundUIClosedEvent args)
     {
         if (_tripodJobs.TryGetValue(ent, out var job) && job.Actor == args.Actor)
-            ClearTripodJob(ent, job, closeUi: false);
+            ClearTripodJob(ent, job, closeUi: false, job.Session.Channel.IsConnected ? "interface_closed" : "disconnected");
     }
 
     private void OnTripodMessageAttempt(Entity<DigitalCameraTripodComponent> ent, ref BoundUserInterfaceMessageAttempt args)
@@ -260,6 +282,7 @@ public sealed partial class DigitalCameraSystem
         _tripodJobs.TryGetValue(tripod, out var job);
         if (args.Action == TripodAction.Cancel && job != null && job.Actor == args.Actor && job.Id == args.Id)
         {
+            job.Trace?.ClientFailed(args.Failure);
             ClearTripodJob(tripod, job, closeUi: true);
             return;
         }
@@ -325,6 +348,12 @@ public sealed partial class DigitalCameraSystem
             return;
         }
 
+        if (SavingTripodVideo(actor, camera))
+        {
+            TripodNotice(tripod, actor, "dl-tripod-saving-busy");
+            return;
+        }
+
         if (ActorHasCapture(actor) || _tripodJobs.Count >= MaxTripodJobs)
         {
             TripodNotice(tripod, actor, "dl-camera-transfer-failed");
@@ -374,6 +403,8 @@ public sealed partial class DigitalCameraSystem
         PlayCaptureSound(job.Camera, job.Video);
         if (job.Video)
         {
+            job.Trace = new VideoSaveTrace(_timing, message => Log.Warning(message), job.Id,
+                job.Session.Name, job.Actor, job.Camera, tripod);
             job.Phase = TripodPhase.Capturing;
             job.Started = job.LastCharge = now;
             SetTripodRecording(tripod, job.Camera, true);
@@ -412,7 +443,7 @@ public sealed partial class DigitalCameraSystem
     {
         if (!DrawTripodRecordingCharge(tripod, job, now))
         {
-            ClearTripodJob(tripod, job, closeUi: true);
+            ClearTripodJob(tripod, job, closeUi: true, "power_lost");
             return;
         }
 
@@ -422,13 +453,15 @@ public sealed partial class DigitalCameraSystem
 
     private void RegisterTripodUpload(EntityUid tripod, TripodJob job, int duration)
     {
-        if (!_media.ExpectUpload(job.Actor, job.Id, job.Video, duration, bytes => CompleteTripod(tripod, job, duration, bytes)))
+        if (!_media.ExpectUpload(job.Actor, job.Id, job.Video, duration,
+            bytes => CompleteTripod(tripod, job, duration, bytes), trace: job.Trace))
         {
             TripodNotice(tripod, job.Actor, "dl-camera-transfer-failed");
             ClearTripodJob(tripod, job, closeUi: job.Video);
             return;
         }
 
+        job.DurationMs = duration;
         job.Phase = TripodPhase.Uploading;
         job.ViewExpires = _timing.CurTime + TimeSpan.FromSeconds(5);
         SetTripodRecording(tripod, job.Camera, false);
@@ -442,12 +475,15 @@ public sealed partial class DigitalCameraSystem
     private void CompleteTripod(EntityUid tripod, TripodJob job, int duration, byte[]? bytes)
     {
         if (!_tripodJobs.TryGetValue(tripod, out var current) || current != job)
+        {
+            job.Trace?.Fail("job_replaced");
             return;
+        }
 
         if (bytes != null && CanRunTripod(tripod, job) &&
             TryComp<DigitalCameraGalleryComponent>(job.Camera, out var gallery))
         {
-            var id = AddCapture((job.Camera, gallery), bytes, job.Video, duration);
+            var id = AddCapture((job.Camera, gallery), bytes, job.Video, duration, trace: job.Trace);
             if (id > 0)
             {
                 _adminLog.Add(LogType.Action, LogImpact.Low,
@@ -458,7 +494,10 @@ public sealed partial class DigitalCameraSystem
                 TripodNotice(tripod, job.Actor, "dl-camera-memory-full");
         }
         else
+        {
+            job.Trace?.Fail(bytes == null ? "upload_failed" : "tripod_access_lost");
             TripodNotice(tripod, job.Actor, "dl-camera-transfer-failed");
+        }
 
         ClearTripodJob(tripod, job, closeUi: true);
     }
@@ -485,6 +524,10 @@ public sealed partial class DigitalCameraSystem
 
         return null;
     }
+
+    private bool SavingTripodVideo(EntityUid actor, EntityUid camera) =>
+        _tripodJobs.Values.Any(job => job is { Video: true, Phase: TripodPhase.Uploading } &&
+            (job.Actor == actor || job.Camera == camera));
 
     private bool ActorHasCapture(EntityUid actor) =>
         _tubeSources.Values.Any(source => source.Actor == actor) ||
@@ -514,7 +557,9 @@ public sealed partial class DigitalCameraSystem
 
             if (!CanRunTripod(tripod, job))
             {
-                ClearTripodJob(tripod, job, closeUi: true);
+                ClearTripodJob(tripod, job, closeUi: true, !_media.Enabled ? "transport_disabled" :
+                    !job.Session.Channel.IsConnected ? "disconnected" :
+                    job.Session.AttachedEntity != job.Actor ? "session_changed" : "tripod_access_lost");
                 continue;
             }
 
@@ -537,7 +582,7 @@ public sealed partial class DigitalCameraSystem
 
                 if (!DrawTripodRecordingCharge(tripod, job, now))
                 {
-                    ClearTripodJob(tripod, job, closeUi: true);
+                    ClearTripodJob(tripod, job, closeUi: true, "power_lost");
                     continue;
                 }
             }
@@ -572,7 +617,7 @@ public sealed partial class DigitalCameraSystem
             if (job.Camera != camera)
                 continue;
 
-            ClearTripodJob(tripod, job, closeUi: true);
+            ClearTripodJob(tripod, job, closeUi: true, TerminatingOrDeleted(camera) ? "camera_removed" : "cell_ejected");
             break;
         }
     }
@@ -580,7 +625,7 @@ public sealed partial class DigitalCameraSystem
     private void ResetTripods()
     {
         foreach (var (tripod, job) in _tripodJobs.ToArray())
-            ClearTripodJob(tripod, job, closeUi: true);
+            ClearTripodJob(tripod, job, closeUi: true, "round_ended");
         foreach (var tripod in _openTripods.ToArray())
             _ui.CloseUi(tripod, TripodKey);
         _openTripods.Clear();
@@ -595,11 +640,13 @@ public sealed partial class DigitalCameraSystem
         _views.RemoveViewSubscriber(tripod, job.Session);
     }
 
-    private void ClearTripodJob(EntityUid tripod, TripodJob job, bool closeUi)
+    private void ClearTripodJob(EntityUid tripod, TripodJob job, bool closeUi, string? failure = null)
     {
         if (!_tripodJobs.TryGetValue(tripod, out var current) || current != job)
             return;
 
+        if (failure != null)
+            job.Trace?.Fail(failure);
         _tripodJobs.Remove(tripod);
         RemoveTripodView(tripod, job);
         _media.Cancel(job.Actor, job.Id);
@@ -658,7 +705,8 @@ public sealed partial class DigitalCameraSystem
             new TripodStateMessage(camera is { } uid ? GetNetEntity(uid) : NetEntity.Invalid, phase,
                 job?.Video ?? false, job != null ? TripodSeconds(job, _timing.CurTime) : 0,
                 camera is { } device ? GetBattery(device) : 0, job?.Id ?? 0, showControls,
-                settings?.CanRecord == true, settings?.CanBroadcast == true), actor);
+                settings?.CanRecord == true, settings?.CanBroadcast == true,
+                phase == TripodPhase.Uploading ? job!.DurationMs : 0), actor);
     }
 
     private void TripodNotice(EntityUid tripod, EntityUid actor, LocId message)

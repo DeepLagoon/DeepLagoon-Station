@@ -59,14 +59,17 @@ public sealed partial class DigitalCameraSystem
     }
 
     internal int AddCapture(Entity<DigitalCameraGalleryComponent> device, byte[] bytes, bool video, int durationMs,
-        bool artworkSize = false, bool hasArtworkCredits = false, string title = "")
+        bool artworkSize = false, bool hasArtworkCredits = false, string title = "", VideoSaveTrace? trace = null)
     {
         if (bytes.Length <= 0 ||
             bytes.Length > (video ? DigitalCameraLimits.MaxVideoBytes : DigitalCameraLimits.MaxPhotoBytes) ||
             durationMs < 0 || durationMs > DigitalCameraLimits.MaxDurationMs)
+        {
+            trace?.Fail("invalid_media", $"size={bytes.Length}");
             return 0;
+        }
 
-        return AddFile(device, new MediaBlob(bytes, video, durationMs, artworkSize, hasArtworkCredits), title);
+        return AddFile(device, new MediaBlob(bytes, video, durationMs, artworkSize, hasArtworkCredits), title, trace);
     }
 
     internal int? CopyFile(EntityUid source, int id, Entity<DigitalCameraGalleryComponent> destination)
@@ -74,15 +77,23 @@ public sealed partial class DigitalCameraSystem
         return TryGetMedia(source, id, out var blob) ? AddFile(destination, blob, FileTitle(source, id)) : null;
     }
 
-    private int AddFile(Entity<DigitalCameraGalleryComponent> device, MediaBlob blob, string title = "")
+    private int AddFile(Entity<DigitalCameraGalleryComponent> device, MediaBlob blob, string title = "", VideoSaveTrace? trace = null)
     {
         if (_serverEntries >= MaxServerEntries || blob.References == 0 &&
             blob.Bytes.Length > ServerCapacityBytes - _serverBytes)
+        {
+            trace?.Fail(_serverEntries >= MaxServerEntries ? "server_file_limit" : "server_full",
+                $"used={_serverBytes} capacity={ServerCapacityBytes} entries={_serverEntries} size={blob.Bytes.Length}");
             return 0;
+        }
 
         var gallery = GetGallery(device);
         if (gallery.Files.Count >= MaxDeviceEntries || blob.Bytes.Length > device.Comp.CapacityBytes - gallery.Used)
+        {
+            trace?.Fail(gallery.Files.Count >= MaxDeviceEntries ? "camera_file_limit" : "camera_full",
+                $"used={gallery.Used} capacity={device.Comp.CapacityBytes} entries={gallery.Files.Count} size={blob.Bytes.Length}");
             return 0;
+        }
 
         if (blob.References++ == 0)
             _serverBytes += blob.Bytes.Length;

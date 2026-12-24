@@ -344,7 +344,7 @@
     function card(parent, row, featured = false, lead = false) {
       const item = node(parent, 'article', 'cn-card' + (lead ? ' cn-lead' : ''));
       if (featured && !lead && row.cover)
-        photo(item, { id: row.id, version: row.version, slot: 0, preview: !lead }, '', lead);
+        photo(item, artwork(row, 0), '');
       const info = node(item, 'div');
       if (row.category_name) node(info, 'span', 'cn-kicker', row.category_name);
       if (row.pinned) node(info, 'span', 'cn-flag', w.pinned);
@@ -352,7 +352,7 @@
       action(title, row.title, 'news-open', () => jump({ view: 'article', id: row.id })).className = 'cn-headline';
       if (row.lead) node(item, 'p', '', row.lead);
       stamp(item, row);
-      if (lead && row.cover) photo(item, { id: row.id, version: row.version, slot: 0 }, '', true);
+      if (lead && row.cover) photo(item, artwork(row, 0), '', true);
     }
 
     function categoryField(parent, label, selected, empty) {

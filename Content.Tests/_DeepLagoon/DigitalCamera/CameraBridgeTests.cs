@@ -15,6 +15,14 @@ namespace Content.Tests._DeepLagoon.DigitalCamera;
 [TestFixture]
 public sealed class CameraBridgeTests
 {
+    [TestCase("cancel-no-frame", CameraClientFailure.NoFrame)]
+    [TestCase("cancel-too-large", CameraClientFailure.VideoTooLarge)]
+    [TestCase("cancel-overloaded", CameraClientFailure.EncoderOverloaded)]
+    [TestCase("cancel-bridge", CameraClientFailure.BridgeTransfer)]
+    [TestCase("cancel-arbitrary", CameraClientFailure.Unspecified)]
+    public void OnlyKnownCodecErrorsAreReported(string command, CameraClientFailure expected)
+        => Assert.That(CameraBridge.FailureCode(command), Is.EqualTo(expected));
+
     [Test]
     public void TwinkerPhotoIsOneShotAndSeparateFromPlayback()
     {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -6,7 +7,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Content.Server._DeepLagoon.DigitalCamera;
 using Content.Shared._DeepLagoon.DigitalCamera;
+using Moq;
 using NUnit.Framework;
+using Robust.Shared.GameObjects;
+using Robust.Shared.Timing;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Metadata.Profiles.Exif;
 using SixLabors.ImageSharp.PixelFormats;
@@ -16,6 +20,41 @@ namespace Content.Tests._DeepLagoon.DigitalCamera;
 [TestFixture]
 public sealed class CameraMediaTests
 {
+    [Test]
+    public void VideoSaveFailureRecordsProgressAndOnlyTheFirstCause()
+    {
+        var clock = new Mock<IGameTiming>();
+        var now = TimeSpan.Zero;
+        clock.SetupGet(t => t.RealTime).Returns(() => now);
+        var lines = new List<string>();
+        var trace = new VideoSaveTrace(clock.Object, lines.Add, 37, "operator", new EntityUid(11),
+            new EntityUid(22), new EntityUid(33));
+        now = TimeSpan.FromSeconds(60);
+        trace.BeginUpload(60000);
+        now += TimeSpan.FromSeconds(1);
+        trace.Received(65536, 200000);
+        now += TimeSpan.FromSeconds(20);
+        trace.Fail("idle_timeout");
+        trace.ClientFailed(CameraClientFailure.WriteFailed);
+        trace.Fail("upload_failed");
+        var line = lines.Single();
+        foreach (var field in new[] { "player=operator", "actor=11", "camera=22", "tripod=33", "operation=37",
+                     "stage=transfer", "source=server", "reason=idle_timeout", "duration_ms=60000", "elapsed_ms=81000",
+                     "upload_ms=21000", "idle_ms=20000", "received_bytes=65536", "expected_bytes=200000" })
+            Assert.That(line, Does.Contain(field));
+    }
+
+    [TestCase(CameraClientFailure.NoFrame, "NoFrame")]
+    [TestCase((CameraClientFailure) 255, "Unspecified")]
+    public void VideoClientErrorIsAttributedAndBounded(CameraClientFailure code, string expected)
+    {
+        var lines = new List<string>();
+        var trace = new VideoSaveTrace(Mock.Of<IGameTiming>(), lines.Add, 38, "operator", new EntityUid(11), new EntityUid(22));
+        trace.ClientFailed(code);
+        Assert.That(lines.Single(), Does.Contain($"stage=recording source=client reason={expected} "));
+        Assert.That(lines.Single(), Does.Contain("tripod=none"));
+    }
+
     [TestCase(false, 512 * 1024)]
     [TestCase(true, 8 * 1024 * 1024)]
     public void MediaLengthIsBoundedByFormat(bool video, int limit)
@@ -128,7 +167,7 @@ public sealed class CameraMediaTests
         Assert.That(CameraMediaValidation.TryValidate(true, DigitalCameraLimits.MaxDurationMs, File.ReadAllBytes(path!), out _), Is.True);
     }
 
-    private static byte[] Webm(
+    public static byte[] Webm(
         bool unknownSizes = false,
         string codec = "V_VP8",
         bool audio = true,

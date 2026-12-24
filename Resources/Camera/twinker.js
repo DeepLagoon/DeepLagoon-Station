@@ -532,7 +532,7 @@
         preview.setAttribute('aria-label', label);
         const hint = node(preview, 'span');
         icon(hint, 'photo');
-        image(preview, { target: 'post', id: post.id, slot, preview: true }, '', false, (_, url) => {
+        image(preview, { target: 'post', id: post.id, slot, preview: post.photos > 1 }, '', false, (_, url) => {
           if (url) hint.remove();
         });
       }

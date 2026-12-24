@@ -79,10 +79,34 @@ public sealed class CameraMediaDownloadPull(int id, int offset) : EntityEventArg
     public readonly int Offset = offset;
 }
 
+// Diagnostics only. A peer can report a reason for its own cancelled operation.
 [Serializable, NetSerializable]
-public sealed class CameraMediaEnd(int id, bool upload, bool success) : EntityEventArgs
+public enum CameraClientFailure : byte
+{
+    Unspecified,
+    ViewLost,
+    StateMismatch,
+    Encoder,
+    NoFrame,
+    UnsupportedCodec,
+    VideoTooLarge,
+    EncoderOverloaded,
+    BridgeTransfer,
+    MissingPayload,
+    UploadUnavailable,
+    InvalidCredit,
+    WriteFailed,
+    WriteTimeout,
+    IdleTimeout,
+    TotalTimeout,
+}
+
+[Serializable, NetSerializable]
+public sealed class CameraMediaEnd(int id, bool upload, bool success,
+    CameraClientFailure failure = CameraClientFailure.Unspecified) : EntityEventArgs
 {
     public readonly int Id = id;
     public readonly bool Upload = upload;
     public readonly bool Success = success;
+    public readonly CameraClientFailure Failure = failure;
 }

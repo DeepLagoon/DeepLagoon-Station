@@ -42,6 +42,8 @@ section { padding: 14px; display: flex; flex-direction: column; min-width: 0; mi
   color: var(--dim); overflow-wrap: anywhere; white-space: pre-line; font-size: 12px;
 }
 #stage > :is(img,video,canvas) { position: absolute; width: 100%; height: 100%; object-fit: contain }
+#photo, #viewfinder, #edit-canvas, img.lagoon-game-photo, img.drive-media,
+.room-photo img, .os-widget-content img { image-rendering: pixelated }
 #empty { display: grid; justify-items: center; gap: 7px; color: var(--dim); max-width: 330px; text-align: center; padding: 12px }
 #empty svg { width: 74px; color: #63838e; margin-bottom: 9px }
 #empty strong { color: #e2ebef; font-size: 17px }

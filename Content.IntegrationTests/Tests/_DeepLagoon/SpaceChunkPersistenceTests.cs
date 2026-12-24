@@ -916,6 +916,11 @@ public sealed partial class SpaceChunkPersistenceTests : RobustIntegrationTest
         var system = em.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>();
         object Field(string name) => type.GetField(name, Private)!.GetValue(system)!;
         var key = ("DL-test-surface", 1);
+        // Block directory creation on the first attempt, then retry the same live map.
+        var blockedDirectory = Path.Combine(disk.Path, "sector-planets");
+        object firstCapture = null;
+        if (!pathSong)
+            File.WriteAllText(blockedDirectory, "occupied");
         string selectedSong = null;
         EntityUid originalHelper = default;
         EntityUid takenLoot = default;
@@ -991,8 +996,26 @@ public sealed partial class SpaceChunkPersistenceTests : RobustIntegrationTest
             ((IDictionary)Field("_planetIdleSince"))[map.MapUid] = TimeSpan.FromDays(-1);
             maps.SetPaused(map.MapId, true);
             type.GetMethod("QueueIdlePlanetSnapshots", Private)!.Invoke(system, null);
+            firstCapture = Field("_planetCapture");
+            Assert.That(firstCapture, Is.Not.Null);
             Assert.That(purchase.PurchaseGrid, Is.EqualTo(vendorGrid));
         });
+        if (!pathSong)
+        {
+            await PumpPlanetCapture(pair, () => Field("_planetCapture") == null);
+            File.Delete(blockedDirectory);
+            await pair.Server.WaitAssertion(() =>
+            {
+                var write = (Task) firstCapture.GetType().GetField("Write")!.GetValue(firstCapture)!;
+                Assert.That(write.Exception?.GetBaseException(), Is.InstanceOf<IOException>());
+                Assert.That(((IDictionary)Field("_sleepingPlanets")).Count, Is.Zero);
+                Assert.That(((IDictionary)Field("_planetMaps"))[key], Is.EqualTo(map.MapUid));
+                Assert.That(em.EntityExists(map.MapUid), Is.True);
+                Assert.That(Named(em, "DL-planet-loot").IsValid(), Is.True);
+                ((IDictionary)Field("_planetIdleSince"))[map.MapUid] = TimeSpan.FromDays(-1);
+                type.GetMethod("QueueIdlePlanetSnapshots", Private)!.Invoke(system, null);
+            });
+        }
         await PumpPlanetCapture(pair, () => !em.EntityExists(map.MapUid) && ((IDictionary)Field("_sleepingPlanets")).Count == 1);
         if (pathSong)
         {

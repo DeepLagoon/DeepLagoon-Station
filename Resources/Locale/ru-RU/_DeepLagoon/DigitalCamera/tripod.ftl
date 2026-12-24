@@ -8,6 +8,7 @@ dl-tripod-confirm = ЛКМ — подтвердить кадр и запусти
 dl-tripod-countdown = До начала съёмки { $seconds } с
 dl-tripod-recording = Идёт запись · { $seconds } / 60 с
 dl-tripod-occupied = Камера занята
+dl-tripod-saving-progress = Сохранение видео · { $percent }%
 dl-tripod-photo = Снимок
 dl-tripod-video = Видео
 dl-tripod-stop = Остановить съёмку

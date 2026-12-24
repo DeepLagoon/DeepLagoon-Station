@@ -31,14 +31,20 @@ public sealed partial class VoyagePrototypeWindow : DefaultWindow
     public NetEntity? Console { get; }
     public event Action<VoyageRequest>? Request;
     private Guid? _selectedCrew;
+    private DefaultWindow? _crewDismissal;
     public void Apply(VoyageSnapshot snapshot)
     {
         RefreshContactAvailability(snapshot);
         if (snapshot.Origin.Length == 0) { SetResult(snapshot.Status); ApplyBaskets(snapshot); RenderOrders(); RenderAdventure(); ApplyFlightSetup(snapshot); return; }
         var previousRevision = Model.Revision;
+        var selectedWasInRoster = _selectedCrew is { } previous && Model.CrewIdentifiers.ContainsValue(previous);
         Model.Apply(snapshot);
         ApplyBaskets(snapshot);
-        if (_selectedCrew is { } selected) _crewId = Model.CrewIdentifiers.Where(c => c.Value == selected).Select(c => (int?)c.Key).FirstOrDefault();
+        if (_selectedCrew is { } selected)
+        {
+            _crewId = Model.CrewIdentifiers.Where(c => c.Value == selected).Select(c => (int?)c.Key).FirstOrDefault();
+            if (_crewId == null && selectedWasInRoster) _selectedCrew = null;
+        }
         if (previousRevision != Model.Revision) { RenderCrews(); RenderOrders(); RenderAdventure(); }
         foreach (var budget in Model.Budgets)
             if (_budgetLabels.TryGetValue(budget.Key, out var value)) value.Text = budget.Key + ": " + Money(budget.Value);
@@ -125,6 +131,7 @@ public sealed partial class VoyagePrototypeWindow : DefaultWindow
         InitializeSectionTabs();
         OnClose += CloseFlightSetup;
         OnClose += CloseContact;
+        OnClose += CloseCrewDismissal;
         var legend = Row();
         foreach (var (name, hex) in new[] { ("Маршрут", "#34636F"), ("Неизучено", "#75899D"),
                      ("Опасный участок", "#D18B61"), ("Мой рейс", "#63DED6"), ("Разведка", "#BCACFF"), ("Чужой рейс", "#9AA5AE") })
@@ -208,12 +215,60 @@ public sealed partial class VoyagePrototypeWindow : DefaultWindow
             var value = Text(budget.Key + ": " + Money(budget.Value)); _crews.AddChild(value); _budgetLabels[budget.Key] = value;
         }
         foreach (var crew in Model.Crews)
-            _crews.AddChild(Card(Text("№" + crew.Id + " · " + crew.Offer.Name + " · ур. " + crew.Level + " · опыт " + crew.Experience + "/" + (crew.Level * (crew.Level + 1) * 30) + " · " + (Model.IsBusy(crew) ? "В рейсе" : "Свободен"))));
+        {
+            var busy = Model.IsBusy(crew);
+            var name = "№" + crew.Id + " · " + crew.Offer.Name;
+            var body = Column(5);
+            body.AddChild(Text(name));
+            body.AddChild(Text("Ур. " + crew.Level + " · опыт " + crew.Experience + "/" +
+                (crew.Level * (crew.Level + 1) * 30) + " · " + (busy ? "В рейсе" : "Свободен")));
+            if (Console != null && !busy && Model.CrewIdentifiers.TryGetValue(crew.Id, out var crewId))
+            {
+                var dismiss = new Button { Text = "Уволить экипаж", HorizontalExpand = true };
+                dismiss.OnPressed += _ => ConfirmCrewDismissal(crewId, name);
+                body.AddChild(dismiss);
+            }
+            _crews.AddChild(Card(body));
+        }
         var patrol = new Button { Text = "Подготовить патруль", HorizontalExpand = true };
         patrol.OnPressed += _ => OpenFlightSetup(patrol: true);
         _crews.AddChild(patrol);
         RefreshFlightSetup();
     }
+
+    private void ConfirmCrewDismissal(Guid crew, string name)
+    {
+        CloseCrewDismissal();
+        var dialog = _crewDismissal = new DefaultWindow { Title = "Уволить экипаж", MinSize = new Vector2(400, 140) };
+        var content = Column(10);
+        content.AddChild(Text(name));
+        content.AddChild(Text("Оплата найма не возвращается."));
+        var buttons = Row();
+        var confirm = new Button { Text = "Уволить", HorizontalExpand = true };
+        var cancel = new Button { Text = "Отмена", HorizontalExpand = true };
+        buttons.AddChild(confirm);
+        buttons.AddChild(cancel);
+        content.AddChild(buttons);
+        dialog.Contents.AddChild(content);
+        confirm.OnPressed += _ =>
+        {
+            var request = RefreshRequest();
+            request.Action = VoyageAction.DismissCrew;
+            request.Crew = crew;
+            dialog.Close();
+            Request?.Invoke(request);
+        };
+        cancel.OnPressed += _ => dialog.Close();
+        dialog.OnClose += () =>
+        {
+            _crewDismissal = null;
+            dialog.Dispose();
+        };
+        dialog.OpenCentered();
+    }
+
+    private void CloseCrewDismissal() => _crewDismissal?.Close();
+
     private string CrewState() => string.Join(",", Model.Crews.Select(c => c.Id + ":" + Model.IsBusy(c)));
     private string _crewState = "";
     protected override void FrameUpdate(FrameEventArgs args)
@@ -237,10 +292,13 @@ public sealed partial class VoyagePrototypeWindow : DefaultWindow
             {
                 var body = Column(6); body.AddChild(Text(flight.Name, true));
                 var route = Text(Model.System(flight.Stops[0]).Name + " → " + Model.System(flight.Stops[^1]).Name); route.ToolTip = route.Text; body.AddChild(route);
-                if (Model.Live && Model.ServerFlights[Model.Flights.IndexOf(flight)].Kind == 2 && Model.ServerFlights[Model.Flights.IndexOf(flight)] is { Paid: true, Failed: false, CargoIssued: false } parcel)
+                var live = Model.Live ? Model.ServerFlights[Model.Flights.IndexOf(flight)] : null;
+                if (live is { Kind: 2, Paid: true, Failed: false, CargoIssued: false } parcel)
                 { var claim = new Button { Text = "Получить груз", HorizontalExpand = true }; claim.OnPressed += _ => SendAdventure(VoyageAction.ClaimCargo, operation: parcel.Id); body.AddChild(claim); }
                 if (flight.CrewId is { } crewId) body.AddChild(Text("Мой рейс · экипаж №" + crewId));
-                else body.AddChild(Text(Model.Live && Model.ServerFlights[Model.Flights.IndexOf(flight)].Kind == 4 ? (flight.IsLocal ? "Моя экспедиционная команда" : "Команда другого игрока") : flight.IsLocal ? "Мой рейс · экипаж потерян" : "Другой перевозчик"));
+                else if (live?.Kind == 4) body.AddChild(Text(flight.IsLocal ? "Моя экспедиционная команда" : "Команда другого игрока"));
+                else if (flight.IsLocal) body.AddChild(Text(live?.Failed == true ? "Мой рейс · экипаж потерян" : "Мой рейс"));
+                else body.AddChild(Text("Другой перевозчик"));
                 var value = Text(""); _flightValues[flight] = value; body.AddChild(value); _flights.AddChild(Card(body));
             }
         }

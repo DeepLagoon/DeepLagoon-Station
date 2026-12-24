@@ -48,7 +48,7 @@ public sealed class PathfindingBreadcrumbTests
             var floor = new Tile(pair.Server.ResolveDependency<ITileDefinitionManager>()["FloorSteel"].TileId);
             maps.SetTiles(world.Grid, world.Grid.Comp, (from x in Enumerable.Range(0, 16)
                 from y in Enumerable.Range(0, 16) select (new Vector2i(x, y), floor)).ToList());
-            entities.SpawnEntity("WallSolid", new EntityCoordinates(world.Grid, new System.Numerics.Vector2(.5f, .5f)));
+            var wallUid = entities.SpawnEntity("WallSolid", new EntityCoordinates(world.Grid, new System.Numerics.Vector2(.5f, .5f)));
             entities.SpawnEntity("Airlock", new EntityCoordinates(world.Grid, new System.Numerics.Vector2(1.5f, .5f)));
             entities.SpawnEntity("Table", new EntityCoordinates(world.Grid, new System.Numerics.Vector2(2.5f, .5f)));
             var component = entities.EnsureComponent<GridPathfindingComponent>(world.Grid);
@@ -61,12 +61,17 @@ public sealed class PathfindingBreadcrumbTests
             component.NextUpdate = TimeSpan.Zero;
 #pragma warning restore RA0002
             var scheduler = new UnavailableWorkers();
+            var options = (ParallelOptions) typeof(PathfindingSystem)
+                .GetField("_pathOptions", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(pathfinding)!;
+            options.TaskScheduler = scheduler;
             typeof(PathfindingSystem).GetMethod("UpdateGrid", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(pathfinding, new object[] { new ParallelOptions { TaskScheduler = scheduler } });
+                .Invoke(pathfinding, null);
             Assert.That(scheduler.Queued, Is.Zero);
             Assert.That(component.DirtyChunks, Is.Empty);
             var points = component.Chunks[new Vector2i(0, 0)].Points;
             Assert.That(points[2, 2].Data.CollisionLayer & (int)CollisionGroup.Impassable, Is.Not.Zero);
+            var expectedDamage = entities.System<Content.Server.Destructible.DestructibleSystem>().DestroyedAt(wallUid);
+            Assert.That(points[2, 2].Data.Damage, Is.EqualTo(expectedDamage.Float()));
             Assert.That(points[6, 2].Data.Flags.HasFlag(PathfindingBreadcrumbFlag.Door), Is.True);
             Assert.That(points[10, 2].Data.Flags.HasFlag(PathfindingBreadcrumbFlag.Climb), Is.True);
             Assert.That(points[14, 2].Data.IsFreeSpace, Is.True);
@@ -77,8 +82,10 @@ public sealed class PathfindingBreadcrumbTests
             // overlay of the original chunk may alias the batch's scratch space.
             pathfinding.MarkDirtyNavChunk(world.Grid, component, new Vector2i(1, 1));
             typeof(PathfindingSystem).GetMethod("UpdateGrid", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(pathfinding, new object[] { new ParallelOptions { TaskScheduler = scheduler } });
+                .Invoke(pathfinding, null);
             Assert.That(component.DirtyChunks, Is.Empty);
+            options.TaskScheduler = TaskScheduler.Default;
+            Assert.That(scheduler.Queued, Is.Zero);
             Assert.That(first.Points, Is.EqualTo(points));
             Assert.That(first.Polygons[0], Does.Contain(wall));
             Assert.That(wall.IsValid(), Is.True);

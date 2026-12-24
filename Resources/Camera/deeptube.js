@@ -990,6 +990,7 @@
         pull();
       } else {
         if (video.thumb) {
+          output.addEventListener('play', () => output.classList.add('dt-started'), { once: true });
           media.get(output, { target: preview && video.version ? 'vthumb' : 'thumb',
             id: preview && video.version ? video.version : video.id }, (result, _, blob) => {
             if (result === 'ok') {

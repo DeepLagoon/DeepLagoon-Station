@@ -207,12 +207,17 @@ async function submit(page, action, selector) {
     assert.deepEqual(encoded, [1, 2, 3, 98303, 98304].map(n =>
       Buffer.alloc(n, 255).toString('base64').replaceAll('/', '_')));
     await page.locator('#shortcuts [data-open=deeptube]').click();
+    const cover = page.locator('.dt-poster img[src^="blob:"]').first();
+    assert.equal(await cover.evaluate(img => getComputedStyle(img).imageRendering), 'pixelated');
     await page.locator('.dt-card-title').filter({ hasText: clip.title }).click();
     const vod = page.locator('.dt-player video');
     await page.waitForFunction(() => document.querySelector('.dt-player video')?.readyState >= 2);
     assert(await vod.evaluate(video => video.duration > 1.8));
+    await page.locator('.dt-player video[poster]').waitFor();
+    assert.equal(await vod.evaluate(video => getComputedStyle(video).imageRendering), 'pixelated');
     await vod.evaluate(video => { video.muted = true; return video.play(); });
     await page.waitForFunction(() => document.querySelector('.dt-player video').currentTime > 0.4);
+    assert.equal(await vod.evaluate(video => getComputedStyle(video).imageRendering), 'auto');
     await vod.evaluate(video => { video.pause(); video.currentTime = 1.2; });
     await page.locator('[data-site-action=tube-like]').click();
     await page.waitForFunction(() => document.querySelector('[data-site-action=tube-like]').getAttribute('aria-pressed') === 'true');

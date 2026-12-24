@@ -233,6 +233,20 @@ public sealed partial class VoyageSystem : EntitySystem
                 await _bank.PublishExchangeBalance(session.UserId, slot); status = "Экипаж нанят · списано " + hired.HirePrice + " спессо";
                 _audio.PlayPvs(new SoundPathSpecifier("/Audio/Effects/Cargo/ping.ogg"), console);
             }
+            else if (request.Action == VoyageAction.DismissCrew)
+            {
+                var crew = request.Crew;
+                if (_launches.Values.Any(l => l.Job.Crew == crew) ||
+                    _basketLaunches.Values.Any(b => b.Works.Any(l => l.Job.Crew == crew)))
+                    throw new InvalidOperationException("Экипаж готовится к отправке");
+
+                await _db.DismissVoyageCrewAsync(user, account.Profile, slot, crew);
+                if (_purchaseQuotes.TryGetValue(user, out var purchase) && purchase.Job.Crew == crew)
+                    _purchaseQuotes.Remove(user);
+                if (_cartQuotes.TryGetValue(user, out var cart) && cart.Jobs.Any(j => j.Crew == crew))
+                    _cartQuotes.Remove(user);
+                status = "Экипаж уволен";
+            }
             else if (request.Action is VoyageAction.QuoteImportCart or VoyageAction.QuoteDeliveryCart or VoyageAction.ConfirmCart)
             {
                 await CartRequest(request, session, console, account, state); return;

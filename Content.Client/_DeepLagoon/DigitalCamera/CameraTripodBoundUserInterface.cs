@@ -1,6 +1,7 @@
 using System.Numerics;
 using Content.Client._DeepLagoon.WebUI;
 using Content.Client.Popups;
+using Content.Client.Stylesheets;
 using Content.Client.UserInterface.Controls;
 using Content.Shared._DeepLagoon.DigitalCamera;
 using JetBrains.Annotations;
@@ -16,6 +17,7 @@ public sealed class CameraTripodBoundUserInterface(EntityUid owner, Enum uiKey) 
     private CameraMediaSystem Media => EntMan.System<CameraMediaSystem>();
     private TripodStateMessage? _state;
     private CameraTripodWindow? _controls;
+    private TripodSaveProgress? _saveProgress;
     private DigitalCameraWindow? _codec;
     private bool _ready;
     private bool _browserUnavailable;
@@ -89,7 +91,7 @@ public sealed class CameraTripodBoundUserInterface(EntityUid owner, Enum uiKey) 
                 CancelPreview();
             }
             _controls.Status.Text = notice.Text;
-            if (!_controls.Visible || !_controls.IsOpen)
+            if (!_controls.Visible || !_controls.IsOpen || _state?.Phase == TripodPhase.Uploading)
                 EntMan.System<PopupSystem>().PopupCursor(notice.Text);
             return;
         }
@@ -122,7 +124,7 @@ public sealed class CameraTripodBoundUserInterface(EntityUid owner, Enum uiKey) 
             if (!_ready || _id <= 0 || _id != next.CaptureId || next.Video != _video ||
                 !Capture.Owns(Owner) && !_uploading)
             {
-                Fail();
+                Fail(CameraClientFailure.StateMismatch);
                 return;
             }
 
@@ -223,7 +225,10 @@ public sealed class CameraTripodBoundUserInterface(EntityUid owner, Enum uiKey) 
         {
             _stopping = true;
             Capture.FinishVideo();
-            _codec.Execute("window.cameraCodec.stop()");
+            // The operator may have closed the controls or removed the camera.
+            _saveProgress ??= this.CreateDisposableControl<TripodSaveProgress>();
+            _saveProgress.ShowProgress(0);
+            _codec.Execute($"window.cameraCodec.stop({state.CaptureDurationMs})");
         }
     }
 
@@ -252,8 +257,9 @@ public sealed class CameraTripodBoundUserInterface(EntityUid owner, Enum uiKey) 
         if (id <= 0 || id != _id || !_encoding)
             return;
 
-        if (parts[0] == "cancel")
-            Fail();
+        var failure = CameraBridge.FailureCode(parts[0]);
+        if (failure != CameraClientFailure.Unspecified)
+            Fail(failure);
         else if (parts[0] == "stop" && _video && _state?.Phase == TripodPhase.Capturing)
             SendMessage(new TripodCommandMessage(TripodAction.Stop, id: id));
         else if (parts[0] == "done" && _state?.Phase == TripodPhase.Uploading)
@@ -263,26 +269,34 @@ public sealed class CameraTripodBoundUserInterface(EntityUid owner, Enum uiKey) 
             if (Capture.Owns(Owner))
                 Capture.Stop();
             var bytes = _codec.Bridge.Take(id);
-            if (bytes == null || !Media.Upload(id, _video, bytes, _ => { }, ok =>
+            if (bytes == null || !Media.Upload(id, _video, bytes, percent =>
+                {
+                    if (_id == id)
+                        _saveProgress?.ShowProgress(percent);
+                }, ok =>
                 {
                     if (!ok && _id == id)
-                        Fail();
+                        Fail(CameraClientFailure.UploadUnavailable);
                 }))
-                Fail();
+                Fail(bytes == null ? CameraClientFailure.MissingPayload : CameraClientFailure.UploadUnavailable);
         }
     }
 
-    private void Fail()
+    private void Fail() => Fail(CameraClientFailure.ViewLost);
+
+    private void Fail(CameraClientFailure failure)
     {
         EntMan.System<PopupSystem>().PopupCursor(Loc.GetString("dl-camera-transfer-error"));
         if (_id > 0)
-            SendMessage(new TripodCommandMessage(TripodAction.Cancel, id: _id));
+            SendMessage(new TripodCommandMessage(TripodAction.Cancel, id: _id, failure: failure));
         Reset();
         Close();
     }
 
     private void Reset()
     {
+        if (_saveProgress != null)
+            _saveProgress.Visible = false;
         if (Capture.Owns(Owner))
             Capture.Stop();
         var id = _id;
@@ -307,6 +321,39 @@ public sealed class CameraTripodBoundUserInterface(EntityUid owner, Enum uiKey) 
             _codec = null;
         }
         base.Dispose(disposing);
+    }
+}
+
+internal sealed class TripodSaveProgress : PanelContainer
+{
+    private readonly Label _label = new() { MouseFilter = MouseFilterMode.Ignore };
+    private readonly ProgressBar _bar = new() { MinHeight = 6, MouseFilter = MouseFilterMode.Ignore };
+
+    public TripodSaveProgress()
+    {
+        MouseFilter = MouseFilterMode.Ignore;
+        Margin = new Thickness(0, 52, 0, 0);
+        StyleClasses.Add(StyleNano.StyleClassTransparentBorderedWindowPanel);
+        var body = new BoxContainer
+        {
+            Orientation = BoxContainer.LayoutOrientation.Vertical,
+            MouseFilter = MouseFilterMode.Ignore,
+            Margin = new Thickness(10, 6),
+            MinWidth = 230,
+        };
+        body.AddChild(_label);
+        body.AddChild(_bar);
+        AddChild(body);
+        IoCManager.Resolve<IUserInterfaceManager>().StateRoot.AddChild(this);
+        LayoutContainer.SetAnchorPreset(this, LayoutContainer.LayoutPreset.CenterTop);
+        LayoutContainer.SetGrowHorizontal(this, LayoutContainer.GrowDirection.Both);
+    }
+
+    internal void ShowProgress(int percent)
+    {
+        Visible = percent < 100;
+        _label.Text = Loc.GetString("dl-tripod-saving-progress", ("percent", percent));
+        _bar.Value = percent;
     }
 }
 
@@ -360,6 +407,7 @@ public sealed class CameraTripodWindow : FancyWindow
             TripodPhase.Countdown => Loc.GetString("dl-tripod-countdown", ("seconds", state.Seconds)),
             TripodPhase.Broadcasting => Loc.GetString("dl-tripod-tube-live"),
             TripodPhase.Capturing => Loc.GetString("dl-tripod-recording", ("seconds", state.Seconds)),
+            TripodPhase.Uploading when state.Video => Loc.GetString("dl-tripod-saving-busy"),
             TripodPhase.Uploading => Loc.GetString("dl-camera-viewfinder-waiting"),
             _ => Loc.GetString("dl-tripod-occupied"),
         };

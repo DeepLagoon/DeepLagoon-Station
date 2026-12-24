@@ -2,7 +2,7 @@ using Robust.Shared.Serialization;
 namespace Content.Shared._DeepLagoon.Voyages;
 
 [Serializable, NetSerializable]
-public enum VoyageAction : byte { Refresh, Hire, Dispatch, Patrol, QuotePurchase, Purchase, ClaimCargo, QuoteImportCart, QuoteDeliveryCart, ConfirmCart, OpenContact, ReplyContact }
+public enum VoyageAction : byte { Refresh, Hire, Dispatch, Patrol, QuotePurchase, Purchase, ClaimCargo, QuoteImportCart, QuoteDeliveryCart, ConfirmCart, OpenContact, ReplyContact, DismissCrew }
 [Serializable, NetSerializable]
 public sealed class VoyageRequest : EntityEventArgs
 {

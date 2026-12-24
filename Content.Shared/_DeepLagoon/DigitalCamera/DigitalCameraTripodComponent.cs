@@ -20,8 +20,10 @@ public enum TripodPhase : byte { Ready, Countdown, Capturing, Uploading, Busy, B
 
 [Serializable, NetSerializable]
 public sealed class TripodCommandMessage(TripodAction action, int delay = 0, int id = 0,
-    Vector2 offset = default, float rotation = 0, float zoom = 1) : BoundUserInterfaceMessage
+    Vector2 offset = default, float rotation = 0, float zoom = 1,
+    CameraClientFailure failure = CameraClientFailure.Unspecified) : BoundUserInterfaceMessage
 {
+    public readonly CameraClientFailure Failure = failure;
     public readonly TripodAction Action = action;
     public readonly int Delay = delay;
     public readonly Vector2 Offset = offset;
@@ -32,7 +34,8 @@ public sealed class TripodCommandMessage(TripodAction action, int delay = 0, int
 
 [Serializable, NetSerializable]
 public sealed class TripodStateMessage(NetEntity camera, TripodPhase phase, bool video, int seconds, int battery,
-    int captureId, bool showControls = false, bool canRecord = true, bool canBroadcast = true) : BoundUserInterfaceMessage
+    int captureId, bool showControls = false, bool canRecord = true, bool canBroadcast = true,
+    int captureDurationMs = 0) : BoundUserInterfaceMessage
 {
     public readonly NetEntity Camera = camera;
     public readonly TripodPhase Phase = phase;
@@ -40,6 +43,7 @@ public sealed class TripodStateMessage(NetEntity camera, TripodPhase phase, bool
     public readonly int Seconds = seconds;
     public readonly int Battery = battery;
     public readonly int CaptureId = captureId;
+    public readonly int CaptureDurationMs = captureDurationMs;
     public readonly bool ShowControls = showControls;
     public readonly bool CanRecord = canRecord;
     public readonly bool CanBroadcast = canBroadcast;

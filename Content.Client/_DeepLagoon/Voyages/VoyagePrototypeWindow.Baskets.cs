@@ -139,7 +139,7 @@ public sealed partial class VoyagePrototypeWindow
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { CloseContact(); CloseFlightSetup(); _cartConfirmation?.Close(); _cartConfirmation = null; }
+        if (disposing) { CloseContact(); CloseFlightSetup(); CloseCrewDismissal(); _cartConfirmation?.Close(); _cartConfirmation = null; }
         base.Dispose(disposing);
     }
 }

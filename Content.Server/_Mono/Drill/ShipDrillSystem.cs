@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Content.Server._Mono.Planets;
 using Content.Server.Gatherable;
@@ -29,6 +30,12 @@ public partial class ShipDrillSystem : EntitySystem
     private readonly List<EntityUid> _cycleDrills = new();
     private int _nextDrill;
 
+    // Keep only the identity and deadline of a due pass. Never carry targets, coordinates
+    // or tile changes over a physics tick. Deadlines survive the start of the next cycle.
+    private readonly Queue<(EntityUid Uid, ulong Deadline)> _pending = new();
+    private ulong _updateNumber;
+    internal TimeSpan WorkBudget = TimeSpan.FromMilliseconds(2);
+
     public override void Update(float frameTime)
     {
         if (_updateTimer >= UpdateCooldown)
@@ -45,13 +52,26 @@ public partial class ShipDrillSystem : EntitySystem
             _updateTimer += frameTime;
         }
 
-        // Keep the existing cycle, spreading its drills across the simulation ticks.
-        // By the time the next cycle can start, every entry in this one has had its turn.
+        // Keep the existing distribution of due passes within the cycle.
         var fractionDue = Math.Clamp((_updateTimer + frameTime) / UpdateCooldown, 0f, 1f);
         var due = Math.Min(_cycleDrills.Count, Math.Max(1, (int) MathF.Ceiling(_cycleDrills.Count * fractionDue)));
+        _updateNumber++;
         while (_nextDrill < due)
+            _pending.Enqueue((_cycleDrills[_nextDrill++], _updateNumber + 2));
+
+        if (_pending.Count == 0)
+            return;
+
+        var start = Stopwatch.GetTimestamp();
+        var worked = false;
+        while (_pending.TryPeek(out var pass))
         {
-            var uid = _cycleDrills[_nextDrill++];
+            // A cut is atomic. Only defer between drills and always service expired
+            // passes, even if an earlier drill already exhausted this tick's budget.
+            if (worked && pass.Deadline > _updateNumber && Stopwatch.GetElapsedTime(start) >= WorkBudget)
+                break;
+
+            var uid = _pending.Dequeue().Uid;
             if (!TryComp<ShipDrillComponent>(uid, out var comp) || TerminatingOrDeleted(uid) ||
                 EntityManager.IsQueuedForDeletion(uid) || MetaData(uid).EntityPaused)
                 continue;
@@ -65,12 +85,12 @@ public partial class ShipDrillSystem : EntitySystem
             if (!this.IsPowered(uid, EntityManager))
                 continue;
 
-            var coords = _xform.GetMapCoordinates(uid);
-            var angle = _xform.GetWorldRotation(uid);
-            var dGrid = xform.GridUid;
-
-            if (!dGrid.HasValue)
+            if (xform.GridUid is not { } dGrid)
                 continue;
+
+            worked = true;
+            var (position, angle) = _xform.GetWorldPositionRotation(xform);
+            var coords = new MapCoordinates(position, xform.MapID);
 
             var dVec = comp.DrillSize / 2;
             var tVec = new Vector2(0.25f, 0.25f);
@@ -80,8 +100,7 @@ public partial class ShipDrillSystem : EntitySystem
                 angle,
                 coords.Position);
 
-            /// I dont want to do this but RT lookups being so evil is fucking insane.
-            /// Apparently tile lookup is bigger than entity lookup for literally 0 reason.
+            // The tile query includes touching edges. Preserve its quarter-tile inset.
             var tileWorldBox = new Box2Rotated(
                 new Box2(coords.Offset(-dVec + tVec + comp.DrillOffsets).Position, coords.Offset(dVec - tVec + comp.DrillOffsets).Position),
                 angle,
@@ -92,7 +111,7 @@ public partial class ShipDrillSystem : EntitySystem
 
             foreach (var grid in _grids)
             {
-                if (grid.Owner == dGrid)
+                if (grid.Owner == dGrid || TerminatingOrDeleted(grid.Owner))
                     continue;
 
                 _ents.Clear();
@@ -101,12 +120,16 @@ public partial class ShipDrillSystem : EntitySystem
 
                 foreach (var ent in _ents)
                 {
+                    if (!TryComp<TransformComponent>(ent, out var target))
+                        continue;
+
+                    // Gathering can delete the target. Its tile was occupied for this cut.
+                    _nonEmptyTiles.Add(_map.GetTileRef(grid.Owner, grid, target.Coordinates));
                     comp.DrillType?.Drill(ent, uid, this, EntityManager);
-                    var tileRef = _map.GetTileRef(grid.Owner, grid, Transform(ent).Coordinates);
-                    _nonEmptyTiles.Add(tileRef);
                 }
 
-                if (_turf.IsIndestructibleGround(grid.Owner))
+                if (TerminatingOrDeleted(grid.Owner) || _turf.IsIndestructibleGround(grid.Owner) ||
+                    comp.TileWhitelist is { Count: 0 })
                     continue;
 
                 _tileChanges.Clear();

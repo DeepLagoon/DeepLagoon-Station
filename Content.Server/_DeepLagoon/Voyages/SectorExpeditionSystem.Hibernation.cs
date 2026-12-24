@@ -33,8 +33,6 @@ using Robust.Shared.Serialization.Manager;
 using Robust.Shared.Serialization.Markdown.Mapping;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
-using YamlDotNet.Core;
-using YamlDotNet.RepresentationModel;
 
 namespace Content.Server._DeepLagoon.Voyages;
 
@@ -48,6 +46,7 @@ public sealed partial class SectorExpeditionSystem
     private PlanetCapture? _planetCapture;
     private PlanetRestore? _planetRestore;
     private uint _planetEpoch;
+    private static readonly JsonSerializerOptions PlanetManifestOptions = new() { IncludeFields = true };
     private static readonly TimeSpan PlanetWorkBudget = TimeSpan.FromMilliseconds(.5);
 
     private sealed record PlanetSong(string? Path, string? Collection, int Index)
@@ -208,12 +207,17 @@ public sealed partial class SectorExpeditionSystem
             RejectExternalReferences = true, EntityExceptionBehaviour = EntityExceptionBehaviour.Rethrow,
         });
         serializer.OnIsSerializeable += (Entity<MetaDataComponent> entity, ref bool allowed) => allowed &= graph.Contains(entity.Owner);
-        foreach (var uid in graph) { serializer.ReserveYamlIds([uid]); yield return true; }
+        foreach (var uid in graph)
+        {
+            serializer.ReserveYamlId(uid);
+            yield return true;
+        }
+
+        var biomes = EntityManager.System<Content.Server.Parallax.BiomeSystem>();
         var inspected = 0;
         foreach (var uid in graph)
         {
             if (++inspected % 16 == 0) yield return true;
-            var biomes = EntityManager.System<Content.Server.Parallax.BiomeSystem>();
             if (!biomes.CanPersistRuntimeBiome(uid))
                 throw new InvalidOperationException("Planet biome streaming is still active.");
             // Some NPC actions own a disposable helper outside the map hierarchy.
@@ -287,6 +291,13 @@ public sealed partial class SectorExpeditionSystem
             yield return serialization.WriteValueAs<MappingDataNode>(typeof(SalvageExpeditionComponent), header, alwaysWrite: true, context: context);
         }
         var links = EntityManager.System<DeviceLinkSystem>();
+        Action<EntityUid> writeEntity = id =>
+        {
+            if (MetaData(id).EntityPrototype is { MapSavable: false })
+                serializer.SerializeRuntimeEntity(id, graph);
+            else
+                serializer.SerializeEntity(id);
+        };
         foreach (var uid in graph)
         {
             if (TryComp<ExpeditionLootOriginComponent>(uid, out var lootOrigin) &&
@@ -299,11 +310,7 @@ public sealed partial class SectorExpeditionSystem
                              context => ForeignLootOrigin(context, lootOrigin)))
                     yield return true;
             }
-            links.SerializeInternalLinks(graph, () =>
-            {
-                if (MetaData(uid).EntityPrototype is { MapSavable: false }) serializer.SerializeRuntimeEntity(uid, graph);
-                else serializer.SerializeEntity(uid);
-            }, [uid]);
+            links.SerializeInternalLinksForEntity(graph, uid, writeEntity);
             yield return true;
         }
         IEnumerable<MappingDataNode?> ForeignLootOrigin(EntitySerializer context, ExpeditionLootOriginComponent origin)
@@ -347,7 +354,7 @@ public sealed partial class SectorExpeditionSystem
                 using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     using (var writer = new StreamWriter(stream, leaveOpen: true))
-                    { new YamlStream { new YamlDocument(data.ToYaml()) }.Save(new YamlMappingFix(new Emitter(writer)), false); writer.Flush(); }
+                        WritePlanetYaml(writer, data);
                     stream.Flush(flushToDisk: true);
                 }
                 using var check = File.OpenRead(temporary);
@@ -360,7 +367,7 @@ public sealed partial class SectorExpeditionSystem
                 {
                     Cycle = cycle, work.Key.Sector, work.Key.Planet, Hash = hash,
                     Count = count, Origin = origin, Mission = state, Visits = visits, WorkProof = proof, Finished = finished,
-                }, new JsonSerializerOptions { IncludeFields = true }));
+                }, PlanetManifestOptions));
                 File.Move(file + ".json.tmp", file + ".json");
                 return new SleepingPlanet(file, hash, count, origin, state, visits, proof, finished, work.Map, purchaseGrids.ToArray());
             }

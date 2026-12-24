@@ -18,6 +18,51 @@ public sealed class CameraChatLayerTest : RobustUnitTest
     [OneTimeSetUp]
     public void InitializeUi() => IoCManager.Resolve<IUserInterfaceManager>().InitializeTesting();
 
+    [TestCase(-883, -549, 199, 86)]
+    [TestCase(1400, 40, 199, 86)]
+    [TestCase(100, 800, 199, 86)]
+    [TestCase(55, 40, 55, 40)]
+    [TestCase(-20, 50, -20, 50)]
+    public void CameraReopensWithReachableTitleBar(int x, int y, int expectedX, int expectedY)
+    {
+        using var root = new LayoutContainer();
+        using var window = new Control { SetSize = new Vector2(882, 548) };
+        root.AddChild(window);
+        var size = new Vector2(1280, 720);
+        root.Measure(size);
+        root.Arrange(UIBox2.FromDimensions(Vector2.Zero, size));
+        LayoutContainer.SetPosition(window, new Vector2(x, y));
+        DigitalCameraBoundUserInterface.RestoreCameraWindow(window);
+        Assert.That(window.Position, Is.EqualTo(new Vector2(expectedX, expectedY)));
+    }
+
+    [Test]
+    public void TripodSaveProgressDoesNotBlockInputAndHidesOnCompletion()
+    {
+        var ui = IoCManager.Resolve<IUserInterfaceManager>();
+        using var input = new Control { MouseFilter = Control.MouseFilterMode.Stop };
+        LayoutContainer.SetAnchorPreset(input, LayoutContainer.LayoutPreset.Wide);
+        ui.StateRoot.AddChild(input);
+        using var progress = new TripodSaveProgress();
+        progress.ShowProgress(47);
+        var root = ui.RootControl;
+        var size = new Vector2(800, 600);
+        root.InvalidateMeasure();
+        root.Measure(size);
+        root.Arrange(UIBox2.FromDimensions(Vector2.Zero, size));
+        var bar = (ProgressBar) progress.GetChild(0).GetChild(1);
+        var point = new ScreenCoordinates((bar.GlobalPosition + bar.Size / 2) * root.UIScale, root.Window.Id);
+        Assert.That(progress.Visible, Is.True);
+        Assert.That(bar.Value, Is.EqualTo(47));
+        Assert.That(bar.Width, Is.Positive);
+        Assert.That(bar.Height, Is.Positive);
+        Assert.That(ui.MouseGetControl(point), Is.SameAs(input));
+        progress.ShowProgress(99);
+        Assert.That(progress.Visible, Is.True);
+        progress.ShowProgress(100);
+        Assert.That(progress.Visible, Is.False);
+    }
+
     [TestCase(true, true)]
     [TestCase(true, false)]
     [TestCase(false, true)]

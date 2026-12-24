@@ -14,6 +14,7 @@ using System.Linq;
 using Content.Shared.Materials;
 using Content.Shared.Materials.OreSilo;
 using Content.Shared.Tag;
+using Content.Shared.Stacks;
 using Robust.Shared.Prototypes;
 
 namespace Content.Shared.Storage.EntitySystems;
@@ -42,6 +43,11 @@ public sealed partial class MagnetPickupSystem : EntitySystem
     private static readonly TimeSpan ScanDelay = TimeSpan.FromSeconds(1);
     private const int MaxEntitiesToInsert = 15; // Frontier
 
+    // A backlog keeps its original deadlines until serviced. Small portable bags
+    // do not have to wait behind a burst of 30-tile industrial searches.
+    private const int MaxIndustrialScansPerTick = 4;
+    private const LookupFlags ScanFlags = LookupFlags.Dynamic | LookupFlags.Sundries;
+    private readonly List<(TimeSpan Deadline, int Order, EntityUid Uid)> _due = new();
     private EntityQuery<PhysicsComponent> _physicsQuery;
     // Keep dense industrial searches from making every portable bag clear a large table.
     private HashSet<EntityUid> _nearby = new();
@@ -74,6 +80,25 @@ public sealed partial class MagnetPickupSystem : EntitySystem
         component.NextScan = _timing.CurTime + _timing.TickPeriod * (phase % Math.Max(1u, _timing.TickRate));
     }
 
+
+    private bool HasCandidate(HashSet<EntityUid> nearby, EntityUid parent, StorageComponent storage)
+    {
+        foreach (var uid in nearby)
+        {
+            if (IsCandidate(uid, parent, storage))
+                return true;
+        }
+
+        return false;
+    }
+
+    private bool IsCandidate(EntityUid uid, EntityUid parent, StorageComponent storage)
+    {
+        return uid != parent && _physicsQuery.TryGetComponent(uid, out var physics) &&
+               physics.BodyStatus == BodyStatus.OnGround && !_whitelistSystem.IsWhitelistFail(storage.Whitelist, uid) &&
+               // Another magnet can merge a stack before its empty donor leaves the lookup tree.
+               !EntityManager.IsQueuedForDeletion(uid) && (!TryComp<StackComponent>(uid, out var stack) || stack.Count > 0);
+    }
 
     // Frontier: togglable magnets
     private void AddToggleMagnetVerb(EntityUid uid, MagnetPickupComponent component, GetVerbsEvent<AlternativeVerb> args)
@@ -149,32 +174,48 @@ public sealed partial class MagnetPickupSystem : EntitySystem
         // Overlapping ore magnets can share pallet rejections only for this update.
         _palletCargo.Clear();
 
-        var query = EntityQueryEnumerator<
-            MagnetPickupComponent,
-            StorageComponent,
-            TransformComponent,
-            MetaDataComponent>();
-
+        _due.Clear();
         var currentTime = _timing.CurTime;
-
-        while (query.MoveNext(out var uid, out var comp,
-                   out var storage, out var xform, out var meta))
+        var query = EntityQueryEnumerator<MagnetPickupComponent, StorageComponent>();
+        while (query.MoveNext(out var entity, out var magnet, out _))
         {
-            if (comp.NextScan > currentTime)
+            if (magnet.NextScan <= currentTime)
+                _due.Add((magnet.NextScan, _due.Count, entity));
+        }
+
+        if (_due.Count > 1)
+        {
+            _due.Sort(static (a, b) =>
+            {
+                var byDeadline = a.Deadline.CompareTo(b.Deadline);
+                return byDeadline != 0 ? byDeadline : a.Order.CompareTo(b.Order);
+            });
+        }
+
+        var industrialScans = 0;
+        foreach (var (_, _, uid) in _due)
+        {
+            // Previous pickups may have changed the world. Never retain candidates across ticks.
+            if (TerminatingOrDeleted(uid) || EntityManager.IsQueuedForDeletion(uid) || IsPaused(uid) ||
+                !TryComp<MagnetPickupComponent>(uid, out var comp) || comp.NextScan > currentTime ||
+                !TryComp<StorageComponent>(uid, out var storage))
                 continue;
 
-            comp.NextScan = currentTime + ScanDelay;
+            if (comp.MagnetCanBeEnabled ? !comp.MagnetEnabled : !_toggle.IsActivated(uid))
+            {
+                comp.NextScan = currentTime + ScanDelay;
+                continue;
+            }
 
-            if (comp.MagnetCanBeEnabled)
+            if (comp.RestrictToMiningAndOwnGrid)
             {
-                if (!comp.MagnetEnabled)
+                if (industrialScans >= MaxIndustrialScansPerTick)
                     continue;
+                industrialScans++;
             }
-            else
-            {
-                if (!_toggle.IsActivated(uid))
-                    continue;
-            }
+
+            comp.NextScan = currentTime + ScanDelay;
+            var xform = Transform(uid);
 
             // DeepLagoon: resolve the linked material silo.
             var silo = _oreSilo.GetAvailableSilo(uid);
@@ -222,28 +263,29 @@ public sealed partial class MagnetPickupSystem : EntitySystem
             EntityUid? rejectedGrid = null;
             var nearby = comp.RestrictToMiningAndOwnGrid ? _industrialNearby : _nearby;
             nearby.Clear();
-            _lookup.GetEntitiesInRange(uid, comp.Range, nearby, LookupFlags.Dynamic | LookupFlags.Sundries);
-            // Do not permanently retain an exceptional debris field.
-            if (nearby.Count > 8192)
+            // Approximate queries visit the same trees without testing every fixture.
+            // Only use their superset to reject empty scans. Actual pickup always uses
+            // the exact circle and the original enumeration order.
+            if (comp.RestrictToMiningAndOwnGrid)
             {
-                if (comp.RestrictToMiningAndOwnGrid)
+                _lookup.GetEntitiesInRange(uid, comp.Range, nearby, ScanFlags | LookupFlags.Approximate);
+                if (nearby.Count > 8192)
                     _industrialNearby = new();
-                else
-                    _nearby = new();
+                if (!HasCandidate(nearby, parentUid, storage))
+                    continue;
+
+                nearby.Clear();
             }
+            _lookup.GetEntitiesInRange(uid, comp.Range, nearby, ScanFlags);
+            // Do not permanently retain an exceptional debris field.
+            if (!comp.RestrictToMiningAndOwnGrid && nearby.Count > 8192)
+                _nearby = new();
             foreach (var near in nearby)
             {
                 if (count >= MaxEntitiesToInsert)
                     break;
 
-                if (near == parentUid)
-                    continue;
-
-                if (!_physicsQuery.TryGetComponent(near, out var physics)
-                    || physics.BodyStatus != BodyStatus.OnGround)
-                    continue;
-
-                if (_whitelistSystem.IsWhitelistFail(storage.Whitelist, near))
+                if (!IsCandidate(near, parentUid, storage))
                     continue;
 
                 var nearXform = Transform(near);

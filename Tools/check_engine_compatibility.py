@@ -20,10 +20,43 @@ ROOT = Path(__file__).resolve().parents[1]
 # 299.1.0: handshake packet ownership and failed-send handling, plus server
 # pacing of bulk creation states. Local input origin and compression timing
 # never enter the packet. Login decisions and wire layouts stay official.
-REVIEWED_SOURCE_SHA256 = {
-    # Select the HTTPS transfer host from the exact UDP relay peer. No message or key changes.
+# Keep the pinned engine buildable until its next revision is reviewed and pinned.
+PREVIOUS_SOURCE_SHA256 = {
     "Robust.Server/Network/Transfer/ServerTransferImplWebSocket.cs":
         "fc1242d6e5e350b4796e20d8214d8fe474234d223a68c694a0283f7af38108ad",
+    "Robust.Server/Upload/NetworkResourceManager.cs":
+        "44a5233d090a7543d4dea2add326a5ce5a3309ab6c9fa98b297b1a6ed8f8d4fc",
+}
+
+REVIEWED_SOURCE_SHA256 = {
+    # Server defaults, transfer lifetime and transactional prototype uploads. No wire changes.
+    "Robust.Server/Network/Transfer/ServerTransferManager.cs":
+        "d4a856c198bae46cd60f08f060bedf4416ce2460657134e8d5e7f32d0b8d0add",
+    "Robust.Server/Upload/GamePrototypeLoadManager.cs":
+        "2b41f9d1d9a3fa67dea1032ec11892a9086e7fdd866439de644ff1ace88f4ea2",
+    "Robust.Shared.IntegrationTests/Configuration/ConfigurationManagerTest.cs":
+        "620b5f1103b4ea378d7b5a1c474baa04822ca94cff84aacb54791031ff509de8",
+    "Robust.Shared.IntegrationTests/Upload/PrototypeLoadManager_Test.cs":
+        "961ed6379bc664da9c8c3f68ca9e1a782ff98b2f1811e42e90a1bdb762d2c7c8",
+    "Robust.Shared/CVarDefaultOverrides.cs":
+        "0277b18ef86e706dded94c63b60370c5942ca4b16d5ef3b3db696690c3c05d4f",
+    "Robust.Shared/Network/Transfer/BaseTransferImpl.cs":
+        "e56c2deb1f6d82c26c6bdf0ed8927b7a6b0ce30c31086f546cbc31d8d85daa11",
+    "Robust.Shared/Network/Transfer/TransferImplWebSocket.cs":
+        "40d454d45510172b1c6e3734b18394701ae85e6ad699b8db2055fd01f190e55d",
+    "Robust.Shared/Prototypes/IPrototypeManager.cs":
+        "c8dffb0f62579fac53ee03cb4324b931dc361aee64660f1ec8e42d11d36a06bb",
+    "Robust.Shared/Prototypes/MultiRootInheritanceGraph.cs":
+        "5899ce7838dfb5fdb3bcff706bbb51f4555535381e114a44cd0d975824578222",
+    "Robust.Shared/Prototypes/PrototypeManager.YamlLoad.cs":
+        "640f30ae47bc601f7f8b0e86539fe819e92ee752ae521dc0ecdd3bd3fe6c8a2e",
+    "Robust.Shared/Upload/SharedPrototypeLoadManager.cs":
+        "80745a425082d4fb8985f8637adec56a47ddef330e0a00e00a598b3c96439c32",
+    "Robust.UnitTesting/Server/TransferHandshakeTest.cs":
+        "5fbbe2032afd8e0858a7114f5f594f695b1881c7eca94772ed490189ab7b958e",
+    # Select the HTTPS transfer host from the exact UDP relay peer. No message or key changes.
+    "Robust.Server/Network/Transfer/ServerTransferImplWebSocket.cs":
+        "42f8db2c93b0ec2d7ee5b5e1cecd28f36881b27abd846ce2669cf5ba082fdac3",
     "Robust.UnitTesting/Server/TransferRelayTest.cs":
         "35d2930007d5b1c51e184c8ed021f8d5daa4bbe0bff3a8f053bbc08156502278",
     # Server send-queue diagnostics and regression test. No change to wire formats or queue limits.
@@ -41,7 +74,7 @@ REVIEWED_SOURCE_SHA256 = {
         "8e1d8550aef43bc42184cb6f9f4dc1f079557173ab6c97b6afa1ffb2c693baf8",
     # Keep map sources on the server while preserving the resource transfer format.
     "Robust.Server/Upload/NetworkResourceManager.cs":
-        "44a5233d090a7543d4dea2add326a5ce5a3309ab6c9fa98b297b1a6ed8f8d4fc",
+        "52779a1b88353e3ce2a345c25ebfcd59896510a6dcdf07ddee8ee66555109f85",
     "Robust.Server/Upload/UploadedMap.cs":
         "f39c0bbb5670fc7386b6a296cf256e34f72039e241018c53e0d14233031e5725",
     "Robust.Shared/Upload/SharedNetworkResourceManager.cs":
@@ -71,7 +104,8 @@ REVIEWED_SOURCE_SHA256 = {
 
 def matches_reviewed_source(path: str, content: bytes) -> bool:
     expected = REVIEWED_SOURCE_SHA256.get(path)
-    return expected is not None and hashlib.sha256(content.replace(b"\r\n", b"\n")).hexdigest() == expected
+    digest = hashlib.sha256(content.replace(b"\r\n", b"\n")).hexdigest()
+    return expected is not None and digest in (expected, PREVIOUS_SOURCE_SHA256.get(path))
 
 
 def _reviewed_source(engine: Path, path: str) -> bool:
@@ -218,6 +252,9 @@ REVIEWED_ENGINE_PATHS = frozenset({
     "Robust.Server/ViewVariables/ViewVariablesModifiedEvent.cs",
     "Robust.Server.IntegrationTests/ViewVariables/ViewVariablesModificationTest.cs",
     # Reviewed opt-in tick/ECS/PVS diagnostics; existing wire and authentication contracts.
+    "Robust.Server/Diagnostics/ActivityRecorder.cs",
+    "Robust.Server/Diagnostics/ServerActivityMonitor.cs",
+    "Robust.UnitTesting/Server/ActivityRecorderTest.cs",
     "Robust.Server/BaseServer.Performance.cs",
     # Reviewed opt-in server memory counters/captures and offline analysis tools.
     # These add no client messages, authentication fields, or module-loading rules.

@@ -51,8 +51,6 @@
   let url = '';
   let nonce = 0;
   let pending = '';
-  let startTime = 0;
-  let clock = 0;
   let refreshTimer = 0;
   let receipt = null;
   let lastError = '';
@@ -314,14 +312,8 @@
       selected = 0;
       $('empty').hidden = true;
       $('viewfinder').hidden = false;
-      startTime = performance.now();
-      clearInterval(clock);
       $('elapsed').textContent = '00:00';
-      if (next.recording) clock = setInterval(() => {
-        $('elapsed').textContent = stamp(Math.min(60000, performance.now() - startTime));
-      }, 200);
     }
-    if (!next.recording) clearInterval(clock);
     $('timer').hidden = !next.recording;
     if (next.uploading) {
       $('operation').textContent = t.saving;
@@ -474,9 +466,9 @@
     },
   };
 
-  window.cameraFailure = message => {
+  window.cameraFailure = (message, reason) => {
     const id = state?.capture;
-    if (id) send('cancel', id).catch(() => {});
+    if (id) send(reason ? 'cancel-' + reason : 'cancel', id).catch(() => {});
     error(message);
   };
   window.cameraStop = () => {
@@ -525,12 +517,15 @@
       }
       await send('done', id);
     } catch {
-      if (state?.capture === id) window.cameraFailure(t.failed);
+      if (state?.capture === id) window.cameraFailure(t.failed, blob.type.startsWith('video/') ? 'bridge' : null);
     }
   };
 
   window.camera = {
     state: update, play, battery, error, encodeChunk,
+    elapsed: ms => {
+      if (state?.recording) $('elapsed').textContent = stamp(ms);
+    },
     fileLabel: label,
     network: () => { if (state) buttons(); },
     playDesktopTone: id => send('desktop-tone', id).catch(() => {}),
@@ -588,7 +583,6 @@
       say('');
     },
     cancelAim: () => {
-      clearInterval(clock);
       resetViewer();
       if (state) state = { ...state, capture: 0, recording: false, uploading: false };
       finish();

@@ -73,7 +73,8 @@ public sealed class DigitalCameraState(
     bool computer, bool online, int battery, int used, int capacity, bool paired, int pairedUsed,
     CameraFileInfo[] files, CameraFileInfo[] source, int captureId, bool recording, bool uploading,
     bool streamLinked = false, bool streamMounted = false, bool streamReady = false, string streamTitle = "",
-    bool laptop = false, bool openImport = false, bool networkConnected = false, string streamIssue = "", int scannedArtwork = 0, bool canRecord = true, LagoonRoomMediaKind roomMedia = LagoonRoomMediaKind.None, bool networkEnabled = true)
+    bool laptop = false, bool openImport = false, bool networkConnected = false, string streamIssue = "", int scannedArtwork = 0, bool canRecord = true, LagoonRoomMediaKind roomMedia = LagoonRoomMediaKind.None, bool networkEnabled = true,
+    int captureDurationMs = 0)
     : BoundUserInterfaceState
 {
     public readonly bool Computer = computer;
@@ -94,6 +95,7 @@ public sealed class DigitalCameraState(
     public readonly CameraFileInfo[] Files = files;
     public readonly CameraFileInfo[] Source = source;
     public readonly int CaptureId = captureId;
+    public readonly int CaptureDurationMs = captureDurationMs;
     public readonly bool Recording = recording;
     public readonly bool Uploading = uploading;
     public readonly bool StreamLinked = streamLinked;
@@ -112,8 +114,10 @@ public sealed class CameraStateMessage(DigitalCameraState state) : BoundUserInte
 }
 
 [Serializable, NetSerializable]
-public sealed class CameraCommandMessage(CameraAction action, int id = 0, string? title = null) : BoundUserInterfaceMessage
+public sealed class CameraCommandMessage(CameraAction action, int id = 0, string? title = null,
+    CameraClientFailure failure = CameraClientFailure.Unspecified) : BoundUserInterfaceMessage
 {
+    public readonly CameraClientFailure Failure = failure;
     public readonly CameraAction Action = action;
     public readonly int Id = id;
     public readonly string? Title = title;

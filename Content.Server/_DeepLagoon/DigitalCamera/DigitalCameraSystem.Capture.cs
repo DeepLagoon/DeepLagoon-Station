@@ -37,6 +37,7 @@ public sealed partial class DigitalCameraSystem
         public readonly TimeSpan Started = started;
         public bool Recording = video;
         public int DurationMs;
+        public VideoSaveTrace? Trace;
     }
 
     private void OnCommand(Entity<DigitalCameraGalleryComponent> ent, ref CameraCommandMessage args)
@@ -58,8 +59,16 @@ public sealed partial class DigitalCameraSystem
                     EndRecording(device, session, capture, _timing.CurTime);
                 break;
             case CameraAction.Cancel:
-                if (session.Capture?.Id == args.Id)
+                if (session.Capture is { } cancelled && cancelled.Id == args.Id)
+                {
+                    if (args.Failure != CameraClientFailure.Unspecified)
+                        cancelled.Trace?.ClientFailed(args.Failure);
+                    else if (!cancelled.Recording)
+                        cancelled.Trace?.ClientFailed(CameraClientFailure.Unspecified);
+                    else
+                        cancelled.Trace = null; // The operator pressed Escape during recording.
                     CancelCapture(device, session, sendState: true);
+                }
                 break;
             case CameraAction.View:
                 ViewFile(device, session, args.Id);
@@ -124,6 +133,12 @@ public sealed partial class DigitalCameraSystem
             return;
         }
 
+        if (SavingTripodVideo(session.Actor, device))
+        {
+            Notice(device, session, "dl-tripod-saving-busy");
+            return;
+        }
+
         if (ActorHasCapture(session.Actor))
         {
             Notice(device, session, "dl-camera-transfer-failed");
@@ -147,6 +162,8 @@ public sealed partial class DigitalCameraSystem
         session.Capture = capture;
         if (video)
         {
+            capture.Trace = new VideoSaveTrace(_timing, message => Log.Warning(message), capture.Id,
+                session.Player.Name, session.Actor, device);
             session.LastCharge = now;
             _appearance.SetData(device, DigitalCameraVisuals.Recording, true);
             SendState(device, session);
@@ -163,6 +180,7 @@ public sealed partial class DigitalCameraSystem
 
         if (!_media.Enabled)
         {
+            capture.Trace?.Fail("transport_disabled");
             CancelCapture(device, session, sendState: true);
             return;
         }
@@ -184,6 +202,7 @@ public sealed partial class DigitalCameraSystem
         if (elapsed > 0 && (!_powerCell.TryUseCharge(device, elapsed * settings.RecordingChargePerSecond) ||
             !HasCameraPower(device)))
         {
+            capture.Trace?.Fail("power_lost");
             _popup.PopupEntity(Loc.GetString("dl-camera-no-power"), device, session.Actor);
             LoseCameraAccess(device);
             return;
@@ -198,7 +217,7 @@ public sealed partial class DigitalCameraSystem
     private void RegisterUpload(EntityUid device, UiSession session, Capture capture)
     {
         if (!_media.ExpectUpload(session.Actor, capture.Id, capture.Video, capture.DurationMs,
-            bytes => CompleteCapture(device, session, capture, bytes)))
+            bytes => CompleteCapture(device, session, capture, bytes), trace: capture.Trace))
         {
             Notice(device, session, "dl-camera-transfer-failed");
             CancelCapture(device, session, sendState: true);
@@ -213,13 +232,17 @@ public sealed partial class DigitalCameraSystem
     private void CompleteCapture(EntityUid device, UiSession session, Capture capture, byte[]? bytes)
     {
         if (!_sessions.TryGetValue(device, out var current) || current != session || session.Capture != capture)
+        {
+            capture.Trace?.Fail("session_changed");
             return;
+        }
 
         session.Capture = null;
         if (!CanUseCamera(device, session.Actor) || !_ui.IsUiOpen(device, UiKey, session.Actor) ||
             !TryComp<DigitalCameraGalleryComponent>(device, out var gallery) ||
             !TryComp<DigitalCameraComponent>(device, out var camera))
         {
+            capture.Trace?.Fail("camera_access_lost");
             CloseSession(device);
             return;
         }
@@ -242,7 +265,7 @@ public sealed partial class DigitalCameraSystem
         if (TerminatingOrDeleted(device) || !_sessions.TryGetValue(device, out current) || current != session)
             return;
 
-        var id = AddCapture((device, gallery), bytes, capture.Video, capture.DurationMs);
+        var id = AddCapture((device, gallery), bytes, capture.Video, capture.DurationMs, trace: capture.Trace);
         if (id == 0)
         {
             Notice(device, session, "dl-camera-memory-full");
@@ -260,6 +283,13 @@ public sealed partial class DigitalCameraSystem
         if (session.Capture is not { } capture)
             return;
 
+        capture.Trace?.Fail(!_media.Enabled ? "transport_disabled" :
+            !session.Player.Channel.IsConnected ? "disconnected" :
+            _roundEnded ? "round_ended" :
+            TerminatingOrDeleted(device) ? "camera_removed" :
+            !HasCameraPower(device) ? "power_lost" :
+            !IsActiveHand(session.Actor, device) ? "active_hand_changed" :
+            !CanControl(session.Actor, device) ? "interaction_lost" : "interface_closed");
         session.Capture = null;
         _media.Cancel(session.Actor, capture.Id);
         if (capture.Recording && !TerminatingOrDeleted(device))

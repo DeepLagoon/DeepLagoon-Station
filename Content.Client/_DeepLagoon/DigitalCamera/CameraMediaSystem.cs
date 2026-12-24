@@ -70,7 +70,8 @@ public sealed partial class CameraMediaSystem : EntitySystem
     {
         base.Update(frameTime);
         if (_upload is {} upload && Expired(upload))
-            CancelUpload(upload);
+            CancelUpload(upload, _timing.RealTime - upload.LastActivity >= CameraMediaProtocol.IdleTimeout
+                ? CameraClientFailure.IdleTimeout : CameraClientFailure.TotalTimeout);
         if (_download is {} download && Expired(download))
             CancelDownload(download);
     }
@@ -90,7 +91,7 @@ public sealed partial class CameraMediaSystem : EntitySystem
         var length = CameraMediaProtocol.BlockLength(upload.Data.Length, ev.Offset);
         if (length == 0 || ev.Offset != upload.Offset)
         {
-            CancelUpload(upload);
+            CancelUpload(upload, CameraClientFailure.InvalidCredit);
             return;
         }
 
@@ -108,7 +109,7 @@ public sealed partial class CameraMediaSystem : EntitySystem
         upload.HasCredit = false;
         var offset = upload.Offset;
         upload.Offset += length;
-        var success = false;
+        var failure = CameraClientFailure.Unspecified;
         try
         {
             await using (var stream = _transfer.StartTransfer(upload.Channel, CameraMediaProtocol.UploadKey))
@@ -116,11 +117,10 @@ public sealed partial class CameraMediaSystem : EntitySystem
                 using var timeout = new CancellationTokenSource(CameraMediaProtocol.IdleTimeout);
                 await CameraMediaProtocol.WriteBlock(stream, upload.Id, offset, upload.Data.AsMemory(offset, length), timeout.Token);
             }
-            success = true;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // An interrupted stream will release the server's upload grant.
+            failure = ex is OperationCanceledException ? CameraClientFailure.WriteTimeout : CameraClientFailure.WriteFailed;
         }
         finally
         {
@@ -132,9 +132,9 @@ public sealed partial class CameraMediaSystem : EntitySystem
                     return;
 
                 upload.Sending = false;
-                if (!success)
+                if (failure != CameraClientFailure.Unspecified)
                 {
-                    CancelUpload(upload);
+                    CancelUpload(upload, failure);
                     return;
                 }
 
@@ -211,10 +211,10 @@ public sealed partial class CameraMediaSystem : EntitySystem
             EndDownload(download, null);
     }
 
-    private void CancelUpload(UploadState upload)
+    private void CancelUpload(UploadState upload, CameraClientFailure failure = CameraClientFailure.Unspecified)
     {
         if (upload.Channel.IsConnected)
-            RaiseNetworkEvent(new CameraMediaEnd(upload.Id, upload: true, success: false));
+            RaiseNetworkEvent(new CameraMediaEnd(upload.Id, upload: true, success: false, failure));
         EndUpload(upload, false);
     }
 

@@ -236,6 +236,7 @@
   max-height: min(43vh, 410px);
 }
 .dt-player video { width: 100%; height: 100%; display: block; object-fit: contain }
+.dt-player video[poster]:not(.dt-started) { image-rendering: pixelated }
 .lw-scene-layout { position: relative; isolation: isolate; color: #fff; overflow: hidden }
 .lw-scene.lw-scene-layout { display: block; padding: 0; aspect-ratio: 16 / 9; background: linear-gradient(140deg, #102634, #245568) }
 .dt-player .lw-overlay.lw-scene-layout { display: block; padding: 0 }

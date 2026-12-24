@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Content.Server.Database;
 
-public sealed record VoyageCrewRecord(Guid Id, Guid User, int Profile, int Slot, string Offer, int Level = 1, int Experience = 0, bool Lost = false, long HirePrice = 0);
+public sealed record VoyageCrewRecord(Guid Id, Guid User, int Profile, int Slot, string Offer, int Level = 1, int Experience = 0, bool Lost = false, long HirePrice = 0, bool Dismissed = false);
 public sealed record VoyageJob(Guid Id, Guid User, int Profile, int Slot, Guid Crew, string Order,
     string Destination, string Origin, string[] Stops, string Manifest, long Reward, byte Account,
     long Depart, long Arrive, long Return, bool Survey, bool Delivered = false, bool Paid = false,
@@ -30,7 +30,7 @@ public static partial class EconomyOperations
         var world = worldJson == null ? new VoyageWorld() : JsonSerializer.Deserialize<VoyageWorld>(worldJson)!;
         var parcelIds = await db.LagoonEconomyRecords.AsNoTracking().Where(r => r.UserId == user && r.Id.StartsWith("voyage:parcel:")).Select(r => r.Data).ToArrayAsync(cancel);
         var parcels = await db.LagoonEconomyRecords.AsNoTracking().Where(r => parcelIds.Contains(r.Id)).Select(r => r.Data).ToArrayAsync(cancel);
-        return new(profile.BankBalance, data.Select(s => JsonSerializer.Deserialize<VoyageCrewRecord>(s)!).Where(c => c.Profile == profileId && !c.Lost).ToArray(),
+        return new(profile.BankBalance, data.Select(s => JsonSerializer.Deserialize<VoyageCrewRecord>(s)!).Where(c => c.Profile == profileId && !c.Lost && !c.Dismissed).ToArray(),
             world.Closed ? [] : world.Known.ToArray(), parcels.Select(s => JsonSerializer.Deserialize<VoyageJob>(s)!).Where(j => j.Profile == profileId).ToArray());
     }
     public static async Task<VoyageJob[]> ActiveVoyages(ServerDbContext db, CancellationToken cancel = default)
@@ -63,6 +63,29 @@ public static partial class EconomyOperations
         }
         await tx.CommitAsync(cancel);
     }
+
+    public static async Task DismissVoyageCrew(ServerDbContext db, Guid user, int profileId, int slot, Guid crewId, CancellationToken cancel = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(cancel);
+        await Lock(db, cancel);
+        await LockUsers(db, [user], cancel);
+        var profile = await Profile(db, user, profileId, cancel);
+        if (profile.Slot != slot) throw new InvalidOperationException("Персонаж изменился");
+
+        var key = VoyageCrewPrefix + crewId.ToString("N");
+        var row = await db.LagoonEconomyRecords.SingleOrDefaultAsync(r => r.Id == key && r.UserId == user, cancel);
+        var crew = row == null ? null : JsonSerializer.Deserialize<VoyageCrewRecord>(row.Data);
+        if (row == null || crew == null || crew.User != user || crew.Profile != profileId || crew.Slot != slot || crew.Lost)
+            throw new InvalidOperationException("Экипаж недоступен для увольнения");
+        if (crew.Dismissed) return;
+        if ((await ActiveVoyages(db, cancel)).Any(j => j.Crew == crewId))
+            throw new InvalidOperationException("Экипаж ещё не вернулся");
+
+        row.Data = JsonSerializer.Serialize(crew with { Dismissed = true });
+        await db.SaveChangesAsync(cancel);
+        await tx.CommitAsync(cancel);
+    }
+
     public static async Task CommitVoyage(ServerDbContext db, VoyageJob job, RecoveryRemoval? removal, CancellationToken cancel = default)
     {
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
@@ -90,6 +113,7 @@ public static partial class EconomyOperations
         var crewJson = await db.LagoonEconomyRecords.Where(r => r.Id == VoyageCrewPrefix + job.Crew.ToString("N")).Select(r => r.Data).SingleOrDefaultAsync(cancel);
         var crew = crewJson == null ? null : JsonSerializer.Deserialize<VoyageCrewRecord>(crewJson);
         if (crew == null || crew.Lost || crew.User != job.User || crew.Profile != job.Profile) throw new InvalidOperationException("Чужой экипаж");
+        if (crew.Dismissed) throw new InvalidOperationException("Экипаж уволен");
         var active = await ActiveVoyages(db, cancel);
         if (active.Any(j => j.Crew == job.Crew)) throw new InvalidOperationException("Экипаж занят");
         if (active.Length >= 128 || active.Count(j => j.User == job.User && j.Profile == job.Profile) >= 8) throw new InvalidOperationException("Слишком много рейсов");

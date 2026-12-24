@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Numerics;
 using System.Text;
 using Content.Client._DeepLagoon.WebUI;
 using Content.Client.GameTicking.Managers;
@@ -6,6 +7,7 @@ using Content.Shared._DeepLagoon.Apartments;
 using Content.Shared._DeepLagoon.DigitalCamera;
 using JetBrains.Annotations;
 using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Timing;
 
 namespace Content.Client._DeepLagoon.DigitalCamera;
@@ -32,8 +34,25 @@ public sealed partial class DigitalCameraBoundUserInterface(EntityUid owner, Enu
     {
         base.Open();
         _window = this.CreateWindow<DigitalCameraWindow>();
+        if (EntMan.HasComponent<DigitalCameraComponent>(Owner))
+            RestoreCameraWindow(_window);
         _window.Capture = Capture;
         _window.Command = OnCommand;
+    }
+
+    // The engine remembers the position before Dispose can restore a gallery hidden
+    // behind the viewfinder. Keep a reachable title bar when reopening that camera.
+    internal static void RestoreCameraWindow(Control window)
+    {
+        if (window.Parent is not { } root)
+            return;
+
+        var size = Vector2.Max(window.DesiredSize, window.SetSize);
+        var pos = window.Position;
+        if (pos.X + size.X >= 48 && pos.X <= root.Width - 48 && pos.Y >= 0 && pos.Y <= root.Height - 24)
+            return;
+
+        LayoutContainer.SetPosition(window, Vector2.Max(Vector2.Zero, (root.Size - size) / 2));
     }
 
     protected override void ReceiveMessage(BoundUserInterfaceMessage message)
@@ -176,7 +195,7 @@ public sealed partial class DigitalCameraBoundUserInterface(EntityUid owner, Enu
             _video = _recording = state.Recording;
             if (!Capture.Owns(Owner) && !BeginAim(_video))
             {
-                Abort(_captureId);
+                Abort(_captureId, CameraClientFailure.ViewLost);
                 return;
             }
             _capturing = true;
@@ -193,7 +212,7 @@ public sealed partial class DigitalCameraBoundUserInterface(EntityUid owner, Enu
         {
             _recording = false;
             Capture.FinishVideo();
-            Execute("window.cameraCodec.stop()");
+            Execute($"window.cameraCodec.stop({state.CaptureDurationMs})");
         }
     }
 
@@ -245,15 +264,17 @@ public sealed partial class DigitalCameraBoundUserInterface(EntityUid owner, Enu
             Capture.HideFinder(Owner);
             return;
         }
-        LoseAim();
+        LoseAim(CameraClientFailure.Unspecified);
     }
 
-    private void LoseAim()
+    private void LoseAim() => LoseAim(CameraClientFailure.ViewLost);
+
+    private void LoseAim(CameraClientFailure failure)
     {
         _discardRequest = _requested;
         if (_captureId > 0)
         {
-            SendMessage(new CameraCommandMessage(CameraAction.Cancel, _captureId));
+            SendMessage(new CameraCommandMessage(CameraAction.Cancel, _captureId, failure: failure));
             ClearCapture();
         }
         EndAim();
@@ -333,8 +354,9 @@ public sealed partial class DigitalCameraBoundUserInterface(EntityUid owner, Enu
             case "done" when id == _captureId && id > 0 && _state.Uploading:
                 Upload(id);
                 break;
-            case "cancel" when id == _captureId && id > 0:
-                Abort(id);
+            case var commandName when id == _captureId && id > 0 &&
+                                      CameraBridge.FailureCode(commandName) != CameraClientFailure.Unspecified:
+                Abort(id, CameraBridge.FailureCode(commandName));
                 break;
             case "stop" when _recording && id == _captureId:
                 SendMessage(new CameraCommandMessage(CameraAction.Stop, id));
@@ -399,8 +421,8 @@ public sealed partial class DigitalCameraBoundUserInterface(EntityUid owner, Enu
         // grant still validates the payload as an image, not a recording.
         if (bytes == null || !Media.Upload(id, _video || _state?.Computer == true, bytes,
                 progress => { if (_captureId == id) Progress(progress); },
-                ok => { if (_captureId == id && !ok) Abort(id); }))
-            Abort(id);
+                ok => { if (_captureId == id && !ok) Abort(id, CameraClientFailure.UploadUnavailable); }))
+            Abort(id, bytes == null ? CameraClientFailure.MissingPayload : CameraClientFailure.UploadUnavailable);
     }
 
     private void Download(CameraDownloadMessage file)
@@ -429,11 +451,11 @@ public sealed partial class DigitalCameraBoundUserInterface(EntityUid owner, Enu
         }
     }
 
-    private void Abort(int id)
+    private void Abort(int id, CameraClientFailure failure)
     {
         if (id <= 0 || id != _captureId)
             return;
-        SendMessage(new CameraCommandMessage(CameraAction.Cancel, id));
+        SendMessage(new CameraCommandMessage(CameraAction.Cancel, id, failure: failure));
         ClearCapture();
         Error(Loc.GetString("dl-camera-transfer-error"));
     }

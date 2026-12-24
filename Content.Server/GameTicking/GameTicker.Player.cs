@@ -66,14 +66,24 @@ namespace Content.Server.GameTicking
                             var data = new ContentPlayerData(session.UserId, args.Session.Name);
                             data.Mind = mindId;
                             data.Whitelisted = await _db.GetWhitelistStatusAsync(session.UserId); // Nyanotrasen - Whitelist
+                            if (session.Status != SessionStatus.Connected)
+                                break;
+
                             session.Data.ContentDataUncast = data;
                         }
 
                         // Make the player actually join the game.
                         // timer time must be > tick length
-                        Timer.Spawn(0, () => _playerManager.JoinGame(args.Session));
+                        Timer.Spawn(0, () =>
+                        {
+                            if (session.Status == SessionStatus.Connected)
+                                _playerManager.JoinGame(session);
+                        });
 
                         var record = await _db.GetPlayerRecordByUserId(args.Session.UserId);
+                        if (session.Status == SessionStatus.Disconnected)
+                            break;
+
                         var firstConnection = record != null &&
                                               Math.Abs((record.FirstSeenTime - record.LastSeenTime).TotalMinutes) < 1;
 

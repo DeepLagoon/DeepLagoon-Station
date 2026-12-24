@@ -776,7 +776,7 @@ const fixturePhoto = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAA
     const socialConnection = {
       online: true,
       onImage(request) {
-        if (request.target === 'post' && request.id === 77 && request.preview && needsImageRetry) {
+        if (request.target === 'post' && request.id === 77 && !request.preview && needsImageRetry) {
           needsImageRetry = false;
           return false;
         }
@@ -863,11 +863,15 @@ const fixturePhoto = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAA
     assert(siteRequests.some(req => req.action === 'thread' && req.id === 77 && req.reply_id === 88));
     assert.equal(await socialAddress(), 'twinker.dl/post/77?comment=88');
     await sa('preview-photo').first().scrollIntoViewIfNeeded();
-    await socialPage.locator('.tw-entry img:not([hidden])').first().waitFor();
-    assert(siteRequests.slice(firstSocialRequest).filter(req => req.action === 'image' && req.id === 77 && req.preview).length >= 2);
+    const singlePhoto = sa('preview-photo').first().locator('img[src^="blob:"]');
+    await singlePhoto.waitFor();
+    const singleRequests = siteRequests.slice(firstSocialRequest).filter(req => req.action === 'image' && req.id === 77);
+    assert(singleRequests.length >= 2 && singleRequests.every(req => req.preview === false));
+    assert.equal(await singlePhoto.evaluate(img => getComputedStyle(img).imageRendering), 'pixelated');
     await sa('preview-photo').first().click();
-    await socialPage.locator('dialog .tw-full-photo img:not([hidden])').waitFor();
-    assert(siteRequests.slice(firstSocialRequest).some(req => req.action === 'image' && req.id === 77 && !req.preview));
+    const fullPhoto = socialPage.locator('dialog .tw-full-photo img[src^="blob:"]');
+    assert.equal(await fullPhoto.getAttribute('src'), await singlePhoto.getAttribute('src'));
+    assert.equal(await fullPhoto.evaluate(img => getComputedStyle(img).imageRendering), 'pixelated');
     await sa('close-dialog').click();
     await sa('react-heart').first().click();
     await socialPage.locator('.tw-entry [data-site-action=react-heart][aria-pressed=true]').waitFor();
@@ -948,9 +952,12 @@ const fixturePhoto = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAA
     await sa('all').click();
     await sa('attach-photos').click();
     const attachments = sa('select-photo');
+    await attachments.first().locator('img[src^="blob:"]').waitFor();
+    assert(siteRequests.some(req => req.action === 'image' && req.target === 'gallery' && req.id === 501 && req.preview));
     for (let i = 0; i < 5; i++) await attachments.nth(i).click();
     assert.equal(await socialPage.locator('dialog [data-site-action=select-photo][aria-pressed=true]').count(), 4);
     await sa('use-photos').click();
+    const gridStart = siteRequests.length;
     await sa('submit-post').click();
     await socialPage.locator('.tw-entry [data-site-action=preview-photo]').nth(3).waitFor();
     const posted = siteRequests.slice(firstSocialRequest).find(req => req.action === 'post');
@@ -961,6 +968,12 @@ const fixturePhoto = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAA
     const loadedImage = socialPage.locator('.tw-entry [data-site-action=preview-photo] img:not([hidden])[src^="blob:"]').first();
     const beforeHideImage = await loadedImage.getAttribute('src');
     assert.match(beforeHideImage, /^blob:/);
+    const gridRequests = siteRequests.slice(gridStart).filter(req => req.action === 'image' && req.target === 'post' && req.id === 77);
+    assert(gridRequests.length > 0 && gridRequests.every(req => req.preview === true));
+    await sa('preview-photo').first().click();
+    assert.notEqual(await fullPhoto.getAttribute('src'), beforeHideImage);
+    assert(siteRequests.slice(gridStart).some(req => req.action === 'image' && req.id === 77 && req.slot === 0 && !req.preview));
+    await sa('close-dialog').click();
     assert(await socialPage.evaluate(() => {
       const page = document.querySelector('.lb-page');
       return page.scrollWidth <= page.clientWidth + 1;

@@ -8,6 +8,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
   try {
     const page = await browser.newPage();
     await page.setContent('<html lang="ru"><body><p>Публикация</p></body></html>');
+    await page.addStyleTag({ path: path.resolve(__dirname, '../../Resources/Camera/camera.css') });
     await page.addScriptTag({ path: path.resolve(__dirname, '../../Resources/Camera/artwork-credits.js') });
     const details = await page.evaluate(async () => {
       const canvas = document.createElement('canvas');
@@ -41,6 +42,19 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       const caption = document.querySelector('.lagoon-art-credit').textContent;
       const label = await window.lagoonArtCredits(picture);
       const plain = await display('cn-photo', jpeg);
+      canvas.width = 640;
+      canvas.height = 360;
+      const camera = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg'));
+      const imported = new Blob([camera.slice(0, 2), new Uint8Array([255, 239, 0, 8]), 'DLEXT1', camera.slice(2)],
+        { type: 'image/jpeg' });
+      const external = await display('dc-site', imported);
+      const legacy = await display('os-style-preview', jpeg);
+      const rendering = [plain, external, legacy].map(img => getComputedStyle(img).imageRendering);
+      await window.lagoonPresentArtwork(external, URL.createObjectURL(camera), window.lagoonReadArtwork(camera));
+      await external.decode();
+      rendering.push(getComputedStyle(external).imageRendering);
+      await window.lagoonPresentArtwork(external, URL.createObjectURL(imported), window.lagoonReadArtwork(imported));
+      rendering.push(getComputedStyle(external).imageRendering);
       const next = await display('cn-photo', attach([other]));
       const preview = await display('dc-attachments', picture);
       const avatar = await display('dc-avatar', picture);
@@ -54,7 +68,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       const stale = await display('tw-full-photo', picture, 'img', cached);
       const corrupt = await display('br-media', attach([{ Work: work }]));
       return {
-        label, caption, dimensions, before, count, event: event === key,
+        label, caption, dimensions, rendering, before, count, event: event === key,
         retained: !!plain.src && !!next.src && document.body.textContent.includes('Публикация'),
         hidden: !full.src && !poster.poster && !preview.src && !avatar.src && !stale.src && !corrupt.src,
         credits: Array.from(document.querySelectorAll('.lagoon-art-credit'), x => x.textContent),
@@ -62,6 +76,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       };
     });
     assert.deepEqual(details.dimensions, [768, 768]);
+    assert.deepEqual(details.rendering, ['pixelated', 'auto', 'auto', 'pixelated', 'auto']);
     assert.equal(details.before, true);
     assert.equal(details.count, 0);
     assert.equal(details.plain, '');

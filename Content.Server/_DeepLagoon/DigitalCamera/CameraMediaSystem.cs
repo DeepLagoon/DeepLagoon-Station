@@ -70,14 +70,28 @@ public sealed partial class CameraMediaSystem : EntitySystem
         _httpAtStartup &= enabled;
     }
 
-    public bool ExpectUpload(EntityUid actor, int id, bool video, int durationMs, Action<byte[]?> complete, bool artworkSize = false, bool reserveArtworkMetadata = false, bool editedSize = false)
+    internal bool ExpectUpload(EntityUid actor, int id, bool video, int durationMs, Action<byte[]?> complete,
+        bool artworkSize = false, bool reserveArtworkMetadata = false, bool editedSize = false, VideoSaveTrace? trace = null)
     {
-        if (!Enabled || id <= 0 || (video && (durationMs <= 0 || durationMs > DigitalCameraLimits.MaxDurationMs)) ||
-            _uploads.Count >= MaxUploads || !_players.TryGetSessionByEntity(actor, out var session) ||
-            !session.Channel.IsConnected)
+        trace?.BeginUpload(durationMs);
+        bool Reject(string reason)
+        {
+            trace?.Fail(reason);
             return false;
+        }
 
-        return _uploads.TryAdd(session.Channel, new UploadState(actor, session, id, _timing.RealTime, video, durationMs, complete, artworkSize, reserveArtworkMetadata) { EditedSize = editedSize });
+        if (!Enabled)
+            return Reject("transport_disabled");
+        if (id <= 0 || video && (durationMs <= 0 || durationMs > DigitalCameraLimits.MaxDurationMs))
+            return Reject("invalid_capture");
+        if (_uploads.Count >= MaxUploads)
+            return Reject("upload_limit");
+        if (!_players.TryGetSessionByEntity(actor, out var session) || !session.Channel.IsConnected)
+            return Reject("disconnected");
+
+        return _uploads.TryAdd(session.Channel, new UploadState(actor, session, id, _timing.RealTime, video,
+            durationMs, complete, artworkSize, reserveArtworkMetadata) { EditedSize = editedSize, Trace = trace })
+            || Reject("upload_busy");
     }
 
     internal bool ExpectDriveUpload(EntityUid actor, int id, Action<byte[]?> complete, Func<bool> permitted)
@@ -182,8 +196,11 @@ public sealed partial class CameraMediaSystem : EntitySystem
         var now = _timing.RealTime;
         foreach (var upload in _uploads.Values.ToArray())
         {
-            if (!Valid(upload, now))
+            if (TransferFailure(upload, now) is { } reason)
+            {
+                upload.Trace?.Fail(reason);
                 EndUpload(upload, null);
+            }
             else if (upload.CreditAt is {} creditAt && now >= creditAt)
             {
                 upload.CreditAt = null;
@@ -227,15 +244,19 @@ public sealed partial class CameraMediaSystem : EntitySystem
             return;
 
         var largeTransfer = upload.Video || upload.EditedSize;
-        if (!Valid(upload, _timing.RealTime) || largeTransfer != ev.Video ||
+        var failure = TransferFailure(upload, _timing.RealTime);
+        if (failure != null || largeTransfer != ev.Video ||
             !CameraMediaLimits.IsValidLength(largeTransfer, ev.Size) ||
             upload.EditedSize && ev.Size > DigitalCameraLimits.MaxEditorBytes)
         {
+            upload.Trace?.Fail(failure ?? (largeTransfer != ev.Video ? "type_mismatch" : "invalid_size"),
+                $"declared_bytes={ev.Size}");
             EndUpload(upload, null);
             return;
         }
 
         upload.Data = new byte[ev.Size];
+        upload.Trace?.Received(0, ev.Size);
         SendCredit(upload);
     }
 
@@ -253,6 +274,8 @@ public sealed partial class CameraMediaSystem : EntitySystem
         // One already-cancelled block may still be closing while a new upload begins.
         if (streams >= 2)
         {
+            if (_uploads.TryGetValue(ev.Channel, out var active))
+                active.Trace?.Fail("stream_limit");
             ev.Channel.Disconnect("Invalid camera transfer stream.");
             return;
         }
@@ -264,6 +287,7 @@ public sealed partial class CameraMediaSystem : EntitySystem
 
         CameraMediaBlock? result = null;
         var overflow = false;
+        string? readError = null;
         try
         {
             result = await CameraMediaProtocol.ReadBlock(stream);
@@ -274,7 +298,7 @@ public sealed partial class CameraMediaSystem : EntitySystem
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException)
         {
-            // An interrupted stream is handled like a missing block.
+            readError = ex.GetType().Name;
         }
         finally
         {
@@ -287,6 +311,7 @@ public sealed partial class CameraMediaSystem : EntitySystem
                     _reading[ev.Channel] = remaining;
                 if (overflow)
                 {
+                    upload?.Trace?.Fail("oversized_block");
                     ev.Channel.Disconnect("Oversized camera transfer stream.");
                     return;
                 }
@@ -294,28 +319,33 @@ public sealed partial class CameraMediaSystem : EntitySystem
                 if (!granted || upload?.Data == null || !upload.AwaitingBlock || !_uploads.TryGetValue(ev.Channel, out var current) ||
                     current != upload)
                     return;
-                OnUploadBlock(upload, result);
+                OnUploadBlock(upload, result, readError);
             });
         }
     }
 
-    private void OnUploadBlock(UploadState upload, CameraMediaBlock? result)
+    private void OnUploadBlock(UploadState upload, CameraMediaBlock? result, string? readError)
     {
         // The previous capture can finish on the wire after the player has cancelled it.
         if (result is {} stale && stale.Id != upload.Id)
             return;
 
         upload.AwaitingBlock = false;
-        if (upload.Data == null || result is not {} block || !Valid(upload, _timing.RealTime) ||
+        var failure = TransferFailure(upload, _timing.RealTime);
+        if (upload.Data == null || result is not {} block || failure != null ||
             block.Offset != upload.Offset ||
             block.Data.Length != CameraMediaProtocol.BlockLength(upload.Data.Length, upload.Offset))
         {
+            upload.Trace?.Fail(failure ?? (readError != null ? "block_read_failed" :
+                result == null ? "empty_block" : result.Value.Offset != upload.Offset ? "wrong_offset" : "wrong_length"),
+                $"block_offset={result?.Offset} block_bytes={result?.Data.Length} exception={readError ?? "none"}");
             EndUpload(upload, null);
             return;
         }
 
         block.Data.CopyTo(upload.Data.AsMemory(upload.Offset));
         upload.Offset += block.Data.Length;
+        upload.Trace?.Received(upload.Offset, upload.Data.Length);
         upload.LastActivity = _timing.RealTime;
         if (upload.Offset < upload.Data.Length)
             upload.CreditAt = upload.LastActivity + BlockInterval;
@@ -336,6 +366,7 @@ public sealed partial class CameraMediaSystem : EntitySystem
         }
         _validating++;
         byte[]? clean = null;
+        string? validationError = null;
         try
         {
             clean = await Task.Run(() =>
@@ -343,7 +374,9 @@ public sealed partial class CameraMediaSystem : EntitySystem
         }
         catch (Exception ex)
         {
-            Log.Error($"Camera media validation failed: {ex}");
+            validationError = ex.GetType().Name;
+            if (upload.Trace == null)
+                Log.Error($"Camera media validation failed: {ex}");
         }
         finally
         {
@@ -351,7 +384,13 @@ public sealed partial class CameraMediaSystem : EntitySystem
             {
                 _validating--;
                 if (_uploads.TryGetValue(upload.Session.Channel, out var current) && current == upload)
-                    EndUpload(upload, Valid(upload, _timing.RealTime) ? clean : null);
+                {
+                    var failure = TransferFailure(upload, _timing.RealTime);
+                    if (failure != null || clean == null)
+                        upload.Trace?.Fail(failure ?? (validationError == null ? "invalid_webm" : "validation_exception"),
+                            validationError == null ? null : $"exception={validationError}");
+                    EndUpload(upload, failure == null ? clean : null);
+                }
             });
         }
     }
@@ -423,23 +462,41 @@ public sealed partial class CameraMediaSystem : EntitySystem
 
         var channel = args.SenderSession.Channel;
         if (ev.Upload && _uploads.TryGetValue(channel, out var upload) && upload.Id == ev.Id)
+        {
+            upload.Trace?.ClientFailed(ev.Failure);
             EndUpload(upload, null);
+        }
         else if (!ev.Upload && _downloads.TryGetValue(channel, out var download) && download.Id == ev.Id)
             EndDownload(download, false);
     }
 
-    private bool Valid(TransferState state, TimeSpan now) =>
-        Enabled && state.Session.Channel.IsConnected && now - state.LastActivity < CameraMediaProtocol.IdleTimeout &&
-        now - state.Created < CameraMediaProtocol.TotalTimeout &&
-        (state.SiteAccess is { } permitted
-            ? permitted()
-            : _players.TryGetSessionByEntity(state.Actor, out var session) && ReferenceEquals(session, state.Session));
+    private bool Valid(TransferState state, TimeSpan now) => TransferFailure(state, now) == null;
+
+    private string? TransferFailure(TransferState state, TimeSpan now)
+    {
+        if (!Enabled)
+            return "transport_disabled";
+        if (!state.Session.Channel.IsConnected)
+            return "disconnected";
+        if (now - state.LastActivity >= CameraMediaProtocol.IdleTimeout)
+            return "idle_timeout";
+        if (now - state.Created >= CameraMediaProtocol.TotalTimeout)
+            return "total_timeout";
+        if (state.SiteAccess is { } permitted)
+            return permitted() ? null : "access_lost";
+        return _players.TryGetSessionByEntity(state.Actor, out var session) && ReferenceEquals(session, state.Session)
+            ? null : "session_changed";
+    }
 
     private void EndUpload(UploadState state, byte[]? data, bool notify = true)
     {
         if (_uploads.GetValueOrDefault(state.Session.Channel) != state)
             return;
         _uploads.Remove(state.Session.Channel);
+        if (data == null)
+            state.Trace?.Fail(notify ? "upload_failed" : "upload_cancelled");
+        else
+            state.Trace?.Validated();
         if (notify)
             state.Complete(data);
         SendEnd(state.Session.Channel, state.Id, upload: true, success: data != null);
@@ -491,6 +548,7 @@ public sealed partial class CameraMediaSystem : EntitySystem
         public readonly bool ReserveArtworkMetadata = reserveArtworkMetadata;
         public readonly int DurationMs = durationMs;
         public readonly Action<byte[]?> Complete = complete;
+        public VideoSaveTrace? Trace;
         public byte[]? Data;
         public bool AwaitingBlock;
         public bool ReadyToValidate;

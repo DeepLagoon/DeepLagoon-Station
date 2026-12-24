@@ -77,10 +77,11 @@
     if (session.audioEncoder && session.audioEncoder.state !== 'closed') session.audioEncoder.close();
   }
 
-  function fail(session, error) {
+  function fail(session, error, reason = 'encoder') {
     if (current !== session) return;
     cancel();
-    window.cameraFailure(error instanceof Error ? error.message : String(error));
+    window.cameraFailure(error instanceof Error ? error.message : String(error),
+      session.video && !session.live ? reason : null);
   }
 
   async function start(video, live = false) {
@@ -93,10 +94,10 @@
     current = session;
     context.fillStyle = '#000';
     context.fillRect(0, 0, width, height);
-    session.firstFrameTimeout = setTimeout(() => fail(session, 'Камера не получила изображение.'), 4000);
+    session.firstFrameTimeout = setTimeout(() => fail(session, 'Камера не получила изображение.', 'no-frame'), 4000);
     if (!video) return;
     if (!window.VideoEncoder || !window.AudioEncoder || !window.VideoFrame || !window.AudioData || !window.OfflineAudioContext) {
-      fail(session, 'Этот клиент не поддерживает запись VP8 и Opus.');
+      fail(session, 'Этот клиент не поддерживает запись VP8 и Opus.', 'unsupported');
       return;
     }
     session.decoder = new OfflineAudioContext(1, 1, sampleRate);
@@ -165,7 +166,7 @@
     if (current !== session) return;
     session.bytes += chunk.byteLength;
     if (session.bytes > (session.live ? segmentLimit : videoLimit)) {
-      fail(session, 'Размер записи превысил 8 Qb.');
+      fail(session, 'Размер записи превысил 8 Qb.', 'too-large');
       return;
     }
     const bytes = new Uint8Array(chunk.byteLength);
@@ -264,9 +265,9 @@
     try {
       await Promise.all([session.videoEncoder.flush(), session.audioEncoder.flush()]);
       if (current !== session) return;
-      if (!session.chunks.some(chunk => chunk.track === 1)) throw new Error('Камера не записала видео.');
+      if (!session.chunks.some(chunk => chunk.track === 1)) return fail(session, 'Камера не записала видео.', 'no-frame');
       const blob = makeWebm(session);
-      if (blob.size > videoLimit) throw new Error('Размер записи превысил 8 Qb.');
+      if (blob.size > videoLimit) return fail(session, 'Размер записи превысил 8 Qb.', 'too-large');
       cancel();
       window.cameraResult(blob);
     } catch (error) {
@@ -291,7 +292,6 @@
 
   function beginVideo(session) {
     openEncoders(session);
-    session.started = performance.now();
     session.nextFrame = 0;
     session.pulse = setInterval(() => {
       try { pump(session); }
@@ -336,8 +336,9 @@
       pumpLive(session);
       return;
     }
-    const ms = performance.now() - session.started;
-    const playable = Math.min(ms, session.dueMs ?? limitMs);
+    // Both tracks follow server ticks. Leave time for frame reads and sound
+    // decoding, then flush the tail only when the server confirms the stop.
+    const playable = session.dueMs ?? (session.newestAnnouncedMs - bufferMs);
     const latestSlot = Math.floor(playable * fps / 1000);
     while (session.videoEncoder.encodeQueueSize < 3 && session.nextFrame <= latestSlot &&
         session.nextFrame * 1000 / fps < (session.dueMs ?? limitMs) - 0.001) {
@@ -347,16 +348,12 @@
       finally { frame.close(); }
     }
     const finalSample = Math.round((session.dueMs ?? limitMs) * sampleRate / 1000);
-    if (session.audioEncoder.encodeQueueSize < 4 && session.nextSample * 1000 / sampleRate <= playable && session.nextSample < finalSample)
+    while (session.audioEncoder.encodeQueueSize < 4 && session.nextSample * 1000 / sampleRate <= playable && session.nextSample < finalSample)
       mixPacket(session);
 
-    if (session.dueMs != null && ms >= session.dueMs && session.nextSample >= finalSample &&
+    if (session.dueMs != null && session.nextSample >= finalSample &&
         session.nextFrame * 1000 / fps >= session.dueMs - 0.001)
       void finishVideo(session);
-    if (ms >= limitMs && !session.requestedStop) {
-      session.requestedStop = true;
-      window.cameraStop();
-    }
   }
 
   function pumpLive(session) {
@@ -369,7 +366,7 @@
     const playable = session.newestAnnouncedMs - bufferMs;
     if (playable > start + 3 * segmentMs) {
       // A stalled encoder has no reason to work through seconds of obsolete frames.
-      fail(session, 'Camera encoder fell behind.');
+      fail(session, 'Camera encoder fell behind.', 'overloaded');
       return;
     }
 
@@ -421,6 +418,8 @@
   async function addFrame(session, { slot, ms, captions = [] }) {
     if (!Number.isInteger(slot) || !Number.isFinite(ms) || ms < 0 || !session.live && ms >= limitMs || session.dueMs != null) return;
     session.newestAnnouncedMs = Math.max(session.newestAnnouncedMs, ms);
+    if (session.video && !session.live)
+      window.camera?.elapsed?.(session.newestAnnouncedMs);
     if (session.frameLoads >= maxFrameLoads) return;
     session.frameLoads++;
     try {
@@ -527,7 +526,7 @@
     const session = current;
     if (!session || !ev) return;
     if (ev.type === 'invalid') {
-      fail(session, 'Камера потеряла доступ к съёмке.');
+      fail(session, 'Камера потеряла доступ к съёмке.', 'view-lost');
     } else if (ev.type === 'frame') {
       void addFrame(session, ev);
     } else if (session.video && ev.type === 'sound') {
@@ -537,14 +536,17 @@
     }
   }
 
-  async function stop() {
+  function stop(durationMs) {
     const session = current;
     if (!session?.video || session.live || session.dueMs != null) return;
     if (session.newestAnnouncedMs < 0) {
-      fail(session, 'Камера не получила изображение.');
+      fail(session, 'Камера не получила изображение.', 'no-frame');
       return;
     }
-    const frameCount = Math.round(session.newestAnnouncedMs * fps / 1000) + 1;
+    // A readback can still be in flight on the last tick. Hold the last
+    // image through the server's end time, rounded to whole video frames.
+    const frameCount = durationMs > 0 ? Math.max(1, Math.round(durationMs * fps / 1000))
+      : Math.round(session.newestAnnouncedMs * fps / 1000) + 1;
     session.dueMs = Math.min(limitMs, frameCount * 1000 / fps);
   }
 

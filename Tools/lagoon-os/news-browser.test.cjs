@@ -16,8 +16,8 @@ const started = {
   photos: [{ id: 500, slot: 0 }, { id: 501, slot: 1 }], videos: [{ id: 80, available: true }, { id: 81, available: false }],
 };
 const cards = [
-  card, { ...card, id: 11, title: 'Market opens at shift change', cover: 0, pinned: false },
-  { ...card, id: 12, title: 'Dispatch updates flight schedules', cover: 0, pinned: false },
+  card, { ...card, id: 11, title: 'Market opens at shift change', cover: 502, pinned: false },
+  { ...card, id: 12, title: 'Dispatch updates flight schedules', cover: 503, pinned: false },
   { ...card, id: 13, title: 'Engineering tests the new relay', cover: 0, pinned: false },
 ];
 const deviceState = {
@@ -162,6 +162,15 @@ async function fixture(browser, options, lang = 'en', isEditor = false) {
     assert(await paper.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Front page must not scroll sideways');
     const lead = await page.locator('.cn-lead .cn-headline').boundingBox();
     assert(lead.y + lead.height < 580, 'The leading headline is visible before scrolling');
+    const covers = page.locator('.cn-feature .cn-photo img');
+    assert.equal(await covers.count(), 3);
+    for (let i = 0; i < 3; i++) {
+      await covers.nth(i).scrollIntoViewIfNeeded();
+      await page.locator('.cn-feature .cn-photo img[src^="blob:"]').nth(i).waitFor();
+      assert.equal(await covers.nth(i).evaluate(img => getComputedStyle(img).imageRendering), 'pixelated');
+      assert(visitor.requests.some(req => req.site === 16 && req.action === 'image' &&
+        req.id === cards[i].id && req.slot === 0 && !req.preview));
+    }
     assert.equal(await page.locator('.cn-stream .cn-headline').textContent(), cards[3].title);
     assert.equal(await action(page, 'editorial').count(), 0);
     await page.locator('.cn-feature .cn-headline').first().click();

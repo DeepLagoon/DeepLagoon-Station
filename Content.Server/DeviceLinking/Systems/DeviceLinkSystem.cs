@@ -22,6 +22,39 @@ public sealed partial class DeviceLinkSystem : SharedDeviceLinkSystem
         SubscribeLocalEvent<DeviceLinkSourceComponent, NewLinkEvent>(OnNewLink);
     }
 
+    // Planet capture yields between entities. Keep the temporary link filter scoped
+    // to the synchronous serializer call, without allocating a batch for each entity.
+    internal void SerializeInternalLinksForEntity(HashSet<EntityUid> entities, EntityUid uid, Action<EntityUid> serialize)
+    {
+        if (TryComp<DeviceLinkSourceComponent>(uid, out var source))
+        {
+            var original = source.LinkedPorts;
+            foreach (var target in original.Keys)
+            {
+                if (entities.Contains(target))
+                    continue;
+
+                source.LinkedPorts = new();
+                try
+                {
+                    foreach (var (sink, ports) in original)
+                    {
+                        if (entities.Contains(sink))
+                            source.LinkedPorts.Add(sink, ports);
+                    }
+                    serialize(uid);
+                }
+                finally
+                {
+                    source.LinkedPorts = original;
+                }
+                return;
+            }
+        }
+
+        serialize(uid);
+    }
+
     internal void SerializeInternalLinks(HashSet<EntityUid> entities, Action serialize, IEnumerable<EntityUid>? sources = null)
     {
         // Multiple external entity keys would all serialize to the same invalid YAML key.

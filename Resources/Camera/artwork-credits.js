@@ -1,17 +1,21 @@
-// Read only the bounded DLART1 marker written by Station. No user markup,
+// Read only the bounded DLART1 and DLEXT1 markers written by Station. No user markup,
 // external requests or EXIF data enter the gallery or the site document.
 (() => {
   'use strict';
   const hidden = new Set();
   const shown = new WeakMap();
   const labels = new WeakMap();
+  // Imported images have no credits. Keep their origin through the existing media cache.
+  const imported = Object.freeze([]);
 
   async function read(blob) {
     if (!blob || blob.size < 13) return [];
     const prefix = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
-    if (prefix[0] !== 255 || prefix[1] !== 216 || prefix[2] !== 255 || prefix[3] !== 239 ||
-        String.fromCharCode(...prefix.slice(6)) !== 'DLART1') return [];
+    if (prefix[0] !== 255 || prefix[1] !== 216 || prefix[2] !== 255 || prefix[3] !== 239) return [];
+    const marker = String.fromCharCode(...prefix.slice(6));
     const end = 4 + prefix[4] * 256 + prefix[5];
+    if (marker === 'DLEXT1' && end === 12) return imported;
+    if (marker !== 'DLART1') return [];
     if (end <= 12 || end >= blob.size) throw new Error('Invalid artwork');
     const data = JSON.parse(await blob.slice(12, end).text());
     if (!Array.isArray(data) || !data.length || data.length > 16) throw new Error('Invalid credits');
@@ -56,7 +60,20 @@
     }
     const poster = image.tagName === 'VIDEO';
     if (poster) image.poster = url;
-    else image.src = url;
+    else {
+      image.classList.toggle('lagoon-game-photo', items !== imported);
+      // Older chat uploads and wallpapers lack DLEXT1. Only camera frames and
+      // their thumbnails can be uncredited game photos on these surfaces.
+      if (items !== imported && !items?.length &&
+          image.closest('.dc-site, .dc-admin, .dc-admin-dialog, #os-personal-image, .os-style-preview')) {
+        image.addEventListener('load', () => {
+          if (shown.get(image) !== ticket) return;
+          const { naturalWidth: w, naturalHeight: h } = image;
+          image.classList.toggle('lagoon-game-photo', w === 640 && h === 360 || w === 240 && h === 135);
+        }, { once: true });
+      }
+      image.src = url;
+    }
     if (!items?.length) return;
     const label = signature(items);
     ticket.items = items;

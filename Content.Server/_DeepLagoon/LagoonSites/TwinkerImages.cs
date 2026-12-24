@@ -44,6 +44,21 @@ public sealed class TwinkerPhoto
         return buffer.ToArray();
     }
 
+    // A fixed APP15 marker keeps imported photos smooth after storage and forwarding.
+    // Only the normalized JPEG is tagged, never the uploader's metadata.
+    private static byte[] EncodeExternal(Image image, int quality)
+    {
+        var jpeg = Encode(image, quality);
+        ReadOnlySpan<byte> marker = [0xff, 0xef, 0, 8, .. "DLEXT1"u8];
+        if (jpeg.Length > DigitalCameraLimits.MaxPhotoBytes - marker.Length)
+            throw new ArgumentException("invalid_photo");
+        var tagged = new byte[jpeg.Length + marker.Length];
+        jpeg.AsSpan(0, 2).CopyTo(tagged);
+        marker.CopyTo(tagged.AsSpan(2));
+        jpeg.AsSpan(2).CopyTo(tagged.AsSpan(2 + marker.Length));
+        return tagged;
+    }
+
     // Normalize external attachments on a bounded worker. Decoder metadata,
     // extra frames and container data must never reach another player.
     internal static TwinkerPhoto PrepareExternal(byte[] source)
@@ -64,10 +79,10 @@ public sealed class TwinkerPhoto
                 throw new ArgumentException("invalid_photo");
             if (Math.Max(image.Width, image.Height) > 720)
                 image.Mutate(op => op.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(720, 720) }));
-            var bytes = Encode(image, 83);
+            var bytes = EncodeExternal(image, 83);
             if (Math.Max(image.Width, image.Height) > 240)
                 image.Mutate(op => op.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(240, 240) }));
-            return new TwinkerPhoto(bytes, Encode(image, 75));
+            return new TwinkerPhoto(bytes, EncodeExternal(image, 75));
         }
         catch (Exception ex) when (ex is UnknownImageFormatException or InvalidImageContentException or IOException
                                    or NotSupportedException or ArgumentException or OverflowException)

@@ -528,7 +528,8 @@ public sealed partial class DigitalCameraSystem : EntitySystem
             session.ScannedArtwork,
             TryComp<DigitalCameraComponent>(device, out var cameraSettings) && cameraSettings.CanRecord,
             RoomKind(device),
-            NetworkEnabled(device, session));
+            NetworkEnabled(device, session),
+            session.Capture?.DurationMs ?? 0);
         _ui.ServerSendUiMessage(device, UiKey, new CameraStateMessage(state), session.Actor);
     }
 

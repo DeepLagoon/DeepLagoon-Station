@@ -10,6 +10,18 @@ namespace Content.Client._DeepLagoon.DigitalCamera;
 /// </summary>
 public sealed class CameraBridge
 {
+    internal static CameraClientFailure FailureCode(string command) => command switch
+    {
+        "cancel-no-frame" => CameraClientFailure.NoFrame,
+        "cancel-unsupported" => CameraClientFailure.UnsupportedCodec,
+        "cancel-too-large" => CameraClientFailure.VideoTooLarge,
+        "cancel-overloaded" => CameraClientFailure.EncoderOverloaded,
+        "cancel-view-lost" => CameraClientFailure.ViewLost,
+        "cancel-bridge" => CameraClientFailure.BridgeTransfer,
+        "cancel-encoder" or "cancel" => CameraClientFailure.Encoder,
+        _ => CameraClientFailure.Unspecified,
+    };
+
     public const string Origin = "res://dlcamera";
     public const string Root = Origin + "/Camera/";
     public const string Document = Root + "index.html";

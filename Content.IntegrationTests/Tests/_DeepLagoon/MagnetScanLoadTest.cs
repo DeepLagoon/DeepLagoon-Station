@@ -4,6 +4,8 @@ using System.Linq;
 using Content.Server.Power.Components;
 using Content.Server._DeepLagoon.Diagnostics;
 using Content.Shared.Item.ItemToggle;
+using Content.Shared.Stacks;
+using Content.Shared.Storage;
 using Content.Shared.Storage.Components;
 using Content.Shared.Storage.EntitySystems;
 using Robust.Shared.GameObjects;
@@ -14,6 +16,51 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class MagnetScanLoadTest
 {
+    [Test]
+    public async Task IndustrialBurstServesOldestFirstAndRechecksCargo()
+    {
+        await using var pair = await PoolManager.GetServerClient();
+        var map = await pair.CreateTestMap();
+        var e = pair.Server.EntMan;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var now = pair.Server.ResolveDependency<IGameTiming>().CurTime;
+            var pickup = e.System<MagnetPickupSystem>();
+            var magnets = new List<(EntityUid Uid, MagnetPickupComponent Magnet)>();
+            for (var i = 0; i < 10; i++)
+            {
+                var uid = e.SpawnAttachedTo("MachineOreMagnet", map.GridCoords);
+                var power = e.GetComponent<ApcPowerReceiverComponent>(uid);
+                power.NeedsPower = false;
+                power.Powered = true;
+                var magnet = e.GetComponent<MagnetPickupComponent>(uid);
+                magnet.NextScan = now - TimeSpan.FromMilliseconds(i);
+                if (i != 9) // Disabled machines must not consume the scan budget.
+                    Assert.That(e.System<ItemToggleSystem>().TryActivate((uid, null)), Is.True);
+                magnets.Add((uid, magnet));
+            }
+
+            var pen = e.SpawnAttachedTo("Pen", map.GridCoords);
+            pickup.Update(0);
+            Assert.That(magnets.Where(m => m.Magnet.NextScan <= now).Select(m => m.Uid),
+                Is.EqualTo(magnets.Take(5).Select(m => m.Uid)));
+
+            // Only the deferred magnets can see this new ore. A deleted magnet must
+            // neither consume budget nor hold a stale reference to the items.
+            e.DeleteEntity(magnets[4].Uid);
+            for (var i = 0; i < 17; i++)
+                e.SpawnAttachedTo("SteelOre1", map.GridCoords);
+            pickup.Update(0);
+            int Stored(EntityUid uid) => e.GetComponent<StorageComponent>(uid).Container.ContainedEntities
+                .Sum(item => e.GetComponent<StackComponent>(item).Count);
+            Assert.That(magnets.Take(4).All(m => m.Magnet.NextScan > now), Is.True);
+            Assert.That(Stored(magnets[3].Uid), Is.EqualTo(15));
+            Assert.That(Stored(magnets[2].Uid), Is.EqualTo(2));
+            Assert.That(e.GetComponent<TransformComponent>(pen).ParentUid, Is.EqualTo(map.Grid.Owner));
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test, Explicit("Isolated dense deck benchmark. Run alone in Release.")]
     public async Task DenseDeckScanBursts()
     {

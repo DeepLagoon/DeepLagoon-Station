@@ -78,6 +78,42 @@ public sealed class VoyagePrototypeWindowTests
         .GetValue(picker)!).Invoke(new OptionButton.ItemSelectedEventArgs(id, picker));
 
     [Test]
+    public async Task OnlyFreeCrewCanBeDismissedAndConfirmationUsesItsPersistentIdentity()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        await pair.Client.WaitAssertion(() =>
+        {
+            var console = new NetEntity(123);
+            using var window = new VoyagePrototypeWindow(console);
+            var root = pair.Client.ResolveDependency<IUserInterfaceManager>().WindowRoot;
+            var requests = new List<VoyageRequest>();
+            window.Request += requests.Add;
+            var busy = new VoyageCrewView(Guid.NewGuid(), "cargo", 1);
+            var free = new VoyageCrewView(Guid.NewGuid(), "cargo", 2);
+            var flight = new VoyageFlightView(Guid.NewGuid(), true, busy.Id, "Груз", ["colossus", "helios"],
+                0, 60, 120, false, false, false, "Колосс");
+            window.Apply(new VoyageSnapshot { Origin = "Колосс", Crews = [busy, free], Flights = [flight] });
+            var dismiss = Descendants(window).OfType<Button>().Single(b => b.Text == "Уволить экипаж");
+
+            Press(dismiss);
+            Press(Descendants(root).OfType<Button>().Single(b => b.Text == "Отмена"));
+            Assert.That(requests, Is.Empty);
+
+            Press(dismiss);
+            window.Apply(new VoyageSnapshot { Origin = "Колосс", Crews = [free with { Number = 1 }] });
+            Press(Descendants(root).OfType<Button>().Single(b => b.Text == "Уволить"));
+            var request = requests.Single();
+            Assert.That(request.Action, Is.EqualTo(VoyageAction.DismissCrew));
+            Assert.That(request.Console, Is.EqualTo(console));
+            Assert.That(request.Crew, Is.EqualTo(free.Id));
+
+            window.Apply(new VoyageSnapshot { Origin = "Колосс", Status = "Экипаж уволен" });
+            Assert.That(Descendants(window).OfType<Button>().Any(b => b.Text == "Уволить экипаж"), Is.False);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
     public async Task ContactPrintsTextAndASingleClickRevealsItWithoutChoosingAnAnswer()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });

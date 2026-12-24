@@ -108,17 +108,7 @@ public sealed partial class DigitalCameraSystem
                 if (cover != null && channel)
                     photo = TwinkerPhoto.Prepare(cover, "cover", req.CoverX, req.CoverY, req.CoverZoom).Original;
                 else if (cover != null)
-                {
-                    using var image = Image.Load(cover);
-                    image.Mutate(op => op.Resize(new ResizeOptions
-                    {
-                        Mode = ResizeMode.Crop,
-                        Size = new Size(320, 180),
-                    }));
-                    using var output = new System.IO.MemoryStream();
-                    image.Save(output, new JpegEncoder { Quality = 82, SkipMetadata = true });
-                    photo = ArtworkCredits.Combine(output.ToArray(), [cover]);
-                }
+                    photo = PrepareTubeCover(cover);
                 var portrait = avatar == null ? null :
                     TwinkerPhoto.Prepare(avatar, "avatar", req.AvatarX, req.AvatarY, req.AvatarZoom).Original;
                 return new TubeAssets(video?.Bytes, video?.DurationMs ?? 0, portrait, photo);
@@ -137,6 +127,20 @@ public sealed partial class DigitalCameraSystem
         {
             _twinkerCodecs.Release();
         }
+    }
+
+    internal static byte[] PrepareTubeCover(byte[] cover)
+    {
+        // Gallery photos and captured frames have already been validated and normalized.
+        var size = new Size(CameraMediaLimits.Width, CameraMediaLimits.Height);
+        if (Image.Identify(cover).Size == size)
+            return cover;
+
+        using var image = Image.Load(cover);
+        image.Mutate(op => op.Resize(new ResizeOptions { Mode = ResizeMode.Crop, Size = size }));
+        using var output = new System.IO.MemoryStream();
+        image.Save(output, new JpegEncoder { Quality = 90, SkipMetadata = true });
+        return ArtworkCredits.Combine(output.ToArray(), [cover]);
     }
 
     internal static TimeSpan DeepTubeViewDelay(int ms) =>

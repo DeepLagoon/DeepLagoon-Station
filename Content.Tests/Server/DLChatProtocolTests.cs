@@ -89,6 +89,8 @@ public sealed class DLChatProtocolTests
             Assert.That(Image.DetectFormat(photo.Original).DefaultMimeType, Is.EqualTo("image/jpeg"));
             Assert.That(Image.Identify(photo.Original).Size, Is.EqualTo(new Size(720, 360)));
             Assert.That(Image.Identify(photo.Thumbnail).Size, Is.EqualTo(new Size(240, 120)));
+            foreach (var bytes in new[] { photo.Original, photo.Thumbnail })
+                Assert.That(Encoding.ASCII.GetString(bytes, 6, 6), Is.EqualTo("DLEXT1"));
         }
         foreach (var bytes in new[] { Encode(3, 10, 0, "gif"), Encode(1, 1025, 0), Encode(1025, 2, 0),
                      new byte[PdaMessengerLimits.ImageBytes + 1], new byte[] { 137, 80, 78, 71 } })

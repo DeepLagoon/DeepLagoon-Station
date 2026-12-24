@@ -15,6 +15,9 @@
     <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="25165824" />
   </ItemGroup>
   <Import Project="../MSBuild/Content.props" />
+  <PropertyGroup Condition="Exists('$(DeepLagoonEngineRoot)/Robust.Server/Diagnostics/ServerActivityMonitor.cs')">
+    <DefineConstants>$(DefineConstants);DEEPLAGOON_ACTIVITY_MONITOR</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition="Exists('$(DeepLagoonEngineRoot)/Robust.Shared/EntitySerialization/Systems/MapLoaderSystem.IncrementalEntity.cs') and Exists('$(DeepLagoonEngineRoot)/Robust.Shared/EntitySerialization/EntitySerializer.Runtime.cs')">
     <DefineConstants>$(DefineConstants);DEEPLAGOON_ENGINE_INCREMENTAL_ENTITY_LOAD</DefineConstants>
   </PropertyGroup>

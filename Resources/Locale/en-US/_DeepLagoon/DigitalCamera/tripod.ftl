@@ -8,6 +8,7 @@ dl-tripod-confirm = Click to confirm framing and start the timer · Esc to go ba
 dl-tripod-countdown = Capture starts in { $seconds } s
 dl-tripod-recording = Recording · { $seconds } / 60 s
 dl-tripod-occupied = Camera in use
+dl-tripod-saving-progress = Saving video · { $percent }%
 dl-tripod-photo = Photo
 dl-tripod-video = Video
 dl-tripod-stop = Stop capture

@@ -5,12 +5,31 @@ using Content.Server._DeepLagoon.DigitalCamera;
 using Content.Server._DeepLagoon.LagoonSites;
 using Content.Shared._DeepLagoon.DigitalCamera;
 using NUnit.Framework;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 
 namespace Content.Tests.Server;
 
 [TestFixture]
 public sealed class DeepTubeProtocolTests
 {
+    [TestCase(640, 360)]
+    [TestCase(768, 768)]
+    public void VideoCoverPreservesCameraFramesAndArtworkCredits(int width, int height)
+    {
+        using var image = new Image<Rgba32>(width, height);
+        using var stream = new MemoryStream();
+        image.SaveAsJpeg(stream);
+        var credit = new ArtworkCredit(Guid.NewGuid(), new string('A', 64), "Sky", "Artist");
+        var source = ArtworkCredits.Attach(stream.ToArray(), [credit]);
+        var cover = DigitalCameraSystem.PrepareTubeCover(source);
+        Assert.That(Image.Identify(cover).Size, Is.EqualTo(new Size(640, 360)));
+        Assert.That(ArtworkCredits.Read(cover), Is.EqualTo(new[] { credit }));
+        Assert.That(CameraMediaLimits.IsValidLength(false, cover.Length), Is.True);
+        if (width == 640)
+            Assert.That(cover, Is.EqualTo(source));
+    }
+
     [TestCase(1, 0.5)]
     [TestCase(5101, 2550.5)]
     [TestCase(20000, 10000)]
