@@ -59,7 +59,7 @@ public sealed class LooseItemCleanupTests
     }
 
     [Test]
-    public async Task SpaceItemIgnoresLegacyDebrisTimersAndContainerExitStartsSixHours()
+    public async Task SpaceItemIgnoresLegacyDebrisTimersAndContainerExitStartsFiveMinutes()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false });
         var map = await pair.CreateTestMap();
@@ -77,6 +77,8 @@ public sealed class LooseItemCleanupTests
             Assert.That(em.HasComponent<AgeCleanupComponent>(item), Is.False);
             Assert.That(em.HasComponent<LooseItemCleanupComponent>(item), Is.False);
             em.System<SharedTransformSystem>().SetCoordinates(item, new EntityCoordinates(map.MapUid, new Vector2(9999)));
+            Assert.That(em.HasComponent<LooseItemCleanupComponent>(item), Is.False, "Drift alone must not claim generated loot.");
+            Assert.That(system.TrackEjected(item), Is.True);
             var first = em.GetComponent<LooseItemCleanupComponent>(item).Due;
             var bag = em.SpawnEntity("ClothingBackpack", map.GridCoords);
             var containers = em.System<SharedContainerSystem>();
@@ -91,7 +93,8 @@ public sealed class LooseItemCleanupTests
             var now = clock.RealTime.Ticks;
             Assert.That(containers.Remove(item, storage, destination: space), Is.True);
             var dropped = em.GetComponent<LooseItemCleanupComponent>(item);
-            Assert.That(dropped.Due, Is.InRange(now + Lifetime, clock.RealTime.Ticks + Lifetime));
+            var spaceLifetime = TimeSpan.FromMinutes(5).Ticks;
+            Assert.That(dropped.Due, Is.InRange(now + spaceLifetime, clock.RealTime.Ticks + spaceLifetime));
             system.ProcessDue(dropped.Due - 1);
             Assert.That(em.EntityExists(item), Is.True);
             system.ProcessDue(dropped.Due);

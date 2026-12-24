@@ -153,7 +153,7 @@ public sealed partial class SpaceChunkSystem
                         EntityManager.System<Performance.StagedMapDeletionSystem>().QueueSpaceStagingMap(work.Staging);
                         _staging.Remove(work.Staging);
                         DeleteLater(work.Region.File);
-                        Log.Info($"Space region restored: id={work.Region.Id}, roots={work.Region.Roots.Length}, entities={work.Region.Count}");
+                        Log.Debug($"Space region restored: id={work.Region.Id}, roots={work.Region.Roots.Length}, entities={work.Region.Count}");
                         return;
                     }
                 }

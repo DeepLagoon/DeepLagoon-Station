@@ -78,6 +78,7 @@ public sealed partial class SpaceChunkSystem : EntitySystem
     private readonly Dictionary<EntityUid, RetirementBatch> _retiringBatches = new();
     private int _retiringEntities;
     public int RetiringEntities => _retiringEntities;
+    public int RetiringRoots => _retiring.Count;
     private readonly HashSet<EntityUid> _staging = new();
     private readonly Queue<IEnumerator<EntityUid>> _garbage = new();
     private Work? _work;
@@ -267,7 +268,8 @@ public sealed partial class SpaceChunkSystem : EntitySystem
         // for an existing snapshot. Finish its dependency chain first.
         // Backpressure applies only to new snapshots. Loading, arrivals and
         // pending retirements above must still progress when this limit is hit.
-        if (_waitingForRetirement || _retiring.Count >= 128 || _retiringEntities >= 16384) return;
+        if (_waitingForRetirement || _retiring.Count >= 128 || _retiringEntities >= 16384 ||
+            EntityManager.System<StagedMapDeletionSystem>().ThrottleSpaceCaptures) return;
         if (!Enabled || _clock.RealTime < _nextScan) return;
         _nextScan = _clock.RealTime + TimeSpan.FromMilliseconds(100);
         var count = Math.Min(32, _scan.Count);
@@ -293,10 +295,10 @@ public sealed partial class SpaceChunkSystem : EntitySystem
 
     private bool CanFreezeRoot(EntityUid uid, EntityUid map) => !TerminatingOrDeleted(uid) && World(map) &&
         (HasComp<MapGridComponent>(uid) || HasComp<PhysicsComponent>(uid) || HasComp<Content.Shared.Item.ItemComponent>(uid)) &&
-        Transform(uid).ParentUid == map && !ProtectedOriginal(uid) &&
+        Transform(uid).ParentUid == map && !ProtectedOriginal(uid) && !HasComp<CargoProtectionComponent>(uid) &&
         // The abandoned wreck's lifetime runs in ECS. The graph walk calls
         // this for connected roots too, so no neighbour can put it to sleep.
-        !EntityManager.System<AgeCleanupSystem>().IsUnclaimedDefeatedDrone(uid) &&
+        !EntityManager.System<AgeCleanupSystem>().IsUnclaimedSalvageDrone(uid) &&
         !EntityManager.System<StagedMapDeletionSystem>().IsPending(uid);
 
     private Box2 Bounds(EntityUid uid) => TryComp<MapGridComponent>(uid, out var grid)

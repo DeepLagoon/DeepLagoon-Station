@@ -1,3 +1,4 @@
+using Content.Server._DeepLagoon.Cleanup;
 using Content.Server._DeepLagoon.CrashRecovery;
 using Content.Server._NF.Bank;
 using Content.Server.StationEvents.Components;
@@ -23,6 +24,9 @@ public sealed partial class StagedMapDeletionSystem
     // (minds, FTL) and mutable local mind slots are read live before every branch.
     private EntityUid _indexedRoot;
     private readonly List<EntityUid> _localMindSlots = new();
+    private readonly HashSet<EntityUid> _itemBranch = new();
+    private readonly List<EntityUid> _itemWalk = new();
+    public long ItemProtectionChecks { get; private set; }
 
     private void ClearRetirementIndex()
     {
@@ -30,12 +34,15 @@ public sealed partial class StagedMapDeletionSystem
         _localMindSlots.Clear();
         _retirementLinks.Clear();
         _retirementProtection.Clear();
+        _itemBranch.Clear();
+        _itemWalk.Clear();
     }
 
     private void OnProtectionAdded(AddedComponentEventArgs args)
     {
         if (_indexedRoot.IsValid() && args.BaseArgs.Component is ActorComponent or MindContainerComponent
-            or BankCharacterComponent or RecoveryBodyComponent or ShipOwnershipComponent or LinkedLifecycleGridParentComponent)
+            or BankCharacterComponent or RecoveryBodyComponent or ShipOwnershipComponent or LinkedLifecycleGridParentComponent
+            or CargoProtectionComponent)
             _indexedRoot = EntityUid.Invalid;
     }
 
@@ -116,7 +123,7 @@ public sealed partial class StagedMapDeletionSystem
     {
         // A linked master may cascade outside this tree. Use the complete
         // transitive protection pass for it and for any non-trivial local guard.
-        if (Contains<LinkedLifecycleGridParentComponent>() || Contains<ActorComponent>() ||
+        if (Contains<LinkedLifecycleGridParentComponent>() || Contains<CargoProtectionComponent>() || Contains<ActorComponent>() ||
             Contains<BankCharacterComponent>() || Contains<RecoveryBodyComponent>() ||
             Contains<ShipOwnershipComponent>(exceptRoot: true))
             return false;
@@ -159,6 +166,65 @@ public sealed partial class StagedMapDeletionSystem
         }
     }
 
+    /// <summary>
+    /// Items have small local trees. Inspect those trees directly instead of rebuilding
+    /// every protected ancestor on every map for each item in a pile. The scratch sets
+    /// hold no decisions across calls, even when two deletions run in the same tick.
+    /// </summary>
+    internal bool IsItemRetirementProtected(EntityUid root)
+    {
+        ItemProtectionChecks++;
+        _itemBranch.Clear();
+        _itemWalk.Clear();
+        _itemWalk.Add(root);
+        var complex = false;
+        for (var i = 0; i < _itemWalk.Count; i++)
+        {
+            var uid = _itemWalk[i];
+            if (!_itemBranch.Add(uid) || TerminatingOrDeleted(uid) || EntityManager.IsQueuedForDeletion(uid) ||
+                !TryComp(uid, out TransformComponent? x) || HasComp<CargoProtectionComponent>(uid) ||
+                HasComp<ActorComponent>(uid) || HasComp<BankCharacterComponent>(uid) ||
+                TryComp<MindContainerComponent>(uid, out var slot) && slot.HasMind ||
+                TryComp<RecoveryBodyComponent>(uid, out var recovery) && recovery.User != Guid.Empty ||
+                HasComp<ShipOwnershipComponent>(uid))
+                return true;
+            complex |= HasComp<LinkedLifecycleGridParentComponent>(uid) || HasComp<MapGridComponent>(uid) ||
+                       HasComp<MapComponent>(uid);
+            var children = x.ChildEnumerator;
+            while (children.MoveNext(out var child))
+            {
+                if (_itemWalk.Count >= 8192) return true;
+                _itemWalk.Add(child);
+            }
+        }
+
+        // Only a linked master can cause deletion outside the transform subtree.
+        // Only a grid/map could be protected by a map-relative FTL landing point.
+        if (complex) return IsRetirementProtected(root);
+
+        // These references may be assigned directly, without moving or dirtying
+        // a component. Read them live, including paused and remote entities.
+        var minds = AllEntityQuery<MindComponent>();
+        while (minds.MoveNext(out var mind))
+        {
+            if (Inside(mind.OwnedEntity) || Inside(mind.VisitingEntity) || Inside(mind.LastMob) ||
+                mind.OriginalOwnedEntity is { } original && TryGetEntity(original, out var body) && Inside(body))
+                return true;
+        }
+
+        var flights = AllEntityQuery<FTLComponent>();
+        while (flights.MoveNext(out var ship, out var flight))
+        {
+            if (TerminatingOrDeleted(ship) || flight.State is not (FTLState.Starting or FTLState.Travelling or FTLState.Arriving))
+                continue;
+            if (_itemBranch.Contains(ship) || _itemBranch.Contains(flight.TargetCoordinates.EntityId))
+                return true;
+        }
+        return false;
+
+        bool Inside(EntityUid? uid) => uid is { } entity && _itemBranch.Contains(entity);
+    }
+
     internal bool IsRetirementProtected(EntityUid root)
     {
         RefreshRetirementProtection(root);
@@ -176,6 +242,10 @@ public sealed partial class StagedMapDeletionSystem
     {
         ProtectionScans++;
         _retirementProtection.Clear();
+        // A pending shipment might have been placed into an unrelated bag or
+        // vehicle. Neither a snapshot commit nor a linked deletion may take it.
+        var cargo = AllEntityQuery<CargoProtectionComponent>();
+        while (cargo.MoveNext(out var uid, out _)) ProtectRetirementAncestry(uid);
         var actors = AllEntityQuery<ActorComponent>();
         while (actors.MoveNext(out var uid, out _)) ProtectRetirementAncestry(uid);
         var containers = AllEntityQuery<MindContainerComponent>();
@@ -268,6 +338,7 @@ public sealed partial class StagedMapDeletionSystem
     private void Defer(Removal removal, string reason)
     {
         var node = _roots[removal.Root];
+        RemoveReservation(removal);
         node.List!.Remove(node);
         removal.RetryAt = _timing.CurTime + TimeSpan.FromSeconds(1);
         if (removal.Priority)
@@ -283,7 +354,14 @@ public sealed partial class StagedMapDeletionSystem
             destination.Enabled = false;
             Dirty(removal.Root, destination);
         }
+        var lane = _lanes[(int)removal.Kind];
+        // Do not turn arbitrary exception messages and entity IDs into metric keys.
+        var detail = reason.IndexOf(':');
+        lane.Block(detail < 0 ? reason : reason[..detail]);
         if (_deferredRoots.Add(removal.Root))
+        {
+            lane.Deferred++;
             Log.Warning($"Deferred map retirement: root={removal.Root} reason={reason} removed_branches={removal.Branches} pending={PendingCount} deferred={DeferredCount}");
+        }
     }
 }

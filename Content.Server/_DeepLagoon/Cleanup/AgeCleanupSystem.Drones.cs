@@ -1,5 +1,6 @@
 using Content.Server._DeepLagoon.CrashRecovery;
 using Content.Server._DeepLagoon.PersonalStorage;
+using Content.Server._DeepLagoon.Performance;
 using Content.Server._DeepLagoon.ShuttleParking;
 using Content.Server._DeepLagoon.SpaceEnvironment;
 using Content.Server._Mono.Cleanup;
@@ -8,7 +9,6 @@ using Content.Server._NF.Shuttles.Components;
 using Content.Server.Shuttles.Systems;
 using Content.Shared._DeepLagoon.Apartments;
 using Content.Shared._NF.Shipyard.Components;
-using Content.Shared.Item;
 using Content.Shared.Shuttles.Components;
 using Content.Shared.Station.Components;
 using Content.Shared.Weapons.Misc;
@@ -68,23 +68,29 @@ public sealed partial class AgeCleanupSystem
             return;
 
         drone.StockIdentity = Guid.NewGuid();
+        var cleanup = EntityManager.System<AdminCleanupSystem>();
         var pending = new Stack<EntityUid>();
         pending.Push(root);
         while (pending.TryPop(out var uid))
         {
-            if (HasComp<ItemComponent>(uid))
+            if (uid != root && (Transform(uid).Anchored || HasComp<Content.Server.Destructible.DestructibleComponent>(uid) ||
+                cleanup.FloorKind(uid)))
                 EnsureComp<NpcDroneStockComponent>(uid).Identity = drone.StockIdentity;
             var children = Transform(uid).ChildEnumerator;
             while (children.MoveNext(out var child))
                 pending.Push(child);
         }
+        drone.StructuresRegistered = true;
     }
 
     // Once dismantling starts, newly attached cargo invalidates the staged
     // removal. The remaining graph need only be scanned before the first cut.
-    internal bool CanContinueDroneCleanup(EntityUid uid, bool beforeFirstBranch) =>
-        TryComp<AgeCleanupComponent>(uid, out var age) && age.Kind == AgeCleanupKind.DefeatedDrone &&
-        _clock.CurTime >= age.Due && !MetaData(uid).EntityPaused && IsUnclaimedDefeatedDrone(uid) &&
+    internal bool CanContinueDroneCleanup(EntityUid uid, bool beforeFirstBranch, Component? managerTimer = null) =>
+        TryComp<AgeCleanupComponent>(uid, out var age) && !MetaData(uid).EntityPaused &&
+        (managerTimer == null ? _clock.CurTime >= age.Due :
+            SalvageEnabled && ReferenceEquals(age, managerTimer) && _clock.CurTime >= age.ActivityUntil) &&
+        (age.Kind == AgeCleanupKind.DefeatedDrone && IsUnclaimedDefeatedDrone(uid) ||
+         age.Kind == AgeCleanupKind.StrandedDrone && IsUnclaimedStrandedDrone(uid)) &&
         (!beforeFirstBranch || !ContainsProtectedContents(uid, age.Kind));
 
     private void LostDroneCore(EntityUid grid, EntityUid core, NpcDroneCleanupComponent drone)
@@ -97,8 +103,27 @@ public sealed partial class AgeCleanupSystem
             if (!TerminatingOrDeleted(other))
                 return;
         drone.Defeated = true;
+        // If the scheduler itself just dismantled the last core, it has already
+        // waited out the full deadline. A player killing it between slices must
+        // instead get a fresh wreck timer, even if a retirement was queued.
+        if (EntityManager.System<StagedMapDeletionSystem>().DeletingDroneBranch == core &&
+            TryComp<AgeCleanupComponent>(grid, out var retiring) && retiring.Kind == AgeCleanupKind.StrandedDrone)
+        {
+            retiring.Kind = AgeCleanupKind.DefeatedDrone;
+            _stranded.Remove(grid);
+            return;
+        }
+        var activity = TimeSpan.Zero;
+        if (_stranded.Contains(grid) && TryComp<AgeCleanupComponent>(grid, out var stranded))
+        {
+            activity = stranded.ActivityUntil;
+            RemComp<AgeCleanupComponent>(grid);
+        }
         if (IsUnclaimedCleanupGrid(grid))
-            Mark(grid, AgeCleanupKind.DefeatedDrone, DebrisLifetime);
+        {
+            Mark(grid, AgeCleanupKind.DefeatedDrone, DroneLifetime);
+            Comp<AgeCleanupComponent>(grid).ActivityUntil = activity;
+        }
     }
 
     internal void OnDroneGridSplit(Entity<NpcDroneCleanupComponent> source, ref PostGridSplitEvent args)
@@ -113,12 +138,24 @@ public sealed partial class AgeCleanupSystem
 
         var fragment = EnsureComp<NpcDroneCleanupComponent>(args.Grid);
         fragment.StockIdentity = source.Comp.StockIdentity;
+        fragment.StructuresRegistered = source.Comp.StructuresRegistered;
+        fragment.HadLinearThrusters |= source.Comp.HadLinearThrusters;
         // Startup rebuilds the core list from the new grid. In particular a
         // fragment carrying a live core must not inherit the wreck's timer.
         if (fragment.CoresInitialized && fragment.Cores.Count == 0)
         {
             fragment.Defeated = true;
-            Mark(args.Grid, AgeCleanupKind.DefeatedDrone, DebrisLifetime);
+            Mark(args.Grid, AgeCleanupKind.DefeatedDrone, DroneLifetime);
+            if (source.Comp.Defeated && TryComp<AgeCleanupComponent>(source.Owner, out var original) &&
+                original.Kind == AgeCleanupKind.DefeatedDrone)
+            {
+                var age = Comp<AgeCleanupComponent>(args.Grid);
+                age.Since = original.Since;
+                age.Due = original.Due;
+                age.ActivityUntil = original.ActivityUntil;
+            }
         }
+        else
+            RefreshDronePropulsion(args.Grid, fragment);
     }
 }

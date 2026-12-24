@@ -158,6 +158,8 @@ public sealed partial class SpaceChunkPersistenceTests
             em.System<MetaDataSystem>().SetEntityName(original, "DL-cold-moved");
             em.System<MetaDataSystem>().SetEntityName(untouched, "DL-cold-untouched");
             em.System<SharedTransformSystem>().SetCoordinates(original, new EntityCoordinates(map.MapUid, new Vector2(501)));
+            Assert.That(em.HasComponent<LooseItemCleanupComponent>(original), Is.False);
+            Assert.That(em.System<LooseItemCleanupSystem>().TrackEjected(original), Is.True);
             due = em.GetComponent<LooseItemCleanupComponent>(original).Due;
             Assert.That(em.HasComponent<LooseItemCleanupComponent>(untouched), Is.False);
             ExpireIdle(em);
@@ -176,6 +178,7 @@ public sealed partial class SpaceChunkPersistenceTests
             var recovered = Named(em, "DL-cold-moved");
             var loot = Named(em, "DL-cold-untouched");
             Assert.That(em.GetComponent<LooseItemCleanupComponent>(recovered).Due, Is.EqualTo(due));
+            Assert.That(em.GetComponent<LooseItemCleanupComponent>(recovered).InSpace, Is.True);
             Assert.That(em.HasComponent<LooseItemCleanupComponent>(loot), Is.False);
             var cleanup = em.System<LooseItemCleanupSystem>();
             cleanup.ProcessDue(due - 1);

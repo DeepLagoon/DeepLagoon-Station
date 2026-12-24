@@ -50,7 +50,8 @@ public sealed partial class GridCleanupSystem : BaseCleanupSystem<MapGridCompone
 
     internal bool ShouldCleanupGrid(EntityUid uid)
     {
-        if (TryComp<NpcDroneCleanupComponent>(uid, out var drone) && drone.Defeated)
+        if (EntityManager.System<WorldDebrisCleanupSystem>().ReservedFromGenericCleanup(uid)) return false;
+        if (_ageCleanup.UsesDroneCleanup(uid))
             return _ageCleanup.IsDue(uid);
         if (!TryPrepareCleanup(uid, out var state, out var scale))
             return false;
@@ -66,6 +67,8 @@ public sealed partial class GridCleanupSystem : BaseCleanupSystem<MapGridCompone
     // region retire their old grids under separate ownership protocols.
     internal bool CanContinueGridCleanup(EntityUid uid, bool beforeFirstBranch)
     {
+        if (EntityManager.System<WorldDebrisCleanupSystem>().ReservedFromGenericCleanup(uid)) return false;
+        if (beforeFirstBranch && _ageCleanup.UsesDroneCleanup(uid)) return false;
         // The queue may have waited for hours since appraisal. Recheck activity
         // before touching the first entity, without crediting another interval.
         // Later branches still check ownership, docking and towing, but must not

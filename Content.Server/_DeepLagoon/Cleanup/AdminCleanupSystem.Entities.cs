@@ -1,6 +1,10 @@
 using System.Linq;
 using System.Numerics;
 using Content.Server._DeepLagoon.CrashRecovery;
+using Content.Server._DeepLagoon.Bitrunning;
+using Content.Server.Bible.Components;
+using Content.Shared.Abilities.Psionics;
+using Content.Shared.Movement.Pulling.Components;
 using Content.Server._DeepLagoon.Performance;
 using Content.Server._DeepLagoon.ShuttleParking;
 using Content.Server._Mono.Cleanup;
@@ -21,6 +25,7 @@ using Content.Shared.Mobs.Components;
 using Content.Shared.Movement.Components;
 using Content.Shared.NPC.Components;
 using Content.Shared.NPC.Prototypes;
+using Content.Shared.NPC.Systems;
 using Content.Shared.Projectiles;
 using Content.Shared.Storage;
 using Content.Shared.Weapons.Ranged.Components;
@@ -46,6 +51,8 @@ public sealed partial class AdminCleanupSystem
     [Dependency] private SharedTransformSystem _transform = default!;
     [Dependency] private IPlayerManager _players = default!;
     [Dependency] private AgeCleanupSystem _age = default!;
+    [Dependency] private CargoProtectionSystem _cargoProtection = default!;
+    [Dependency] private NpcFactionSystem _factions = default!;
     private readonly HashSet<EntityUid> _playerReferences = [];
     private readonly Dictionary<EntityUid, EntityUid> _bodyMinds = [];
     private readonly HashSet<ProtoId<NpcFactionPrototype>> _playerFactions = [];
@@ -92,7 +99,7 @@ public sealed partial class AdminCleanupSystem
         _observedMaps.Add(map); _observers.Add((map, _transform.GetWorldPosition(x)));
     }
 
-    private bool PlayerEvidence(EntityUid uid) => _playerReferences.Contains(uid) || HasComp<ActorComponent>(uid) || HasComp<GhostComponent>(uid) ||
+    internal bool PlayerEvidence(EntityUid uid) => _playerReferences.Contains(uid) || HasComp<ActorComponent>(uid) || HasComp<GhostComponent>(uid) ||
         HasComp<VisitingMindComponent>(uid) || TryComp<MindContainerComponent>(uid, out var mind) && mind.HasMind ||
         TryComp<BankCharacterComponent>(uid, out var bank) && bank.User != Guid.Empty ||
         TryComp<RecoveryBodyComponent>(uid, out var body) && body.User != Guid.Empty;
@@ -136,8 +143,11 @@ public sealed partial class AdminCleanupSystem
         return member.HostileFactions.Any(_playerFactions.Contains) ? "hostile_to_players" : null;
     }
 
-    private bool FloorKind(EntityUid uid) => HasComp<ItemComponent>(uid) || HasComp<ThrusterComponent>(uid) || HasComp<GasCanisterComponent>(uid) ||
+    internal bool FloorKind(EntityUid uid) => HasComp<ItemComponent>(uid) || HasComp<ThrusterComponent>(uid) || HasComp<GasCanisterComponent>(uid) ||
         HasComp<ShipGunTypeComponent>(uid) || HasComp<ShipGunClassComponent>(uid) || HasComp<StorageComponent>(uid) || HasComp<EntityStorageComponent>(uid) || HasComp<GunComponent>(uid);
+
+    internal bool IsLooseSpaceObject(EntityUid uid) =>
+        FrozenOrRetiring(uid) == null && ObjectLocation(uid, true) == null;
 
     private string? ObjectLocation(EntityUid uid, bool space)
     {
@@ -161,6 +171,7 @@ public sealed partial class AdminCleanupSystem
         if (TerminatingOrDeleted(root) || EntityManager.IsQueuedForDeletion(root)) return "missing_or_retiring";
         if (HasComp<MapComponent>(root) || HasComp<MapGridComponent>(root)) return "map_or_grid";
         if (mode == Mode.SleepPaused) return SleepRejection(root, true);
+        if (_cargoProtection.IsProtected(root)) return "cargo_protected";
         var frozen = FrozenOrRetiring(root); if (frozen != null) return frozen;
         var x = Transform(root);
         if (x.MapUid == null) return "nullspace";
@@ -168,6 +179,7 @@ public sealed partial class AdminCleanupSystem
         if (mode is Mode.DeadNpcs or Mode.PeacefulNpcs or Mode.Cleanbots)
         {
             if (!HasComp<MobStateComponent>(root)) return "not_a_mob";
+            if (NpcProtection(root, x) is { } protectedNpc) return protectedNpc;
             if (mode == Mode.DeadNpcs && Comp<MobStateComponent>(root).CurrentState != MobState.Dead) return "living_mob";
             if (mode == Mode.PeacefulNpcs && HostileOrUnknown(root) is { } protection) return protection;
             if (mode == Mode.Cleanbots && !IsCleanbot(root)) return "not_a_cleanbot";
@@ -182,6 +194,28 @@ public sealed partial class AdminCleanupSystem
         return SubtreeRejection(mode, root);
     }
 
+    private string? NpcProtection(EntityUid uid, TransformComponent x)
+    {
+        // Check the direct parent as well as containers. Some carried creatures
+        // and mounted bots are attached without a storage container.
+        if (_containers.IsEntityOrParentInContainer(uid) || x.Anchored ||
+            x.ParentUid != x.MapUid && x.ParentUid != x.GridUid)
+            return "carried_or_attached_npc";
+        if (TryComp<PullableComponent>(uid, out var pull) && pull.BeingPulled ||
+            TryComp<JointComponent>(uid, out var joints) && joints.JointCount != 0 ||
+            TryComp<JointRelayTargetComponent>(uid, out var relay) && relay.Relayed.Count != 0)
+            return "towed_npc";
+        // PettableFriend alone only describes a possibility. Imprinting and
+        // befriending both leave an actual reference in FactionException.
+        if (HasComp<AdminCleanupPetComponent>(uid) || HasComp<FamiliarComponent>(uid) ||
+            HasComp<PsionicFamiliarComponent>(uid) ||
+            TryComp<BitrunMinebotComponent>(uid, out var bot) && bot.Owner != null ||
+            _factions.IsMember(uid, "PetsNT") ||
+            TryComp<FactionExceptionComponent>(uid, out var friends) && friends.Ignored.Count != 0)
+            return "pet_or_owned_npc";
+        return null;
+    }
+
     private string? SubtreeRejection(Mode mode, EntityUid root)
     {
         var pending = new Stack<EntityUid>(); var seen = new HashSet<EntityUid>(); pending.Push(root);
@@ -193,6 +227,7 @@ public sealed partial class AdminCleanupSystem
             if (PlayerEvidence(uid) || HasComp<MapComponent>(uid) || HasComp<MapGridComponent>(uid)) return "player_or_grid_in_subtree";
             if (HasComp<CleanupImmuneComponent>(uid)) return "cleanup_immune";
             if (HasComp<AdminCleanupProtectedComponent>(uid)) return "explicit_map_protection";
+            if (uid != root && _cargoProtection.IsProtected(uid)) return "cargo_protected";
             if (MetaData(uid).EntityPaused || TerminatingOrDeleted(uid)) return "paused_or_retiring_descendant";
             if (mode is Mode.Floor or Mode.Space or Mode.Aged)
             {
@@ -201,6 +236,7 @@ public sealed partial class AdminCleanupSystem
             }
             else if (TryComp<MobStateComponent>(uid, out var mob))
             {
+                if (uid != root) return "carried_or_attached_npc";
                 if (mode == Mode.DeadNpcs && mob.CurrentState != MobState.Dead) return "living_descendant";
                 if (mode == Mode.PeacefulNpcs && HostileOrUnknown(uid) is { } protection) return "descendant_" + protection;
                 if (mode == Mode.Cleanbots && !IsCleanbot(uid)) return "other_mob_in_cleanbot";

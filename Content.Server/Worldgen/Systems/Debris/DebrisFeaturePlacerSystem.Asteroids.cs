@@ -26,7 +26,8 @@ public sealed partial class DebrisFeaturePlacerSystem
     [Dependency] private IPrototypeManager _prototypes = default!;
     [Dependency] private IGameTiming _clock = default!;
 
-    private readonly record struct DeferredAsteroid(EntityUid Chunk, EntityUid Map, Vector2 Point, string Prototype);
+    private readonly record struct DeferredAsteroid(EntityUid Chunk, EntityUid Map, Vector2 Point, string Prototype,
+        AsteroidVacancy? Vacancy = null);
     private readonly Dictionary<EntityUid, (LinkedListNode<EntityUid> Node, Queue<DeferredAsteroid> Rolls)> _deferredAsteroids = new();
     private readonly LinkedList<EntityUid> _waitingControllers = new();
     private TimeSpan _nextLimitLog;
@@ -40,6 +41,7 @@ public sealed partial class DebrisFeaturePlacerSystem
     {
         Subs.CVar(_config, SpaceChunkCVars.AsteroidLimit, value => _limit = Math.Max(0, value), true);
         SubscribeLocalEvent<DebrisFeaturePlacerControllerComponent, ComponentShutdown>(OnPlacerShutdown);
+        InitializeRegeneration();
     }
 
     private void OnPlacerShutdown(EntityUid uid, DebrisFeaturePlacerControllerComponent component, ComponentShutdown args)
@@ -72,11 +74,16 @@ public sealed partial class DebrisFeaturePlacerSystem
             CanGenerateAsteroid())
             return false;
 
+        EnqueuePlacement(controller, new(chunk, map, point, prototype));
+        return true;
+    }
+
+    private void EnqueuePlacement(EntityUid controller, DeferredAsteroid request)
+    {
         // Preserve the original roll. Never keep or lock a world chunk just to spawn new debris.
         if (!_deferredAsteroids.TryGetValue(controller, out var waiting))
             _deferredAsteroids.Add(controller, waiting = (_waitingControllers.AddLast(controller), new()));
-        waiting.Rolls.Enqueue(new(chunk, map, point, prototype));
-        return true;
+        waiting.Rolls.Enqueue(request);
     }
 
     public override void Update(float frameTime)
@@ -105,9 +112,14 @@ public sealed partial class DebrisFeaturePlacerSystem
         if (map.MapPaused || EntityManager.System<SpaceChunkSystem>().DeferWorldgen(request.Chunk))
             return;
 
+        if (request.Vacancy != null && !TryRegenerate(controller, placer, world, map, request))
+            return;
+
         queue.Dequeue();
         if (queue.Count == 0)
             CancelDeferredAsteroids(controller);
+        if (request.Vacancy != null)
+            return;
         if (placer.OwnedDebris.ContainsKey(request.Point) ||
             HasCollisions(map.MapId, Box2.UnitCentered.Enlarged(placer.SafetyZoneRadius).Translated(request.Point)))
             return;
@@ -142,6 +154,7 @@ public sealed partial class DebrisFeaturePlacerSystem
         {
             RegisterSlot(controller, placer, grid, EnsureComp<OwnedDebrisComponent>(grid), point);
             EnsureComp<SpaceDebrisComponent>(grid);
+            EntityManager.System<Content.Server._DeepLagoon.Cleanup.WorldDebrisCleanupSystem>().Register(grid);
         }
     }
 }

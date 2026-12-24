@@ -51,9 +51,18 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
     private void OnTryCancelGC(EntityUid uid, OwnedDebrisComponent component, ref TryCancelGC args)
     {
         args.Cancelled |= EntityManager.System<Content.Server._DeepLagoon.SpaceChunks.SpaceChunkSystem>().ProtectFromWorldgenGc(uid);
-        args.Cancelled |= EntityManager.System<AgeCleanupSystem>().IsKeptGrid(uid);
+        args.Cancelled |= ManagedOrProtected(uid);
         args.Cancelled |= HasComp<LoadedChunkComponent>(component.OwningController);
     }
+
+    // Unknown, legacy and currently unmanaged grids must stay resident too.
+    // Only the staged cleanup systems can prove it is safe to retire a hull.
+    private bool ManagedOrProtected(EntityUid grid) =>
+        HasComp<MapGridComponent>(grid) || HasComp<WorldDebrisCleanupComponent>(grid) ||
+        HasComp<NpcDroneCleanupComponent>(grid) ||
+        EntityManager.System<AgeCleanupSystem>().IsKeptGrid(grid) ||
+        EntityManager.System<AgeCleanupSystem>().HasShipClaim(grid) ||
+        EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().IsPending(grid);
 
     /// <summary>
     ///     Handles debris moving, and making sure it stays parented to a chunk for loading purposes.
@@ -130,7 +139,7 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
         {
             // A full GC queue or an entity with no GC component goes straight
             // to QueueDel and never receives TryCancelGC.
-            if (debris is { } grid && !chunks.ProtectFromWorldgenGc(grid) && !EntityManager.System<AgeCleanupSystem>().IsKeptGrid(grid))
+            if (debris is { } grid && !chunks.ProtectFromWorldgenGc(grid) && !ManagedOrProtected(grid))
                 _gc.TryGCEntity(debris.Value); // gonb.
         }
     }
@@ -174,6 +183,14 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
     private void OnChunkLoaded(EntityUid uid, DebrisFeaturePlacerControllerComponent component,
         ref WorldChunkLoadedEvent args)
     {
+        if (VisitRegenerationSlots(uid, component, args.Chunk))
+            return;
+        PopulateChunk(uid, component, ref args);
+    }
+
+    private void PopulateChunk(EntityUid uid, DebrisFeaturePlacerControllerComponent component,
+        ref WorldChunkLoadedEvent args)
+    {
         if (component.DoSpawns == false)
             return;
 
@@ -185,6 +202,10 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
             return;
 
         var chunkMap = chunk.Map;
+        // A deletion can occur while a cold-region restore is deferring a
+        // previous approach. Do not reroll that empty cell on a synthetic resume.
+        if (HasRegenerationSlots(chunkMap, chunk.Coordinates))
+            return;
 
         if (!TryComp<MapComponent>(chunkMap, out var map))
             return;

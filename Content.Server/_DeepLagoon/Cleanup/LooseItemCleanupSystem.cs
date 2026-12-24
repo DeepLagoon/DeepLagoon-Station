@@ -28,6 +28,8 @@ public sealed partial class LooseItemCleanupComponent : Component
 {
     [DataField] public Guid Round;
     [DataField] public long Due;
+    [DataField] public bool InSpace;
+    [DataField] public bool Loaded;
     public long Scheduled;
 }
 
@@ -54,13 +56,24 @@ public sealed partial class LooseItemCleanupSystem : EntitySystem
     private readonly SortedSet<(long At, EntityUid Uid)> _checks = new();
     internal int ScheduledCount => _checks.Count;
 
+    internal long FloorDeadline(EntityUid uid, EntityUid grid)
+    {
+        if (!TryComp<LooseItemCleanupComponent>(uid, out var age) || age.Round != _round || age.InSpace || age.Due <= 0)
+            return 0;
+        return TryComp<LooseItemRecallComponent>(grid, out var recall) && recall.Round == _round
+            ? Math.Max(age.Due, recall.Earliest) : age.Due;
+    }
+
     public override void Initialize()
     {
         base.Initialize();
+        InitializeSpaceItems();
         SubscribeLocalEvent<ItemComponent, MoveEvent>(OnMoved);
         SubscribeLocalEvent<ItemComponent, EntGotRemovedFromContainerMessage>(OnRemovedFromContainer);
         SubscribeLocalEvent<LooseItemRecallComponent, PostGridSplitEvent>(OnGridSplit);
-        SubscribeLocalEvent<LooseItemCleanupComponent, StackCountChangedEvent>(OnStackChanged);
+        // A contained stack normally has no deadline of its own. A complete
+        // merge into it raises only this event, without a container insertion.
+        SubscribeLocalEvent<TransformComponent, StackCountChangedEvent>(OnStackChanged);
         SubscribeLocalEvent<LooseItemCleanupComponent, EntGotInsertedIntoContainerMessage>(OnContained);
         SubscribeLocalEvent<LooseItemCleanupComponent, ComponentStartup>(OnStartup);
         SubscribeLocalEvent<LooseItemCleanupComponent, ComponentRemove>((uid, age, _) => Unschedule(uid, age));
@@ -68,6 +81,8 @@ public sealed partial class LooseItemCleanupSystem : EntitySystem
         SubscribeLocalEvent<RoundRestartCleanupEvent>(_ =>
         {
             _checks.Clear();
+            SpaceScheduled = LoadedScheduled = 0;
+            SpaceExpired = LoadedExpired = SpaceProtected = 0;
             _round = Guid.NewGuid();
         });
     }
@@ -85,6 +100,12 @@ public sealed partial class LooseItemCleanupSystem : EntitySystem
         // region changes the root's parent from a staging map to the real map.
         if (args.OnlyRotation || !args.OldPosition.EntityId.IsValid() ||
             args.ParentChanged && _chunks.IsStagingMap(args.OldPosition.EntityId))
+            return;
+
+        // A map-relative change can be continuous inertial drift. It is neither evidence
+        // that generated loot was claimed nor a reason to renew a dropped item's timer.
+        if (!args.ParentChanged && args.Component.GridUid == null &&
+            args.Component.ParentUid == args.Component.MapUid)
             return;
 
         // Splitting a grid rebases its loose items before PostGridSplitEvent.
@@ -113,16 +134,39 @@ public sealed partial class LooseItemCleanupSystem : EntitySystem
         recall.Earliest = original.Comp.Earliest;
     }
 
-    private void OnStackChanged(EntityUid uid, LooseItemCleanupComponent age, StackCountChangedEvent args)
+    private void OnStackChanged(EntityUid uid, TransformComponent x, StackCountChangedEvent args)
     {
-        // Newly deposited units must not expire with the old stack. Untouched
-        // map loot has no running deadline and stays exempt.
-        if (args.NewCount > args.OldCount && age.Round == _round && age.Due > 0)
-            RecordMovement(uid, Transform(uid), MetaData(uid));
+        if (args.NewCount == args.OldCount) return;
+        if (!LiveChange(uid, x)) return;
+        if (args.NewCount < args.OldCount)
+        {
+            _protection.TouchBranch(uid);
+            return;
+        }
+        if (x.ParentUid != x.MapUid && x.ParentUid != x.GridUid)
+        {
+            Replenished(x.ParentUid);
+            return;
+        }
+        if (_protection.Touch(uid)) return;
+        if (_cargo.IsTracked(uid))
+        {
+            _cargo.RenewStack(uid);
+            return;
+        }
+        if (!TryComp<LooseItemCleanupComponent>(uid, out var age) || age.Round != _round || age.Due <= 0)
+            return;
+        if (age.InSpace) RenewSpace(uid, age);
+        else RecordMovement(uid, x, MetaData(uid));
     }
 
     private void OnRemovedFromContainer(EntityUid uid, ItemComponent item, EntGotRemovedFromContainerMessage args)
         => RecordMovement(uid, Transform(uid), MetaData(uid));
+
+    internal void ResumeFloor(EntityUid uid, TransformComponent x)
+    {
+        if (HasComp<ItemComponent>(uid)) RecordMovement(uid, x, MetaData(uid));
+    }
 
     private void RecordMovement(EntityUid uid, TransformComponent xform, MetaDataComponent meta)
     {
@@ -130,8 +174,14 @@ public sealed partial class LooseItemCleanupSystem : EntitySystem
             xform.Anchored || xform.MapUid is not { } map ||
             xform.ParentUid != map && xform.ParentUid != xform.GridUid ||
             (meta.Flags & MetaDataFlags.InContainer) != 0 ||
-            _chunks.IsStagingMap(map) || _chunks.IsRetiring(uid))
+            _chunks.IsStagingMap(map) || _chunks.IsRetiring(uid) || HasComp<CargoProtectionComponent>(uid))
             return;
+
+        if (xform.GridUid == null)
+        {
+            TrackEjected(uid);
+            return;
+        }
 
         if (!TryComp<LooseItemCleanupComponent>(uid, out var age))
         {
@@ -140,6 +190,8 @@ public sealed partial class LooseItemCleanupSystem : EntitySystem
             age = EnsureComp<LooseItemCleanupComponent>(uid);
         }
 
+        if (age.InSpace)
+            CancelSpace(uid, age);
         age.Round = _round;
         age.Due = _clock.RealTime.Ticks + Lifetime;
         // Motion only extends the deadline. Keep the existing wake-up and check
@@ -150,6 +202,7 @@ public sealed partial class LooseItemCleanupSystem : EntitySystem
     private void OnContained(EntityUid uid, LooseItemCleanupComponent age, EntGotInsertedIntoContainerMessage args)
     {
         Unschedule(uid, age);
+        age.InSpace = age.Loaded = false;
         age.Due = 0;
     }
 
@@ -170,7 +223,11 @@ public sealed partial class LooseItemCleanupSystem : EntitySystem
     private void Unschedule(EntityUid uid, LooseItemCleanupComponent age)
     {
         if (age.Scheduled == 0) return;
-        _checks.Remove((age.Scheduled, uid));
+        if (_checks.Remove((age.Scheduled, uid)) && age.InSpace)
+        {
+            SpaceScheduled--;
+            if (age.Loaded) LoadedScheduled--;
+        }
         age.Scheduled = 0;
     }
 
@@ -180,6 +237,11 @@ public sealed partial class LooseItemCleanupSystem : EntitySystem
         Unschedule(uid, age);
         age.Scheduled = at;
         _checks.Add((at, uid));
+        if (age.InSpace)
+        {
+            SpaceScheduled++;
+            if (age.Loaded) LoadedScheduled++;
+        }
     }
 
     public override void Update(float frameTime) => ProcessDue(_clock.RealTime.Ticks);
@@ -193,29 +255,43 @@ public sealed partial class LooseItemCleanupSystem : EntitySystem
             if (next.At > now || i > 0 && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= .25)
                 return;
 
-            _checks.Remove(next);
             var uid = next.Uid;
-            if (!TryComp<LooseItemCleanupComponent>(uid, out var age)) continue;
-            age.Scheduled = 0;
-            if (age.Round != _round || age.Due <= 0 || !HasComp<ItemComponent>(uid) ||
+            if (!TryComp<LooseItemCleanupComponent>(uid, out var age))
+            {
+                _checks.Remove(next);
+                continue;
+            }
+            Unschedule(uid, age);
+            if (age.Round != _round || age.Due <= 0 ||
                 TerminatingOrDeleted(uid) || EntityManager.IsQueuedForDeletion(uid))
                 continue;
 
             var xform = Transform(uid);
-            if (xform.GridUid is { } grid && TryComp<LooseItemRecallComponent>(grid, out var recall) &&
-                recall.Round == _round)
+            if (HasComp<CargoProtectionComponent>(uid))
+            {
+                Schedule(uid, age, now + Retry);
+                continue;
+            }
+            if (age.InSpace)
+            {
+                ProcessSpace(uid, age, xform, now);
+                continue;
+            }
+            if (!HasComp<ItemComponent>(uid) || xform.GridUid is not { } grid)
+                continue;
+            if (TryComp<LooseItemRecallComponent>(grid, out var recall) && recall.Round == _round)
                 age.Due = Math.Max(age.Due, recall.Earliest);
 
             if (age.Due > now)
                 Schedule(uid, age, age.Due);
-            else if (CanDelete(uid, xform))
+            else if (!_cargo.IsTracked(uid) && CanDeleteOnFloor(uid, xform) && !_retirement.IsItemRetirementProtected(uid))
                 Del(uid);
             else
                 Schedule(uid, age, now + Retry);
         }
     }
 
-    private bool CanDelete(EntityUid uid, TransformComponent xform)
+    private bool CanDeleteOnFloor(EntityUid uid, TransformComponent xform)
     {
         // A loose bag, case or device must never take its contents with it.
         if (xform.Anchored || xform.MapUid is not { } map ||
@@ -243,8 +319,7 @@ public sealed partial class LooseItemCleanupSystem : EntitySystem
         }
 
         // Shares map/grid exclusions, player and subtree protections, parking,
-        // staged retirement, full-storage and floor/space checks with admin cleanup.
-        var mode = xform.GridUid == null ? AdminCleanupSystem.Mode.Space : AdminCleanupSystem.Mode.Floor;
-        return _cleanup.EntityRejection(mode, uid) == null;
+        // staged retirement, full-storage and floor checks with admin cleanup.
+        return _cleanup.EntityRejection(AdminCleanupSystem.Mode.Floor, uid) == null;
     }
 }

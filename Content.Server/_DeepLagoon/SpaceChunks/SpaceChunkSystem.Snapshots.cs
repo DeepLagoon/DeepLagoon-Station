@@ -312,7 +312,7 @@ public sealed partial class SpaceChunkSystem
                 work.Committed = true;
                 _items.Stored(registered.Region.Id, work.Manifest, "выгрузка сектора", work.Seed);
                 work.Steps = RetireGraph(work).GetEnumerator();
-                Log.Info($"Space region sleeping: id={registered.Region.Id}, roots={work.Roots.Count}, entities={registered.Region.Count}, hash={registered.Region.Hash}");
+                Log.Debug($"Space region sleeping: id={registered.Region.Id}, roots={work.Roots.Count}, entities={registered.Region.Count}, hash={registered.Region.Hash}");
                 return;
             }
             if (work.Preparation is { IsCompleted: false } || work.Write is { IsCompleted: false }) return;

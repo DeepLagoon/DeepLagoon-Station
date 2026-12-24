@@ -48,7 +48,12 @@ public sealed partial class AgeCleanupSystem : EntitySystem
     public override void Initialize()
     {
         base.Initialize();
-        SubscribeLocalEvent<AgeCleanupComponent, ComponentStartup>((uid, _, _) => { _tracked.Add(uid); Schedule(uid); });
+        SubscribeLocalEvent<AgeCleanupComponent, ComponentStartup>((uid, age, _) =>
+        {
+            _tracked.Add(uid);
+            if (age.Kind == AgeCleanupKind.StrandedDrone) _stranded.Add(uid);
+            Schedule(uid);
+        });
         SubscribeLocalEvent<PhysicsComponent, EntParentChangedMessage>(OnPhysicsParent);
         EntityManager.ComponentAdded += OnPhysicsAdded;
         SubscribeLocalEvent<Content.Shared.GameTicking.RoundRestartCleanupEvent>(_ =>
@@ -57,9 +62,16 @@ public sealed partial class AgeCleanupSystem : EntitySystem
             _scheduled.Clear();
             _tracked.Clear();
             _remaining = 0;
+            DroneCargoSeparated = DroneCargoBlocked = DroneActivityExtensions = 0;
+            _stranded.Clear();
+            DroneThrustLosses = DroneThrustRecoveries = DroneCombatHits = DroneCombatExtensions = 0;
             _nextPass = TimeSpan.Zero;
         });
-        SubscribeLocalEvent<AgeCleanupComponent, ComponentRemove>((uid, _, _) => _tracked.Remove(uid));
+        SubscribeLocalEvent<AgeCleanupComponent, ComponentRemove>((uid, _, _) =>
+        {
+            _tracked.Remove(uid);
+            _stranded.Remove(uid);
+        });
         SubscribeLocalEvent<AgeCleanupComponent, EntParentChangedMessage>(OnParentChanged);
         SubscribeLocalEvent<NpcDroneCleanupComponent, ComponentStartup>((uid, drone, args) =>
         {
@@ -75,6 +87,8 @@ public sealed partial class AgeCleanupSystem : EntitySystem
             if (args.NewCount > args.OldCount)
                 stock.Identity = Guid.Empty;
         });
+        InitializeDroneSalvage();
+        InitializeDronePropulsion();
         InitializeOrgans();
     }
 
@@ -97,6 +111,7 @@ public sealed partial class AgeCleanupSystem : EntitySystem
 
     public override void Update(float frameTime)
     {
+        CheckThrustRecovery();
         if (_remaining == 0)
         {
             if (_clock.CurTime < _nextPass) return;
@@ -132,8 +147,20 @@ public sealed partial class AgeCleanupSystem : EntitySystem
     {
         if (TerminatingOrDeleted(uid) || EntityManager.IsQueuedForDeletion(uid)) return;
         var staged = EntityManager.System<StagedMapDeletionSystem>();
-        if (!staged.IsPending(uid) && !MetaData(uid).EntityPaused && IsDue(uid) && CleanupEnt(uid) &&
-            !HasComp<NpcDroneCleanupComponent>(uid)) return;
+        if (!staged.IsPending(uid) && !MetaData(uid).EntityPaused)
+        {
+            if (TryComp<NpcDroneCleanupComponent>(uid, out var drone) && SalvageEnabled &&
+                (drone.Defeated ? IsUnclaimedDefeatedDrone(uid) : RefreshDronePropulsion(uid, drone)) &&
+                TryComp<AgeCleanupComponent>(uid, out var timer) && IsDroneTimer(timer.Kind))
+            {
+                // The retirement queue inspects the cargo incrementally. Never scan
+                // the entire graph here just to repeat that work on admission.
+                if (CanContinueDroneCleanup(uid, false))
+                    staged.QueueGridCleanup(uid);
+            }
+            else if (IsDue(uid) && CleanupEnt(uid) && !HasComp<NpcDroneCleanupComponent>(uid))
+                return;
+        }
         if (_tracked.Contains(uid) || HasComp<NpcDroneCleanupComponent>(uid) || IsSpaceDebris(uid) ||
             (MetaData(uid).EntityPaused && IsLooseOrgan(uid)))
             Schedule(uid);
@@ -154,6 +181,8 @@ public sealed partial class AgeCleanupSystem : EntitySystem
     private void Mark(EntityUid uid, AgeCleanupKind kind, TimeSpan delay)
     {
         var component = EnsureComp<AgeCleanupComponent>(uid);
+        if (kind == AgeCleanupKind.StrandedDrone) _stranded.Add(uid);
+        else _stranded.Remove(uid);
         component.Kind = kind;
         component.Since = _clock.CurTime;
         component.Due = _clock.CurTime + delay;
@@ -183,8 +212,12 @@ public sealed partial class AgeCleanupSystem : EntitySystem
     public bool IsDue(EntityUid uid)
     {
         if (TerminatingOrDeleted(uid) ||
-            EntityManager.IsQueuedForDeletion(uid))
+            EntityManager.IsQueuedForDeletion(uid) || EntityManager.System<CargoProtectionSystem>().IsBranchProtected(uid) ||
+            EntityManager.System<DroneEjectedCargoSystem>().IsInTrackedBatch(uid))
             return false;
+
+        if (TryComp<NpcDroneCleanupComponent>(uid, out var npc) && !npc.Defeated && !MetaData(uid).EntityPaused)
+            RefreshDronePropulsion(uid, npc);
 
         if (HasComp<Content.Shared.Body.Organ.OrganComponent>(uid) &&
             (!TryComp<AgeCleanupComponent>(uid, out var organAge) ||
@@ -213,7 +246,7 @@ public sealed partial class AgeCleanupSystem : EntitySystem
                      IsUnclaimedDefeatedDrone(uid))
             {
                 Mark(uid, AgeCleanupKind.DefeatedDrone,
-                    DebrisLifetime);
+                    DroneLifetime);
             }
 
             return false;
@@ -233,6 +266,9 @@ public sealed partial class AgeCleanupSystem : EntitySystem
 
             AgeCleanupKind.DefeatedDrone =>
                 IsUnclaimedDefeatedDrone(uid),
+
+            AgeCleanupKind.StrandedDrone =>
+                IsUnclaimedStrandedDrone(uid),
 
             AgeCleanupKind.LooseOrgan =>
                 IsLooseOrgan(uid),
@@ -277,7 +313,7 @@ public sealed partial class AgeCleanupSystem : EntitySystem
         return result;
     }
 
-    /// <summary>Uses the very same eligibility rules for administrative and automatic cleanup.</summary>
+    /// <summary>Only admit requests that require no cargo transfer. Ejection is an automatic retirement step.</summary>
     public int DeleteEligible(IEnumerable<NetEntity> requested, int limit = 32)
     {
         var deleted = 0;
@@ -294,8 +330,10 @@ public sealed partial class AgeCleanupSystem : EntitySystem
 
     private bool ContainsProtectedContents(EntityUid root, AgeCleanupKind? kind, EntityUid? branch = null)
     {
-        var protectCargo = kind is null or AgeCleanupKind.SpaceDebris or AgeCleanupKind.DefeatedDrone;
+        var protectCargo = kind is null or AgeCleanupKind.SpaceDebris or AgeCleanupKind.DefeatedDrone or AgeCleanupKind.StrandedDrone;
         var drone = CompOrNull<NpcDroneCleanupComponent>(root);
+        if (protectCargo && drone != null && SalvageEnabled && (drone.Defeated || _stranded.Contains(root)))
+            return !InspectDroneCargo(root, drone, branch);
         var stock = drone?.StockIdentity ?? Guid.Empty;
         var cleanup = EntityManager.System<AdminCleanupSystem>();
         var storage = EntityManager.System<PersonalStorageSystem>();
@@ -308,7 +346,8 @@ public sealed partial class AgeCleanupSystem : EntitySystem
             {
                 if (protectCargo)
                 {
-                    if (cleanup.FullStorage(uid) || HasComp<AdminCleanupProtectedComponent>(uid) ||
+                    if (EntityManager.System<CargoProtectionSystem>().IsProtected(uid) ||
+                        cleanup.FullStorage(uid) || HasComp<AdminCleanupProtectedComponent>(uid) ||
                         storage.IsReserved(uid) || HasComp<ApartmentElevatorReservedComponent>(uid))
                         return true;
                     if (uid != root && HasComp<ItemComponent>(uid))
@@ -349,10 +388,14 @@ public sealed partial class AgeCleanupSystem : EntitySystem
     private void OnDroneStartup(EntityUid uid, NpcDroneCleanupComponent drone, ComponentStartup args)
     {
         drone.Cores.Clear();
+        drone.LinearEngines.Clear();
         var children = Transform(uid).ChildEnumerator;
         while (children.MoveNext(out var child))
+        {
+            RegisterLinearEngine(drone, child);
             if ((HasComp<NpcDroneCoreCleanupComponent>(child) || HasComp<HTNComponent>(child)) && IsDroneCore(child))
                 drone.Cores.Add(child);
+        }
         drone.CoresInitialized = true;
         if (drone.Cores.Count > 0)
             drone.Defeated = false;
