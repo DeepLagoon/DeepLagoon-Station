@@ -14,6 +14,7 @@ public sealed record PerformanceMonitorSample(double Time, double WindowSeconds,
     public double? PvsWaitMs { get; init; }
     public double? PvsSerializeMs { get; init; }
     public double? PvsSendMs { get; init; }
+    public int Online { get; init; } = -1;
     public int Entities { get; init; } = -1;
     public int CleanupCandidates { get; init; }
 }
@@ -72,6 +73,7 @@ public sealed class PerformanceMonitorState(PerformanceMonitorSample[] samples, 
     public bool Diagnostics = diagnostics;
     public string Status = status;
     public int RoundId;
+    public bool CanDelete;
     public PerformanceDiagnosticsState Controls = new(0, 30, 0, 60, 0, false, false, "Недоступно в этой сборке сервера.");
     public PerformanceSystemTiming[] Systems = [];
     public PerformanceMetric[] Memory = [];

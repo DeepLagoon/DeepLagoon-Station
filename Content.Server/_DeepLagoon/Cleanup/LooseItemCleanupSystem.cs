@@ -140,6 +140,7 @@ public sealed partial class LooseItemCleanupSystem : EntitySystem
     private void OnStackChanged(EntityUid uid, TransformComponent x, StackCountChangedEvent args)
     {
         if (args.NewCount == args.OldCount) return;
+        _cleanup.OnManagerStackChanged(uid);
         if (!LiveChange(uid, x)) return;
         if (args.NewCount < args.OldCount)
         {

@@ -294,7 +294,7 @@ public sealed partial class PerformanceMonitorEui : BaseEui
         {
             var row = Column(1);
             var check = new CheckBox { Text = $"{candidate.Reason} · ×{candidate.Units} · {candidate.Entity}", Pressed = _selected.Contains(candidate.Entity),
-                Disabled = candidate.Paused || candidate.RemainingSeconds > 0 };
+                Disabled = !data.CanDelete || candidate.Paused || candidate.RemainingSeconds > 0 };
             check.OnToggled += args =>
             {
                 if (args.Pressed && _selected.Count < 32) _selected.Add(candidate.Entity);
@@ -308,7 +308,7 @@ public sealed partial class PerformanceMonitorEui : BaseEui
         }
         UpdateDelete();
     }
-    private void UpdateDelete() { _delete.Disabled = _selected.Count == 0; _delete.Text = $"Удалить выбранные ({_selected.Count}/32)"; }
+    private void UpdateDelete() { _delete.Disabled = _lastState?.CanDelete != true || _selected.Count == 0; _delete.Text = $"Удалить выбранные ({_selected.Count}/32)"; }
     private void UpdateMemoryRows()
     {
         _memoryRows.DisposeAllChildren();

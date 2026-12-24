@@ -14,7 +14,6 @@ using Content.Server.Shuttles.Components;
 using Content.Server.Storage.Components;
 using Content.Shared._Mono.ShipGuns;
 using Content.Shared.Atmos.Piping.Unary.Components;
-using Content.Shared.Damage;
 using Content.Shared.Ghost;
 using Content.Shared.Item;
 using Content.Shared.Maps;
@@ -282,60 +281,30 @@ public sealed partial class AdminCleanupSystem
         return requireAwake && !body.CanCollide ? "noncolliding_body" : null;
     }
 
-    private void Snapshot(Operation job)
-    {
-        RefreshPlayerProtection();
-        if (job.Mode is Mode.Grids or Mode.ParkShips) { SnapshotGrids(job); return; }
-        var seen = new HashSet<EntityUid>();
-        void Add(EntityUid uid) { if (seen.Add(uid)) job.Scan.Add(uid); }
-        switch (job.Mode)
-        {
-            case Mode.DeadNpcs or Mode.PeacefulNpcs or Mode.Cleanbots:
-                var mobs = AllEntityQuery<MobStateComponent>();
-                while (mobs.MoveNext(out var uid, out _)) if (job.Mode != Mode.Cleanbots || IsCleanbot(uid)) Add(uid);
-                break;
-            case Mode.SleepPaused:
-                foreach (var (uid, _, _) in _physics.AwakeBodies) Add(uid);
-                break;
-            case Mode.Aged:
-                var aged = AllEntityQuery<AgeCleanupComponent>();
-                while (aged.MoveNext(out var uid, out _)) Add(uid);
-                var casings = AllEntityQuery<CartridgeAmmoComponent>();
-                while (casings.MoveNext(out var uid, out var cartridge)) if (cartridge.Spent) Add(uid);
-                break;
-            default:
-                AddLooseSnapshot<PhysicsComponent>(job, seen);
-                AddLooseSnapshot<ItemComponent>(job, seen);
-                AddLooseSnapshot<DamageableComponent>(job, seen);
-                break;
-        }
-    }
-
-    private void AddLooseSnapshot<T>(Operation job, HashSet<EntityUid> seen) where T : IComponent
-    {
-        var query = AllEntityQuery<T, TransformComponent, MetaDataComponent>();
-        while (query.MoveNext(out var uid, out _, out var x, out var meta))
-        {
-            if (meta.EntityPaused || x.Anchored || x.MapUid is not { } map || x.ParentUid != map && !(x.GridUid is { } grid && x.ParentUid == grid) || HasComp<MapComponent>(uid) || HasComp<MapGridComponent>(uid)) continue;
-            if (seen.Add(uid)) job.Scan.Add(uid);
-        }
-    }
-
     private Target MakeTarget(EntityUid uid) => new() { Uid = uid, Meta = MetaData(uid), Label = $"{GetNetEntity(uid)} {Name(uid)}", Prototype = MetaData(uid).EntityPrototype?.ID ?? "(no prototype)" };
 
     private void Inspect(Operation job, EntityUid uid)
     {
+        if (job.Mode >= Mode.SpaceCargo) { InspectManager(job, uid); return; }
         if (job.Mode is Mode.Grids or Mode.ParkShips) { InspectGrid(job, uid); return; }
         var rejection = EntityRejection(job.Mode, uid);
         if (rejection != null) { Count(job.Excluded, rejection); return; }
         var target = MakeTarget(uid);
         if (job.Mode == Mode.SleepPaused) { target.Body = Comp<PhysicsComponent>(uid); target.SleepTime = target.Body.SleepTime; }
+        if (job.Manager)
+        {
+            target.Info = Transform(uid).GridUid is { } grid ? $"Грид {GetNetEntity(grid)} {Name(grid)}" : "Вне грида";
+            if (TryComp<AgeCleanupComponent>(uid, out var age))
+                target.Info += $" · возраст {Math.Max(0, (_clock.CurTime - age.Since).TotalSeconds):F0} с";
+            target.Info += job.Mode == Mode.SleepPaused ? " · усыпить" : " · удалить";
+        }
         job.Targets.Add(target);
     }
 
     private bool ApplyEntity(Operation job, Target target)
     {
         if (TerminatingOrDeleted(target.Uid) || !ReferenceEquals(MetaData(target.Uid), target.Meta)) { Skip(job, target, "missing_or_identity_changed"); return false; }
+        if (job.Mode >= Mode.SpaceCargo) return ApplyManager(job, target);
         if (job.Mode == Mode.SleepPaused)
         {
             var undo = job.Phase == Phase.Undoing;

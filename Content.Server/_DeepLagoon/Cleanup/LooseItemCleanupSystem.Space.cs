@@ -158,6 +158,7 @@ public sealed partial class LooseItemCleanupSystem
 
     private void RenewSpace(EntityUid uid, LooseItemCleanupComponent age, bool loaded = false)
     {
+        _cleanup.OnSpaceDeadlineChanged(uid);
         Unschedule(uid, age);
         age.Round = _round;
         age.InSpace = true;

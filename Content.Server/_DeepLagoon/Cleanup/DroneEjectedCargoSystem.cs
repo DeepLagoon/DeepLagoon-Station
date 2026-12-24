@@ -137,6 +137,7 @@ public sealed partial class DroneEjectedCargoSystem : EntitySystem
         // The transfer from a wreck to a map can synchronously start a normal
         // space deadline. Only the original NPC salvage batch may now expire it.
         EntityManager.System<LooseItemCleanupSystem>().CancelSpace(uid);
+        _cleanup.OnSpaceDeadlineChanged(uid);
         var batch = Guid.NewGuid();
         foreach (var member in contents)
         {

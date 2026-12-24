@@ -178,6 +178,13 @@ public sealed partial class AdminCleanupSystem
         return result.ToList();
     }
 
+    private void VerifyPassenger(Operation job, Target target, EntityUid uid)
+    {
+        if (job.Manager && (!job.Evacuate || target.Evacuation == null ||
+            !target.Evacuation.TryGetValue(uid, out var route) || route != PassengerRoute(uid, target.Route)))
+            throw new InvalidOperationException("изменились пассажиры или маршрут эвакуации");
+    }
+
     private void StepGrid(Operation job)
     {
         if (job.CurrentGrid == null)
@@ -195,6 +202,7 @@ public sealed partial class AdminCleanupSystem
             if (job.Passengers.Count == 0)
             {
                 var occupants = Occupants(target.Uid);
+                foreach (var uid in occupants) VerifyPassenger(job, target, uid);
                 foreach (var route in occupants.Select(uid => PassengerRoute(uid, target.Route)).Distinct()) Landing(job, route);
                 foreach (var uid in occupants) job.Passengers.Enqueue(uid);
                 if (occupants.Count > 0 && ++job.EvacuationPasses > 30) throw new InvalidOperationException("occupants_keep_boarding_grid_retained");
@@ -203,6 +211,7 @@ public sealed partial class AdminCleanupSystem
             while (job.Passengers.TryDequeue(out var passenger))
             {
                 if (!Exists(passenger) || !Aboard(passenger, target.Uid)) continue;
+                VerifyPassenger(job, target, passenger);
                 var route = PassengerRoute(passenger, target.Route); var landing = Landing(job, route);
                 _parking.MoveForAdministrativeCleanup(passenger, landing);
                 if (Aboard(passenger, target.Uid) || Transform(passenger).GridUid != landing.EntityId) throw new InvalidOperationException("passenger_teleport_failed");
@@ -211,7 +220,7 @@ public sealed partial class AdminCleanupSystem
                 if (moved >= 8 || System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 3) break;
             }
             if (job.Passengers.Count > 0 || Occupants(target.Uid).Count > 0) { target.State = "EVACUATING"; return; }
-            CheckGrid(job, target);
+            if (moved != 0) CheckGrid(job, target);
             if (job.Mode == Mode.ParkShips && !target.DeleteOrphan)
             {
                 var console = RequireDestination(job, target.Route);
@@ -233,8 +242,8 @@ public sealed partial class AdminCleanupSystem
 
     private void RetireGrid(Operation job, Target target)
     {
-        CheckGrid(job, target);
-        if (Occupants(target.Uid).Count != 0) throw new InvalidOperationException("occupants_still_aboard");
+        // StepGrid just revalidated the empty hull. Recheck after isolation,
+        // since undocking and moving it can run arbitrary gameplay callbacks.
         var previous = Transform(target.Uid).Coordinates; var previousStation = _stations.GetOwningStation(target.Uid);
         var retired = _maps.CreateMap(out var mapId); _maps.SetPaused(mapId, true);
         EnsureComp<ParkingStagingSnapshotComponent>(retired); EnsureComp<ApartmentIsolationComponent>(retired);
@@ -253,6 +262,7 @@ public sealed partial class AdminCleanupSystem
             if (job.Mode == Mode.ParkShips && target.DeleteOrphan)
                 RemComp<ShipOwnershipComponent>(target.Uid);
             target.Retirement = retired;
+            job.Pending.Add(target);
         }
         catch
         {

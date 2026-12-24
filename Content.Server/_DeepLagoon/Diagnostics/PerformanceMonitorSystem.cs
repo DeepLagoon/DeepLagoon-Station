@@ -37,12 +37,24 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
     [Dependency] private IConfigurationManager _configuration = default!;
     [Dependency] private ILogManager _logs = default!;
     [Dependency] private IAdminManager _admins = default!;
+    [Dependency] private Robust.Server.Player.IPlayerManager _samplePlayers = default!;
     [Dependency] private EuiManager _euis = default!;
     [Dependency] private AgeCleanupSystem _cleanup = default!;
     [Dependency] private IAdminLogManager _adminLog = default!;
     [Dependency] private GameTicker _ticker = default!;
     private PerformanceJournal _journal = default!;
     private bool _journalEnabled;
+    private bool _cleanupWatching;
+    internal double CleanupTime => _utcBase + _clock.RealTime.TotalSeconds;
+    internal IEnumerable<PerformanceMonitorSample> CleanupSamples =>
+        _round == CurrentRound ? _history : Enumerable.Empty<PerformanceMonitorSample>();
+
+    internal void WatchCleanup(bool enabled)
+    {
+        if (enabled == _cleanupWatching) return;
+        _cleanupWatching = enabled;
+        UpdateListening();
+    }
     private bool _shuttingDown;
     private float _sampleInterval = 5;
     private double _utcBase;
@@ -152,7 +164,7 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
 
     private void UpdateListening()
     {
-        var enabled = !_shuttingDown && (_journalEnabled || _viewers.Count > 0);
+        var enabled = !_shuttingDown && (_journalEnabled || _viewers.Count > 0 || _cleanupWatching);
         if (enabled != _listening)
         {
             _listening = enabled;
@@ -267,7 +279,7 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
             durations.Physics, durations.GameState, summaryWindow, double.IsFinite(summaryAge) ? summaryAge : -1)
         { GcCollections = collectionCount, MaxObservedGcPauseMs = _maxObservedPause > 0 ? _maxObservedPause : null,
             PvsWaitMs = Pvs("pvs_wait_previous_avg_ms"), PvsSerializeMs = Pvs("pvs_serialize_avg_ms"), PvsSendMs = Pvs("pvs_send_avg_ms"),
-            Entities = EntityManager.EntityCount, CleanupCandidates = _cleanup.TrackedCount };
+            Online = _samplePlayers.PlayerCount, Entities = EntityManager.EntityCount, CleanupCandidates = _cleanup.TrackedCount };
         _history.Enqueue(sample);
         while (_history.Count > 720) _history.Dequeue();
         if (_journalEnabled) _journal.Record(_round, sample);
@@ -328,6 +340,7 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
                 AgeCleanupKind.OpenedMail => "Открытая почта",
                 AgeCleanupKind.SpaceDebris => "Предмет в космосе",
                 AgeCleanupKind.LooseOrgan => "Орган на полу",
+                AgeCleanupKind.StrandedDrone => "Дрон без тяги",
                 _ => "Подбитый дрон",
             };
             return new PerformanceCleanupCandidate(candidate.Entity, candidate.Name, reason,
@@ -338,6 +351,7 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
             EntityManager.EntityCount, _cleanup.TrackedCount, _detailLevel > 0, status)
         {
             RoundId = _ticker.RoundId,
+            CanDelete = player != null && _admins.HasAdminFlag(player, AdminFlags.Server),
             Controls = DiagnosticState(player),
             Systems = fresh ? _systems : [],
             Memory = _memoryAt > afterMemory
@@ -356,7 +370,7 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
 
     internal int Delete(ICommonSession player, NetEntity[] entities)
     {
-        if (!CanRead(player))
+        if (!CanRead(player) || !_admins.HasAdminFlag(player, AdminFlags.Server))
             return 0;
         var deleted = _cleanup.DeleteEligible(entities, 32);
         _adminLog.Add(LogType.EntityDelete, LogImpact.High,
