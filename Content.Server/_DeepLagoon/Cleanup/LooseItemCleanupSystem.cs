@@ -1,4 +1,5 @@
 using Content.Server._DeepLagoon.Apartments;
+using Content.Server._DeepLagoon.LostFound;
 using Content.Server._DeepLagoon.PersonalStorage;
 using Content.Server._DeepLagoon.ShuttleParking;
 using Content.Server._DeepLagoon.SpaceChunks;
@@ -44,6 +45,7 @@ public sealed partial class LooseItemRecallComponent : Component
 public sealed partial class LooseItemCleanupSystem : EntitySystem
 {
     [Dependency] private IGameTiming _clock = default!;
+    [Dependency] private LostFoundBotSystem _lostFound = default!;
     [Dependency] private SharedContainerSystem _containers = default!;
     [Dependency] private SharedTransformSystem _transform = default!;
     [Dependency] private PersonalStorageSystem _personalStorage = default!;
@@ -96,6 +98,7 @@ public sealed partial class LooseItemCleanupSystem : EntitySystem
 
     private void OnMoved(Entity<ItemComponent> item, ref MoveEvent args)
     {
+        _lostFound.OnItemMoved(item, ref args);
         // A ship's travel does not change item-local coordinates. Publishing a cold
         // region changes the root's parent from a staging map to the real map.
         if (args.OnlyRotation || !args.OldPosition.EntityId.IsValid() ||
