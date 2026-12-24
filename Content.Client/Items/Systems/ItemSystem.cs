@@ -55,7 +55,11 @@ public sealed partial class ItemSystem : SharedItemSystem
         var defaultKey = $"inhand-{args.Location.ToString().ToLowerInvariant()}";
 
         // try get explicit visuals
-        if (!item.InhandVisuals.TryGetValue(args.Location, out var layers))
+        List<PrototypeLayerData>? layers = null;
+        if (item.InhandVisuals != null)
+            item.InhandVisuals.TryGetValue(args.Location, out layers);
+
+        if (layers == null)
         {
             // get defaults
             if (!TryGetDefaultVisuals(uid, item, defaultKey,  out layers))
