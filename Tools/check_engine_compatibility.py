@@ -92,11 +92,13 @@ REVIEWED_SOURCE_SHA256 = {
     "Robust.Shared/Toolshed/Syntax/Expression.cs":
         "7bce8b8e11ca58478de83060a1226b1f9d2a783e35fc9598c72b4bdc4caa0adc",
     "Robust.Shared/Toolshed/Syntax/ParserContext.cs":
-        "4fb07a26a2164521dec8bea64b6c8284c0a6e58f470847079e607968cb2fc9fa",
+        "4e7e9ef20c5e623d6e8dcfe7bf23cc711c66a461847b648fb248b052ef5c808b",
     "Robust.Shared/Toolshed/ToolshedManager.cs":
-        "9be212a35f31eede858a88d5af40946e51f51ee05c59a3e54dd10c893c76a993",
+        "00b97cbec1159aa456ca65b705088906d56f7648439ecf33fca22590b8baba24",
     "Robust.Shared.IntegrationTests/Networking/RemoteConsoleTest.cs":
         "c8ed571d54789c0f6e32e931168b0e33727e37a6f43f119f5fad40b46d80f12f",
+    "Robust.Shared.IntegrationTests/Toolshed/ToolshedParserTest.Bugcheck.cs":
+        "0f336ecef670ad97f3533e19130cb511c5ca58de290f36475fbcc9a67af41321",
     "Robust.Shared.IntegrationTests/Toolshed/ToolshedParserTest.Depth.cs":
         "d3d2ed8003e405a9cac1ab6489eaef0c62bc03520e0f493c458dc82f503e18a2",
 }

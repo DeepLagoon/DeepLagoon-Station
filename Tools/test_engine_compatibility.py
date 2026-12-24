@@ -121,6 +121,7 @@ class EngineCompatibilityTests(unittest.TestCase):
             "Robust.Shared/Toolshed/Syntax/Expression.cs",
             "Robust.Shared/Toolshed/Syntax/ParserContext.cs",
             "Robust.Shared/Toolshed/ToolshedManager.cs",
+            "Robust.Shared.IntegrationTests/Toolshed/ToolshedParserTest.Bugcheck.cs",
         ):
             with self.subTest(path=path):
                 self.assertIn(path, gate.REVIEWED_SOURCE_SHA256)
