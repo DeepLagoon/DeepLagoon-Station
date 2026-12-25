@@ -10,7 +10,7 @@
   description: A feral-looking cyborg built for intimidation and violence. Its maw vents heat, its claws tear doors apart, and it keeps trophies in a hidden internal stash.
   components:
   - type: BorgChassis
-    hasMindState: BadBoyLight
+    hasMindState: BadBoyVis
     noMindState: BadBoyVis
   - type: BorgSwitchableSubtype
     borgSubtype: dl_cursed_generic_badboy
@@ -97,14 +97,30 @@
   - type: ProjectileBatteryAmmoProvider
     proto: ProjectileAnomalyFireball
     fireCost: 25
-
+  - type: ContainerFill
+    containers:
+      borg_brain:
+      - PositronicBrain
+  - type: ItemSlots
+    slots:
+      cell_slot:
+        name: power-cell-slot-component-slot-name-default
+        startingItem: PowerCellMedium
+  - type: GhostRole
+    requiresBorgBrain: true
+    name: ghost-role-information-cursed-borg-name
+    description: ghost-role-information-cursed-borg-description
+    rules: ghost-role-information-silicon-rules
+    mindRoles:
+    - MindRoleGhostRoleSilicon
+  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgGenericRaptorPC
   parent: BorgChassisGeneric
   name: "Raptor PC cyborg"
   components:
   - type: BorgChassis
-    hasMindState: RaptorPCLight
+    hasMindState: RaptorPCVis
     noMindState: RaptorPCVis
   - type: BorgSwitchableSubtype
     borgSubtype: dl_cursed_generic_raptorpc
@@ -149,6 +165,23 @@
         type: BorgSelectTypeUserInterface
       enum.StorageUiKey.Key:
         type: StorageBoundUserInterface
+  - type: ContainerFill
+    containers:
+      borg_brain:
+      - PositronicBrain
+  - type: ItemSlots
+    slots:
+      cell_slot:
+        name: power-cell-slot-component-slot-name-default
+        startingItem: PowerCellMedium
+  - type: GhostRole
+    requiresBorgBrain: true
+    name: ghost-role-information-cursed-borg-name
+    description: ghost-role-information-cursed-borg-description
+    rules: ghost-role-information-silicon-rules
+    mindRoles:
+    - MindRoleGhostRoleSilicon
+  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgMiningCargoHound
   parent: BorgChassisMining
@@ -156,7 +189,7 @@
   description: A heavy cargo hound chassis fitted with utility gear for salvage work and hauling.
   components:
   - type: BorgChassis
-    hasMindState: CargoHoundLight
+    hasMindState: CargoHoundVis
     noMindState: CargoHoundVis
   - type: BorgSwitchableSubtype
     borgSubtype: dl_cursed_mining_cargohound
@@ -204,18 +237,33 @@
   - type: StorageFill
     contents:
     - id: DLCursedBorgModuleMiningUtility
-    - id: OreBag
     - id: MiningDrill
     - id: Shovel
     - id: MineralScannerUnpowered
-
+  - type: ContainerFill
+    containers:
+      borg_brain:
+      - PositronicBrain
+  - type: ItemSlots
+    slots:
+      cell_slot:
+        name: power-cell-slot-component-slot-name-default
+        startingItem: PowerCellMedium
+  - type: GhostRole
+    requiresBorgBrain: true
+    name: ghost-role-information-cursed-borg-name
+    description: ghost-role-information-cursed-borg-description
+    rules: ghost-role-information-silicon-rules
+    mindRoles:
+    - MindRoleGhostRoleSilicon
+  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgMiningRaptorCargo
   parent: BorgChassisMining
   name: "Raptor cargo cyborg"
   components:
   - type: BorgChassis
-    hasMindState: RaptorPCLight
+    hasMindState: RaptorPCVis
     noMindState: RaptorPCVis
   - type: BorgSwitchableSubtype
     borgSubtype: dl_cursed_mining_raptorcargo
@@ -262,16 +310,32 @@
         type: StorageBoundUserInterface
   - type: StorageFill
     contents:
-    - id: OreBag
     - id: MiningDrill
     - id: MineralScannerUnpowered
+  - type: ContainerFill
+    containers:
+      borg_brain:
+      - PositronicBrain
+  - type: ItemSlots
+    slots:
+      cell_slot:
+        name: power-cell-slot-component-slot-name-default
+        startingItem: PowerCellMedium
+  - type: GhostRole
+    requiresBorgBrain: true
+    name: ghost-role-information-cursed-borg-name
+    description: ghost-role-information-cursed-borg-description
+    rules: ghost-role-information-silicon-rules
+    mindRoles:
+    - MindRoleGhostRoleSilicon
+  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgEngineeringEngHound
   parent: BorgChassisEngineer
   name: "Engineering Hound cyborg"
   components:
   - type: BorgChassis
-    hasMindState: EngHoundLight
+    hasMindState: EngHoundVis
     noMindState: EngHoundVis
   - type: BorgSwitchableSubtype
     borgSubtype: dl_cursed_engineering_enghound
@@ -320,13 +384,30 @@
     - id: RCDRecharging
     - id: Multitool
     - id: WelderIndustrial
+  - type: ContainerFill
+    containers:
+      borg_brain:
+      - PositronicBrain
+  - type: ItemSlots
+    slots:
+      cell_slot:
+        name: power-cell-slot-component-slot-name-default
+        startingItem: PowerCellMedium
+  - type: GhostRole
+    requiresBorgBrain: true
+    name: ghost-role-information-cursed-borg-name
+    description: ghost-role-information-cursed-borg-description
+    rules: ghost-role-information-silicon-rules
+    mindRoles:
+    - MindRoleGhostRoleSilicon
+  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgEngineeringDrake
   parent: BorgChassisEngineer
   name: "Drake engineering cyborg"
   components:
   - type: BorgChassis
-    hasMindState: DrakeEngLightStatic
+    hasMindState: DrakeEngVisStatic
     noMindState: DrakeEngVisStatic
   - type: BorgSwitchableSubtype
     borgSubtype: dl_cursed_engineering_drake
@@ -376,6 +457,23 @@
     - id: Multitool
     - id: WelderIndustrialAdvanced
     - id: PowerDrill
+  - type: ContainerFill
+    containers:
+      borg_brain:
+      - PositronicBrain
+  - type: ItemSlots
+    slots:
+      cell_slot:
+        name: power-cell-slot-component-slot-name-default
+        startingItem: PowerCellMedium
+  - type: GhostRole
+    requiresBorgBrain: true
+    name: ghost-role-information-cursed-borg-name
+    description: ghost-role-information-cursed-borg-description
+    rules: ghost-role-information-silicon-rules
+    mindRoles:
+    - MindRoleGhostRoleSilicon
+  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgEngineeringRaptor
   parent: BorgChassisEngineer
@@ -383,7 +481,7 @@
   description: An engineering raptor chassis carrying field repair tools and utility gear.
   components:
   - type: BorgChassis
-    hasMindState: RaptorPCLight
+    hasMindState: RaptorPCVis
     noMindState: RaptorPCVis
   - type: BorgSwitchableSubtype
     borgSubtype: dl_cursed_engineering_raptor
@@ -438,13 +536,30 @@
     - id: RCDRecharging
 
 # Janitor
+  - type: ContainerFill
+    containers:
+      borg_brain:
+      - PositronicBrain
+  - type: ItemSlots
+    slots:
+      cell_slot:
+        name: power-cell-slot-component-slot-name-default
+        startingItem: PowerCellMedium
+  - type: GhostRole
+    requiresBorgBrain: true
+    name: ghost-role-information-cursed-borg-name
+    description: ghost-role-information-cursed-borg-description
+    rules: ghost-role-information-silicon-rules
+    mindRoles:
+    - MindRoleGhostRoleSilicon
+  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgJanitorRaptor
   parent: BorgChassisJanitor
   name: "Raptor janitor cyborg"
   components:
   - type: BorgChassis
-    hasMindState: RaptorPCLight
+    hasMindState: RaptorPCVis
     noMindState: RaptorPCVis
   - type: BorgSwitchableSubtype
     borgSubtype: dl_cursed_janitor_raptor
@@ -494,6 +609,23 @@
     - id: MopItem
     - id: TrashBag
     - id: SprayBottleSpaceCleaner
+  - type: ContainerFill
+    containers:
+      borg_brain:
+      - PositronicBrain
+  - type: ItemSlots
+    slots:
+      cell_slot:
+        name: power-cell-slot-component-slot-name-default
+        startingItem: PowerCellMedium
+  - type: GhostRole
+    requiresBorgBrain: true
+    name: ghost-role-information-cursed-borg-name
+    description: ghost-role-information-cursed-borg-description
+    rules: ghost-role-information-silicon-rules
+    mindRoles:
+    - MindRoleGhostRoleSilicon
+  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgMedicalDrake
   parent: BorgChassisMedical
@@ -501,7 +633,7 @@
   description: A draconic medical chassis with integrated support supplies and a gentle restorative spray.
   components:
   - type: BorgChassis
-    hasMindState: DrakeMedLightStatic
+    hasMindState: DrakeMedVisStatic
     noMindState: DrakeMedVisStatic
   - type: BorgSwitchableSubtype
     borgSubtype: dl_cursed_medical_drake
@@ -554,7 +686,23 @@
     - id: Syringe
     - id: Brutepack10Lingering
     - id: Ointment10Lingering
-
+  - type: ContainerFill
+    containers:
+      borg_brain:
+      - PositronicBrain
+  - type: ItemSlots
+    slots:
+      cell_slot:
+        name: power-cell-slot-component-slot-name-default
+        startingItem: PowerCellMedium
+  - type: GhostRole
+    requiresBorgBrain: true
+    name: ghost-role-information-cursed-borg-name
+    description: ghost-role-information-cursed-borg-description
+    rules: ghost-role-information-silicon-rules
+    mindRoles:
+    - MindRoleGhostRoleSilicon
+  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgMedicalRaptor
   parent: BorgChassisMedical
@@ -562,7 +710,7 @@
   description: A medical raptor chassis with hands, treatment supplies, and a built-in hypospray kit.
   components:
   - type: BorgChassis
-    hasMindState: RaptorPCLight
+    hasMindState: RaptorPCVis
     noMindState: RaptorPCVis
   - type: BorgSwitchableSubtype
     borgSubtype: dl_cursed_medical_raptor
@@ -618,6 +766,23 @@
     - id: Bloodpack10Lingering
 
 # Service (the security Drake is exposed as a service cyborg)
+  - type: ContainerFill
+    containers:
+      borg_brain:
+      - PositronicBrain
+  - type: ItemSlots
+    slots:
+      cell_slot:
+        name: power-cell-slot-component-slot-name-default
+        startingItem: PowerCellMedium
+  - type: GhostRole
+    requiresBorgBrain: true
+    name: ghost-role-information-cursed-borg-name
+    description: ghost-role-information-cursed-borg-description
+    rules: ghost-role-information-silicon-rules
+    mindRoles:
+    - MindRoleGhostRoleSilicon
+  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgServiceDrake
   parent: BorgChassisService
@@ -625,7 +790,7 @@
   description: A draconic security chassis with incendiary capabilities, a personal shield, and built-in ranged weaponry.
   components:
   - type: BorgChassis
-    hasMindState: DrakeSecLightStatic
+    hasMindState: DrakeSecVisStatic
     noMindState: DrakeSecVisStatic
   - type: BorgSwitchableSubtype
     borgSubtype: dl_cursed_service_drake
@@ -716,4 +881,20 @@
     - id: Stunbaton
     - id: Zipties
     - id: Zipties
-
+  - type: ContainerFill
+    containers:
+      borg_brain:
+      - PositronicBrain
+  - type: ItemSlots
+    slots:
+      cell_slot:
+        name: power-cell-slot-component-slot-name-default
+        startingItem: PowerCellMedium
+  - type: GhostRole
+    requiresBorgBrain: true
+    name: ghost-role-information-cursed-borg-name
+    description: ghost-role-information-cursed-borg-description
+    rules: ghost-role-information-silicon-rules
+    mindRoles:
+    - MindRoleGhostRoleSilicon
+  - type: GhostTakeoverAvailable
