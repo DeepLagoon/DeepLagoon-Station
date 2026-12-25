@@ -2,6 +2,8 @@
 # See each RSI meta.json for original authors and license.
 # The three Drake RSIs are BY-NC-SA 3.0; all others are AGPL v3.
 
+# Raptor variants share the 1-frame RaptorPCVis / RaptorPCLight overlays from the source RSIs:
+# their art has no walk cycle, so movement visuals are disabled for those five subtypes.
 # Generic subtypes
 - type: borgSubtype
   parentBorgType: generic
@@ -14,10 +16,12 @@
   hasMindState: BadBoyVis
   noMindState: BadBoyVis
   toggleLightState: BadBoyLight
-  bodyMovementState: BadBoyMoving
-  hasMindMovementState: BadBoyVisMoving
-  noMindMovementState: BadBoyVisMoving
-  toggleLightMovementState: BadBoyLightMoving
+  # BadBoy's source RSI has no dedicated walk cycle: *Moving states are single-frame.
+  # Reuse its 4-frame animated idle states so body and LEDs keep animating in step while walking.
+  bodyMovementState: BadBoyStatic
+  hasMindMovementState: BadBoyVis
+  noMindMovementState: BadBoyVis
+  toggleLightMovementState: BadBoyLight
 
 - type: borgSubtype
   parentBorgType: generic

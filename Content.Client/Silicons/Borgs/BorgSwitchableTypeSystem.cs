@@ -59,11 +59,10 @@ public sealed partial class BorgSwitchableTypeSystem : SharedBorgSwitchableTypeS
             if (_resourceCache.TryGetResource<RSIResource>(rsiPath, out var resource))
             {
                 _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.Body, resource.RSI, bodyState);
-                _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.Light, resource.RSI, subtypePrototype.NoMindState ?? bodyState);
+                _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.Light, resource.RSI, noMindState);
                 _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.LightStatus, resource.RSI, toggleLightState);
             }
             _sprite.LayerSetRsiState((entity, sprite), BorgVisualLayers.Body, bodyState);
-            _sprite.LayerSetRsiState((entity, sprite), BorgVisualLayers.LightStatus, bodyState);
             _sprite.LayerSetRsiState((entity, sprite), BorgVisualLayers.LightStatus, toggleLightState);
         }
 
