@@ -1,5 +1,6 @@
 using Content.Server._Crescent.Dispenser;
 using Content.Server.Cargo.Components;
+using Content.Server.Examine;
 using Content.Server.Lathe;
 using Content.Server.Lathe.Components;
 using Content.Server.Power.Components;
@@ -16,6 +17,7 @@ using Content.Shared.Stacks;
 using Content.Shared.VendingMachines;
 using Robust.Shared.Containers;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Localization;
 using Robust.Shared.Prototypes;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
@@ -48,25 +50,60 @@ public sealed class TradeMallQuotaTests
             var containers = e.System<SharedContainerSystem>();
             var cash = e.System<SharedCreditReceiverSystem>();
             var vending = e.System<VendingMachineSystem>();
-            var vendor = e.SpawnEntity("VendingMachineTraderTradeMall", map.GridCoords);
-            var secondVendor = e.SpawnEntity("VendingMachineTraderTradeMall", map.GridCoords);
+            var examine = e.System<ExamineSystem>();
+            var loc = server.ResolveDependency<ILocalizationManager>();
 
-            (VendingMachineComponent Component, ApcPowerReceiverComponent Power) PrepareVendor(EntityUid machine)
+            void CheckRemaining(EntityUid target, EntityUid user, int purchases, int sales)
             {
+                var text = examine.GetExamineText(target, user).ToString();
+                var expected = loc.GetString("trade-mall-examine-remaining",
+                    ("purchases", purchases), ("sales", sales), ("limit", 50));
+                Assert.That(text, Does.Contain(expected));
+                Assert.That(text, Does.Contain(loc.GetString("trade-mall-examine-reset")));
+                Assert.That(text, Does.Contain("00:00"));
+                var hint = loc.GetString("trade-mall-examine-crafted-only");
+                Assert.That(text.Contains(hint), Is.EqualTo(sales == 0));
+            }
+
+            int CountSpawned(string id)
+            {
+                var count = 0;
+                var query = e.EntityQueryEnumerator<MetaDataComponent>();
+                while (query.MoveNext(out var uid, out var metadata))
+                {
+                    if (metadata.EntityPrototype?.ID == id && !e.IsQueuedForDeletion(uid))
+                        count++;
+                }
+                return count;
+            }
+
+            (EntityUid Machine, VendingMachineComponent Component, string Product) PrepareVendor(string id, string product)
+            {
+                var machine = e.SpawnEntity(id, map.GridCoords);
                 var power = e.GetComponent<ApcPowerReceiverComponent>(machine);
                 power.NeedsPower = false;
                 power.Powered = true;
                 var receiver = e.GetComponent<CreditReceiverComponent>(machine);
                 var payment = stacks.Spawn(3000000, "Credit", map.GridCoords);
                 Assert.That(containers.Insert(payment, receiver.CashSlot.ContainerSlot!), Is.True);
-                return (e.GetComponent<VendingMachineComponent>(machine), power);
+                return (machine, e.GetComponent<VendingMachineComponent>(machine), product);
             }
 
-            var (vendorComponent, power) = PrepareVendor(vendor);
-            var (secondVendorComponent, _) = PrepareVendor(secondVendor);
-            const string equipment = "TradeGoodEquipment";
+            var vendors = new[]
+            {
+                PrepareVendor("VendingMachineTraderTradeMall", "TradeGoodEquipment"),
+                PrepareVendor("VendingMachineTraderBaikal", "TradeGoodScrap"),
+                PrepareVendor("VendingMachineTraderDepot", "TradeGoodAmmo"),
+                PrepareVendor("VendingMachineTraderDepotAlt", "TradeGoodSupplies"),
+            };
 
             // A request that cannot eject must leave room for all 50 successful purchases.
+            var (vendor, vendorComponent, equipment) = vendors[0];
+            CheckRemaining(vendor, buyer, 50, 50);
+            var coffee = e.SpawnEntity("VendingMachineCoffee", map.GridCoords);
+            Assert.That(examine.GetExamineText(coffee, buyer).ToString(), Does.Not.Contain("00:00"));
+            Assert.That(examine.GetExamineText(vendor, coffee).ToString(), Does.Not.Contain("00:00"));
+            var power = e.GetComponent<ApcPowerReceiverComponent>(vendor);
             power.NeedsPower = true;
             power.Powered = false;
             vending.AuthorizedVend(vendor, buyer, InventoryType.Regular, equipment, vendorComponent);
@@ -76,33 +113,87 @@ public sealed class TradeMallQuotaTests
 
             for (var i = 0; i < 50; i++)
             {
-                var item = i % 2 == 0 ? equipment : "TradeGoodWeaponParts";
-                vending.AuthorizedVend(vendor, buyer, InventoryType.Regular, item, vendorComponent);
-                Assert.That(vendorComponent.NextItemToEject, Is.EqualTo(item));
-                vending.Update(vendorComponent.EjectDelay + 0.1f);
+                var (machine, component, item) = vendors[i % vendors.Length];
+                var before = CountSpawned(item);
+                vending.AuthorizedVend(machine, buyer, InventoryType.Regular, item, component);
+                Assert.That(component.Ejecting, Is.True);
+                Assert.That(component.NextItemToEject, Is.Null);
+                Assert.That(CountSpawned(item), Is.EqualTo(before + 1));
+                if (i == 0)
+                {
+                    var balance = cash.GetCashBalance(machine);
+                    vending.AuthorizedVend(machine, buyer, InventoryType.Regular, item, component);
+                    Assert.That(cash.GetCashBalance(machine), Is.EqualTo(balance));
+                    CheckRemaining(machine, buyer, 49, 50);
+                }
+                vending.Update(component.EjectDelay + 0.1f);
+                Assert.That(component.Ejecting, Is.False);
+                Assert.That(CountSpawned(item), Is.EqualTo(before + 1));
             }
 
-            // Changing body or using another copy of the vending machine keeps the same quota.
+            // Changing body or switching vendors keeps the same account quota.
             var seller = e.SpawnEntity("MobHumanDummy", map.GridCoords);
             Assert.That(server.PlayerMan.SetAttachedEntity(player, seller), Is.True);
-            var beforeDenial = cash.GetCashBalance(secondVendor);
-            vending.AuthorizedVend(secondVendor, seller, InventoryType.Regular, equipment, secondVendorComponent);
-            Assert.That(secondVendorComponent.Ejecting, Is.False);
-            Assert.That(cash.GetCashBalance(secondVendor), Is.EqualTo(beforeDenial));
+            foreach (var (machine, component, item) in vendors)
+            {
+                var beforeDenial = cash.GetCashBalance(machine);
+                CheckRemaining(machine, seller, 0, 50);
+                vending.AuthorizedVend(machine, seller, InventoryType.Regular, item, component);
+                Assert.That(component.Ejecting, Is.False);
+                Assert.That(cash.GetCashBalance(machine), Is.EqualTo(beforeDenial));
+            }
 
+            var (secondVendor, secondVendorComponent, scrap) = vendors[1];
             const string manifest = "PaperWrittenDispenserTradeMallRequesting";
+            // Both the forced and the timed random ejection must ignore every trade crate.
+            foreach (var (machine, component, item) in vendors)
+            {
+                var entry = component.Inventory[item];
+                var paper = component.Inventory[manifest];
+                component.Inventory.Clear();
+                component.Inventory.Add(item, entry);
+                var count = CountSpawned(item);
+                var charges = component.EjectRandomCounter;
+                Assert.That(charges, Is.Positive);
+                vending.EjectRandom(machine, false, true, component);
+                vending.EjectRandom(machine, false, false, component);
+                Assert.That(component.Ejecting, Is.False);
+                Assert.That(component.EjectRandomCounter, Is.EqualTo(charges));
+                Assert.That(CountSpawned(item), Is.EqualTo(count));
+                component.Inventory.Add(manifest, paper);
+                var papers = CountSpawned(manifest);
+                vending.EjectRandom(machine, false, true, component);
+                Assert.That(CountSpawned(manifest), Is.EqualTo(papers + 1));
+                Assert.That(CountSpawned(item), Is.EqualTo(count));
+            }
+
             vending.AuthorizedVend(secondVendor, seller, InventoryType.Regular, manifest, secondVendorComponent);
             Assert.That(secondVendorComponent.NextItemToEject, Is.EqualTo(manifest));
             vending.Update(secondVendorComponent.EjectDelay + 0.1f);
-            vending.AuthorizedVend(secondVendor, otherBuyer, InventoryType.Regular, equipment, secondVendorComponent);
-            Assert.That(secondVendorComponent.NextItemToEject, Is.EqualTo(equipment));
+            var beforeScrap = CountSpawned(scrap);
+            vending.AuthorizedVend(secondVendor, otherBuyer, InventoryType.Regular, scrap, secondVendorComponent);
+            Assert.That(CountSpawned(scrap), Is.EqualTo(beforeScrap + 1));
             vending.Update(secondVendorComponent.EjectDelay + 0.1f);
 
-            var chute = e.SpawnEntity("CargoChuteTradeMall", map.GridCoords);
-            var secondChute = e.SpawnEntity("CargoChuteTradeMall", map.GridCoords);
-            var dispenser = e.System<DispenserSystem>();
-            var chuteComponent = e.GetComponent<DispenserComponent>(chute);
             const string chemicals = "TradeGoodChemicalSupplies";
+            const string ammo = "TradeGoodAmmo";
+            var dispenser = e.System<DispenserSystem>();
+            var mall = e.SpawnEntity("CargoChuteTradeMall", map.GridCoords);
+            var depot = e.SpawnEntity("CargoChuteDepot", map.GridCoords);
+            var helios = e.SpawnEntity("CargoChuteHideout", map.GridCoords);
+            var offers = new (EntityUid Chute, string Product, int Price)[]
+            {
+                (mall, chemicals, 5000),
+                (depot, chemicals, 2000),
+                (helios, chemicals, 6000),
+                (e.SpawnEntity("CargoChuteZvezda", map.GridCoords), chemicals, 2000),
+                (e.SpawnEntity("CargoChuteDepotAlt", map.GridCoords), ammo, 10000),
+                (e.SpawnEntity("CargoChuteBaikal", map.GridCoords), ammo, 8000),
+                (e.SpawnEntity("CargoChuteTSFMC", map.GridCoords), chemicals, 4500),
+                (e.SpawnEntity("CargoChuteJupiter", map.GridCoords), chemicals, 11000),
+                (e.SpawnEntity("CargoChuteMD", map.GridCoords), chemicals, 3000),
+                (e.SpawnEntity("CargoChuteExped", map.GridCoords), ammo, 7000),
+            };
 
             void Offer(EntityUid machine, EntityUid user, EntityUid crate)
             {
@@ -126,31 +217,50 @@ public sealed class TradeMallQuotaTests
                 return found!.Value;
             }
 
-            void CheckPayout(string cashPrototype, int amount)
+            void CheckPayout(EntityUid chute, int price, int amount)
             {
-                dispenser.Update(chuteComponent.DispenseTime + 0.1f);
-                var payout = FindOutput<StackComponent>(cashPrototype);
+                var component = e.GetComponent<DispenserComponent>(chute);
+                Assert.That(component.Dispensing, Is.True);
+                var payout = FindOutput<StackComponent>($"SpaceCash{price}");
                 Assert.That(stacks.GetCount(payout), Is.EqualTo(amount));
                 e.DeleteEntity(payout);
+                dispenser.Update(component.DispenseTime + 0.1f);
+                Assert.That(component.Dispensing, Is.False);
+                Assert.That(CountSpawned($"SpaceCash{price}"), Is.Zero);
             }
 
             for (var i = 0; i < 50; i++)
             {
-                var crate = e.SpawnEntity(chemicals, map.GridCoords);
+                var (chute, product, price) = offers[i % offers.Length];
+                if (i < offers.Length)
+                    CheckRemaining(chute, seller, 0, 50 - i);
+                var crate = e.SpawnEntity(product, map.GridCoords);
                 Offer(chute, seller, crate);
                 Assert.That(e.IsQueuedForDeletion(crate), Is.True);
-                CheckPayout("SpaceCash5000", 5000);
+                if (i == 0)
+                {
+                    var blocked = e.SpawnEntity(product, map.GridCoords);
+                    Offer(chute, seller, blocked);
+                    Assert.That(e.IsQueuedForDeletion(blocked), Is.False);
+                    CheckRemaining(chute, seller, 0, 49);
+                }
+                CheckPayout(chute, price, price);
             }
 
-            var uncrafted = e.SpawnEntity(chemicals, map.GridCoords);
-            Offer(secondChute, seller, uncrafted);
-            Assert.That(e.IsQueuedForDeletion(uncrafted), Is.False);
-            Assert.That(e.GetComponent<DispenserComponent>(secondChute).Dispensing, Is.False);
+            foreach (var (chute, product, _) in offers)
+            {
+                CheckRemaining(chute, seller, 0, 0);
+                var uncrafted = e.SpawnEntity(product, map.GridCoords);
+                Offer(chute, seller, uncrafted);
+                Assert.That(e.IsQueuedForDeletion(uncrafted), Is.False);
+                Assert.That(e.GetComponent<DispenserComponent>(chute).Dispensing, Is.False);
+            }
 
             var lathe = e.SpawnEntity("Autolathe", map.GridCoords);
             var latheComponent = e.GetComponent<LatheComponent>(lathe);
             var recipe = server.ResolveDependency<IPrototypeManager>().Index<LatheRecipePrototype>(chemicals);
-            foreach (var amount in new[] { 2500, 1666, 1250 })
+            // The divisor follows the seller across chutes, but the base price follows the chute.
+            foreach (var (chute, price, amount) in new[] { (helios, 6000, 3000), (mall, 5000, 1666), (depot, 2000, 500) })
             {
                 latheComponent.CurrentRecipe = recipe;
                 var producing = e.EnsureComponent<LatheProducingComponent>(lathe);
@@ -159,14 +269,42 @@ public sealed class TradeMallQuotaTests
                 var crafted = FindOutput<CraftedPriceComponent>(chemicals);
                 Offer(chute, seller, crafted);
                 Assert.That(e.IsQueuedForDeletion(crafted), Is.True);
-                Offer(secondChute, seller, crafted);
-                Assert.That(e.GetComponent<DispenserComponent>(secondChute).Dispensing, Is.False);
-                CheckPayout("SpaceCash5000", amount);
+                var otherChute = chute == mall ? depot : mall;
+                Offer(otherChute, seller, crafted);
+                Assert.That(e.GetComponent<DispenserComponent>(otherChute).Dispensing, Is.False);
+                CheckPayout(chute, price, amount);
             }
 
-            Offer(secondChute, otherBuyer, uncrafted);
-            Assert.That(e.IsQueuedForDeletion(uncrafted), Is.True);
-            CheckPayout("SpaceCash5000", 5000);
+            CheckRemaining(depot, seller, 0, 0);
+            CheckRemaining(secondVendor, seller, 0, 0);
+            CheckRemaining(depot, otherBuyer, 49, 50);
+            var otherCrate = e.SpawnEntity(chemicals, map.GridCoords);
+            Offer(depot, otherBuyer, otherCrate);
+            Assert.That(e.IsQueuedForDeletion(otherCrate), Is.True);
+            CheckPayout(depot, 2000, 2000);
+            CheckRemaining(secondVendor, otherBuyer, 49, 49);
+            CheckRemaining(depot, otherBuyer, 49, 49);
+
+            // Removing a machine during its cooldown cannot lose or duplicate either delivery.
+            var (temporary, temporaryComponent, supplies) = PrepareVendor("VendingMachineTraderDepotAlt", "TradeGoodSupplies");
+            var beforeSupplies = CountSpawned(supplies);
+            vending.AuthorizedVend(temporary, otherBuyer, InventoryType.Regular, supplies, temporaryComponent);
+            Assert.That(temporaryComponent.Ejecting, Is.True);
+            e.DeleteEntity(temporary);
+            vending.Update(temporaryComponent.EjectDelay + 0.1f);
+            Assert.That(CountSpawned(supplies), Is.EqualTo(beforeSupplies + 1));
+
+            var temporaryChute = e.SpawnEntity("CargoChuteTradeMall", map.GridCoords);
+            var handedOver = e.SpawnEntity(chemicals, map.GridCoords);
+            Offer(temporaryChute, seller, handedOver);
+            Assert.That(e.IsQueuedForDeletion(handedOver), Is.False);
+            Offer(temporaryChute, otherBuyer, handedOver);
+            Assert.That(e.IsQueuedForDeletion(handedOver), Is.True);
+            e.DeleteEntity(temporaryChute);
+            dispenser.Update(1f);
+            Assert.That(stacks.GetCount(FindOutput<StackComponent>("SpaceCash5000")), Is.EqualTo(5000));
+            CheckRemaining(depot, otherBuyer, 48, 48);
+            CheckRemaining(depot, seller, 0, 0);
         });
         await server.RemoveDummySession(player);
         await server.RemoveDummySession(other);

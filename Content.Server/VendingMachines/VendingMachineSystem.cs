@@ -497,6 +497,11 @@ namespace Content.Server.VendingMachines
                             var tax = (int)Math.Floor(totalPrice * taxCoeff);
                             _bankSystem.TrySectorDeposit(account, tax, LedgerEntryType.VendorTax);
                         }
+
+                        // Deliver paid trade crates now. Ejecting still gates the next order until
+                        // the normal animation ends, with no pending item left for the timer.
+                        if (tradeMallReservation != null)
+                            EjectItem(uid, component);
                     }
 
                     Dirty(uid, component);
@@ -633,7 +638,8 @@ namespace Content.Server.VendingMachines
             }
 
             var availableItems = GetAvailableInventory(uid, vendComponent);
-            availableItems.RemoveAll(entry => TryGetLagoonCoinPrice(uid, entry.ID, out _));
+            availableItems.RemoveAll(entry => TryGetLagoonCoinPrice(uid, entry.ID, out _) ||
+                _tradeMallQuota.IsTradeCrate(entry.ID));
             if (availableItems.Count <= 0)
                 return;
             var item = _random.Pick(availableItems);

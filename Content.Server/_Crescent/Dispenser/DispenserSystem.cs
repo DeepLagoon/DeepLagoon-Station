@@ -60,13 +60,13 @@ public sealed partial class DispenserSystem : SharedDispenserSystem
             && TryGetDispenseItem(component, prototype.ID, out string itemId))
         {
             args.Handled = true;
-            if (!_tradeMallQuota.TrySell(uid, args.User, used, prototype, itemId, out var discountedPayout))
+            if (!_tradeMallQuota.TrySell(uid, args.User, used, prototype, itemId, out var tradePayout))
             {
                 _audioSystem.PlayPvs(component.DenySound, uid);
                 return;
             }
 
-            TryDispenseItem(uid, component, itemId, discountedPayout);
+            TryDispenseItem(uid, component, itemId, tradePayout);
 
             if (virtualItem != null)
             {
@@ -101,25 +101,19 @@ public sealed partial class DispenserSystem : SharedDispenserSystem
         return false;
     }
 
-    public void TryDispenseItem(EntityUid uid, DispenserComponent component, string itemId, int? discountedPayout = null)
+    public void TryDispenseItem(EntityUid uid, DispenserComponent component, string itemId, int? tradePayout = null)
     {
         component.Dispensing = true;
-        component.DispensingItemId = itemId;
+        // Trade proceeds are delivered in the sale itself. Keep only the cooldown in that case.
+        component.DispensingItemId = tradePayout == null ? itemId : string.Empty;
         component.DispenseTimer = 0f;
-        if (discountedPayout is { } amount)
-            EnsureComp<DiscountedTradeMallPayoutComponent>(uid).Amount = amount;
+        if (tradePayout is { } amount)
+        {
+            var cash = Spawn(itemId, Transform(uid).Coordinates);
+            _stack.SetCount(cash, amount);
+        }
 
         _audioSystem.PlayPvs(component.DispenseSound, uid);
-    }
-
-    public void Dispense(EntityUid uid, DispenserComponent component, string itemId)
-    {
-        var entity = Spawn(itemId, Transform(uid).Coordinates);
-        if (TryComp<DiscountedTradeMallPayoutComponent>(uid, out var payout))
-        {
-            RemComp(uid, payout);
-            _stack.SetCount(entity, payout.Amount);
-        }
     }
 
     public override void Update(float frameTime)
@@ -137,15 +131,10 @@ public sealed partial class DispenserSystem : SharedDispenserSystem
                     component.DispenseTimer = 0f;
                     component.Dispensing = false;
 
-                    Dispense(uid, component, component.DispensingItemId);
+                    if (!string.IsNullOrEmpty(component.DispensingItemId))
+                        Spawn(component.DispensingItemId, Transform(uid).Coordinates);
                 }
             }
         }
     }
-}
-
-[RegisterComponent, UnsavedComponent]
-public sealed partial class DiscountedTradeMallPayoutComponent : Component
-{
-    public int Amount;
 }

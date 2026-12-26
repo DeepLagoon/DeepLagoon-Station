@@ -46,19 +46,36 @@ internal sealed class TradeMallQuotaStore : IDisposable
     public static int MoscowDay(DateTimeOffset now) =>
         DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(3)).DateTime).DayNumber;
 
-    public bool TryReservePurchase(Guid player, int day)
+    // A clock rollback must not reopen an earlier day's quota. Only advance the stored day.
+    public (int Purchases, int Sales, int Day) GetRemaining(Guid player, int day)
+    {
+        using var command = Command(player, day, """
+            SELECT purchases, sales, day FROM trade_mall_quota
+            WHERE player = $player AND day >= $day
+            """);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+            return (DailyLimit, DailyLimit, day);
+
+        return (Remaining(reader.GetInt64(0)), Remaining(reader.GetInt64(1)), reader.GetInt32(2));
+
+        static int Remaining(long used) => (int)Math.Max(0L, DailyLimit - used);
+    }
+
+    public int? ReservePurchase(Guid player, int day)
     {
         using var command = Command(player, day, """
             INSERT INTO trade_mall_quota (player, day, purchases, sales)
             VALUES ($player, $day, 1, 0)
             ON CONFLICT(player) DO UPDATE SET
-                day = $day,
-                purchases = CASE WHEN day = $day THEN purchases + 1 ELSE 1 END,
-                sales = CASE WHEN day = $day THEN sales ELSE 0 END
-            WHERE day < $day OR (day = $day AND purchases < $limit)
+                day = MAX(day, $day),
+                purchases = CASE WHEN day >= $day THEN purchases + 1 ELSE 1 END,
+                sales = CASE WHEN day >= $day THEN sales ELSE 0 END
+            WHERE day < $day OR purchases < $limit
+            RETURNING day
             """);
         command.Parameters.AddWithValue("$limit", DailyLimit);
-        return command.ExecuteNonQuery() == 1;
+        return command.ExecuteScalar() is long reservedDay ? checked((int)reservedDay) : null;
     }
 
     public void CancelPurchase(Guid player, int day)
@@ -76,10 +93,10 @@ internal sealed class TradeMallQuotaStore : IDisposable
             INSERT INTO trade_mall_quota (player, day, purchases, sales)
             VALUES ($player, $day, 0, 1)
             ON CONFLICT(player) DO UPDATE SET
-                day = $day,
-                purchases = CASE WHEN day = $day THEN purchases ELSE 0 END,
-                sales = CASE WHEN day = $day THEN sales + 1 ELSE 1 END
-            WHERE day < $day OR (day = $day AND (sales < $limit OR $crafted))
+                day = MAX(day, $day),
+                purchases = CASE WHEN day >= $day THEN purchases ELSE 0 END,
+                sales = CASE WHEN day >= $day THEN sales + 1 ELSE 1 END
+            WHERE day < $day OR sales < $limit OR $crafted
             RETURNING sales
             """);
         command.Parameters.AddWithValue("$limit", DailyLimit);
