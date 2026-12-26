@@ -71,6 +71,8 @@
   name: TSFMC R&D server
   description: Contains the collective knowledge of the TSFMC in this sector.
   components:
+  - type: Anchorable
+    flags: [Anchorable]
   - type: Sprite
     sprite: _Mono/Structures/Machines/server.rsi
     layers:
@@ -99,6 +101,8 @@
   name: PDV R&D server
   description: Contains the collective knowledge of the Phaethon Dynasty.
   components:
+  - type: Anchorable
+    flags: [Anchorable]
   - type: Sprite
     sprite: _Mono/Structures/Machines/server.rsi
     layers:
@@ -153,6 +157,8 @@
   name: MMC R&D server
   description: Contains the collective knowledge of the MMC in this sector.
   components:
+  - type: Anchorable
+    flags: [Anchorable]
   - type: Sprite
     sprite: _Mono/Structures/Machines/server.rsi
     layers:

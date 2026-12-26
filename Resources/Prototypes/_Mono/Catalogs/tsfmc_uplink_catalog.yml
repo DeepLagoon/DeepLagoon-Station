@@ -270,21 +270,6 @@
 # Misc
 
 - type: listing
-  id: UplinkSecurityFactionRDServer
-  name:  uplink-faction-server-name
-  description: uplink-faction-server-desc
-  productEntity: RDServerTSFFlatpack
-  cost:
-    FederationMilitaryCredit: 100
-  categories:
-  - UplinkSecurityUtility
-  conditions:
-  - !type:StoreWhitelistCondition
-    whitelist:
-      tags:
-      - SecurityUplink
-
-- type: listing
   id: UplinkSecurityFactionLathe
   name:  uplink-faction-lathe-name
   description: uplink-faction-lathe-desc

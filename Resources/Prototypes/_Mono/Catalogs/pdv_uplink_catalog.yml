@@ -1526,21 +1526,6 @@
 # Misc
 
 - type: listing
-  id: UplinkPirateFactionRDServer
-  name: uplink-faction-server-name
-  description: uplink-faction-server-desc
-  productEntity: RDServerRogueFlatpack
-  cost:
-    Doubloon: 100
-  categories:
-  - UplinkPirateUtility
-  conditions:
-  - !type:StoreWhitelistCondition
-    whitelist:
-      tags:
-      - PirateUplink
-
-- type: listing
   id: UplinkPirateFactionLathe
   name: uplink-faction-lathe-name
   description: uplink-faction-lathe-desc

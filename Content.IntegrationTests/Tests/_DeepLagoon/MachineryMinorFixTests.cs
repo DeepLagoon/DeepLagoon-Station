@@ -12,6 +12,8 @@ using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
 using Content.Shared.Research.Components;
 using Content.Shared.Silicons.StationAi;
+using Content.Shared.Store;
+using Content.Shared.VendingMachines;
 using Robust.Shared.Containers;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
@@ -93,6 +95,41 @@ public sealed class MachineryMinorFixTests
             Assert.That(entities.GetComponent<AnchorableComponent>(fixedServer).Flags & AnchorableFlags.Unanchorable, Is.EqualTo(AnchorableFlags.None));
             var ordinary = entities.SpawnEntity("ResearchAndDevelopmentServer", map.GridCoords.Offset(Vector2.UnitY));
             Assert.That(entities.GetComponent<AnchorableComponent>(ordinary).Flags & AnchorableFlags.Unanchorable, Is.EqualTo(AnchorableFlags.Unanchorable));
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task FactionServersAreOffSaleAndOnlyUsspCanBeUnbolted()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var prototypes = pair.Server.ResolveDependency<IPrototypeManager>();
+            var vendor = prototypes.Index<VendingMachineInventoryPrototype>("USSPVendInventory");
+            var listings = prototypes.EnumeratePrototypes<ListingPrototype>().Select(p => p.ProductEntity?.Id).ToHashSet();
+            foreach (var pack in new[] { "RDServerTSFFlatpack", "RDServerRogueFlatpack", "RDServerUSSPFlatpack" })
+            {
+                Assert.That(listings, Does.Not.Contain(pack));
+                Assert.That(vendor.StartingInventory.ContainsKey(pack), Is.False, pack);
+            }
+
+            var entities = pair.Server.EntMan;
+            entities.System<SharedMapSystem>().SetTile(map.Grid, new Vector2i(1, 0), map.Tile.Tile);
+            var user = entities.SpawnEntity("MobHuman", map.GridCoords.Offset(Vector2.UnitX));
+            var wrench = entities.SpawnEntity("Wrench", map.GridCoords);
+            Assert.That(entities.System<SharedHandsSystem>().TryPickupAnyHand(user, wrench), Is.True);
+            foreach (var faction in new[] { "MMC", "TSFMC", "Rogues", "Ussp" })
+            {
+                var server = entities.SpawnEntity("ResearchAndDevelopmentServer" + faction, map.GridCoords);
+                Assert.That(entities.GetComponent<TransformComponent>(server).Anchored, Is.True, faction);
+                var use = new InteractUsingEvent(user, wrench, server, map.GridCoords);
+                entities.EventBus.RaiseLocalEvent(server, use);
+                Assert.That(use.Handled, Is.True, faction);
+                Assert.That(entities.GetComponent<DoAfterComponent>(user).DoAfters, Has.Count.EqualTo(faction == "Ussp" ? 1 : 0), faction);
+                entities.DeleteEntity(server);
+            }
         });
         await pair.CleanReturnAsync();
     }
