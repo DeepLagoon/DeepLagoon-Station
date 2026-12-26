@@ -267,9 +267,10 @@ public sealed partial class AhelpStore : IDisposable
             if (mentor && actor != ticket.Player)
             {
                 if (!discord) access = GameAccess(actor, access);
-                if (ticket.Assignee != actor || access == MentorAccess.None || IsBlocked(actor))
+                if (!ticket.CanReplyAsMentor(actor, access) || IsBlocked(actor))
                     return new Result("forbidden");
-                var answered = ticket.Answered || !string.IsNullOrWhiteSpace(text) || file?.Bytes.Length > 0;
+                var answered = ticket.Answered || ticket.Assignee == actor &&
+                    (!string.IsNullOrWhiteSpace(text) || file?.Bytes.Length > 0);
                 ticket = UpdateMentorConversation(ticket, answered, now);
                 return Add(ticket, "message", actor, name, text, false, origin, now, file);
             }
@@ -397,18 +398,32 @@ public sealed partial class AhelpStore : IDisposable
                 $"round-close:{ticket.Id}", now, roundClosed: true)).ToArray();
         });
 
-    public Result Complete(Guid id, long now, long closingEvent = 0)
+    internal Entry? PendingMentorPayment(Guid id)
+    {
+        lock (_lock)
+        {
+            var closing = ReadEvents("""
+                t.id=$id AND t.mentor=1 AND t.status=2 AND t.outcome=3 AND e.kind='closing'
+                ORDER BY e.id DESC LIMIT 1
+                """, ("$id", id.ToString())).FirstOrDefault();
+            return closing != null && closing.Line.Author != closing.Ticket.Player ? closing : null;
+        }
+    }
+
+    public Result Complete(Guid id, long now, long closingEvent = 0, bool approvalValid = true)
         => Write(() =>
         {
             var ticket = Find(id);
             if (ticket?.Status != AhelpStatus.Closing)
                 return new Result("");
             using var cmd = Command("""
-                SELECT author,author_name,text,id FROM events WHERE ticket=$id AND kind='closing' ORDER BY id DESC LIMIT 1
+                SELECT e.author,e.author_name,e.text,e.id,t.outcome FROM events e JOIN tickets t ON e.ticket=t.id
+                WHERE e.ticket=$id AND e.kind='closing' ORDER BY e.id DESC LIMIT 1
                 """, ("$id", id.ToString()));
             Guid actor;
             string name;
             string reason;
+            bool leadPayment;
             using (var rows = cmd.ExecuteReader())
             {
                 if (!rows.Read())
@@ -418,8 +433,11 @@ public sealed partial class AhelpStore : IDisposable
                 actor = Guid.Parse(rows.GetString(0));
                 name = rows.GetString(1);
                 reason = rows.GetString(2);
+                closingEvent = rows.GetInt64(3);
+                leadPayment = ticket.Mentor && actor != ticket.Player && rows.GetInt32(4) == (int) AhelpStatus.Resolved;
             }
-            if (ticket.ReviewReply != 0 && !RecheckMentorReview(ticket, now))
+            if (leadPayment && (!approvalValid || !CanFinalizeMentorPayment(ticket, actor, closingEvent)) ||
+                ticket.ReviewReply != 0 && !RecheckMentorReview(ticket, now))
             {
                 Execute("UPDATE tickets SET status=1,outcome=NULL,reason=NULL,review_reply=0 WHERE id=$id", ("$id", id.ToString()));
                 return Add(Find(id)!, "review_cancelled", Guid.Empty, "Система", "Проверка отменена. Тикет снова в работе.",
@@ -427,7 +445,7 @@ public sealed partial class AhelpStore : IDisposable
             }
             Execute("UPDATE tickets SET status=outcome,terminal=$now,review_reply=0 WHERE id=$id", ("$now", now), ("$id", id.ToString()));
             var finished = Find(id)!;
-            if (ticket.ReviewReply != 0 && finished.Status == AhelpStatus.Resolved)
+            if (leadPayment)
                 RecordMentorWork(ticket, now, actor);
             return Add(finished, "finished", actor, name, reason, false, $"final:{id}", now);
         });

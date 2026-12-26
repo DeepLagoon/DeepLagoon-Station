@@ -25,7 +25,13 @@ public enum MentorAccess : byte { None, Mentor, Lead }
 [Serializable, NetSerializable]
 public sealed record AhelpTicket(Guid Id, long Number, Guid Player, string PlayerName, Guid? Assignee,
     string? AssigneeName, AhelpStatus Status, long Created, bool Unread = false, int RoundNumber = 0, bool Mentor = false,
-    bool Escalated = false, long Assignment = 0, bool Answered = false, long ReviewReply = 0);
+    bool Escalated = false, long Assignment = 0, bool Answered = false, long ReviewReply = 0)
+{
+    // Closing tickets may still import Discord messages sent before the channel was frozen.
+    public bool CanReplyAsMentor(Guid actor, MentorAccess access)
+        => Mentor && Assignee != null && access != MentorAccess.None &&
+           (Assignee == actor || Escalated && access == MentorAccess.Lead);
+}
 
 [Serializable, NetSerializable]
 public sealed record AhelpLine(long Id, Guid Author, string AuthorName, string Text, bool Staff, long At,

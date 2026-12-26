@@ -491,7 +491,7 @@ public sealed partial class AhelpWindow : FancyWindow
         (!Mentor || _selected != null || _ticket == Guid.Empty && _target == Guid.Empty) &&
         (_selected == null ? !_isAdmin || _target != Guid.Empty :
         _selected.Status < AhelpStatus.Closing &&
-        (_isAdmin || _selected.Player == _actor || MentorQueue && _selected.Assignee == _actor));
+        (_isAdmin || _selected.Player == _actor || MentorQueue && _selected.CanReplyAsMentor(_actor, _access)));
 
     private void Render()
     {

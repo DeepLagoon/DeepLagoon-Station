@@ -14,9 +14,9 @@ public sealed partial class AhelpSystem
     private readonly Dictionary<Guid, AhelpTypingRequest> _typingRequests = new();
     private TimeSpan _nextTypingPrune;
 
-    internal static bool CanType(AhelpTicket ticket, Guid actor, bool admin, bool staff)
+    internal static bool CanType(AhelpTicket ticket, Guid actor, bool admin, bool staff, MentorAccess access = MentorAccess.None)
         => ticket.Status < AhelpStatus.Closing && (ticket.Mentor
-            ? !staff && (ticket.Player == actor || ticket.Assignee == actor && admin)
+            ? !staff && (ticket.Player == actor || ticket.CanReplyAsMentor(actor, access))
             : staff ? admin : ticket.Player == actor || admin);
 
     private async void OnTyping(AhelpTypingRequest request, EntitySessionEventArgs args)
@@ -43,7 +43,8 @@ public sealed partial class AhelpSystem
             var ticket = await System.Threading.Tasks.Task.Run(() => Store.Get(request.Ticket));
             if (generation != Volatile.Read(ref _roundGeneration) || _stopping || !session.Channel.IsConnected ||
                 !_typingRequests.TryGetValue(actor, out var latest) || latest != request ||
-                ticket == null || !CanType(ticket, actor, ticket.Mentor ? _mentorSessions.GetValueOrDefault(actor) != MentorAccess.None : CanHelp(session), request.Staff))
+                ticket == null || !CanType(ticket, actor, !ticket.Mentor && CanHelp(session), request.Staff,
+                    _mentorSessions.GetValueOrDefault(actor)))
                 return;
             SetTyping(ticket, actor, session.Name, request.Staff, discord: false, active: true);
         }

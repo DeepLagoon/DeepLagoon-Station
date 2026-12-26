@@ -11,7 +11,7 @@ public sealed partial class AhelpStore
     private const string LatestMentorConversation = """
         SELECT message.id FROM events message
         WHERE message.ticket=t.id AND message.kind='message' AND message.staff=0 AND message.id>t.assignment
-            AND (message.author=t.player OR message.author=t.assignee AND
+            AND (message.author=t.player OR (message.author=t.assignee OR t.escalated=1) AND
                 (trim(message.text)<>'' OR message.data IS NOT NULL AND length(message.data)>0 OR message.mime=$loading))
         ORDER BY message.id DESC LIMIT 1
         """;
@@ -38,8 +38,8 @@ public sealed partial class AhelpStore
             using (var command = Command($"""
                 SELECT {TicketColumns}, reply.id FROM tickets t
                 JOIN events reply ON reply.id=({LatestMentorConversation})
-                WHERE t.archived=0 AND t.mentor=1 AND t.status=1 AND t.answered=1 AND t.review_reply=0
-                    AND t.created<=$cutoff AND reply.created<=$cutoff AND reply.author=t.assignee
+                WHERE t.archived=0 AND t.mentor=1 AND t.status=1 AND (t.answered=1 OR t.escalated=1) AND t.review_reply=0
+                    AND t.created<=$cutoff AND reply.created<=$cutoff AND reply.author<>t.player
                     AND (trim(reply.text)<>'' OR length(reply.data)>0)
                     AND NOT EXISTS(SELECT 1 FROM mentor_blocks b WHERE b.uid=t.assignee)
                 ORDER BY reply.id LIMIT 30
@@ -67,10 +67,23 @@ public sealed partial class AhelpStore
             return false;
         using var check = Command($"""
             SELECT 1 FROM tickets t JOIN events reply ON reply.id=({LatestMentorConversation})
-            WHERE t.id=$id AND reply.id=$reply AND reply.author=t.assignee AND reply.created<=$cutoff
+            WHERE t.id=$id AND reply.id=$reply AND reply.author<>t.player AND reply.created<=$cutoff
             """, ("$id", ticket.Id.ToString()), ("$reply", ticket.ReviewReply), ("$loading", AhelpLimits.Loading),
             ("$cutoff", now - MentorReviewDelay));
         return check.ExecuteScalar() != null;
+    }
+
+    // The closing event is a durable boundary even if the mentor never replied.
+    private bool CanFinalizeMentorPayment(AhelpTicket ticket, Guid approver, long closingEvent)
+    {
+        if (!ticket.Escalated || ticket.Assignee is not { } recipient || recipient == approver ||
+            IsBlocked(recipient) || IsBlocked(approver))
+            return false;
+
+        using var later = Command("""
+            SELECT 1 FROM events WHERE ticket=$ticket AND id>$closing AND kind='message' AND staff=0 LIMIT 1
+            """, ("$ticket", ticket.Id.ToString()), ("$closing", closingEvent));
+        return later.ExecuteScalar() == null;
     }
 
     private void RecordMentorWork(AhelpTicket ticket, long now, Guid? approvedBy = null)
@@ -227,14 +240,17 @@ public sealed partial class AhelpStore
             if (action is AhelpAction.ReviewPay or AhelpAction.ReviewClose)
             {
                 if (!lead || author || responsible) return new Result("forbidden");
-                if (ticket.Assignment != assignment || reviewReply == 0 || ticket.ReviewReply != reviewReply ||
-                    !RecheckMentorReview(ticket, now))
-                    return new Result("review_changed");
-                if (string.IsNullOrWhiteSpace(reason)) return new Result("reason_required");
                 var paid = action == AhelpAction.ReviewPay;
+                if (ticket.Status != AhelpStatus.Claimed || ticket.Assignee is not { } recipient ||
+                    ticket.Assignment != assignment || ticket.ReviewReply != reviewReply ||
+                    (reviewReply != 0 && !RecheckMentorReview(ticket, now)))
+                    return new Result("review_changed");
+                if (paid ? !ticket.Escalated || IsBlocked(recipient) : reviewReply == 0)
+                    return new Result("forbidden");
+                if (string.IsNullOrWhiteSpace(reason)) return new Result("reason_required");
                 var outcome = paid ? AhelpStatus.Resolved : AhelpStatus.Closed;
-                var result = Close(ticket, outcome, actor, name, $"Автор не ответил за 24 часа. {reason}",
-                    origin, now, mentorReview: true);
+                var explanation = reviewReply == 0 ? reason : $"Автор не ответил за 24 часа. {reason}";
+                var result = Close(ticket, outcome, actor, name, explanation, origin, now, mentorReview: true);
                 if (paid && result.Event!.Ticket.Status == AhelpStatus.Resolved)
                     RecordMentorWork(ticket, now, actor);
                 return result;

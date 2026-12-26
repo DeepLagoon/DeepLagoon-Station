@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json;
 using Content.Client._DeepLagoon.Ahelp;
 using Content.Client.Administration.Systems;
 using Content.Server.Administration.Managers;
@@ -58,7 +59,14 @@ public sealed class MentorHelpTests
             Assert.That(Actions(), Does.Not.Contain("Помогло · +1 LC ментору"));
             Load(ticket with { ReviewReply = 4 }, MentorAccess.Lead);
             Assert.That(Actions(), Does.Not.Contain("Завершить с выплатой 1 LC"));
-            Load(ticket with { Assignee = Guid.NewGuid(), ReviewReply = 4 }, MentorAccess.Lead);
+            var other = ticket with { Assignee = Guid.NewGuid(), Answered = false };
+            Load(other with { ReviewReply = 4 }, MentorAccess.Lead);
+            Assert.That(Actions(), Does.Not.Contain("Завершить с выплатой 1 LC"));
+            Assert.That(type.GetProperty("CanWrite", flags)!.GetValue(panel), Is.False);
+            Load(other with { Escalated = true }, MentorAccess.Lead);
+            Assert.That(type.GetProperty("CanWrite", flags)!.GetValue(panel), Is.True);
+            Assert.That(Actions(), Does.Contain("Завершить с выплатой 1 LC"));
+            Load(other with { Escalated = true, Answered = true, ReviewReply = 4 }, MentorAccess.Lead);
             Assert.That(Actions(), Does.Contain("Завершить с выплатой 1 LC").And.Contain("Завершить без LC"));
             Assert.That(((Button) Field("_mentorReviewQueue")).Visible, Is.True);
             Load(ticket, MentorAccess.Lead);
@@ -193,9 +201,68 @@ public sealed class MentorHelpTests
         await pair.CleanReturnAsync();
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task MentorPaymentReachesTheAssignedWalletOnceAfterRelayCompletion(bool reviewed)
+    [Test]
+    public async Task RelayRechecksBothMentorRolesBeforePaying()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { InLobby = true, Destructive = true });
+        var server = pair.Server;
+        var db = server.ResolveDependency<IServerDbManager>();
+        var system = server.System<AhelpSystem>();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(AhelpSystem);
+        var store = (AhelpStore) type.GetProperty("Store", flags)!.GetValue(system)!;
+        await server.WaitPost(() => type.GetField("_nextMaintenance", flags)!.SetValue(system, TimeSpan.MaxValue));
+        var author = Guid.NewGuid();
+        var lead = Guid.NewGuid();
+        var helper = Guid.NewGuid();
+        var ticket = store.Send(default, author, "Player", author, "Player", false, false, "Help",
+            "question", 1, mentor: true).Event!.Ticket.Id;
+        Assert.That(store.Reserve(ticket), Is.True);
+        var assignment = store.MentorChange(ticket, helper, "Helper", MentorAccess.Mentor,
+            AhelpAction.Claim, "", "claim", 2).Event!.Ticket.Assignment;
+        store.MentorChange(ticket, author, "Player", MentorAccess.None, AhelpAction.Escalate, "", "invite", 3);
+
+        async Task GrantRank(Guid uid, string name, string shortName)
+        {
+            var rank = new AdminRank { Name = name, ShortName = shortName, Flags = new() };
+            await db.AddAdminRankAsync(rank);
+            await db.AddAdminAsync(new Admin { UserId = uid, AdminRankId = rank.Id, Flags = new() });
+        }
+
+        async Task CompleteThroughRelay(Guid approver, Guid recipient)
+        {
+            var close = store.MentorChange(ticket, approver, "Lead", MentorAccess.Lead, AhelpAction.ReviewPay,
+                "approved", Guid.NewGuid().ToString(), 4, assignment).Event!;
+            Assert.That(close.Ticket.Assignee, Is.EqualTo(recipient));
+            Task<object> response = null!;
+            await server.WaitAssertion(() =>
+            {
+                var request = JsonSerializer.Deserialize(
+                    JsonSerializer.Serialize(new { Action = "complete", Ticket = ticket, Event = close.Id }),
+                    type.GetNestedType("RelayRequest", flags)!)!;
+                response = (Task<object>) type.GetMethod("Relay", flags)!.Invoke(system, new[] { request })!;
+            });
+            await PoolManager.WaitUntil(server, () => response.IsCompleted);
+            await response;
+        }
+
+        await GrantRank(lead, "Главный ментор", "L");
+        await CompleteThroughRelay(lead, helper);
+        Assert.That(store.Get(ticket)!.Status, Is.EqualTo(AhelpStatus.Claimed));
+        Assert.That(store.Rewards(), Is.Empty);
+        await GrantRank(helper, "Ментор", "M");
+        await CompleteThroughRelay(Guid.NewGuid(), helper);
+        Assert.That(store.Get(ticket)!.Status, Is.EqualTo(AhelpStatus.Claimed));
+        Assert.That(store.Rewards(), Is.Empty);
+        await CompleteThroughRelay(lead, helper);
+        Assert.That(store.Rewards().Single().Ticket.Assignee, Is.EqualTo(helper));
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    [TestCase(true, false)]
+    public async Task MentorPaymentReachesTheAssignedWalletOnceAfterRelayCompletion(bool invited, bool reviewed)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { InLobby = true, Destructive = true });
         var server = pair.Server;
@@ -212,13 +279,16 @@ public sealed class MentorHelpTests
         Assert.That(store.Reserve(ticket), Is.True);
         var claim = store.MentorChange(ticket, user.UserId, "Mentor", MentorAccess.Mentor,
             AhelpAction.Claim, "", "mentor-claim", 2).Event!.Ticket.Assignment;
-        store.Send(ticket, author, "Player", user.UserId, "Mentor", false, false,
-            "Answer", "mentor-answer", 3, mentor: true, access: MentorAccess.Mentor);
+        if (invited)
+            store.MentorChange(ticket, author, "Player", MentorAccess.None, AhelpAction.Escalate, "", "invite", 2);
+        if (!invited || reviewed)
+            store.Send(ticket, author, "Player", user.UserId, "Mentor", false, false,
+                "Answer", "mentor-answer", 3, mentor: true, access: MentorAccess.Mentor);
         var balance = await database.GetLagoonCoinsAsync(user);
         var closingAt = reviewed ? 86403 : 4;
-        var closing = reviewed
+        var closing = invited
             ? store.MentorChange(ticket, Guid.NewGuid(), "Lead", MentorAccess.Lead, AhelpAction.ReviewPay, "Reviewed answer",
-                "mentor-review", closingAt, claim, reviewReply: store.MarkMentorReviews(closingAt).Single().Event!.Ticket.ReviewReply)
+                "mentor-review", closingAt, claim, reviewReply: reviewed ? store.MarkMentorReviews(closingAt).Single().Event!.Ticket.ReviewReply : 0)
             : store.MentorChange(ticket, author, "Player", MentorAccess.None, AhelpAction.Accept, "", "mentor-accept", closingAt, claim);
         Assert.That(closing.Event!.Ticket.Status, Is.EqualTo(AhelpStatus.Closing));
         Assert.That(store.Rewards(), Is.Empty);

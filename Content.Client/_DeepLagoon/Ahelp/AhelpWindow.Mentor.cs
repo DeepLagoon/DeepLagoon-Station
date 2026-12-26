@@ -27,11 +27,10 @@ public sealed partial class AhelpWindow
                 Ask("Переназначить", AhelpAction.Reassign, "Игровое имя нового ментора");
                 if (!mine)
                 {
-                    if (ticket.ReviewReply != 0)
-                    {
+                    if (ticket.Escalated && ticket.Assignee != null)
                         Ask("Завершить с выплатой 1 LC", AhelpAction.ReviewPay, "Причина выплаты", ticket.ReviewReply);
+                    if (ticket.ReviewReply != 0)
                         Ask("Завершить без LC", AhelpAction.ReviewClose, "Причина завершения", ticket.ReviewReply);
-                    }
                     else
                         Ask("Завершить без LC", AhelpAction.Resolve, "Причина завершения");
                     if (ticket.Assignee != null) Ask("Отстранить", AhelpAction.Suspend, "Причина отстранения ментора");

@@ -247,7 +247,11 @@ public sealed partial class AhelpSystem
                 var assignee = current?.Assignee is { } id ? _identity.AhelpDiscordId(id) : null;
                 return new { ticket = current, author, assignee };
             case "complete":
-                Publish(await Task.Run(() => Store.Complete(request.Ticket, Now, request.Event)));
+                var approval = await Task.Run(() => Store.PendingMentorPayment(request.Ticket));
+                if (approval != null && request.Event != 0 && approval.Id != request.Event)
+                    return new { ok = true };
+                var valid = approval == null || await MentorApprovalStillValid(approval);
+                Publish(await Task.Run(() => Store.Complete(request.Ticket, Now, approval?.Id ?? request.Event, valid)));
                 return new { ok = true };
         }
 
@@ -285,7 +289,7 @@ public sealed partial class AhelpSystem
         if (request.Action == "typing")
         {
             if (generation != Volatile.Read(ref _roundGeneration)) return new { error = "round_changed" };
-            if (!CanType(ticket, uid, ticket.Mentor ? access != MentorAccess.None : admin, request.Staff)) return new { error = "forbidden" };
+            if (!CanType(ticket, uid, admin, request.Staff, access)) return new { error = "forbidden" };
             SetTyping(ticket, uid, name, request.Staff, discord: true, request.Active);
             return new { error = "" };
         }
@@ -314,7 +318,7 @@ public sealed partial class AhelpSystem
         }
         else if (request.Action == "send")
         {
-            if (ticket.Mentor && (request.Staff || uid != ticket.Player && (uid != ticket.Assignee || access == MentorAccess.None)))
+            if (ticket.Mentor && (request.Staff || uid != ticket.Player && !ticket.CanReplyAsMentor(uid, access)))
                 return new { error = "forbidden" };
             var text = request.Text;
             if (request.Media is not ("" or "loading" or "ready" or "failed"))

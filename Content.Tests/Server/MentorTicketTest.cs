@@ -155,6 +155,69 @@ public sealed class MentorTicketTest
         Assert.That(_store.Read(_lead, false, _id, default, 0, history: true, mentor: true, access: MentorAccess.Lead).Lines, Is.Not.Empty);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void InvitedLeadMayReplyWithoutEarningOrConfirmingAnAnswer(bool discord)
+    {
+        const long day = 86400;
+        AhelpStore.Result Reply(long at, MentorAccess access = MentorAccess.Lead) =>
+            _store.Send(_id, _author, "Player", _lead, "Lead", false, false, "Help", Guid.NewGuid().ToString(),
+                at, mentor: true, access: access, discord: discord);
+        var claim = Act(_helper, AhelpAction.Claim).Event!.Ticket;
+        Assert.That(Reply(11).Error, Is.EqualTo("forbidden"));
+        var invited = Act(_author, AhelpAction.Escalate).Event!.Ticket;
+        Assert.That(Act(_helper, AhelpAction.Escalate).Applied, Is.False);
+        Assert.That(AhelpSystem.CanType(invited, _lead, false, false, MentorAccess.Lead), Is.True);
+        Assert.That(AhelpSystem.CanType(claim, _lead, false, false, MentorAccess.Lead), Is.False);
+        Assert.That(Reply(12, MentorAccess.Mentor).Error, Is.EqualTo("forbidden"));
+        var leadReply = Reply(13).Event!.Ticket;
+        Assert.That(leadReply.Assignee, Is.EqualTo(_helper));
+        Assert.That(leadReply.Answered, Is.False);
+        Assert.That(Act(_author, AhelpAction.Accept, claim.Assignment).Applied, Is.False);
+        Assert.That(_store.Send(_id, _author, "Player", _helper, "Helper", false, false, "Answer", "answer",
+            14, mentor: true, access: MentorAccess.Mentor).Applied, Is.True);
+        Assert.That(_store.MarkMentorReviews(day + 14), Has.Length.EqualTo(1));
+        var latest = Reply(day + 15).Event!;
+        Assert.That(latest.Ticket.Answered, Is.True);
+        Assert.That(latest.Ticket.ReviewReply, Is.Zero);
+        Assert.That(_store.MarkMentorReviews(2 * day + 14), Is.Empty);
+        Assert.That(_store.MarkMentorReviews(2 * day + 15).Single().Event!.Ticket.ReviewReply, Is.EqualTo(latest.Id));
+        Assert.That(Act(_helper, AhelpAction.Release, claim.Assignment).Applied, Is.True);
+        Assert.That(Reply(2 * day + 16).Applied, Is.False);
+        var next = Act(Guid.NewGuid(), AhelpAction.Claim).Event!.Ticket;
+        Assert.That(next.Escalated, Is.True);
+        Assert.That(Reply(2 * day + 17).Applied, Is.True);
+        Assert.That(Act(_lead, AhelpAction.ReviewPay, claim.Assignment, "stale").Applied, Is.False);
+        Assert.That(_store.Rewards(), Is.Empty);
+    }
+
+    [Test]
+    public void ImmediateApprovalNeedsInvitationAndPaysOnlyCurrentHelper()
+    {
+        var assignment = Act(_helper, AhelpAction.Claim).Event!.Ticket.Assignment;
+        Assert.That(Act(_lead, AhelpAction.ReviewPay, assignment, "reason").Applied, Is.False);
+        Act(_helper, AhelpAction.Escalate);
+        Assert.That(Act(_lead, AhelpAction.ReviewPay, assignment).Error, Is.EqualTo("reason_required"));
+        foreach (var actor in new[] { _author, _helper })
+            Assert.That(_store.MentorChange(_id, actor, "Lead", MentorAccess.Lead, AhelpAction.ReviewPay,
+                "reason", Guid.NewGuid().ToString(), 11, assignment).Applied, Is.False);
+        Assert.That(Act(_lead, AhelpAction.ReviewPay, assignment, "reason").Applied, Is.True);
+        Assert.That(Act(_lead, AhelpAction.ReviewPay, assignment, "reason").Applied, Is.False);
+        Assert.That(_store.Rewards().Single().Ticket.Assignee, Is.EqualTo(_helper));
+    }
+
+    [Test]
+    public void ReviewAloneDoesNotAuthorizePayment()
+    {
+        var assignment = Act(_helper, AhelpAction.Claim).Event!.Ticket.Assignment;
+        Answer(_helper);
+        var review = _store.MarkMentorReviews(86410).Single().Event!.Ticket.ReviewReply;
+        Assert.That(_store.MentorChange(_id, _lead, "Lead", MentorAccess.Lead, AhelpAction.ReviewPay,
+            "reason", "lead-pay", 86410, assignment, reviewReply: review).Error, Is.EqualTo("forbidden"));
+        Assert.That(Act(_author, AhelpAction.Accept, assignment).Applied, Is.True);
+        Assert.That(_store.Rewards().Single().Ticket.Assignee, Is.EqualTo(_helper));
+    }
+
     [Test]
     public void LeadCanInterveneButDoesNotPay()
     {
@@ -206,15 +269,17 @@ public sealed class MentorTicketTest
         Assert.That(_store.Get(_id)!.ReviewReply, Is.Zero);
     }
 
-    [TestCase(AhelpAction.ReviewPay)]
-    [TestCase(AhelpAction.ReviewClose)]
-    public void DiscordReplyFoundDuringReviewClosureReturnsTicketToWork(AhelpAction action)
+    [TestCase(AhelpAction.ReviewPay, false)]
+    [TestCase(AhelpAction.ReviewPay, true)]
+    [TestCase(AhelpAction.ReviewClose, true)]
+    public void DiscordReplyFoundDuringReviewClosureReturnsTicketToWork(AhelpAction action, bool reviewed)
     {
         const long now = 86410;
         Assert.That(_store.Reserve(_id), Is.True);
         var assignment = Act(_helper, AhelpAction.Claim).Event!.Ticket.Assignment;
         Answer(_helper);
-        var review = _store.MarkMentorReviews(now).Single().Event!.Ticket.ReviewReply;
+        Assert.That(Act(_helper, AhelpAction.Escalate).Applied, Is.True);
+        var review = reviewed ? _store.MarkMentorReviews(now).Single().Event!.Ticket.ReviewReply : 0;
         var closing = _store.MentorChange(_id, _lead, "Lead", MentorAccess.Lead, action, "Reviewed transcript",
             "review-close", now, assignment, reviewReply: review).Event!;
         Assert.That(closing.Ticket.Status, Is.EqualTo(AhelpStatus.Closing));
@@ -232,6 +297,37 @@ public sealed class MentorTicketTest
         Assert.That(_store.Rewards().Single().Line.Author, Is.EqualTo(_author));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ImmediatePaymentRechecksSuspensionAndRolesAtCompletion(bool suspend)
+    {
+        _store.Reserve(_id);
+        var assignment = Act(_helper, AhelpAction.Claim).Event!.Ticket.Assignment;
+        Act(_author, AhelpAction.Escalate);
+        var closing = Act(_lead, AhelpAction.ReviewPay, assignment, "approved").Event!;
+        Assert.That(_store.PendingMentorPayment(_id)!.Id, Is.EqualTo(closing.Id));
+        if (suspend)
+        {
+            var player = Guid.NewGuid();
+            var other = _store.Send(default, player, "Other", player, "Other", false, false, "help",
+                "other", 12, mentor: true).Event!.Ticket.Id;
+            var claim = _store.MentorChange(other, _helper, "Helper", MentorAccess.Mentor,
+                AhelpAction.Claim, "", "other-claim", 13).Event!.Ticket.Assignment;
+            Assert.That(_store.MentorChange(other, _lead, "Lead", MentorAccess.Lead,
+                AhelpAction.Suspend, "suspended", "suspend", 14, claim).Applied, Is.True);
+        }
+        var result = _store.Complete(_id, 15, closing.Id, approvalValid: suspend);
+        Assert.That(result.Event!.Kind, Is.EqualTo("review_cancelled"));
+        Assert.That(_store.Get(_id)!.Status, Is.EqualTo(AhelpStatus.Claimed));
+        Assert.That(_store.PendingMentorPayment(_id), Is.Null);
+        Assert.That(_store.Rewards(), Is.Empty);
+        if (suspend) return;
+        var retry = Act(_lead, AhelpAction.ReviewPay, assignment, "approved again").Event!;
+        Assert.That(_store.Complete(_id, 16, closing.Id).Applied, Is.False);
+        Assert.That(_store.Complete(_id, 16, retry.Id).Applied, Is.True);
+        Assert.That(_store.Rewards().Single().Ticket.Assignee, Is.EqualTo(_helper));
+    }
+
     [TestCase(AhelpAction.ReviewPay, AhelpStatus.Resolved, 1)]
     [TestCase(AhelpAction.ReviewClose, AhelpStatus.Closed, 0)]
     public async Task OnlyAnotherLeadCanConcludeReviewAndConcurrentClicksPayAtMostOnce(
@@ -240,6 +336,7 @@ public sealed class MentorTicketTest
         const long now = 86410;
         var assignment = Act(_helper, AhelpAction.Claim).Event!.Ticket.Assignment;
         Answer(_helper);
+        Assert.That(Act(_helper, AhelpAction.Escalate).Applied, Is.True);
         var review = _store.MarkMentorReviews(now).Single().Event!.Ticket.ReviewReply;
         AhelpStore.Result Finish(Guid actor, MentorAccess access, string reason = "Reviewed transcript")
             => _store.MentorChange(_id, actor, "Reviewer", access, action, reason, Guid.NewGuid().ToString(),

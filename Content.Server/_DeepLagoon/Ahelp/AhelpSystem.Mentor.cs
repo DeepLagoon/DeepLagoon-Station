@@ -239,6 +239,19 @@ public sealed partial class AhelpSystem
         return result;
     }
 
+    private async Task<bool> MentorApprovalStillValid(AhelpStore.Entry approval)
+    {
+        var ticket = approval.Ticket;
+        var lead = approval.Line.Author;
+        if (ticket.Assignee is not { } helper || await AccessFor(helper) == MentorAccess.None ||
+            await AccessFor(lead) != MentorAccess.Lead)
+            return false;
+
+        var discord = _identity.AhelpDiscordId(lead);
+        return discord == null || discord != _identity.AhelpDiscordId(ticket.Player) &&
+            discord != _identity.AhelpDiscordId(helper);
+    }
+
     private async Task CheckMentorAssignments()
     {
         var tickets = await Task.Run(() => Store.AssignedMentorTickets());
