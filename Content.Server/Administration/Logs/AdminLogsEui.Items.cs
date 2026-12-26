@@ -26,18 +26,18 @@ public sealed partial class AdminLogsEui
         _itemsCancellation?.Dispose();
         _itemsCancellation = new();
         var token = _itemsCancellation.Token;
-        var root = _e.System<ReconstructionSystem>().Journal?.Root;
+        var journal = _e.System<ReconstructionSystem>().Journal;
         ItemLogResult? result = null;
         try
         {
             _adminLogs.Add(LogType.AdminCommands, LogImpact.Low,
                 $"{Player:actor} item logs {q.View} round={q.Round} entity={q.Entity} at={q.At}");
-            if (root != null)
+            if (journal != null)
             {
                 await ArchiveReader.WaitAsync(token);
                 try
                 {
-                    result = await Task.Run(() => ItemLogReader.Read(root, q, token), token);
+                    result = await Task.Run(() => ItemLogReader.Read(journal.Root, q, token, journal.Storage), token);
                 }
                 catch (Exception e) when (e is System.IO.IOException or System.IO.InvalidDataException or Microsoft.Data.Sqlite.SqliteException)
                 {

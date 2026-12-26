@@ -116,8 +116,14 @@ public sealed class ReconstructionLoadTest
         var destinations = new BaseContainer[count];
         var targets = new bool[count];
         var samples = new double[ticks];
+        var phases = new long[12];
+        var tickAllocations = new long[ticks];
+        long allocationStart = 0;
+        var scanning = 0;
+        var scanMs = 0d;
         var off = new List<double>();
         var on = new List<double>();
+        using var workload = new CancellationTokenSource();
         var step = 0;
         var changed = 0;
         var fires = 0;
@@ -192,9 +198,13 @@ public sealed class ReconstructionLoadTest
                 loop = host.GetType().GetField("_mainLoop", flags)!.GetValue(host)!;
                 var timing = host.GetType().GetField("_tickTiming", flags)!.GetValue(host)!;
                 var start = timing.GetType().GetField("_start", flags)!;
+                var phaseSample = (long[])timing.GetType().GetField("_sample", flags)!.GetValue(timing)!;
+                var baseline = typeof(ReconstructionSystem).GetField("_initializing", flags)!;
                 var players = timing.GetType().GetField("_players", flags)!;
                 tick = loop.GetType().GetEvent("Tick")!;
-                capture = (_, _) =>
+                // The loop Tick callback runs after the server has advanced its PVS ring.
+                // Mutate the world in the simulation's timer phase, then measure at end of tick.
+                void DriveWorld()
                 {
                     if (step >= ticks) return;
                     for (var i = 0; i < count; i++)
@@ -227,9 +237,31 @@ public sealed class ReconstructionLoadTest
                         guns.Shoot(gun, weapon, ray, range, range.Offset(Vector2.UnitX * 8), out _, gun);
                         if (step >= 0) fires++;
                     }
+                }
+                Exception workloadError = null;
+                var simulatedStep = int.MinValue;
+                var timer = new Robust.Shared.Timing.Timer(0, true, () =>
+                {
+                    allocationStart = GC.GetAllocatedBytesForCurrentThread();
+                    try { DriveWorld(); simulatedStep = step; }
+                    catch (Exception ex) { workloadError = ex; }
+                });
+                server.ResolveDependency<Robust.Shared.Timing.ITimerManager>().AddTimer(timer, workload.Token);
+                capture = (_, _) =>
+                {
+                    if (workloadError != null) throw new InvalidOperationException("Load generation failed.", workloadError);
+                    if (step >= ticks) return;
+                    if (simulatedStep != step) throw new InvalidOperationException("Missing simulated tick.");
                     if (step >= 0)
                     {
                         samples[step] = Stopwatch.GetElapsedTime((long)start.GetValue(timing)!).TotalMilliseconds;
+                        tickAllocations[step] = GC.GetAllocatedBytesForCurrentThread() - allocationStart;
+                        for (var i = 0; i < phases.Length; i++) phases[i] += phaseSample[i];
+                        if ((bool)baseline.GetValue(trace)!)
+                        {
+                            scanning++;
+                            scanMs += samples[step];
+                        }
                         if ((int)players.GetValue(timing)! != count || trace.Enabled != enabled)
                             inactive++;
                         if (journal != null)
@@ -250,6 +282,9 @@ public sealed class ReconstructionLoadTest
             for (var run = 0; run < pairs * 2; run++)
             {
                 enabled = run % 4 is 1 or 2;
+                Array.Clear(phases);
+                scanning = 0;
+                scanMs = 0;
                 step = -warmup;
                 changed = fires = failures = inactive = peakQueue = 0;
                 await server.WaitAssertion(() =>
@@ -312,13 +347,46 @@ public sealed class ReconstructionLoadTest
                     Assert.That(journal.Paused, Is.False);
                     Assert.That(journal.Pauses, Is.Zero);
                     Assert.That(journal.Lost, Is.Zero);
+                    Assert.That(journal.Rejected, Is.Zero);
+                    Assert.That(journal.Unconfirmed, Is.Zero);
+                    using var db = TraceArchive.Open(TraceArchive.FileName(directory.FullName, round), false);
+                    using var cmd = db.CreateCommand();
+                    cmd.CommandText = "SELECT id,data,path FROM blocks ORDER BY id";
+                    using var results = cmd.ExecuteReader();
+                    long decoded = 0;
+                    var penIds = pens.Select(id => (int)id).ToHashSet();
+                    int inserted = 0, removed = 0, shots = 0, paths = 0;
+                    while (results.Read())
+                    {
+                        foreach (var fact in TraceReader.Rows(results))
+                        {
+                            decoded++;
+                            if (fact.Kind == TraceKind.Insert && penIds.Contains(fact.Subject)) inserted++;
+                            if (fact.Kind == TraceKind.Remove && penIds.Contains(fact.Subject)) removed++;
+                            if (fact.Kind == TraceKind.Shot) shots++;
+                            if (fact.Path) paths++;
+                        }
+                    }
+                    Assert.That(decoded, Is.EqualTo(journal.Written));
+                    // Warm-up events are also present. The measured workload is a lower bound.
+                    Assert.That(inserted, Is.GreaterThanOrEqualTo(changed));
+                    Assert.That(removed, Is.GreaterThanOrEqualTo(changed));
+                    Assert.That(shots, Is.GreaterThanOrEqualTo(fires));
+                    Assert.That(paths, Is.Positive);
                     Assert.That(journal.Written, Is.GreaterThanOrEqualTo(changed * 2));
                 }
                 (enabled ? on : off).AddRange(samples);
+                double Phase(int i) => phases[i] * 1000d / Stopwatch.Frequency / ticks;
                 TestContext.Out.WriteLine("RECON_PASS " + JsonSerializer.Serialize(new
                 {
                     run, enabled, count, grids, workers, preheat, warmup, ticks, changed, fires, wallMs, viewMs, view,
                     meanMs = samples.Average(), p99Ms = P99(samples), throughputTps = ticks * 1000 / wallMs,
+                    // Dispatch includes its subphases. Do not sum wait or serialization twice.
+                    setupMs = Phase(0), simulationMs = Phase(1), postMs = Phase(2), pvsMs = Phase(11),
+                    pvsWaitMs = Phase(4), pvsPrepareMs = Phase(5), pvsSerializeMs = Phase(7),
+                    tickBytes = tickAllocations.Average(), scanning,
+                    scanMeanMs = scanning == 0 ? 0 : scanMs / scanning,
+                    steadyMeanMs = scanning == ticks ? 0 : (samples.Sum() - scanMs) / (ticks - scanning),
                     pauseMs, allocatedBytes, peakQueue, lost = journal?.Lost ?? 0, written = journal?.Written ?? 0, bytes,
                 }));
                 journal = null;
@@ -338,6 +406,7 @@ public sealed class ReconstructionLoadTest
         {
             await server.WaitPost(() =>
             {
+                workload.Cancel();
                 if (capture != null) tick.RemoveEventHandler(loop, capture);
                 if (journal != null && trace.Journal != null) trace.StopRecording();
             });

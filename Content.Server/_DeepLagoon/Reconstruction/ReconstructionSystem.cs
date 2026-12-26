@@ -33,6 +33,9 @@ public sealed class TraceCVars
 {
     // Empty disables collection. Never fall back to the game volume when the archive mount is absent.
     public static readonly CVarDef<string> Directory = CVarDef.Create("reconstruction.directory", "", CVar.SERVERONLY);
+    // Optional separate working volume. Directory then holds only completed archives.
+    public static readonly CVarDef<string> ActiveDirectory = CVarDef.Create("reconstruction.active_directory", "", CVar.SERVERONLY);
+    public static readonly CVarDef<int> ArchiveGB = CVarDef.Create("reconstruction.archive_gb", 100, CVar.SERVERONLY);
     public static readonly CVarDef<string> Evidence = CVarDef.Create("reconstruction.evidence", "", CVar.SERVERONLY);
 }
 
@@ -47,8 +50,16 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
     [Dependency] private GameTicker _ticker = default!;
     [Dependency] private IAdminLogManager _logs = default!;
 
+    private EntityQuery<ProjectileComponent> _projectiles;
+    private EntityQuery<ActorComponent> _actors;
+    private EntityQuery<DoorComponent> _doors;
+    private EntityQuery<MapGridComponent> _grids;
+    private EntityQuery<ItemComponent> _itemQuery;
+    private EntityQuery<MobStateComponent> _mobs;
+    private EntityQuery<UserInterfaceComponent> _interfaces;
+    private EntityQuery<PhysicsComponent> _bodies;
     private TraceArchive? _archive;
-    private readonly Dictionary<EntityUid, TraceShape> _known = new();
+    private readonly TraceShapes _known = new();
     private readonly Dictionary<EntityUid, Pose> _poses = new();
     private readonly Queue<EntityUid> _paths = new();
     private readonly HashSet<EntityUid> _sampling = new();
@@ -58,7 +69,8 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
     private int _round, _highest, _scan, _ceiling, _sampleWork;
     private long _origin, _link;
     private TimeSpan _nextFlush, _nextRetry;
-    private bool _initializing;
+    private bool _initializing, _recovering;
+    private TimeSpan _nextWarning;
     private readonly record struct Pose(int Map, int Grid, float X, float Y, float Angle);
     private long Now => _origin + (long)_clock.RealTime.TotalMilliseconds;
     public override bool Enabled => _round > 0 && _archive is { Paused: false };
@@ -67,29 +79,46 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
     public override void Initialize()
     {
         base.Initialize();
+        _projectiles = GetEntityQuery<ProjectileComponent>();
+        _actors = GetEntityQuery<ActorComponent>();
+        _doors = GetEntityQuery<DoorComponent>();
+        _grids = GetEntityQuery<MapGridComponent>();
+        _itemQuery = GetEntityQuery<ItemComponent>();
+        _mobs = GetEntityQuery<MobStateComponent>();
+        _interfaces = GetEntityQuery<UserInterfaceComponent>();
+        _bodies = GetEntityQuery<PhysicsComponent>();
         SetupReview();
         RegisterCapture();
         var directory = _config.GetCVar(TraceCVars.Directory);
         if (string.IsNullOrWhiteSpace(directory)) return;
-        if (!Path.IsPathFullyQualified(directory) || !Directory.Exists(directory))
+        var active = _config.GetCVar(TraceCVars.ActiveDirectory);
+        var separate = !string.IsNullOrWhiteSpace(active);
+        var limit = _config.GetCVar(TraceCVars.ArchiveGB);
+        if (!Path.IsPathFullyQualified(directory) || (separate && (!Path.IsPathFullyQualified(active) || limit <= 0 ||
+            string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(active)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))))
         {
-            Log.Error("Архив реконструкции недоступен. Проверьте подключение HDD и каталог.");
+            Log.Error("Проверьте абсолютные пути и лимит архива реконструкции. Каталоги должны различаться.");
             return;
         }
-        StartRecording(directory, 0);
+        StartRecording(separate ? active : directory, 0, archiveDirectory: separate ? directory : null,
+            archiveLimit: limit * 1_000_000_000L);
     }
 
-    public void StartRecording(string directory, int round, Func<bool>? reserveCheck = null)
+    public void StartRecording(string directory, int round, Func<bool>? reserveCheck = null,
+        string? archiveDirectory = null, long archiveLimit = 100_000_000_000L)
     {
         if (_archive != null) throw new InvalidOperationException("Recording already configured.");
-        _archive = new TraceArchive(directory, reserveCheck: reserveCheck);
+        _archive = new TraceArchive(directory, reserveCheck: reserveCheck,
+            archiveDirectory: archiveDirectory, archiveLimit: archiveLimit);
         _origin = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (long)_clock.RealTime.TotalMilliseconds;
         if (round > 0) Begin(round);
     }
     public void StopRecording()
     {
         Finish();
-        _archive?.Complete();
+        DrainRecording();
         _archive = null;
     }
     public TraceArchive? Journal => _archive;
@@ -100,7 +129,7 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
         EntityManager.EntityDeleted += OnDeleted;
         if (_logs is AdminLogManager manager) manager.Recorded += OnAdmin;
         SubscribeLocalEvent<RoundStartingEvent>(ev => Begin(ev.Id));
-        SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => Finish());
+        SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => Finish(closed: true));
         SubscribeLocalEvent<PlayerAttachedEvent>(ev => Attach(ev.Entity, ev.Player));
         SubscribeLocalEvent<PlayerDetachedEvent>(ev =>
         {
@@ -132,15 +161,25 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
         if (_logs is AdminLogManager manager) manager.Recorded -= OnAdmin;
         StopReview();
         Finish();
-        _archive?.Complete();
+        DrainRecording();
         base.Shutdown();
+    }
+
+    private void DrainRecording()
+    {
+        if (_archive is not { } journal) return;
+        if (!journal.Drain(TimeSpan.FromSeconds(30)))
+            Log.Error($"Реконструкция не завершена. Неподтверждённых событий {journal.Unconfirmed}. {journal.Fault} {Metrics(journal)}");
+        else if (journal.Deferred > 0)
+            Log.Warning($"Реконструкция завершена. Отдельно сохранено событий за сеанс {journal.Deferred}. Проверьте очередь восстановления.");
     }
 
     private void Begin(int round)
     {
-        Finish();
+        Finish(closed: _round > 0 && round > _round);
         if (_archive == null) return;
         _round = round;
+        _archive.BeginRound(Now);
         StartScan();
     }
     private void StartScan()
@@ -150,10 +189,14 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
         _scan = 1; _ceiling = _highest;
         _initializing = true;
     }
-    private void Finish()
+    private void Finish(bool closed = false)
     {
+        if (_round > 0) _archive?.FinishRound(_round, Now, closed);
+        else _archive?.Flush();
         _round = 0;
-        _archive?.Flush();
+        _recovering = _initializing = false;
+        _wasPaused = false;
+        _nextPauseChat = _nextResumeChat = _nextWarning = _nextRetry = TimeSpan.Zero;
         _known.Clear(); _poses.Clear(); _sampling.Clear(); _paths.Clear(); _pendingGrids.Clear();
     }
 
@@ -184,16 +227,18 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
     {
         if (!Enabled) return;
         var origin = subject ?? actor ?? target;
-        if (kind != TraceKind.Store && origin is { } uid &&
-            (_items.IsStaging(uid) || (from == null && TryComp(uid, out TransformComponent? place) && place.MapID == MapId.Nullspace))) return;
+        TransformComponent? place = null;
+        if (origin is { } uid) TryComp(uid, out place);
+        if (kind != TraceKind.Store && place != null &&
+            (_items.IsStaging(place) || from == null && place.MapID == MapId.Nullspace)) return;
         if (actor is { } a) ObserveParticipant(a);
-        if (subject is { } s && !_known.ContainsKey(s) && kind is not (TraceKind.Store or TraceKind.End))
+        if (subject is { } s && kind is not (TraceKind.Store or TraceKind.End))
             ObserveParticipant(s);
         if (target is { } t && kind != TraceKind.Alias) ObserveParticipant(t);
         if (source is { } weapon) ObserveParticipant(weapon);
         var at = from;
-        if (at == null && origin is { } obj && TryComp(obj, out TransformComponent? transform))
-            at = _transform.GetMapCoordinates(obj, transform);
+        if (at == null && place != null)
+            at = _transform.GetMapCoordinates(place);
         if (at == null && actor is { } fallback && TryComp(fallback, out TransformComponent? other))
             at = _transform.GetMapCoordinates(fallback, other);
         var p = at.GetValueOrDefault();
@@ -205,11 +250,7 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
 
     private void ObserveParticipant(EntityUid uid)
     {
-        if (!uid.Valid || _known.ContainsKey(uid) || !TryComp(uid, out TransformComponent? xform) ||
-            xform.MapID == MapId.Nullspace || TerminatingOrDeleted(uid) || HasComp<ProjectileComponent>(uid) || _items.IsStaging(uid)) return;
-        Observe(uid);
-        if (!_known.ContainsKey(uid) && !HasComp<MapComponent>(uid))
-            Identify(uid, HasComp<MobStateComponent>(uid) ? TraceShape.Npc : TraceShape.Equipment);
+        if (uid.Valid && !_known.ContainsKey(uid) && Enabled) ObserveNew(uid, true);
     }
     private void OnInitialized(Entity<MetaDataComponent> ent)
     {
@@ -230,37 +271,56 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
     }
     public override void Observe(EntityUid uid)
     {
-        if (!Enabled || _known.ContainsKey(uid) || !TryComp(uid, out TransformComponent? x) ||
-            x.MapID == MapId.Nullspace || TerminatingOrDeleted(uid) || HasComp<ProjectileComponent>(uid)) return;
+        if (Enabled && !_known.ContainsKey(uid)) ObserveNew(uid, false);
+    }
+
+    private void ObserveNew(EntityUid uid, bool participant)
+    {
+        if (!TryComp(uid, out TransformComponent? x) ||
+            x.MapID == MapId.Nullspace || !TryComp(uid, out MetaDataComponent? meta) ||
+            TerminatingOrDeleted(uid, meta) || _projectiles.HasComp(uid)) return;
+
         TraceShape kind;
-        if (HasComp<MapGridComponent>(uid)) kind = TraceShape.Grid;
-        else if (HasComp<ActorComponent>(uid)) kind = HasComp<GhostComponent>(uid) ? TraceShape.Ghost : TraceShape.Person;
-        else if (HasComp<ItemComponent>(uid)) kind = TraceShape.Item;
-        else if (HasComp<DoorComponent>(uid)) kind = TraceShape.Door;
-        else if (HasComp<MobStateComponent>(uid)) return;
-        else if (HasComp<UserInterfaceComponent>(uid)) kind = TraceShape.Equipment;
-        else if (TryComp<PhysicsComponent>(uid, out var body) && body.CanCollide && !HasComp<MapComponent>(uid))
+        _actors.TryComp(uid, out var actor);
+        _doors.TryComp(uid, out var door);
+        if (_grids.HasComp(uid)) kind = TraceShape.Grid;
+        else if (actor != null) kind = HasComp<GhostComponent>(uid) ? TraceShape.Ghost : TraceShape.Person;
+        else if (_itemQuery.HasComp(uid)) kind = TraceShape.Item;
+        else if (door != null) kind = TraceShape.Door;
+        else if (_mobs.HasComp(uid))
+        {
+            if (!participant || HasComp<MapComponent>(uid)) return;
+            kind = TraceShape.Npc;
+        }
+        else if (_interfaces.HasComp(uid)) kind = TraceShape.Equipment;
+        else if (_bodies.TryComp(uid, out var body) && body.CanCollide && !HasComp<MapComponent>(uid))
             kind = _tags.HasTag(uid, "Window") ? TraceShape.Window : _tags.HasTag(uid, "Wall") ? TraceShape.Wall : TraceShape.Obstacle;
+        else if (participant && !HasComp<MapComponent>(uid)) kind = TraceShape.Equipment;
         else return;
-        if (_items.IsStaging(uid)) return;
-        Identify(uid, kind);
-        if (TryComp<ActorComponent>(uid, out var actor))
+
+        if (_items.IsStaging(x)) return;
+        Identify(uid, kind, x, meta, door);
+        if (actor != null)
             Record(TraceKind.Attach, subject: uid, detail: actor.PlayerSession.Name, user: actor.PlayerSession.UserId.UserId);
     }
 
     private void Identify(EntityUid uid, TraceShape kind)
     {
         if (!TryComp(uid, out TransformComponent? x) || !TryComp(uid, out MetaDataComponent? meta)) return;
-        if (kind == TraceShape.Person && TryComp<MobStateComponent>(uid, out var mob) && mob.CurrentState == MobState.Dead)
+        _doors.TryComp(uid, out var door);
+        Identify(uid, kind, x, meta, door);
+    }
+
+    private void Identify(EntityUid uid, TraceShape kind, TransformComponent x, MetaDataComponent meta, DoorComponent? door)
+    {
+        if (kind == TraceShape.Person && _mobs.TryComp(uid, out var mob) && mob.CurrentState == MobState.Dead)
             kind = TraceShape.Body;
-        var first = _known.TryAdd(uid, kind);
-        _known[uid] = kind;
+        var first = _known.Set(uid, kind);
         var pose = Position(uid, x);
-        var door = TryComp<DoorComponent>(uid, out var d) ? (int)d.State : 0;
         var name = meta.EntityName;
         if (name.Length > 128) name = name[..128];
         Emit(new(Now, _clock.CurTick.Value, kind == TraceShape.Grid ? TraceKind.Grid : TraceKind.Spawn,
-            Subject: (int)uid, Target: pose.Grid, Source: door, Map: pose.Map, X: pose.X, Y: pose.Y, Count: (int)kind, Value: pose.Angle, Detail: name) { Prototype = meta.EntityPrototype?.ID });
+            Subject: (int)uid, Target: pose.Grid, Source: door == null ? 0 : (int)door.State, Map: pose.Map, X: pose.X, Y: pose.Y, Count: (int)kind, Value: pose.Angle, Detail: name) { Prototype = meta.EntityPrototype?.ID });
         if (kind is TraceShape.Person or TraceShape.Body or TraceShape.Ghost or TraceShape.Grid or TraceShape.Npc)
         {
             if (_sampling.Add(uid)) _paths.Enqueue(uid);
@@ -268,19 +328,23 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
         }
         if (!first) return;
         if (kind == TraceShape.Grid) _pendingGrids.Enqueue(uid);
-        else if (kind is not (TraceShape.Wall or TraceShape.Window)) _items.CaptureState(uid);
+        else if (kind is not (TraceShape.Wall or TraceShape.Window)) _items.CaptureState(uid, x, meta);
     }
     private Pose Position(EntityUid uid, TransformComponent x)
     {
         var grid = x.GridUid;
         if (grid != null && grid != uid && grid == x.ParentUid)
             return new((int)x.MapID, (int)grid.Value, x.LocalPosition.X, x.LocalPosition.Y, (float)x.LocalRotation.Theta);
-        var p = _transform.GetWorldPosition(x);
-        return new((int)x.MapID, 0, p.X, p.Y, (float)_transform.GetWorldRotation(uid).Theta);
+        var (p, angle) = _transform.GetWorldPositionRotation(x);
+        return new((int)x.MapID, 0, p.X, p.Y, (float)angle.Theta);
     }
     private void Moved(EntityUid uid, bool path)
     {
-        if (!TryComp(uid, out TransformComponent? x) || x.MapID == MapId.Nullspace || _items.IsStaging(uid)) return;
+        if (!TryComp(uid, out TransformComponent? x) || x.MapID == MapId.Nullspace || _items.IsStaging(x)) return;
+        Moved(uid, path, x);
+    }
+    private void Moved(EntityUid uid, bool path, TransformComponent x)
+    {
         var pose = Position(uid, x);
         if (path && _poses.TryGetValue(uid, out var old) && old == pose) return;
         if (_sampling.Contains(uid)) _poses[uid] = pose;
@@ -299,13 +363,13 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
                 Observe(ev.Entity);
             return;
         }
-        if (ev.Transform.MapID == MapId.Nullspace || _items.IsStaging(ev.Entity))
+        if (ev.Transform.MapID == MapId.Nullspace || _items.IsStaging(ev.Transform))
         {
             _poses.Remove(ev.Entity);
             Emit(new(Now, _clock.CurTick.Value, TraceKind.Relocate, Subject: (int)ev.Entity));
             return;
         }
-        Moved(ev.Entity, false);
+        Moved(ev.Entity, false, ev.Transform);
     }
     private void OnWake(ref PhysicsWakeEvent ev) => MotionBoundary(ev.Entity);
     private void OnSleep(ref PhysicsSleepEvent ev) => MotionBoundary(ev.Entity);
@@ -325,10 +389,16 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
         }
     }
 
+    // Spend the remaining headroom on live events. The initial scan is optional work per tick.
+    internal static int ScanBudget(int backlog, int capacity) =>
+        backlog >= capacity / 2 ? 0 : backlog >= capacity / 4 ? 32 : backlog >= capacity / 8 ? 128 : 4096;
+
     private void Baseline()
     {
         var start = Stopwatch.GetTimestamp();
-        for (var i = 0; i < 4096 && Enabled && _archive!.Backlog < 40; i++)
+        var archive = _archive!;
+        var budget = ScanBudget(archive.Backlog, archive.Capacity);
+        for (var i = 0; i < budget && Enabled && archive.Backlog < archive.Capacity / 2; i++)
         {
             if ((i & 31) == 0 && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= .08) return;
             if (!_scanning.Valid && _pendingGrids.TryDequeue(out var grid))
@@ -355,7 +425,9 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
             if (_initializing)
             {
                 Emit(new(Now, _clock.CurTick.Value, TraceKind.Checkpoint, Detail: "Начальное состояние собрано"));
+                if (!Enabled) return;
                 _initializing = false;
+                if (_recovering) archive.Flush();
             }
             break;
         }
@@ -369,9 +441,23 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
         {
             if (_clock.RealTime < _nextRetry) return;
             _nextRetry = _clock.RealTime + TimeSpan.FromSeconds(3);
-            if (_archive.Resume(_round, Now, _clock.CurTick.Value)) { StartScan(); Log.Warning("Запись реконструкции восстановлена, собирается новое состояние."); }
-            else Log.Warning($"Запись реконструкции приостановлена: {_archive.Fault} очередь={_archive.Backlog}");
+            if (_archive.Resume(_round, Now, _clock.CurTick.Value))
+            {
+                _recovering = true;
+                StartScan();
+                Log.Warning($"Запись возобновлена, сбор состояния. {Metrics(_archive)}");
+            }
+            else if (_clock.RealTime >= _nextWarning)
+            {
+                _nextWarning = _clock.RealTime + TimeSpan.FromSeconds(30);
+                Log.Warning($"Запись приостановлена. {PauseCause(_archive)}. {Metrics(_archive)}");
+            }
             return;
+        }
+        if (_recovering && !_initializing && _archive.CheckpointSaved)
+        {
+            _recovering = false;
+            RecoveryReady();
         }
         var ticks = Math.Max(1, (int)_clock.TickRate);
         _sampleWork += _paths.Count;

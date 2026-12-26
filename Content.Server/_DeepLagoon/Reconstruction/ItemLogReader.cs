@@ -19,10 +19,11 @@ internal sealed class ItemLogReader(SqliteConnection db, ItemLogRequest q, Cance
     private bool Filtered => q.Player.Length + q.Container.Length + q.Ship.Length > 0;
     private string Columns => _catalog ? "name,search,prototype,shape" : "name,search,NULL,NULL";
 
-    public static ItemLogResult? Read(string? root, ItemLogRequest request, CancellationToken token)
+    public static ItemLogResult? Read(string? root, ItemLogRequest request, CancellationToken token, TraceStorage? storage = null)
     {
         if (root == null) return null;
         var path = TraceArchive.FileName(root, request.Round);
+        using var lease = storage?.Review(request.Round, token, out path);
         if (!File.Exists(path)) return null;
         using var connection = TraceArchive.Open(path, false);
         return new ItemLogReader(connection, request, token).Query();

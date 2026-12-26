@@ -31,6 +31,8 @@ public sealed class TraceMap : Control
     private Vector2? _down;
     private Vector2 _drag;
     private int _hover;
+    private readonly TraceMotion _motion = new();
+    private Vector2? _cursor;
     private TraceFrame? _frame;
     private int _radius;
     private float Scale => Math.Max(.01f, Math.Min(PixelWidth, PixelHeight - 38 * UIScale) /
@@ -42,7 +44,9 @@ public sealed class TraceMap : Control
         get => _frame;
         set
         {
+            _motion.SetFrame(_frame, value);
             _frame = value;
+            if (value != null && _cursor is { } cursor && _down == null) UpdateHover(cursor);
             _radius = value?.Radius ?? 0;
             if (value is not { CanDrive: true })
                 ClearDrag();
@@ -99,11 +103,12 @@ public sealed class TraceMap : Control
         var pos = World(point);
         var distance = Math.Max(.48f, 6 * UIScale / Scale);
         var min = distance * distance;
-        foreach (var m in _frame.Markers)
+        for (var i = 0; i < _frame.Markers.Length; i++)
         {
+            var m = _frame.Markers[i];
             if (m.Id == 0 || m.Shape == TraceShape.Floor)
                 continue;
-            var d = Vector2.DistanceSquared(pos, new Vector2(m.X, m.Y));
+            var d = Vector2.DistanceSquared(pos, _motion[i].Position);
             if (!float.IsFinite(d) || d > min + .025f)
                 continue;
             if (d < min - .025f)
@@ -139,12 +144,21 @@ public sealed class TraceMap : Control
             var delta = cursor - start;
             if (_drag != Vector2.Zero || delta.LengthSquared() >= 16 * UIScale * UIScale)
                 _drag = delta;
+            _cursor = null;
             _hover = 0;
             ToolTip = null;
             args.Handle();
             return;
         }
+        _cursor = cursor;
+        UpdateHover(cursor);
+    }
+
+    private void UpdateHover(Vector2 cursor, bool stationary = false)
+    {
+        var oldCount = _hits.Count;
         HitTestMarkers(cursor);
+        if (stationary && oldCount == _hits.Count && _hover == (_hits.Count > 0 ? _hits[0].Id : 0)) return;
         var world = World(cursor);
         _hover = _hits.Count > 0 ? _hits[0].Id : 0;
         if (_hits.Count == 0)
@@ -212,7 +226,16 @@ public sealed class TraceMap : Control
     protected override void MouseExited()
     {
         base.MouseExited();
+        _cursor = null;
         _hover = 0;
+    }
+
+    protected override void FrameUpdate(Robust.Shared.Timing.FrameEventArgs args)
+    {
+        base.FrameUpdate(args);
+        if (!_motion.Moving) return;
+        _motion.Advance(args.DeltaSeconds);
+        if (_cursor is { } cursor && _down == null) UpdateHover(cursor, stationary: true);
     }
 
     protected override void Draw(DrawingHandleScreen h)
@@ -241,28 +264,32 @@ public sealed class TraceMap : Control
         }
         h.DrawRect(UIBox2.FromDimensions(origin - new Vector2(half), new Vector2(2 * half)), Muted.WithAlpha(.35f), false);
         _labels.Clear();
-        TraceMarker? focus = null;
-        TraceMarker? hover = null;
-        foreach (var m in f.Markers)
+        var focus = -1;
+        var hover = -1;
+        Vector2 Marker(int i) => origin + (_motion[i].Position - center) * Flip * scale;
+        for (var i = 0; i < f.Markers.Length; i++)
         {
-            if (m.Id != 0 && m.Id == f.Selected) focus = m;
-            if (m.Id != 0 && m.Id == _hover) hover = m;
+            var m = f.Markers[i];
+            if (m.Id != 0 && m.Id == f.Selected) focus = i;
+            if (m.Id != 0 && m.Id == _hover) hover = i;
             if (m.Shape != TraceShape.Floor)
                 continue;
-            var right = new Vector2(MathF.Cos(m.Angle), -MathF.Sin(m.Angle)) * (scale * .5f);
+            var angle = _motion[i].Angle;
+            var right = new Vector2(MathF.Cos(angle), -MathF.Sin(angle)) * (scale * .5f);
             var down = new Vector2(-right.Y, right.X);
-            var p = Screen(m.X, m.Y);
+            var p = Marker(i);
             _tiles.Add(p - right - down); _tiles.Add(p + right - down); _tiles.Add(p + right + down);
             _tiles.Add(p - right - down); _tiles.Add(p + right + down); _tiles.Add(p - right + down);
             if (_tiles.Count >= 768)
                 FlushTiles(h);
         }
         FlushTiles(h);
-        foreach (var m in f.Markers)
+        for (var i = 0; i < f.Markers.Length; i++)
         {
+            var m = f.Markers[i];
             if (m.Shape == TraceShape.Floor || IsPerson(m.Shape))
                 continue;
-            DrawObject(h, m, Screen(m.X, m.Y), scale);
+            DrawObject(h, m, Marker(i), scale, _motion[i].Angle);
         }
         foreach (var e in f.Events)
         {
@@ -273,31 +300,32 @@ public sealed class TraceMap : Control
             if (float.IsFinite(a.X) && float.IsFinite(a.Y) && float.IsFinite(b.X) && float.IsFinite(b.Y))
                 DrawEvent(h, e, a, b, f);
         }
-        foreach (var m in f.Markers)
-            if (IsPerson(m.Shape))
-                DrawPerson(h, m, Screen(m.X, m.Y), scale);
-        if (focus != null)
+        for (var i = 0; i < f.Markers.Length; i++)
+            if (IsPerson(f.Markers[i].Shape))
+                DrawPerson(h, f.Markers[i], Marker(i), scale, _motion[i].Angle);
+        if (focus >= 0)
         {
-            var p = Screen(focus.X, focus.Y);
+            var p = Marker(focus);
             h.DrawCircle(p, Math.Max(8 * UIScale, .6f * scale), Crosshair, false);
-            DrawLabel(h, p, focus, Crosshair, true);
+            DrawLabel(h, p, f.Markers[focus], Crosshair, true);
         }
-        if (hover != null && hover != focus)
+        if (hover >= 0 && hover != focus)
         {
-            var p = Screen(hover.X, hover.Y);
+            var p = Marker(hover);
             h.DrawCircle(p, Math.Max(7 * UIScale, .5f * scale), Color.White, false);
-            DrawLabel(h, p, hover, Color.White, false);
+            DrawLabel(h, p, f.Markers[hover], Color.White, false);
         }
-        foreach (var m in f.Markers)
+        for (var i = 0; i < f.Markers.Length; i++)
         {
+            var m = f.Markers[i];
             if (_labels.Count >= 14) break;
-            if (m == focus || m == hover || m.Shape != TraceShape.Grid && (m.Shape != TraceShape.Person || scale < 9 * UIScale))
+            if (i == focus || i == hover || m.Shape != TraceShape.Grid && (m.Shape != TraceShape.Person || scale < 9 * UIScale))
                 continue;
-            DrawLabel(h, Screen(m.X, m.Y), m, m.Shape == TraceShape.Grid ? Amber : People, false);
+            DrawLabel(h, Marker(i), m, m.Shape == TraceShape.Grid ? Amber : People, false);
         }
         var view = World((Vector2)PixelSize / 2);
         h.DrawString(_font, new Vector2(7, 2) * UIScale,
-            $"Карта {f.Map}    X {view.X:0.0}    Y {view.Y:0.0}    Шаг {step} м", UIScale, Muted);
+            $"Карта {f.Map}    X {view.X:0.0}    Y {view.Y:0.0}    Шаг {step} м" + (_motion.Moving ? "    ≈ Движение сглажено" : ""), UIScale, Muted);
         var footer = (PixelHeight - 19 * UIScale);
         var x = 8 * UIScale;
         Key(h, ref x, footer, People, "Игрок");
@@ -322,9 +350,9 @@ public sealed class TraceMap : Control
         x += width + 23 * UIScale;
     }
 
-    private void DrawObject(DrawingHandleScreen h, TraceMarker m, Vector2 p, float s)
+    private void DrawObject(DrawingHandleScreen h, TraceMarker m, Vector2 p, float s, float angle)
     {
-        var right = new Vector2(MathF.Cos(m.Angle), -MathF.Sin(m.Angle));
+        var right = new Vector2(MathF.Cos(angle), -MathF.Sin(angle));
         var down = new Vector2(-right.Y, right.X);
         switch (m.Shape)
         {
@@ -371,7 +399,7 @@ public sealed class TraceMap : Control
         h.DrawPrimitives(DrawPrimitiveTopology.TriangleFan, _quad, color);
     }
 
-    private void DrawPerson(DrawingHandleScreen h, TraceMarker m, Vector2 p, float scale)
+    private void DrawPerson(DrawingHandleScreen h, TraceMarker m, Vector2 p, float scale, float angle)
     {
         var r = Math.Clamp(.34f * scale, 3 * UIScale, 11 * UIScale);
         var colour = m.Shape switch
@@ -381,7 +409,7 @@ public sealed class TraceMap : Control
             TraceShape.Npc => Glass,
             _ => People
         };
-        var facing = new Vector2(MathF.Sin(m.Angle), MathF.Cos(m.Angle));
+        var facing = new Vector2(MathF.Sin(angle), MathF.Cos(angle));
         h.DrawCircle(p, r + UIScale, Sea);
         h.DrawCircle(p, r, colour, m.Shape != TraceShape.Ghost);
         h.DrawLine(p + facing * (r * .35f), p + facing * r, Sea);

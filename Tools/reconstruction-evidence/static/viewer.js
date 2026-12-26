@@ -42,8 +42,87 @@ async function post(path, body) {
   return response;
 }
 
+// Interpolate display coordinates only. All evidence, timestamps and inventory stay on the captured frame.
+let motion = null;
+const displayMarkers = () => motion?.markers ?? frame().markers;
+const turn = a => Math.atan2(Math.sin(a), Math.cos(a));
+const squareDistance = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+function localPose(p, base) {
+  const x = p.x - base.x, y = p.y - base.y, c = Math.cos(base.angle), s = Math.sin(base.angle);
+  return {x: x*c + y*s, y: y*c - x*s, angle: p.angle - base.angle};
+}
+
+function transition(from, to) {
+  if (from.map !== to.map || from.radius !== to.radius || from.x !== to.x || from.y !== to.y ||
+      to.at <= from.at || to.at - from.at > 1000) return null;
+  const cuts = new Set();
+  for (const e of to.events) {
+    if (e.time <= from.at || e.time > to.at) continue;
+    if (e.kind === 8 || e.kind === 9) return null; // Gap / Resume
+    if ([1, 11, 12, 20, 21].includes(e.kind)) cuts.add(e.subject); // End, container or storage change
+  }
+  const ends = new Map(to.markers.filter(m => m.id).map(m => [m.id, m]));
+  const match = m => {
+    const n = ends.get(m.id);
+    return n && n.shape === m.shape && n.parent === m.parent && !cuts.has(m.id) ? n : null;
+  };
+  const markers = from.markers.slice(), bases = new Map(), tracks = [];
+  for (let i = 0; i < markers.length; i++) {
+    const m = markers[i];
+    if (m.shape === 6) bases.set(m.id, i);
+    else if (m.shape === 7 && m.parent && !bases.has(m.parent) && match(m)) bases.set(m.parent, i);
+  }
+  function add(i, a, b, parent = null) {
+    if (!parent && a.x === b.x && a.y === b.y && a.angle === b.angle) return;
+    const pose = markers[i] = {...markers[i]};
+    tracks.push({pose, a, b, delta: turn(b.angle - a.angle), parent});
+  }
+  // Update rigid bases first. Floors have no ID and follow their grid.
+  for (const [id, i] of bases) {
+    const a = from.markers[i], b = match(a);
+    if (b && !cuts.has(id) && squareDistance(a, b) <= 2500) add(i, a, b);
+  }
+  for (let i = 0; i < markers.length; i++) {
+    const m = from.markers[i];
+    if (m.shape === 6 || cuts.has(m.id) || cuts.has(m.parent)) continue;
+    const j = bases.get(m.parent), n = match(m);
+    if (j !== undefined) {
+      if (j === i) continue;
+      const a = from.markers[j], b = match(a);
+      if (!b || squareDistance(a, b) > 2500) continue;
+      if (m.shape !== 11 && !n) continue;
+      if (markers[j] === a && (!n || (squareDistance(m, n) === 0 && m.angle === n.angle))) continue;
+      const start = localPose(m, a), end = n ? localPose(n, b) : start;
+      if (squareDistance(start, end) <= 144) add(i, start, end, markers[j]);
+    } else if (n && ((m.shape >= 1 && m.shape <= 5) || m.shape === 10) && squareDistance(m, n) <= 144) {
+      add(i, m, n);
+    }
+  }
+  return tracks.length ? {markers, tracks} : null;
+}
+
+function interpolate(t) {
+  for (const {pose, a, b, delta, parent} of motion.tracks) {
+    const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+    pose.angle = a.angle + delta * t;
+    if (parent) {
+      const c = Math.cos(parent.angle), s = Math.sin(parent.angle);
+      pose.x = parent.x + x*c - y*s;
+      pose.y = parent.y + x*s + y*c;
+      pose.angle += parent.angle;
+    } else {
+      pose.x = x;
+      pose.y = y;
+    }
+  }
+}
+
 function stop() {
-  clearTimeout(timer);
+  cancelAnimationFrame(timer);
+  if (motion) {
+    motion = null;
+    draw();
+  }
   playing = false;
   $("play").textContent = "Смотреть";
 }
@@ -110,8 +189,11 @@ function draw() {
   const dpr = Math.min(devicePixelRatio || 1, 2);
   if (!w || !h || !(f.radius > 0)) return;
   const unit = Math.min(w, h) * .46 / f.radius * zoom;
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
+  const widthPx = Math.round(w * dpr), heightPx = Math.round(h * dpr);
+  if (canvas.width !== widthPx) canvas.width = widthPx;
+  if (canvas.height !== heightPx) canvas.height = heightPx;
+  ctx.clearRect(0, 0, w + 1, h + 1);
+  const markers = displayMarkers();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const x = n => (n - f.x) * unit + w / 2 + offsetX;
   const y = n => (f.y - n) * unit + h / 2 + offsetY;
@@ -131,7 +213,7 @@ function draw() {
 
   // Floor, hull, equipment, then people. Grid rotations are radians in a Y-up world.
   for (const shapes of [[11], [7, 8, 9, 12], [0, 5, 6, 10], [1, 2, 3, 4]]) {
-    for (const m of f.markers) {
+    for (const m of markers) {
       if (!shapes.includes(m.shape)) continue;
       const a = x(m.x), b = y(m.y), c = colors[m.shape];
       if (a < -unit || a > w + unit || b < -unit || b > h + unit) continue;
@@ -205,7 +287,7 @@ function draw() {
     }
   }
   ctx.globalAlpha = 1;
-  const m = selected && f.markers.find(item => item.id === selected);
+  const m = selected && markers.find(item => item.id === selected);
   if (!m) return;
   const a = x(m.x), b = y(m.y);
   ctx.lineWidth = 2;
@@ -292,20 +374,41 @@ function selectFrame(i) {
   details();
 }
 
-function step() {
-  if (index >= clip.frames.length - 1) return stop();
-  const delay = (clip.frames[index + 1].at - frame().at) / Number($("rate").value);
-  timer = setTimeout(() => { selectFrame(index + 1); step(); }, delay);
+let progress = 0, lastDraw = 0, rate = 1;
+function step(now) {
+  if (!playing || !clip) return;
+  if (now >= deadline) return expired();
+  const next = clip.frames[index + 1];
+  if (!next) return stop();
+  progress += Math.max(0, now - lastDraw) * rate;
+  lastDraw = now;
+  const span = Math.max(1, next.at - frame().at);
+  if (progress >= span) {
+    motion = null;
+    progress = 0;
+    selectFrame(index + 1);
+    if (index >= clip.frames.length - 1) return stop();
+    motion = transition(frame(), clip.frames[index + 1]);
+  } else if (motion) {
+    interpolate(progress / span);
+    draw();
+  }
+  timer = requestAnimationFrame(step);
 }
 
 $("play").onclick = () => {
   if (playing) return stop();
+  if (!clip || clip.frames.length < 2) return;
   if (index === clip.frames.length - 1) selectFrame(0);
   playing = true;
   $("play").textContent = "Пауза";
-  step();
+  progress = 0;
+  rate = Number($("rate").value);
+  lastDraw = performance.now();
+  motion = transition(frame(), clip.frames[index + 1]);
+  timer = requestAnimationFrame(step);
 };
-$("rate").onchange = () => { if (playing) { clearTimeout(timer); step(); } };
+$("rate").onchange = () => { rate = Number($("rate").value); };
 $("seek").oninput = e => { stop(); selectFrame(Number(e.target.value)); };
 $("prev").onclick = () => { stop(); selectFrame(index - 1); };
 $("next").onclick = () => { stop(); selectFrame(index + 1); };
@@ -336,7 +439,8 @@ canvas.onpointerup = e => {
   const y = f.y - (e.clientY - bounds.top - bounds.height / 2 - offsetY) / unit;
   let closest = Math.max(.7, 10 / unit);
   selected = 0;
-  for (const m of visible()) {
+  for (const m of displayMarkers()) {
+    if (!m.id) continue;
     const distance = Math.hypot(m.x - x, m.y - y);
     if (distance < closest) { selected = m.id; closest = distance; }
   }

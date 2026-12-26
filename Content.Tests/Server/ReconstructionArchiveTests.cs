@@ -12,6 +12,7 @@ using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Shared.Administration.Logs;
 using Microsoft.Data.Sqlite;
 using NUnit.Framework;
+using EntityUid = Robust.Shared.GameObjects.EntityUid;
 
 namespace Content.Tests.Server;
 
@@ -337,6 +338,25 @@ public sealed class ReconstructionArchiveTests
     }
 
     [Test]
+    public async Task DenseWindowCompactsInOrderAndExpiresBeforePreview()
+    {
+        await using (var a = Open())
+        {
+            Write(a, 6, new TraceFact(Epoch, 1, TraceKind.Checkpoint));
+            Write(a, 6, Enumerable.Range(1, 33000)
+                .Select(i => new TraceFact(Epoch + 1, 2, TraceKind.Action, Subject: 1, Map: 1, Link: i)).ToArray());
+            Write(a, 6, new TraceFact(Epoch + 12_000, 3, TraceKind.Action, Subject: 2, Map: 1, Link: 33001));
+        }
+        var reader = new TraceReader(Root);
+        var dense = reader.Read(new TraceRequest(TraceAction.Seek) { Round = 6, Map = 1, At = Epoch + 1 });
+        Assert.That(dense.Truncated, Is.True);
+        Assert.That(dense.Events.Take(3).Select(e => e.Link), Is.EqualTo(new long[] { 33000, 32999, 32998 }));
+        var preview = reader.Prepare(new TraceRequest(TraceAction.Preview)
+            { Round = 6, Map = 1, At = Epoch + 12_000, Radius = 10, Seconds = 1 });
+        Assert.That(preview.Frames.Single().Events.Single().Link, Is.EqualTo(33001));
+    }
+
+    [Test]
     public async Task ManyActionsOnOneTickPageWithoutDuplicates()
     {
         await using (var archive = Open())
@@ -404,6 +424,578 @@ public sealed class ReconstructionArchiveTests
             links.AddRange(rows.Select(r => r.Link));
         }
         Assert.That(links, Is.EqualTo(new long[] { 7, 6, 5, 4, 3, 2, 1 }));
+    }
+
+    private async Task Seed(string path, int round)
+    {
+        await using var a = new TraceArchive(path, capacity: 4, reserveCheck: () => true);
+        Write(a, round,
+            new(Epoch, 1, TraceKind.Spawn, Subject: 1, Map: 1, Count: (int)TraceShape.Person, Detail: $"Игрок {round}"),
+            new(Epoch, 1, TraceKind.Spawn, Subject: 2, Map: 1, Count: (int)TraceShape.Item, Detail: "Вещь"),
+            new(Epoch, 1, TraceKind.Insert, Subject: 2, Target: 1, Detail: "belt"),
+            new(Epoch, 1, TraceKind.Checkpoint),
+            new(Epoch + 1, 2, TraceKind.Move, Subject: 1, Map: 1, X: 4),
+            new(Epoch + 2, 3, TraceKind.Chat, Actor: 1, Map: 1, Detail: "Сообщение"));
+        await Until(() => a.Written == 6);
+    }
+
+    [Test]
+    public void ObservedShapesPreserveDenseAndSparseIdsThroughChangesAndClear()
+    {
+        var shapes = Enum.GetValues<TraceShape>();
+        var index = new TraceShapes();
+        const int count = 2_000_000;
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 1; i <= count; i++)
+            if (!index.Set(new EntityUid(i), shapes[i % shapes.Length]))
+                Assert.Fail($"Unexpected duplicate {i}");
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.That(index.Count, Is.EqualTo(count));
+        for (var i = 1; i <= count; i++)
+            if (!index.TryGetValue(new EntityUid(i), out var shape) || shape != shapes[i % shapes.Length])
+                Assert.Fail($"Wrong shape for {i}");
+        TestContext.Out.WriteLine($"RECON_INDEX count={count} allocated={allocated}");
+        Assert.That(allocated, Is.LessThan(4_000_000));
+        var distant = new EntityUid(int.MaxValue);
+        Assert.That(index.Set(distant, TraceShape.Unknown), Is.True);
+        Assert.That(index.ContainsKey(distant), Is.True);
+        Assert.That(index.Set(distant, TraceShape.Person), Is.False);
+        Assert.That(index.GetValueOrDefault(distant), Is.EqualTo(TraceShape.Person));
+        Assert.That(index.Remove(distant), Is.True);
+        Assert.That(index.Remove(distant), Is.False);
+        for (var i = 1024; i < 2048; i++) Assert.That(index.Remove(new EntityUid(i)), Is.True);
+        Assert.That(index.Count, Is.EqualTo(count - 1024));
+        Assert.That(index.ContainsKey(new EntityUid(1023)), Is.True);
+        Assert.That(index.ContainsKey(new EntityUid(2048)), Is.True);
+        Assert.That(index.Set(new EntityUid(1024), TraceShape.Body), Is.True);
+        index.Clear();
+        Assert.That(index.Count, Is.Zero);
+        Assert.That(index.ContainsKey(new EntityUid(1024)), Is.False);
+        Assert.That(index.Set(new EntityUid(1024), TraceShape.Item), Is.True);
+    }
+
+    [Test]
+    public async Task TieredRoundPreservesEveryKindAndPathInOrder()
+    {
+        const int round = 37;
+        var cold = _directory.CreateSubdirectory("cold").FullName;
+        var kinds = Enum.GetValues<TraceKind>();
+        var user = Guid.Parse("47f36845-983f-4359-8c43-582afbf62501");
+        var expected = new List<TraceFact>();
+        await using var a = new TraceArchive(Root, archiveDirectory: cold, reserveCheck: () => true);
+        // Include all-path pages, a split inside the same tick, and a partial final page.
+        for (var i = 0; i < 8195; i++)
+        {
+            var kind = i < 1025 || i % 3 == 0 ? TraceKind.Move : kinds[i / 3 % kinds.Length];
+            var fact = new TraceFact(Epoch + i / 80, (uint)(i / 80), kind,
+                41, 100 + i, 17, 18, 3, i / 4f, -i, 1, -3,
+                kind == TraceKind.Move ? 0 : i % 9, 0.125f, i + 1, i, $"Запись №{i} Ω", user);
+            expected.Add(fact);
+            Assert.That(a.TryWrite(round, fact), Is.True);
+        }
+        a.CloseRound(round, Epoch + 200);
+        await Until(() => File.Exists(TraceStorage.Packed(cold, round)) &&
+                          !File.Exists(TraceArchive.FileName(Root, round)));
+        Assert.That(a.Rejected + a.Lost + a.Unconfirmed + a.Pauses, Is.Zero);
+        Assert.That(a.Written, Is.EqualTo(expected.Count));
+        using var lease = a.Storage!.Review(round, default, out var path);
+        using var db = TraceArchive.Open(path, false);
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT id,data,path FROM blocks ORDER BY id";
+        using var reader = cmd.ExecuteReader();
+        var actual = new List<TraceFact>();
+        while (reader.Read()) actual.AddRange(TraceReader.Rows(reader));
+        Assert.That(actual, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public async Task TieredStorageClosesDrainsAndReadsThroughOneCache()
+    {
+        var cold = _directory.CreateSubdirectory("hdd").FullName;
+        await Seed(cold, 9);
+        await using var a = new TraceArchive(Root, limit: 1, archiveDirectory: cold, reserveCheck: () => true);
+        Assert.That(a.Capacity, Is.EqualTo(256));
+        var storage = a.Storage!;
+        Write(a, 10, new(Epoch, 1, TraceKind.Spawn, Subject: 1, Map: 1, Detail: "10"),
+            new(Epoch + 1, 2, TraceKind.Move, Subject: 1, Map: 1, X: 5));
+        await Until(() => a.Written == 2 && storage.Bytes > 0);
+        Assert.That(File.Exists(TraceArchive.FileName(cold, 9)), Is.False);
+        Assert.That(File.Exists(TraceArchive.FileName(Root, 10)), Is.True);
+        Assert.That(File.Exists(TraceStorage.Packed(cold, 10)), Is.False);
+        var r = new TraceReader(a);
+        var q = new TraceRequest(TraceAction.Seek) { Round = 9, Map = 1 };
+        Assert.That(r.Read(q).Markers.Any(m => m.Id == 1 && m.X == 4), Is.True);
+        var cache = Path.Combine(Root, "review-cache.db");
+        var stamp = File.GetLastWriteTimeUtc(cache);
+        Assert.That(File.Exists(cache), Is.True);
+        var inv = ItemLogReader.Read(Root, new() { Round = 9, Entity = 1, View = ItemLogView.Inventory }, default, storage);
+        Assert.That(inv!.Rows.Single().Entity, Is.EqualTo(2));
+        Assert.That(ItemLogReader.Read(Root, new() { Round = 9, Search = "Вещь" }, default, storage)!.Rows.Single().Entity, Is.EqualTo(2));
+        var clip = r.Prepare(new TraceRequest(TraceAction.Preview)
+            { Round = 9, Map = 1, At = Epoch + 2, Seconds = 1, Radius = 10 });
+        Assert.That(clip.Frames.Single().Events.Any(e => e.Kind == TraceKind.Chat), Is.True);
+        Assert.That(File.GetLastWriteTimeUtc(cache), Is.EqualTo(stamp));
+        Assert.That(a.TryWrite(10, new(Epoch + 2, 3, TraceKind.Checkpoint)), Is.True);
+        a.CloseRound(10, Epoch + 3);
+        Write(a, 11, new TraceFact(Epoch + 4, 4, TraceKind.Checkpoint));
+        await Until(() => a.Written == 4 && !File.Exists(TraceArchive.FileName(Root, 10)));
+        Assert.That(File.Exists(TraceStorage.Packed(cold, 10)), Is.True);
+        var ten = r.Read(new TraceRequest(TraceAction.Seek) { Round = 10, Map = 1 });
+        Assert.That(ten.Markers.Single().X, Is.EqualTo(5));
+        Assert.That(ten.End, Is.EqualTo(Epoch + 2));
+        Assert.That(r.Read(q).Markers.Any(m => m.Id == 1 && m.X == 4), Is.True);
+        Assert.That(Directory.GetFiles(Root, "*cache*.db"), Has.Length.EqualTo(1));
+        Assert.That(a.Pauses, Is.Zero);
+    }
+
+    [Test]
+    public async Task RecoveryAfterMissingHddPreservesPendingAndCurrentRound()
+    {
+        var cold = Path.Combine(Root, "absent");
+        await using (var a = new TraceArchive(Root, archiveDirectory: cold, reserveCheck: () => true))
+        {
+            Write(a, 2, new TraceFact(Epoch, 1, TraceKind.Checkpoint));
+            a.CloseRound(2, Epoch + 1);
+            Write(a, 3, new TraceFact(Epoch + 2, 2, TraceKind.Checkpoint));
+            await Until(() => a.Written == 2 && a.Storage!.Fault.Length > 0);
+            Assert.That(a.Paused, Is.False);
+            Assert.That(Directory.Exists(cold), Is.False);
+            Assert.That(File.Exists(TraceArchive.FileName(Root, 2)), Is.True);
+            Directory.CreateDirectory(cold);
+            a.CloseRound(3, Epoch + 3);
+            await Until(() => a.Storage!.Fault == "" && File.Exists(TraceStorage.Packed(cold, 3)));
+            Assert.That(File.Exists(TraceStorage.Packed(cold, 2)), Is.True);
+            Write(a, 4, new TraceFact(Epoch + 4, 3, TraceKind.Checkpoint));
+            await Until(() => a.Written == 3);
+        }
+        Assert.That(File.Exists(TraceArchive.FileName(Root, 4)), Is.True);
+        Assert.That(File.Exists(TraceStorage.Packed(cold, 4)), Is.False);
+        await using var restart = new TraceArchive(Root, archiveDirectory: cold, reserveCheck: () => true);
+        Write(restart, 5, new TraceFact(Epoch + 5, 4, TraceKind.Checkpoint));
+        await Until(() => restart.Written == 1 && File.Exists(TraceStorage.Packed(cold, 4)));
+        Assert.That(File.Exists(TraceArchive.FileName(Root, 5)), Is.True);
+    }
+
+    [Test]
+    public async Task TieredRetentionReserveCorruptionAndRestartAreSafe()
+    {
+        var cold = _directory.CreateSubdirectory("archive").FullName;
+        var enough = false;
+        var storage = new TraceStorage(Root, cold, 1, _ => enough);
+        await Seed(Root, 1);
+        await Seed(cold, 2);
+        await Seed(Root, 3);
+        var source = TraceArchive.FileName(Root, 1);
+        var foreign = TraceArchive.FileName(cold, 8);
+        await File.WriteAllTextAsync(foreign, "preserve");
+        var other = TraceStorage.Packed(cold, 7);
+        await File.WriteAllTextAsync(other, "unrelated");
+        Assert.Throws<InvalidDataException>(() => storage.Sweep(1, default));
+        Assert.That(File.Exists(source), Is.True);
+        enough = true;
+        var bytes = await File.ReadAllBytesAsync(source);
+        storage.Sweep(1, default);
+        var packed = TraceStorage.Packed(cold, 1);
+        var data = await File.ReadAllBytesAsync(packed);
+        Assert.That(data.Length, Is.LessThan(bytes.Length));
+        // A crash between publishing the archive and deleting the source must be recoverable.
+        await File.WriteAllBytesAsync(source, bytes);
+        storage.Sweep(1, default);
+        Assert.That(File.Exists(source), Is.False);
+        enough = false;
+        Assert.Throws<InvalidDataException>(() => storage.Review(1, default, out _));
+        enough = true;
+        data[16] ^= 1;
+        await File.WriteAllBytesAsync(packed, data);
+        Assert.Throws<InvalidDataException>(() => storage.Review(1, default, out _));
+        Assert.That(File.Exists(Path.Combine(Root, "review-cache.db")), Is.False);
+        await File.WriteAllBytesAsync(source, bytes);
+        Assert.Throws<InvalidDataException>(() => storage.Sweep(1, default));
+        Assert.That(File.Exists(source), Is.True);
+        data[16] ^= 1;
+        await File.WriteAllBytesAsync(packed, data);
+        storage.Sweep(2, default);
+        Assert.That(File.Exists(packed), Is.False);
+        Assert.That(File.Exists(TraceStorage.Packed(cold, 2)), Is.True);
+        Assert.That(File.Exists(TraceArchive.FileName(Root, 3)), Is.True);
+        storage.Sweep(8, default);
+        Assert.That(await File.ReadAllTextAsync(foreign), Is.EqualTo("preserve"));
+        Assert.That(await File.ReadAllTextAsync(other), Is.EqualTo("unrelated"));
+        Assert.That(File.Exists(TraceStorage.Packed(cold, 3)), Is.True);
+    }
+
+    [Test]
+    public async Task FullQueueStillClosesRoundBeforeArchivingAndNewRoundIsIndependent()
+    {
+        var cold = _directory.CreateSubdirectory("hdd").FullName;
+        using var release = new ManualResetEventSlim();
+        using var entered = new ManualResetEventSlim();
+        await using var a = new TraceArchive(Root, capacity: 4, archiveDirectory: cold, reserveCheck: () =>
+        {
+            entered.Set();
+            return release.Wait(TimeSpan.FromSeconds(10));
+        });
+        try
+        {
+            Write(a, 2, new TraceFact(Epoch, 1, TraceKind.Checkpoint));
+            Assert.That(entered.Wait(TimeSpan.FromSeconds(5)), Is.True);
+            Assert.That(a.CheckpointSaved, Is.False);
+            for (var n = 1; n <= 4; n++)
+                Write(a, 2, new TraceFact(Epoch + n, 2, TraceKind.Drop, Subject: n));
+            Assert.That(a.TryWrite(2, new(Epoch + 5, 3, TraceKind.Move)), Is.False);
+            a.CloseRound(2, Epoch + 10);
+            Assert.That(File.Exists(TraceStorage.Packed(cold, 2)), Is.False);
+        }
+        finally { release.Set(); }
+        await Until(() => a.CheckpointSaved && a.Written == 5 && File.Exists(TraceStorage.Packed(cold, 2)));
+        Write(a, 3, new TraceFact(Epoch + 20, 6, TraceKind.Checkpoint));
+        await Until(() => a.Written == 6 && a.CheckpointSaved);
+        var r = new TraceReader(a);
+        Assert.That(r.Read(new TraceRequest(TraceAction.Seek) { Round = 2, Map = 1 }).Status, Does.Contain("Пробел"));
+        Assert.That(r.Read(new TraceRequest(TraceAction.Seek) { Round = 3, Map = 1 }).Status, Does.Not.Contain("Пробел"));
+        Assert.That(a.Lost, Is.Zero);
+    }
+
+    [Test]
+    public async Task OpenReviewDefersSourceDeletionUntilReaderCloses()
+    {
+        var cold = _directory.CreateSubdirectory("hdd").FullName;
+        await Seed(Root, 5);
+        var storage = new TraceStorage(Root, cold, 1000000000, _ => true);
+        var read = storage.Review(5, default, out var file);
+        Assert.That(file, Is.EqualTo(TraceArchive.FileName(Root, 5)));
+        try
+        {
+            await Task.Run(() => storage.Sweep(5, default)).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(File.Exists(file), Is.True);
+            Assert.That(storage.Pending.Count, Is.EqualTo(1));
+        }
+        finally { read.Dispose(); }
+        storage.Sweep(5, default);
+        Assert.That(File.Exists(file), Is.False);
+        Assert.That(File.Exists(TraceStorage.Packed(cold, 5)), Is.True);
+    }
+
+    [Test]
+    public async Task DrainWaitsForFinalPageAndReportsStalledWriter()
+    {
+        using var release = new ManualResetEventSlim();
+        using var entered = new ManualResetEventSlim();
+        await using var a = new TraceArchive(Root, capacity: 4, reserveCheck: () =>
+        {
+            entered.Set();
+            return release.Wait(TimeSpan.FromSeconds(5));
+        });
+        Write(a, 2, new TraceFact(Epoch, 1, TraceKind.Checkpoint));
+        Assert.That(entered.Wait(TimeSpan.FromSeconds(5)), Is.True);
+        Assert.That(a.TryWrite(2, new(Epoch + 1, 2, TraceKind.Drop)), Is.True);
+        var draining = Task.Run(() => a.Drain(TimeSpan.FromSeconds(5)));
+        try
+        {
+            await Until(() => a.Backlog == 1);
+            Assert.That(draining.IsCompleted, Is.False);
+            Assert.That(a.Unconfirmed, Is.EqualTo(2));
+        }
+        finally { release.Set(); }
+        Assert.That(await draining, Is.True);
+        Assert.That(a.Written, Is.EqualTo(2));
+        Assert.That(a.Unconfirmed, Is.Zero);
+
+        await using var broken = new TraceArchive(Root, capacity: 4, reserveCheck: () => false);
+        Write(broken, 3, new TraceFact(Epoch, 1, TraceKind.Checkpoint));
+        await Until(() => broken.Paused);
+        Assert.That(broken.Drain(TimeSpan.FromMilliseconds(80)), Is.False);
+        await broken.Completion;
+        Assert.That(broken.Lost, Is.EqualTo(1));
+        Assert.That(broken.Unconfirmed, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task VolumeFaultStaysPausedAcrossRoundsAndGapStartsAtNewRound()
+    {
+        var cold = _directory.CreateSubdirectory("hdd").FullName;
+        var ready = false;
+        await using var a = new TraceArchive(Root, capacity: 4, reserveCheck: () => Volatile.Read(ref ready), archiveDirectory: cold);
+        Write(a, 8, new TraceFact(Epoch, 1, TraceKind.Checkpoint));
+        await Until(() => a.Paused);
+        a.CloseRound(8, Epoch + 100);
+        a.BeginRound(Epoch + 200);
+        Assert.That(a.Paused, Is.True);
+        Assert.That(a.TryWrite(9, new(Epoch + 300, 2, TraceKind.Drop)), Is.False);
+        Assert.That(a.Resume(9, Epoch + 400, 2), Is.False);
+        Volatile.Write(ref ready, true);
+        await Until(() => a.Written == 1 && a.Fault == "" && File.Exists(TraceStorage.Packed(cold, 8)));
+        Assert.That(a.Resume(9, Epoch + 500, 3), Is.True);
+        Write(a, 9, new TraceFact(Epoch + 700, 4, TraceKind.Checkpoint));
+        await Until(() => a.Written == 4);
+        using var db = TraceArchive.Open(TraceArchive.FileName(Root, 9), false);
+        Assert.That(TraceReader.Bounds(db).Start, Is.EqualTo(Epoch + 200));
+        Assert.That(a.Deferred, Is.Zero);
+    }
+
+    [Test]
+    public async Task BrokenRoundIsIsolatedAndRestartRestoresExactlyOnce()
+    {
+        var cold = _directory.CreateSubdirectory("hdd").FullName;
+        var source = TraceArchive.FileName(Root, 8);
+        await Seed(Root, 8);
+        var original = await File.ReadAllBytesAsync(source);
+        await File.WriteAllTextAsync(source, "broken database");
+        await using (var a = new TraceArchive(Root, capacity: 4, reserveCheck: () => true, archiveDirectory: cold))
+        {
+            Write(a, 8, new TraceFact(Epoch + 10, 4, TraceKind.Spawn, Subject: 7, Detail: "Семь") { Prototype = "Seven" });
+            Write(a, 8, new TraceFact(Epoch + 11, 5, TraceKind.Move, Subject: 7, Map: 1, X: 2));
+            await Until(() => a.Paused);
+            a.CloseRound(8, Epoch + 20);
+            a.BeginRound(Epoch + 30);
+            await Until(() => a.Deferred == 2 && a.Fault == "" && a.Storage!.Pending.Failed == 8);
+            Assert.That(File.Exists(TraceStorage.Packed(cold, 8)), Is.False);
+            Assert.That(File.Exists(TraceRecovery.Name(source)), Is.True);
+            Assert.That(a.Resume(9, Epoch + 40, 6), Is.True);
+            Write(a, 9, new TraceFact(Epoch + 41, 7, TraceKind.Checkpoint));
+            await Until(() => a.Written == 3);
+            Assert.That(a.Unconfirmed, Is.Zero);
+        }
+        Assert.That(await File.ReadAllTextAsync(source), Is.EqualTo("broken database"));
+        await File.WriteAllBytesAsync(source, original);
+        Assert.Throws<IOException>(() => TraceRecovery.Restore(source, default, () => throw new IOException("after commit")));
+        Assert.That(File.Exists(TraceRecovery.Name(source)), Is.True);
+        var restart = new TraceStorage(Root, cold, long.MaxValue, _ => true);
+        restart.Sweep(8, default);
+        Assert.That(File.Exists(TraceRecovery.Name(source)), Is.False);
+        using var lease = restart.Review(8, default, out var file);
+        using var db = TraceArchive.Open(file, false);
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM blocks";
+        Assert.That((long)cmd.ExecuteScalar()!, Is.EqualTo(4)); // seed, spawn, move, final gap
+        cmd.CommandText = "SELECT prototype FROM names WHERE entity=7";
+        Assert.That(cmd.ExecuteScalar(), Is.EqualTo("Seven"));
+        var world = new TraceWorld();
+        TraceReader.Restore(db, world, long.MaxValue);
+        Assert.That(world.Get(7).X, Is.EqualTo(2));
+        Assert.That(world.Gap, Is.True);
+    }
+
+    [Test]
+    public async Task BackgroundSnapshotDoesNotDelayWritesOrIncludeLaterBlocksAtSameTime()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        await using var a = Open();
+        a.Snapshots.BeforeEncode = () =>
+        {
+            entered.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+        };
+        Write(a, 1, new TraceFact(Epoch, 1, TraceKind.Spawn, Subject: 3, Map: 1));
+        var at = Epoch + 1_800_000;
+        Write(a, 1, new TraceFact(at, 2, TraceKind.Move, Subject: 3, Map: 1, X: 5));
+        Assert.That(entered.Wait(TimeSpan.FromSeconds(5)), Is.True);
+        try
+        {
+            for (var n = 0; n < 128; n++)
+                Write(a, 1, new TraceFact(at, 2, TraceKind.Move, Subject: 3, Map: 1, X: 6 + n));
+            await Until(() => a.Written == 130);
+            Assert.That(a.Snapshots.Busy, Is.True);
+            Assert.That(a.Pauses, Is.Zero);
+        }
+        finally { release.Set(); }
+        await Until(() => !a.Snapshots.Busy);
+        Assert.That(a.Snapshots.Fault, Is.Empty);
+        using var db = TraceArchive.Open(TraceArchive.FileName(Root, 1), false);
+        var snap = new TraceWorld();
+        Assert.That(TraceReader.LoadBase(db, snap, at), Is.EqualTo(2));
+        Assert.That(snap.Get(3).X, Is.EqualTo(5));
+        var latest = new TraceWorld();
+        TraceReader.Restore(db, latest, at);
+        Assert.That(latest.Get(3).X, Is.EqualTo(133));
+    }
+
+    [Test]
+    public async Task InterruptedPublicationAndCacheAttemptsDoNotBlockRetries()
+    {
+        var cold = _directory.CreateSubdirectory("hdd").FullName;
+        await Seed(Root, 5);
+        var storage = new TraceStorage(Root, cold, long.MaxValue, _ => true);
+        var archive = TraceStorage.Packed(cold, 5);
+        var cache = Path.Combine(Root, "review-cache.db");
+        var old = archive + ".partial";
+        var orphan = archive + $".dl-work-{Guid.NewGuid():N}.partial";
+        var orphanCache = cache + $".dl-work-{Guid.NewGuid():N}.partial";
+        // An older attempt still held open on Windows cannot be deleted yet.
+        var locked = archive + $".dl-work-{Guid.NewGuid():N}.partial";
+        using var holder = new FileStream(locked, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        await File.WriteAllTextAsync(old, "");
+        await File.WriteAllTextAsync(orphan, "truncated");
+        await File.WriteAllTextAsync(orphanCache, "");
+        await File.WriteAllTextAsync(cache + ".partial", "foreign");
+        storage.Publish = (temp, final) =>
+        {
+            File.Move(temp, final);
+            throw new IOException("directory sync failed");
+        };
+        Assert.Throws<InvalidDataException>(() => storage.Sweep(5, default));
+        Assert.That(File.Exists(archive), Is.True);
+        Assert.That(File.Exists(TraceArchive.FileName(Root, 5)), Is.True);
+        Assert.That(File.Exists(orphan), Is.False);
+        storage.Publish = null;
+        storage.Sweep(5, default);
+        Assert.That(File.Exists(TraceArchive.FileName(Root, 5)), Is.False);
+        using var read = storage.Review(5, default, out var file);
+        Assert.That(file, Is.EqualTo(cache));
+        Assert.That(File.Exists(orphanCache), Is.False);
+        Assert.That(File.Exists(old), Is.True);
+        Assert.That(await File.ReadAllTextAsync(cache + ".partial"), Is.EqualTo("foreign"));
+    }
+
+    [Test]
+    public async Task CacheSharesReadersAndCancelledWaitDoesNotBlockUnrelatedArchive()
+    {
+        var cold = _directory.CreateSubdirectory("hdd").FullName;
+        var storage = new TraceStorage(Root, cold, long.MaxValue, _ => true);
+        for (var id = 1; id <= 3; id++) await Seed(Root, id);
+        storage.Sweep(2, default);
+        using var read = storage.Review(1, default, out var first);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var same = storage.Review(1, limit.Token, out var other);
+        Assert.That(other, Is.EqualTo(first));
+        var waiting = Task.Run(() =>
+        {
+            using var next = storage.Review(2, limit.Token, out _);
+        });
+        try
+        {
+            await Task.Delay(150);
+            Assert.That(waiting.IsCompleted, Is.False);
+            await Task.Run(() => storage.Sweep(3, default)).WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.That(File.Exists(TraceStorage.Packed(cold, 3)), Is.True);
+        }
+        finally { limit.Cancel(); }
+        Assert.CatchAsync<OperationCanceledException>(async () => await waiting);
+        Assert.That(File.Exists(first), Is.True);
+        Assert.That(storage.Loading, Is.Zero);
+    }
+
+    [Test]
+    public async Task DiskPressureEvictsOldestEligibleArchiveAndProtectsLastAndOpen()
+    {
+        var cold = _directory.CreateSubdirectory("hdd").FullName;
+        var pressure = false;
+        long Free(string root) => root == cold && pressure && File.Exists(TraceStorage.Packed(cold, 2)) ? 0 : 1_000_000;
+        var storage = new TraceStorage(Root, cold, long.MaxValue, headroom: Free);
+        for (var id = 1; id <= 4; id++) await Seed(Root, id);
+        storage.Sweep(3, default);
+        using var read = storage.Review(1, default, out _);
+        pressure = true;
+        storage.Sweep(4, default);
+        Assert.That(storage.Evicted, Is.EqualTo(1));
+        Assert.That(storage.LastEvicted, Is.EqualTo(2));
+        Assert.That(File.Exists(TraceStorage.Packed(cold, 1)), Is.True);
+        Assert.That(File.Exists(TraceStorage.Packed(cold, 2)), Is.False);
+        Assert.That(File.Exists(TraceStorage.Packed(cold, 3)), Is.True);
+        Assert.That(File.Exists(TraceStorage.Packed(cold, 4)), Is.True);
+        Assert.That(storage.Pending.Count, Is.Zero);
+    }
+
+    [Test]
+    public async Task PressureWithOnlyLastArchiveKeepsBothCopiesAndReportsPending()
+    {
+        var cold = _directory.CreateSubdirectory("hdd").FullName;
+        long free = 1_000_000;
+        var storage = new TraceStorage(Root, cold, long.MaxValue, headroom: _ => free);
+        await Seed(Root, 1);
+        await Seed(Root, 2);
+        storage.Sweep(1, default);
+        free = 0;
+        Assert.Throws<InvalidDataException>(() => storage.Sweep(2, default));
+        Assert.That(storage.Evicted, Is.Zero);
+        Assert.That(storage.Pending.Count, Is.EqualTo(1));
+        Assert.That(storage.Pending.Bytes, Is.Positive);
+        Assert.That(storage.Pending.Failed, Is.EqualTo(2));
+        Assert.That(File.Exists(TraceStorage.Packed(cold, 1)), Is.True);
+        Assert.That(File.Exists(TraceArchive.FileName(Root, 2)), Is.True);
+    }
+
+    [Test]
+    public async Task CorruptNewestArchiveDoesNotDisplaceLastVerifiedRound()
+    {
+        var cold = _directory.CreateSubdirectory("hdd").FullName;
+        await Seed(Root, 1);
+        await Seed(Root, 2);
+        new TraceStorage(Root, cold, long.MaxValue, _ => true).Sweep(2, default);
+        var bad = TraceStorage.Packed(cold, 2);
+        var data = await File.ReadAllBytesAsync(bad);
+        data[16] ^= 1;
+        await File.WriteAllBytesAsync(bad, data);
+        new TraceStorage(Root, cold, 1, _ => true).Sweep(2, default);
+        Assert.That(File.Exists(TraceStorage.Packed(cold, 1)), Is.True);
+        Assert.That(File.Exists(bad), Is.True);
+    }
+
+    [Test]
+    public async Task ShutdownDrainsHotPagesWhileColdPublicationIsBlocked()
+    {
+        var cold = _directory.CreateSubdirectory("hdd").FullName;
+        await Seed(Root, 1);
+        using var release = new ManualResetEventSlim();
+        using var entered = new ManualResetEventSlim();
+        await using var a = new TraceArchive(Root, capacity: 4, reserveCheck: () => true, archiveDirectory: cold);
+        a.Storage!.Publish = (temp, final) =>
+        {
+            entered.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+            TraceDurability.Publish(temp, final);
+        };
+        Write(a, 2, new TraceFact(Epoch, 1, TraceKind.Checkpoint));
+        try
+        {
+            Assert.That(entered.Wait(TimeSpan.FromSeconds(5)), Is.True);
+            Assert.That(a.TryWrite(2, new(Epoch + 1, 2, TraceKind.Pickup)), Is.True);
+            a.FinishRound(2, Epoch + 2, false);
+            Assert.That(a.Drain(TimeSpan.FromSeconds(2)), Is.True);
+            Assert.That(a.Written, Is.EqualTo(2));
+            Assert.That(a.Lost, Is.Zero);
+            Assert.That(File.Exists(TraceArchive.FileName(Root, 2)), Is.True);
+            Assert.That(File.Exists(TraceStorage.Packed(cold, 2)), Is.False);
+        }
+        finally { release.Set(); }
+    }
+
+    [Test]
+    public async Task OverflowWaitsForHeadroomAndResumesWithOneGap()
+    {
+        using var release = new ManualResetEventSlim();
+        using var entered = new ManualResetEventSlim();
+        await using var a = new TraceArchive(Root, capacity: 4, reserveCheck: () =>
+        {
+            entered.Set();
+            return release.Wait(TimeSpan.FromSeconds(10));
+        });
+        try
+        {
+            Write(a, 8, new TraceFact(Epoch, 1, TraceKind.Checkpoint));
+            Assert.That(entered.Wait(TimeSpan.FromSeconds(5)), Is.True);
+            for (var n = 1; n <= 4; n++)
+                Write(a, 8, new TraceFact(Epoch + n, 2, TraceKind.Door));
+            Assert.That(a.TryWrite(8, new(Epoch + 5, 3, TraceKind.Move)), Is.False);
+            Assert.That(a.Backlog, Is.EqualTo(4));
+            Assert.That(a.Resume(8, Epoch + 6, 4), Is.False);
+            Assert.That(a.TryWrite(8, new(Epoch + 7, 5, TraceKind.Drop)), Is.False);
+            Assert.That(a.Rejected, Is.EqualTo(2));
+        }
+        finally { release.Set(); }
+        await Until(() => a.Written == 5);
+        Assert.That(a.Resume(8, Epoch + 1005, 6), Is.True);
+        Write(a, 8, new TraceFact(Epoch + 1010, 7, TraceKind.Checkpoint));
+        await Until(() => a.Written == 8);
+        Assert.That(a.Pauses, Is.EqualTo(1));
+        Assert.That(a.PausedMs, Is.EqualTo(1000));
+        Assert.That(a.Peak, Is.EqualTo(4));
+        Assert.That(new TraceReader(a).Read(new TraceRequest(TraceAction.Seek)
+            { Round = 8, At = Epoch + 50, Map = 1 }).Status, Does.Contain("Пробел"));
+        Assert.That(ReconstructionSystem.ScanBudget(32, 256), Is.LessThan(ReconstructionSystem.ScanBudget(0, 256)));
+        Assert.That(ReconstructionSystem.ScanBudget(64, 256), Is.LessThan(ReconstructionSystem.ScanBudget(32, 256)));
+        Assert.That(ReconstructionSystem.ScanBudget(128, 256), Is.Zero);
     }
 
     [Test]

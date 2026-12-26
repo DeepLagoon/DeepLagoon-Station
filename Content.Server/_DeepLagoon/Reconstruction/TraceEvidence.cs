@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using Content.Shared._DeepLagoon.Reconstruction;
 
 namespace Content.Server._DeepLagoon.Reconstruction;
@@ -41,11 +42,13 @@ public sealed partial class TraceReader
 
     // Do not export the leader's search results, global feed, history, raw log text or user IDs.
     // Preview and publication refer to the very same immutable selection.
-    public EvidenceClip Prepare(TraceRequest q)
+    public EvidenceClip Prepare(TraceRequest q, CancellationToken token = default)
     {
         if (q.Map <= 0 || q.Radius is < 4 or > 24 || q.Seconds is < 1 or > 60)
             throw new InvalidDataException("Для фрагмента нужен радиус до 24 м и длительность 1–60 с.");
-        using var db = TraceArchive.Open(TraceArchive.FileName(directory, q.Round), false);
+        var path = TraceArchive.FileName(directory, q.Round);
+        using var lease = _storage?.Review(q.Round, token, out path);
+        using var db = TraceArchive.Open(path, false);
         var (start, end) = Bounds(db);
         var stop = Math.Min(end, q.At);
         var first = Math.Max(start, stop - 1000L * q.Seconds + 1);
@@ -56,10 +59,11 @@ public sealed partial class TraceReader
         for (var since = first; since <= stop; since += 1000)
         {
             var at = Math.Min(stop, since + 999);
-            Advance(db, q.Round, at);
+            token.ThrowIfCancellationRequested();
+            Advance(db, q.Round, at, token);
             if (_reduced)
                 throw new InvalidDataException("Для этого времени часть маршрутов уже удалена при ротации.");
-            if (_world.Gap || !_world.Ready || _overflowAt >= since || _recent.Any(f => f.Time >= since && f.Kind is TraceKind.Gap or TraceKind.Resume))
+            if (_world.Gap || !_world.Ready || _overflowAt >= since || Recent.Any(f => f.Time >= since && f.Kind is TraceKind.Gap or TraceKind.Resume))
                 throw new InvalidDataException("Пробел в записи. Выберите другой интервал.");
             var markers = _world.Area(q.Map, center, q.Radius).Where(m => m.Shape != TraceShape.Ghost)
                 .Take(3501).Select(m => m.Shape == TraceShape.Grid && (m.Name.StartsWith("ATAM-", StringComparison.Ordinal) ||
@@ -76,7 +80,7 @@ public sealed partial class TraceReader
                 inventory[m.Id] = items;
             }
             var events = new List<TraceRow>();
-            foreach (var f in _recent)
+            foreach (var f in Recent)
             {
                 if (f.Time < since || f.Time > at || f.Kind is TraceKind.Attach or TraceKind.Detach or TraceKind.Log or TraceKind.Checkpoint or
                     TraceKind.Alias or TraceKind.Flag or TraceKind.Store or TraceKind.Restore) continue;

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Threading;
 using Content.Server.Administration;
 using Content.Server.Administration.Managers;
 using Content.Server.EUI;
@@ -63,12 +64,18 @@ public sealed partial class ReconstructionSystem
     private TraceRequest? _pending;
     private Guid _focus;
     private Task<Result>? _job;
+    private CancellationTokenSource? _readStop;
+    private int _readingRound;
+    private long _reportedEvictions, _reportedDeferred;
+    private string _snapshotFault = "";
     private Task? _prune;
     private EvidenceClip? _preview;
     private string _evidence = "";
     private int _epoch, _jobEpoch;
     private TimeSpan _playAt, _pruneAt, _auditAt;
     private bool _playing, _wasPaused;
+    private TimeSpan _nextPauseChat, _nextResumeChat;
+    private string _storageFault = "";
     private TraceFrame[]? _previewFrames;
     private sealed record Result(TraceFrame? Frame = null, EvidenceClip? Preview = null, EvidenceLink? Link = null, string? Notice = null, TraceFrame[]? PreviewFrames = null);
     private void SetupReview()
@@ -82,17 +89,60 @@ public sealed partial class ReconstructionSystem
         foreach (var v in _room.ToArray()) v.Close();
     }
     private bool Allowed(ICommonSession p) => _admins.HasAdminFlag(p, AdminFlags.Logs) && _admins.HasAdminFlag(p, AdminFlags.Reconstruction);
+    private static string PauseCause(TraceArchive journal) =>
+        string.IsNullOrEmpty(journal.Fault) ? "буфер заполнен" : journal.Fault;
+
+    private string Metrics(TraceArchive j)
+    {
+        var since = j.PauseAt;
+        var duration = j.PausedMs + (since > 0 ? Math.Max(0, Now - since) : 0);
+        return $"Очередь {j.Backlog}/{j.Capacity} · пик {j.Peak} · {j.Rate} зап./с · запись страницы {j.WriteMs} мс (макс. {j.MaxWriteMs})\n" +
+            $"Ожидание страницы {j.WaitMs} мс · commit {j.CommitMs} мс · снимок {j.Snapshots.EncodeMs} мс" +
+            (j.Snapshots.Busy ? " (собирается)" : "") + $" · {j.Snapshots.Fault}\n" +
+            $"В отдельную очередь за сеанс {j.Deferred} · пауз {j.Pauses} · суммарно {duration / 1000d:F1} с · отклонено {j.Rejected} (без несформированных событий) · потеряно при закрытии {j.Lost}";
+    }
+
+    private void AnnounceRecording(string message)
+    {
+        foreach (var admin in _admins.ActiveAdmins)
+            if (Allowed(admin)) _chat.SendAdminAnnouncementMessage(admin, message);
+    }
+
+    private void RecoveryReady()
+    {
+        if (_archive == null) return;
+        AnnounceRecording("Реконструкция · состояние мира после пропуска собрано.");
+        Log.Info($"Состояние реконструкции собрано. {Metrics(_archive)}");
+        _nextPauseChat = _nextResumeChat = TimeSpan.Zero;
+        DirtyRoom();
+    }
+
+    private static string Space(long bytes) => bytes is long.MinValue or long.MaxValue ? "нет данных" : $"{bytes / 1e9:F2} ГБ";
+
+    private static string TransferStatus(TraceStorage storage)
+    {
+        var q = storage.Pending;
+        var age = q.Count == 0 ? "" : $" · старейший файл {(DateTime.UtcNow - q.Oldest).TotalMinutes:F0} мин";
+        return $"\nОжидают переноса {q.Count} ({q.Bytes / 1e9:F3} ГБ){age} · досрочно удалено {storage.Evicted}" +
+            $"\nСверх резерва NVMe {Space(storage.ActiveFree)} · HDD {Space(storage.ColdFree)}";
+    }
+
     internal string RecordingStatus(ICommonSession player)
     {
         if (!Allowed(player)) return "Нет доступа";
         if (_archive is not { } journal) return "Запись не настроена.";
-        var status = journal.Paused ? "Пауза · " + journal.Fault :
-            _round<=0 ? "Ожидание раунда" : _initializing ? "Начальный сбор" : "Запись";
+        var status = journal.Paused ? "Пауза · " + PauseCause(journal) :
+            _round<=0 ? "Ожидание раунда" : _recovering ? "Восстановление состояния" : _initializing ? "Начальный сбор" : "Запись";
         var last = journal.LastCommitted;
         var age = last == 0 ? "нет данных" : $"{Math.Max(0, Now-last) / 1000} с назад";
+        var disk = journal.Storage is { } storage
+            ? $"NVMe {journal.Bytes/1e9:F3} ГБ · архив HDD {storage.Bytes/1e9:F3} ГБ" +
+              (storage.Packing > 0 ? $" · упаковка №{storage.Packing}" : "") +
+              (storage.Loading > 0 ? $" · распаковка №{storage.Loading}" : "") +
+              (storage.Fault.Length == 0 ? "" : $" · {storage.Fault}") + TransferStatus(storage)
+            : $"Объём {journal.Bytes/1e9:F3} ГБ";
         return $"{status} · раунд {_round} · объектов {_known.Count:N0} · слежение {_sampling.Count:N0}\n" +
-            $"Страниц в очереди {journal.Backlog} · записей {journal.Written:N0} · последняя {age} · пауз {journal.Pauses} · потеряно при закрытии {journal.Lost}\n" +
-            $"Объём при последней проверке {journal.Bytes/1e9:0.000} ГБ · подключено к просмотру {_room.Count}";
+            $"Записей {journal.Written:N0} · последняя {age} · зрителей {_room.Count}\n{Metrics(journal)}\n{disk}";
     }
 
     private void Changed(AdminPermsChangedEventArgs e)
@@ -145,6 +195,7 @@ public sealed partial class ReconstructionSystem
     }
     private void Lead(ReconstructionEui? v)
     {
+        _readStop?.Cancel();
         _epoch++; _pending = null; _focus = default; _playing = false; _preview = null; _previewFrames = null;
         if (_leader != null) _leader.Url = "";
         _leader = v;
@@ -169,7 +220,7 @@ public sealed partial class ReconstructionSystem
         s.CanDrive = v == _leader; s.Playing = _playing;
         s.Viewers = string.Join(", ", _room.Where(x => x != _leader).Select(x => x.Player.Name));
         s.Notice = v.Notice; s.ShareUrl = s.CanDrive ? v.Url : "";
-        if (_archive is { Paused: true }) s.Status = "Запись приостановлена · " + _archive.Fault;
+        if (_archive is { Paused: true }) s.Status = "Запись приостановлена · " + PauseCause(_archive);
         return s;
     }
 
@@ -228,6 +279,11 @@ public sealed partial class ReconstructionSystem
             Audit(v, $"{q.Action} requestedRound={q.Round} at={q.At} id={q.Selected} duration={q.Seconds} hours={q.Hours}");
             _auditAt = _clock.RealTime + TimeSpan.FromSeconds(2);
         }
+        if (_readStop != null && (_readingRound != q.Round || _archive.Storage?.Loading != q.Round))
+        {
+            _readStop.Cancel();
+            _epoch++;
+        }
         _pending = q; _focus = default; v.Notice = "Загрузка…"; v.StateDirty();
     }
     private TraceRequest Current(TraceAction action, long at, int seconds = 30) =>
@@ -245,19 +301,57 @@ public sealed partial class ReconstructionSystem
             if (_room.Contains(spectator) && !ReferenceEquals(spectator.Sent, _frame.Payload))
                 spectator.StateDirty();
         }
-        var paused = _archive is { Paused: true };
-        if (_wasPaused != paused)
+        if (_archive is { } journal)
         {
-            _wasPaused = paused;
-            DirtyRoom();
-            if (_archive is { } journal)
+            if (_snapshotFault != journal.Snapshots.Fault)
             {
-                var cause = string.IsNullOrEmpty(journal.Fault) ? "буфер заполнен" : journal.Fault;
-                var text = paused ? $"Запись реконструкции приостановлена · {cause}." :
-                    "Запись реконструкции восстановлена. В истории отмечен пропуск.";
-                foreach (var admin in _admins.ActiveAdmins)
+                _snapshotFault = journal.Snapshots.Fault;
+                if (_snapshotFault != "") Log.Warning(_snapshotFault);
+            }
+            if (_reportedDeferred != journal.Deferred)
+            {
+                if (_reportedDeferred == 0)
                 {
-                    if (Allowed(admin)) _chat.SendAdminAnnouncementMessage(admin, text);
+                    const string message = "Ошибка базы реконструкции. Остаток записи сохраняется отдельно на NVMe, восстановление автоматически.";
+                    AnnounceRecording(message);
+                    Log.Warning(message);
+                }
+                _reportedDeferred = journal.Deferred;
+            }
+            if (journal.Storage is { } storage && _reportedEvictions != storage.Evicted)
+            {
+                _reportedEvictions = storage.Evicted;
+                var warning = $"Мало места на HDD. Досрочно удалён архив №{storage.LastEvicted}. Всего за сеанс {_reportedEvictions}.";
+                Log.Warning(warning);
+                AnnounceRecording(warning);
+            }
+            var fault = journal.Storage?.Fault ?? "";
+            if (_storageFault != fault)
+            {
+                _storageFault = fault;
+                var text = fault.Length == 0 ? "Перенос реконструкций на HDD снова доступен." :
+                    $"Перенос реконструкций отложен. {fault} Исходники сохранены, повтор автоматически.";
+                AnnounceRecording(text);
+                Log.Warning(text);
+            }
+            var paused = journal.Paused;
+            if (_wasPaused != paused)
+            {
+                _wasPaused = paused;
+                DirtyRoom();
+                if (paused)
+                {
+                    Log.Warning($"Пауза реконструкции · {PauseCause(journal)}. {Metrics(journal)}");
+                    if (_clock.RealTime >= _nextPauseChat)
+                    {
+                        _nextPauseChat = _clock.RealTime + TimeSpan.FromSeconds(60);
+                        AnnounceRecording($"Запись реконструкции приостановлена · {PauseCause(journal)}.");
+                    }
+                }
+                else if (_recovering && _clock.RealTime >= _nextResumeChat)
+                {
+                    _nextResumeChat = _clock.RealTime + TimeSpan.FromSeconds(60);
+                    AnnounceRecording("Запись реконструкции возобновлена. Отмечен пропуск, идёт сбор состояния мира.");
                 }
             }
         }
@@ -269,6 +363,8 @@ public sealed partial class ReconstructionSystem
         if (_job is { IsCompleted: true } job)
         {
             _job = null;
+            _readStop?.Dispose();
+            _readStop = null;
             if (_jobEpoch == _epoch && _leader is { } owner && Allowed(owner.Player))
             {
                 if (job.IsCompletedSuccessfully)
@@ -326,15 +422,24 @@ public sealed partial class ReconstructionSystem
         }
         if (_pending is not { } q) return;
         _pending = null;
-        var reader = _reader ??= new TraceReader(_archive.Root);
+        StartReadJob(q, _archive);
+    }
+
+    // Keep the worker's captured variables out of the per-tick update when nobody is reading.
+    private void StartReadJob(TraceRequest q, TraceArchive archive)
+    {
+        var reader = _reader ??= new TraceReader(archive);
         var focus = _focus; _focus = default;
         var clip = _preview;
         _jobEpoch = _epoch;
+        _readingRound = q.Round;
+        if (q.Action is not (TraceAction.Share or TraceAction.Revoke)) _readStop = new();
+        var token = _readStop?.Token ?? default;
         _job = Task.Run(() =>
         {
             if (q.Action == TraceAction.Preview)
             {
-                var preview = reader.Prepare(q);
+                var preview = reader.Prepare(q, token);
                 var frames = preview.Frames.Select(f => PackPreview(preview, f)).ToArray();
                 return new Result(Preview: preview, PreviewFrames: frames);
             }
@@ -349,7 +454,7 @@ public sealed partial class ReconstructionSystem
                 TraceEvidence.Revoke(_evidence, q.Query);
                 return new Result(Notice: "Ссылка отозвана.");
             }
-            var frame = reader.Read(q, focus);
+            var frame = reader.Read(q, focus, token);
             frame.Payload = TracePacket.Pack(frame);
             while (frame.Payload.Length > 256 * 1024 && frame.Markers.Length > 0)
             {

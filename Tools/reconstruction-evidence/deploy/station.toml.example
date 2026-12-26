@@ -1,5 +1,10 @@
-# Add to the dedicated game instance's TOML. Both paths are inside the game container.
-# Mount separate, pre-created directories on the HDD. The website may only read evidence.
+# Server-only directories, pre-created for one instance. Do not serve them over HTTP.
 [reconstruction]
+# Existing reconstruction directory on HDD. Keep old trace-*.db here.
 directory = "/srv/deeplagoon/reconstruction"
+# Separate directory on NVMe for live SQLite, pending rounds and a single review cache.
+# Omit active_directory only to retain legacy single-directory operation.
+active_directory = "/var/lib/deeplagoon/reconstruction-active"
+archive_gb = 100
+# Only this directory may be shared read-only with the optional evidence service.
 evidence = "/srv/deeplagoon/evidence"

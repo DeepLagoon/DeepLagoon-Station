@@ -10,10 +10,37 @@ namespace Content.Server._DeepLagoon.Reconstruction;
 // One reader per review room. A single worker advances a cached world; backwards seeks start at a checkpoint.
 public sealed partial class TraceReader(string directory)
 {
+    private readonly TraceStorage? _storage;
+    internal TraceReader(TraceArchive archive) : this(archive.Root) => _storage = archive.Storage;
+
     private readonly TraceWorld _world = new();
     private int _round;
     private long _at, _block, _partial, _overflowAt;
-    private readonly Queue<TraceFact> _recent = new();
+    // Index both directions without LINQ Reverse copying up to 30,000 facts per frame.
+    private const int RecentLimit = 30000;
+    private readonly List<TraceFact> _recent = new();
+    private int _firstRecent;
+    private IEnumerable<TraceFact> Recent => _recent.Skip(_firstRecent);
+
+    private void ClearRecent()
+    {
+        _recent.Clear();
+        _firstRecent = 0;
+    }
+
+    private void Remember(TraceFact fact)
+    {
+        _recent.Add(fact);
+        if (_recent.Count - _firstRecent > RecentLimit)
+            _overflowAt = _recent[_firstRecent++].Time;
+        // Amortize compaction over many pages, including long seeks with no intervening draw.
+        if (_firstRecent >= 2048)
+        {
+            _recent.RemoveRange(0, _firstRecent);
+            _firstRecent = 0;
+        }
+    }
+
     private bool _reduced;
     private readonly HashSet<int> _ghosts = new();
     private long _historyId;
@@ -39,7 +66,7 @@ public sealed partial class TraceReader(string directory)
         }
         while (e.MoveNext()) yield return e.Current;
     }
-    private static long LoadBase(SqliteConnection db, TraceWorld world, long at, CancellationToken cancel = default)
+    internal static long LoadBase(SqliteConnection db, TraceWorld world, long at, CancellationToken cancel = default)
     {
         using var cmd = db.CreateCommand();
         cmd.CommandText = "SELECT block,data FROM snapshots WHERE at<=$t ORDER BY block DESC LIMIT 1";
@@ -68,7 +95,7 @@ public sealed partial class TraceReader(string directory)
         }
     }
 
-    private void Advance(SqliteConnection db, int round, long at)
+    private void Advance(SqliteConnection db, int round, long at, CancellationToken token)
     {
         var reset = _round != round || _at > at || at - _at > 1800000;
         if (reset)
@@ -76,8 +103,9 @@ public sealed partial class TraceReader(string directory)
             // Retain large dictionary buffers across seeks instead of repeatedly allocating
             // a new multi-million-entity table on the large object heap.
             _world.Apply(new(0, 0, TraceKind.Resume));
-            _recent.Clear(); _ghosts.Clear(); _overflowAt = 0;
-            _block = LoadBase(db, _world, at - 10000);
+            ClearRecent(); _ghosts.Clear(); _overflowAt = 0;
+            _round = 0;
+            _block = LoadBase(db, _world, at - 10000, token);
             _at = 0; _partial = 0; _round = round; _reduced = false;
         }
         using var cmd = db.CreateCommand();
@@ -88,6 +116,11 @@ public sealed partial class TraceReader(string directory)
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
+            if (token.IsCancellationRequested)
+            {
+                _round = 0; // A cancelled advance must never leave a reusable partial cursor.
+                token.ThrowIfCancellationRequested();
+            }
             if (reader.GetInt64(5)>at) break;
             if (reader.GetInt32(4) != 0) _reduced = true;
             var partial = reader.GetInt64(3) > at;
@@ -95,7 +128,7 @@ public sealed partial class TraceReader(string directory)
             {
                 if (r.Time > at) break;
                 if (reader.GetInt64(0) == _partial && r.Time <= _at) continue;
-                if (r.Kind == TraceKind.Resume) { _recent.Clear(); _ghosts.Clear(); }
+                if (r.Kind == TraceKind.Resume) { ClearRecent(); _ghosts.Clear(); }
                 var recent = r.Time >= at - 10000 && !r.Geometry && r.Kind is not (TraceKind.Log or TraceKind.Spawn or TraceKind.Grid);
                 var before = recent && r.Path ? _world.Resolve(r.Subject) : default;
                 if ((r.Kind == TraceKind.Spawn && r.Count == (int)TraceShape.Ghost) ||
@@ -115,14 +148,14 @@ public sealed partial class TraceReader(string directory)
                     if (next.Map == 0) continue;
                     fact = r with { Map = next.Map, X = next.Pos.X, Y = next.Pos.Y };
                 }
-                _recent.Enqueue(fact);
-                if (_recent.Count > 30000) _overflowAt = _recent.Dequeue().Time;
+                Remember(fact);
             }
             if (!partial) { _block = reader.GetInt64(0); _partial = 0; }
             else { _partial = reader.GetInt64(0); break; }
         }
         _at = at;
-        while (_recent.TryPeek(out var old) && old.Time < at - 10000) _recent.Dequeue();
+        while (_firstRecent < _recent.Count && _recent[_firstRecent].Time < at - 10000) _firstRecent++;
+        if (_firstRecent == _recent.Count) ClearRecent();
     }
 
     internal static (long Start, long End) Bounds(SqliteConnection db)
@@ -134,12 +167,14 @@ public sealed partial class TraceReader(string directory)
         return (r.GetInt64(0), r.GetInt64(1));
     }
 
-    public TraceFrame Read(TraceRequest q, Guid initial = default)
+    public TraceFrame Read(TraceRequest q, Guid initial = default, CancellationToken token = default)
     {
-        using var db = TraceArchive.Open(TraceArchive.FileName(directory, q.Round), false);
+        var path = TraceArchive.FileName(directory, q.Round);
+        using var lease = _storage?.Review(q.Round, token, out path);
+        using var db = TraceArchive.Open(path, false);
         var (start, end) = Bounds(db);
         var at = q.At <= 0 ? end : Math.Clamp(q.At, start, end);
-        Advance(db, q.Round, at);
+        Advance(db, q.Round, at, token);
         var id = initial != default ? _world.Player(initial) : q.Selected;
         if (initial != default && id == 0)
         {
@@ -167,7 +202,7 @@ public sealed partial class TraceReader(string directory)
         {
             var markers = _world.Area(map, center, radius).Take(3501).ToArray();
             frame.Truncated = markers.Length > 3500;
-            frame.Markers = markers.Take(3500).ToArray();
+            frame.Markers = frame.Truncated ? markers[..3500] : markers;
             if (id != 0)
             {
                 frame.Selection = _world.Has(id) ? $"{_world.Name(id)}  #{id}" : $"#{id} · нет на карте";
@@ -201,8 +236,9 @@ public sealed partial class TraceReader(string directory)
             // separately on the map and must not displace a shot or a purchase from the feed.
             var actions = new List<TraceRow>();
             var paths = new List<TraceRow>();
-            foreach (var fact in _recent.Reverse())
+            for (var i = _recent.Count - 1; i >= _firstRecent; i--)
             {
+                var fact = _recent[i];
                 if (!Visible(fact,map,center,radius) && !(fact.Map==0 && fact.Kind is TraceKind.Chat or TraceKind.Announcement)
                     && !(id>0 && Involves(fact,id)) && fact.Kind is not (TraceKind.Gap or TraceKind.Resume)) continue;
                 if (fact.Path)

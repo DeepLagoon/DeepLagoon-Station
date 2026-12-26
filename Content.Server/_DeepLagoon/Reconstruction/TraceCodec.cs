@@ -1,6 +1,7 @@
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Threading;
 using Content.Shared._DeepLagoon.Reconstruction;
 
 namespace Content.Server._DeepLagoon.Reconstruction;
@@ -29,7 +30,7 @@ public readonly record struct TraceFact(long Time, uint Tick, TraceKind Kind, in
 public static class TraceCodec
 {
     // One independent frame per block. Optional fields use a presence mask. Time offsets are per block.
-    public static byte[] Encode(IEnumerable<TraceFact> rows, long start)
+    public static byte[] Encode(IEnumerable<TraceFact> rows, long start, CancellationToken token = default)
     {
         using var buffer = new MemoryStream();
         using (var zip = new BrotliStream(buffer, CompressionLevel.Fastest, true))
@@ -40,6 +41,7 @@ public static class TraceCodec
             Span<byte> id = stackalloc byte[16];
             foreach (var r in rows)
             {
+                token.ThrowIfCancellationRequested();
                 w.Write((byte)r.Kind);
                 w.Write7BitEncodedInt64(r.Time - start);
                 w.Write7BitEncodedInt((int)r.Tick);

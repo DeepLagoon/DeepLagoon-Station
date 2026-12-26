@@ -27,11 +27,24 @@ public sealed partial class ItemHistorySystem : EntitySystem
     [Dependency] private SharedReconstructionSystem _trace = default!;
     [Dependency] private SharedContainerSystem _containers = default!;
 
+    private EntityQuery<ItemStagingComponent> _staging;
+    private EntityQuery<ParkingStagingSnapshotComponent> _parking;
+    private EntityQuery<StackComponent> _stacks;
+    private EntityQuery<GunComponent> _guns;
+    private EntityQuery<BallisticAmmoProviderComponent> _ballistics;
+    private EntityQuery<RevolverAmmoProviderComponent> _revolvers;
+
     public bool Enabled => _trace.Enabled;
 
     public override void Initialize()
     {
         base.Initialize();
+        _staging = GetEntityQuery<ItemStagingComponent>();
+        _parking = GetEntityQuery<ParkingStagingSnapshotComponent>();
+        _stacks = GetEntityQuery<StackComponent>();
+        _guns = GetEntityQuery<GunComponent>();
+        _ballistics = GetEntityQuery<BallisticAmmoProviderComponent>();
+        _revolvers = GetEntityQuery<RevolverAmmoProviderComponent>();
         SubscribeLocalEvent<EntInsertedIntoContainerMessage>(OnInserted);
         SubscribeLocalEvent<EntRemovedFromContainerMessage>(OnRemoved);
         SubscribeLocalEvent<ItemComponent, PickedUpEvent>(OnPickedUp);
@@ -44,29 +57,25 @@ public sealed partial class ItemHistorySystem : EntitySystem
         SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => ClearStorage());
     }
 
-    public bool IsStaging(EntityUid uid)
-    {
-        if (!TryComp(uid, out TransformComponent? xform))
-            return false;
-        return xform.MapUid is { } map &&
-            (HasComp<ItemStagingComponent>(map) || HasComp<ParkingStagingSnapshotComponent>(map)) ||
-            xform.GridUid is { } grid && HasComp<ParkingStagingSnapshotComponent>(grid);
-    }
+    public bool IsStaging(EntityUid uid) => TryComp(uid, out TransformComponent? xform) && IsStaging(xform);
+
+    internal bool IsStaging(TransformComponent xform) =>
+        xform.MapUid is { } map && (_staging.HasComp(map) || _parking.HasComp(map)) ||
+        xform.GridUid is { } grid && _parking.HasComp(grid);
 
     private bool Tracked(EntityUid uid) => HasComp<ItemComponent>(uid) ||
         HasComp<ContainerManagerComponent>(uid) || HasComp<AmmoComponent>(uid) ||
         HasComp<CartridgeAmmoComponent>(uid);
 
-    public void CaptureState(EntityUid uid)
+    // Called synchronously after the observation's staging check, before any ECS mutation.
+    internal void CaptureState(EntityUid uid, TransformComponent xform, MetaDataComponent meta)
     {
-        if (!Enabled || TerminatingOrDeleted(uid) || IsStaging(uid))
-            return;
-        if (_containers.TryGetContainingContainer(uid, out var container))
+        if (!Enabled || TerminatingOrDeleted(uid, meta)) return;
+        if (_containers.TryGetContainingContainer((uid, xform, meta), out var container))
             _trace.Record(TraceKind.Insert, subject: uid, target: container.Owner, detail: container.ID);
-        if (TryComp<StackComponent>(uid, out var stack))
+        if (_stacks.TryComp(uid, out var stack))
             _trace.Record(TraceKind.Stack, subject: uid, count: stack.Count);
-        if (HasComp<GunComponent>(uid) || HasComp<BallisticAmmoProviderComponent>(uid) ||
-            HasComp<RevolverAmmoProviderComponent>(uid))
+        if (_guns.HasComp(uid) || _ballistics.HasComp(uid) || _revolvers.HasComp(uid))
             CaptureAmmo(uid);
     }
 
