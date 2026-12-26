@@ -56,8 +56,8 @@ namespace Content.Server.Atmos.Piping.Trinary.EntitySystems
         {
             if (!filter.Enabled
                 || !_nodeContainer.TryGetNodes(uid, filter.InletName, filter.FilterName, filter.OutletName, out PipeNode? inletNode, out PipeNode? filterNode, out PipeNode? outletNode)
-                || inletNode != outletNode // Goobstation - ignore pressure if we're inline
-                    && outletNode.Air.Pressure >= Atmospherics.MaxOutputPressure)
+                || !ReferenceEquals(inletNode.Air, outletNode.Air)
+                    && _atmosphereSystem.PipeOutputPressure(outletNode.Air) >= Atmospherics.MaxOutputPressure)
             {
                 _ambientSoundSystem.SetAmbience(uid, false);
                 return;
@@ -78,7 +78,6 @@ namespace Content.Server.Atmos.Piping.Trinary.EntitySystems
             if (filter.FilterGases != null && filter.FilterGases.Count > 0)
             {
                 var filteredOut = new GasMixture() { Temperature = removed.Temperature };
-                bool hasFilteredMoles = false;
 
                 foreach (var gas in filter.FilterGases)
                 {
@@ -87,17 +86,15 @@ namespace Content.Server.Atmos.Piping.Trinary.EntitySystems
                     {
                         filteredOut.SetMoles(gas, moles);
                         removed.SetMoles(gas, 0f);
-                        hasFilteredMoles = true;
                     }
                 }
 
-                var target = filterNode.Air.Pressure < Atmospherics.MaxOutputPressure ? filterNode : inletNode;
-                _atmosphereSystem.Merge(target.Air, filteredOut);
-                _ambientSoundSystem.SetAmbience(uid, hasFilteredMoles);
+                var moved = _atmosphereSystem.TransferPipeGas(inletNode.Air, filterNode.Air, filteredOut, Atmospherics.MaxOutputPressure);
+                _ambientSoundSystem.SetAmbience(uid, moved > 0);
             }
             // Funky Station End - Multigas Filter
 
-            _atmosphereSystem.Merge(outletNode.Air, removed);
+            _atmosphereSystem.TransferPipeGas(inletNode.Air, outletNode.Air, removed, Atmospherics.MaxOutputPressure);
         }
 
         private void OnFilterLeaveAtmosphere(EntityUid uid, GasFilterComponent filter, ref AtmosDeviceDisabledEvent args)

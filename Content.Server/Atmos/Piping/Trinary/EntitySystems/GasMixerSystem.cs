@@ -64,7 +64,7 @@ namespace Content.Server.Atmos.Piping.Trinary.EntitySystems
                 return;
             }
 
-            var outputStartingPressure = outlet.Air.Pressure;
+            var outputStartingPressure = _atmosphereSystem.PipeOutputPressure(outlet.Air);
 
             if (outputStartingPressure >= mixer.TargetPressure)
                 return; // Target reached, no need to mix.
@@ -110,24 +110,23 @@ namespace Content.Server.Atmos.Piping.Trinary.EntitySystems
                 }
             }
 
-            // Actually transfer the gas now.
-            var transferred = false;
-
-            if (transferMolesOne > 0f)
+            // Limit both inputs together so a nearly full pipe keeps the selected ratio.
+            var first = inletOne.Air.Remove(transferMolesOne);
+            var second = inletTwo.Air.Remove(transferMolesTwo);
+            var mixed = first.Clone();
+            _atmosphereSystem.Merge(mixed, second);
+            var fraction = _atmosphereSystem.AllowedPipeFraction(outlet.Air, mixed, mixer.TargetPressure);
+            if (fraction < 1f)
             {
-                transferred = true;
-                var removed = inletOne.Air.Remove(transferMolesOne);
-                _atmosphereSystem.Merge(outlet.Air, removed);
+                first.Multiply(1f - fraction);
+                second.Multiply(1f - fraction);
+                _atmosphereSystem.Merge(inletOne.Air, first);
+                _atmosphereSystem.Merge(inletTwo.Air, second);
+                mixed.Multiply(fraction);
             }
 
-            if (transferMolesTwo > 0f)
-            {
-                transferred = true;
-                var removed = inletTwo.Air.Remove(transferMolesTwo);
-                _atmosphereSystem.Merge(outlet.Air, removed);
-            }
-
-            if (transferred)
+            _atmosphereSystem.QueuePipeGas(outlet.Air, mixed);
+            if (fraction > 0)
                 _ambientSoundSystem.SetAmbience(uid, true);
         }
 

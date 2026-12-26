@@ -196,8 +196,8 @@ public sealed partial class TegSystem : EntitySystem
         circBComp.LastPressureDelta = δpB;
         circBComp.LastMolesTransferred = airB.TotalMoles;
 
-        _atmosphere.Merge(outletA.Air, airA);
-        _atmosphere.Merge(outletB.Air, airB);
+        _atmosphere.QueuePipeGas(outletA.Air, airA);
+        _atmosphere.QueuePipeGas(outletB.Air, airB);
 
         UpdateAppearance(uid, component, powerReceiver, tegGroup);
     }

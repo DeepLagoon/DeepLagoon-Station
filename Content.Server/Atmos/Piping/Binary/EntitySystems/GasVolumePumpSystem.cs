@@ -90,13 +90,13 @@ namespace Content.Server.Atmos.Piping.Binary.EntitySystems
             }
 
             var inputStartingPressure = inlet.Air.Pressure;
-            var outputStartingPressure = outlet.Air.Pressure;
+            var outputStartingPressure = _atmosphereSystem.PipeOutputPressure(outlet.Air);
 
             var previouslyBlocked = pump.Blocked;
             pump.Blocked = false;
 
             // Pump mechanism won't do anything if the pressure is too high/too low unless you overclock it.
-            if ((inputStartingPressure < pump.LowerThreshold) || (outputStartingPressure > pump.HigherThreshold) && !pump.Overclocked)
+            if ((inputStartingPressure < pump.LowerThreshold) || (outputStartingPressure >= pump.HigherThreshold) && !pump.Overclocked)
             {
                 pump.Blocked = true;
             }
@@ -127,9 +127,12 @@ namespace Content.Server.Atmos.Piping.Binary.EntitySystems
                 }
             }
 
-            pump.LastMolesTransferred = removed.TotalMoles;
+            if (pump.Overclocked)
+                _atmosphereSystem.QueuePipeGas(outlet.Air, removed);
+            else
+                _atmosphereSystem.TransferPipeGas(inlet.Air, outlet.Air, removed, pump.HigherThreshold);
 
-            _atmosphereSystem.Merge(outlet.Air, removed);
+            pump.LastMolesTransferred = removed.TotalMoles;
             _ambientSoundSystem.SetAmbience(uid, removed.TotalMoles > 0f);
         }
 

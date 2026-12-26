@@ -83,6 +83,8 @@ namespace Content.Server.NodeContainer.NodeGroups
             }
 
             _atmosphereSystem?.DivideInto(Air, newAir);
+            if (Grid is {} grid)
+                _atmosphereSystem?.RemapPipeTransfers(grid, Air, newAir);
         }
 
         private void RemoveFromGridAtmos()

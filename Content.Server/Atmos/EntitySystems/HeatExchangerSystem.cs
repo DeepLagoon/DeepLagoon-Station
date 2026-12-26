@@ -151,9 +151,9 @@ public sealed partial class HeatExchangerSystem : EntitySystem
         if (!isInline)
         {
             if (fromInlet) // Goobstation
-                _atmosphereSystem.Merge(outlet.Air, xfer);
+                _atmosphereSystem.QueuePipeGas(outlet.Air, xfer);
             else
-                _atmosphereSystem.Merge(inlet.Air, xfer);
+                _atmosphereSystem.QueuePipeGas(inlet.Air, xfer);
         }
 
     }

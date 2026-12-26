@@ -38,7 +38,7 @@ public sealed partial class GasPressurePumpSystem : SharedGasPressurePumpSystem
             return;
         }
 
-        var outputStartingPressure = outlet.Air.Pressure;
+        var outputStartingPressure = _atmosphereSystem.PipeOutputPressure(outlet.Air);
 
         if (outputStartingPressure >= pump.TargetPressure)
         {
@@ -53,7 +53,7 @@ public sealed partial class GasPressurePumpSystem : SharedGasPressurePumpSystem
             var transferMoles = (pressureDelta * outlet.Air.Volume) / (inlet.Air.Temperature * Atmospherics.R);
 
             var removed = inlet.Air.Remove(transferMoles);
-            _atmosphereSystem.Merge(outlet.Air, removed);
+            _atmosphereSystem.TransferPipeGas(inlet.Air, outlet.Air, removed, pump.TargetPressure);
             _ambientSoundSystem.SetAmbience(uid, removed.TotalMoles > 0f);
         }
     }

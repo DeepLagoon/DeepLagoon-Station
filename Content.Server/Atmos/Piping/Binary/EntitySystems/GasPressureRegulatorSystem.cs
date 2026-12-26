@@ -141,7 +141,7 @@ public sealed partial class GasPressureRegulatorSystem : SharedGasPressureRegula
 
         // We remove the gas from the inlet and merge it into the outlet.
         var removed = inletPipeNode.Air.RemoveVolume(actualVolumeToTransfer);
-        _atmosphere.Merge(outletPipeNode.Air, removed);
+        _atmosphere.QueuePipeGas(outletPipeNode.Air, removed);
 
         // Calculate the flow rate in L/s for the UI.
         var sentFlowRate = MathF.Round(actualVolumeToTransfer / args.dt, 1);

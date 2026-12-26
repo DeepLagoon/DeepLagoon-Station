@@ -68,7 +68,7 @@ namespace Content.Server.Atmos.Piping.Binary.EntitySystems
                 dV = 2*transferMoles*Atmospherics.R*T1/P1 / _atmosphereSystem.Speedup;
 
                 // Actually transfer the gas.
-                _atmosphereSystem.Merge(outlet.Air, inlet.Air.Remove(transferMoles));
+                _atmosphereSystem.QueuePipeGas(outlet.Air, inlet.Air.Remove(transferMoles));
             }
 
             // Update transfer rate with an exponential moving average.

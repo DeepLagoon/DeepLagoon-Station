@@ -597,6 +597,7 @@ namespace Content.Server.Atmos.EntitySystems
             var time = _gameTiming.CurTime;
             var number = 0;
             var ev = new AtmosDeviceUpdateEvent(RealAtmosTime(), (ent, ent.Comp1, ent.Comp2), map);
+            using var batch = BeginPipeTransfers(atmosphere.PipeTransfers);
             while (atmosphere.CurrentRunAtmosDevices.TryDequeue(out var device))
             {
                 if (EntityManager.IsPaused(device.Owner))
@@ -616,6 +617,7 @@ namespace Content.Server.Atmos.EntitySystems
                 }
             }
 
+            atmosphere.PipeTransfers.Commit(this);
             return true;
         }
 

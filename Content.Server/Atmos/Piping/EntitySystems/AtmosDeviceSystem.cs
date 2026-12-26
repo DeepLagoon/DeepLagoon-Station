@@ -15,6 +15,7 @@ namespace Content.Server.Atmos.Piping.EntitySystems
         [Dependency] private AtmosphereSystem _atmosphereSystem = default!;
 
         private float _timer;
+        private readonly PipeTransferBatch _offGridTransfers = new();
 
         // Set of atmos devices that are off-grid but have JoinSystem set.
         private readonly HashSet<Entity<AtmosDeviceComponent>> _joinedDevices = new();
@@ -153,6 +154,7 @@ namespace Content.Server.Atmos.Piping.EntitySystems
 
             var time = _gameTiming.CurTime;
             var ev = new AtmosDeviceUpdateEvent(_atmosphereSystem.AtmosTime, null, null);
+            using var batch = _atmosphereSystem.BeginPipeTransfers(_offGridTransfers);
             foreach (var device in _joinedDevices)
             {
                 if (EntityManager.IsPaused(device.Owner))
@@ -166,6 +168,8 @@ namespace Content.Server.Atmos.Piping.EntitySystems
                 RaiseLocalEvent(device, ref ev);
                 device.Comp.LastProcess = time;
             }
+
+            _offGridTransfers.Commit(_atmosphereSystem);
         }
 
         public bool IsJoinedOffGrid(Entity<AtmosDeviceComponent> device)

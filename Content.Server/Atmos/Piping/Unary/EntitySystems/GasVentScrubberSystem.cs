@@ -90,17 +90,17 @@ namespace Content.Server.Atmos.Piping.Unary.EntitySystems
 
         private void Scrub(float timeDelta, GasVentScrubberComponent scrubber, GasMixture? tile, PipeNode outlet)
         {
-            Scrub(timeDelta, scrubber.TransferRate*_atmosphereSystem.PumpSpeedup(), scrubber.PumpDirection, scrubber.FilterGases, tile, outlet.Air);
+            Scrub(timeDelta, scrubber.TransferRate*_atmosphereSystem.PumpSpeedup(), scrubber.PumpDirection, scrubber.FilterGases, tile, outlet.Air, pipeOutput: true);
         }
 
         /// <summary>
         /// True if we were able to scrub, false if we were not.
         /// </summary>
-        public bool Scrub(float timeDelta, float transferRate, ScrubberPumpDirection mode, HashSet<Gas> filterGases, GasMixture? tile, GasMixture destination)
+        public bool Scrub(float timeDelta, float transferRate, ScrubberPumpDirection mode, HashSet<Gas> filterGases, GasMixture? tile, GasMixture destination, bool pipeOutput = false)
         {
             // Cannot scrub if tile is null or air-blocked.
             if (tile == null
-                || destination.Pressure >= 50 * Atmospherics.OneAtmosphere) // Cannot scrub if pressure too high.
+                || (pipeOutput ? _atmosphereSystem.PipeOutputPressure(destination) : destination.Pressure) >= 50 * Atmospherics.OneAtmosphere) // Cannot scrub if pressure too high.
             {
                 return false;
             }
@@ -115,14 +115,17 @@ namespace Content.Server.Atmos.Piping.Unary.EntitySystems
 
             if (mode == ScrubberPumpDirection.Scrubbing)
             {
-                _atmosphereSystem.ScrubInto(removed, destination, filterGases);
+                _atmosphereSystem.ScrubInto(removed, destination, filterGases, pipeOutput);
 
                 // Remix the gases.
                 _atmosphereSystem.Merge(tile, removed);
             }
             else if (mode == ScrubberPumpDirection.Siphoning)
             {
-                _atmosphereSystem.Merge(destination, removed);
+                if (pipeOutput)
+                    _atmosphereSystem.QueuePipeGas(destination, removed);
+                else
+                    _atmosphereSystem.Merge(destination, removed);
             }
             return true;
         }

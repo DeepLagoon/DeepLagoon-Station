@@ -183,7 +183,7 @@ namespace Content.Server.Atmos.Piping.Unary.EntitySystems
                     transferMoles = MathF.Min(transferMoles, maxTransfer);
                 }
 
-                _atmosphereSystem.Merge(pipe.Air, environment.Remove(transferMoles));
+                _atmosphereSystem.QueuePipeGas(pipe.Air, environment.Remove(transferMoles));
             }
         }
 

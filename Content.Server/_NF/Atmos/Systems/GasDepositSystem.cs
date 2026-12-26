@@ -184,7 +184,7 @@ public sealed partial class GasDepositSystem : SharedGasDepositSystem
         else
             depositComp.Yield = MathF.Max(depositComp.MinYield, depositComp.Yield - depositComp.YieldDrop * ent.Comp.ExtractionRate * args.dt);
 
-        _atmosphere.Merge(net.Air, extracted);
+        _atmosphere.QueuePipeGas(net.Air, extracted);
 
         _ambientSound.SetAmbience(ent, true);
 

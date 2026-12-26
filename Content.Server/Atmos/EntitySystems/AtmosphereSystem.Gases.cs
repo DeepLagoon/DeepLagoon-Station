@@ -238,7 +238,7 @@ namespace Content.Server.Atmos.EntitySystems
         /// <summary>
         ///     Scrubs specified gases from a gas mixture into a <see cref="destination"/> gas mixture.
         /// </summary>
-        public void ScrubInto(GasMixture mixture, GasMixture destination, IReadOnlyCollection<Gas> filterGases)
+        public void ScrubInto(GasMixture mixture, GasMixture destination, IReadOnlyCollection<Gas> filterGases, bool pipeOutput = false)
         {
             var buffer = _scrubBuffer ??= new GasMixture();
             buffer.Clear();
@@ -251,7 +251,10 @@ namespace Content.Server.Atmos.EntitySystems
                 mixture.SetMoles(gas, 0f);
             }
 
-            Merge(destination, buffer);
+            if (pipeOutput)
+                QueuePipeGas(destination, buffer);
+            else
+                Merge(destination, buffer);
         }
 
         /// <summary>

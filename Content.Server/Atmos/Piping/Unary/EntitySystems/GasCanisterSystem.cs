@@ -131,18 +131,7 @@ public sealed partial class GasCanisterSystem : SharedGasCanisterSystem
     /// </summary>
     public void MixContainerWithPipeNet(GasMixture containerAir, GasMixture pipeNetAir)
     {
-        var buffer = new GasMixture(pipeNetAir.Volume + containerAir.Volume);
-
-        _atmos.Merge(buffer, pipeNetAir);
-        _atmos.Merge(buffer, containerAir);
-
-        pipeNetAir.Clear();
-        _atmos.Merge(pipeNetAir, buffer);
-        pipeNetAir.Multiply(pipeNetAir.Volume / buffer.Volume);
-
-        containerAir.Clear();
-        _atmos.Merge(containerAir, buffer);
-        containerAir.Multiply(containerAir.Volume / buffer.Volume);
+        _atmos.ExchangePipeGas(pipeNetAir, containerAir);
     }
 
     private void CalculateCanisterPrice(EntityUid uid, GasCanisterComponent component, ref PriceCalculationEvent args)

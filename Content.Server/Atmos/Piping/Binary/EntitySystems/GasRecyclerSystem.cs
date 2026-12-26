@@ -91,7 +91,7 @@ namespace Content.Server.Atmos.Piping.Binary.EntitySystems
                 removed.AdjustMoles(Gas.Nitrogen, nN2O);
             }
 
-            _atmosphereSystem.Merge(outlet.Air, removed);
+            _atmosphereSystem.QueuePipeGas(outlet.Air, removed);
             UpdateAppearance(ent, comp);
             _ambientSoundSystem.SetAmbience(ent, true);
         }

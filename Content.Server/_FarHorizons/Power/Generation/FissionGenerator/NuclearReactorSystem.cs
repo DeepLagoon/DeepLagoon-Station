@@ -288,7 +288,7 @@ public sealed partial class NuclearReactorSystem : SharedNuclearReactorSystem
                 GasInput.Volume -= ReactorComp.GasVolume;
 
                 if (gas != null)
-                    _atmosphereSystem.Merge(outlet.Air, gas);
+                    _atmosphereSystem.QueuePipeGas(outlet.Air, gas);
 
                 _partSystem.ProcessHeat(ReactorComp, ent, GetGridNeighbors(comp, x, y), this);
                 comp.TemperatureGrid[x, y] = ReactorComp.Temperature;
@@ -362,10 +362,10 @@ public sealed partial class NuclearReactorSystem : SharedNuclearReactorSystem
 
         var CasingGas = ProcessCasingGas(comp, args, GasInput);
         if (CasingGas != null)
-            _atmosphereSystem.Merge(outlet.Air, CasingGas);
+            _atmosphereSystem.QueuePipeGas(outlet.Air, CasingGas);
 
         // If there's still input gas left over
-        _atmosphereSystem.Merge(outlet.Air, GasInput);
+        _atmosphereSystem.QueuePipeGas(outlet.Air, GasInput);
 
         comp.RadiationLevel = Math.Clamp(comp.RadiationLevel + TempRads, 0, comp.MaximumRadiation);
 

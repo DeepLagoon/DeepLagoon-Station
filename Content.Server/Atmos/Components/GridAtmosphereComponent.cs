@@ -112,6 +112,8 @@ namespace Content.Server.Atmos.Components
         [ViewVariables]
         public readonly Queue<Entity<AtmosDeviceComponent>> CurrentRunAtmosDevices = new();
 
+        internal readonly PipeTransferBatch PipeTransfers = new();
+
         [ViewVariables]
         public readonly HashSet<Vector2i> InvalidatedCoords = new(16);
 
