@@ -56,7 +56,7 @@
 
 - type: cargoBounty
   id: MMCBountyPlastitanium
-  reward: 500
+  reward: 300
   rewardSuffix: MIC
   rewardProto: MMCIndustrialCredit
   description: mmc-bounty-desc-generic

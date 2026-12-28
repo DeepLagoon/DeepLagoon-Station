@@ -1,6 +1,6 @@
 - type: cargoBounty
   id: MMCBountyT2IndustrialParts
-  reward: 750
+  reward: 2000
   rewardSuffix: MIC
   rewardProto: MMCIndustrialCredit
   description: mmc-bounty-desc-generic
@@ -34,7 +34,7 @@
 
 - type: cargoBounty
   id: MMCBountyT4ArmorPlates
-  reward: 500
+  reward: 1200
   rewardSuffix: MIC
   rewardProto: MMCIndustrialCredit
   description: mmc-bounty-desc-generic
@@ -48,7 +48,7 @@
 
 - type: cargoBounty
   id: MMCBountyT3Processors
-  reward: 300
+  reward: 350
   rewardSuffix: MIC
   rewardProto: MMCIndustrialCredit
   description: mmc-bounty-desc-generic
@@ -62,7 +62,7 @@
 
 - type: cargoBounty
   id: MMCBountyT2Processors
-  reward: 150
+  reward: 100
   rewardSuffix: MIC
   rewardProto: MMCIndustrialCredit
   description: mmc-bounty-desc-generic
@@ -76,7 +76,7 @@
 
 - type: cargoBounty
   id: MMCBountyT2ProcessorsBulk
-  reward: 1500
+  reward: 1000
   rewardSuffix: MIC
   rewardProto: MMCIndustrialCredit
   description: mmc-bounty-desc-generic
@@ -90,7 +90,7 @@
 
 - type: cargoBounty
   id: MMCBountyT1MotorsBulk
-  reward: 1000
+  reward: 750
   rewardSuffix: MIC
   rewardProto: MMCIndustrialCredit
   description: mmc-bounty-desc-generic
@@ -104,7 +104,7 @@
 
 - type: cargoBounty
   id: MMCBountyT1SensorsBulk
-  reward: 500
+  reward: 200
   rewardSuffix: MIC
   rewardProto: MMCIndustrialCredit
   description: mmc-bounty-desc-generic
@@ -118,7 +118,7 @@
 
 - type: cargoBounty
   id: MMCBountyT1CamerasBulk
-  reward: 1000
+  reward: 350
   rewardSuffix: MIC
   rewardProto: MMCIndustrialCredit
   description: mmc-bounty-desc-generic
@@ -132,7 +132,7 @@
 
 - type: cargoBounty
   id: MMCBountyT3ArmorPlatesBulk
-  reward: 2000
+  reward: 1000
   rewardSuffix: MIC
   rewardProto: MMCIndustrialCredit
   description: mmc-bounty-desc-generic
@@ -146,7 +146,7 @@
 
 - type: cargoBounty
   id: MMCBountyT2ArmorPlatesBulk
-  reward: 1000
+  reward: 400
   rewardSuffix: MIC
   rewardProto: MMCIndustrialCredit
   description: mmc-bounty-desc-generic
@@ -184,7 +184,7 @@
 
 - type: cargoBounty
   id: MMCBountyT3IndustrialParts
-  reward: 1500
+  reward: 3500
   rewardSuffix: MIC
   rewardProto: MMCIndustrialCredit
   description: mmc-bounty-desc-generic
@@ -205,7 +205,7 @@
     whitelist:
       tags:
       - ElectromagnetEconomy3
-  - name: mmc-bounty-name-armor-t4
+  - name: mmc-bounty-name-armor-t3
     amount: 10
     whitelist:
       tags:

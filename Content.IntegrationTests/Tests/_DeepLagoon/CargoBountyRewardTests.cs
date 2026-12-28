@@ -16,9 +16,12 @@ using Content.Server.Stack;
 using Content.Server.Station.Systems;
 using Content.Server.Storage.Components;
 using Content.Shared.Cargo;
+using Content.Shared.Cargo.Prototypes;
 using Content.Shared.Containers.ItemSlots;
+using Content.Shared.Maps;
 using Content.Shared.Stacks;
 using Content.Shared.Station.Components;
+using Content.Shared.Store;
 using Robust.Shared.Asynchronous;
 using Robust.Shared.Containers;
 using Robust.Shared.GameObjects;
@@ -32,8 +35,46 @@ public sealed class CargoBountyRewardTests
     private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
     private static T Field<T>(object target, string name) => (T)target.GetType().GetField(name, Flags)!.GetValue(target)!;
 
-    [TestCase("MMCBountyPlastitanium", "SheetPlastitanium1", 50, 500)]
-    [TestCase("MMCBountyT1CamerasBulk", "CameraEconomy1", 40, 1000)]
+    [Test]
+    public async Task HokkaidoOffersGoodsOnlyAndAllCashBundlesUseTheSameRate()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = false });
+        await pair.Server.WaitAssertion(() =>
+        {
+            var prototypes = pair.Server.ProtoMan;
+            var station = prototypes.Index<GameMapPrototype>("Hokkaido").Stations["Hokkaido"];
+            var database = (StationCargoBountyDatabaseComponent)station
+                .StationComponentOverrides["StationCargoBountyDatabase"].Component;
+            Assert.That(database.AvailableBounties, Has.Count.EqualTo(13));
+            Assert.That(database.AvailableBounties, Is.Unique);
+            foreach (var id in database.AvailableBounties)
+            {
+                var order = prototypes.Index<CargoBountyPrototype>(id);
+                Assert.That(order.RewardProto.Id, Is.EqualTo("MMCIndustrialCredit"), id.Id);
+                Assert.That(order.Entries.Any(e => e.Whitelist.Tags?.Any(t => t.Id is "SpaceCash" or "IriditeSheet") == true),
+                    Is.False, id.Id);
+            }
+
+            var bundleSizes = new List<int>();
+            var entities = pair.Server.EntMan;
+            var payouts = prototypes.EnumeratePrototypes<ListingPrototype>()
+                .Where(l => l.Categories.Contains("UplinkMmcPayout"));
+            foreach (var listing in payouts)
+            {
+                var cash = entities.SpawnEntity(listing.ProductEntity!.Value, MapCoordinates.Nullspace);
+                var stack = entities.GetComponent<StackComponent>(cash);
+                Assert.That(stack.StackTypeId.Id, Is.EqualTo("Credit"));
+                Assert.That(listing.Cost["MMCIndustrialCredit"].Double() * 200, Is.EqualTo(stack.Count), listing.ID);
+                bundleSizes.Add(stack.Count);
+                entities.DeleteEntity(cash);
+            }
+            Assert.That(bundleSizes, Is.EquivalentTo(new[] { 1000, 10000, 100000, 1000000 }));
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase("MMCBountyPlastitanium", "SheetPlastitanium1", 50, 300)]
+    [TestCase("MMCBountyT1CamerasBulk", "CameraEconomy1", 40, 350)]
     public async Task EconomySaleDispensesBountyTicketsOnTheMapOnce(string bounty, string goods, int amount, int reward)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });

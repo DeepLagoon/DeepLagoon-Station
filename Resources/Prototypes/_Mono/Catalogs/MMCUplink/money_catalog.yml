@@ -1,4 +1,4 @@
-# Cash (1 MIC = 1k, the highest paying bounties are $2m each)
+# Cash (5 MIC = 1,000 credits)
 
 - type: listing
   id: MMCSpaceCash1k
@@ -6,7 +6,7 @@
   description: mmc-uplink-generic-desc
   productEntity: SpaceCash1000
   cost:
-    MMCIndustrialCredit: 1
+    MMCIndustrialCredit: 5
   categories:
   - UplinkMmcPayout
   conditions:
@@ -21,7 +21,7 @@
   description: mmc-uplink-generic-desc
   productEntity: SpaceCash10000
   cost:
-    MMCIndustrialCredit: 10
+    MMCIndustrialCredit: 50
   categories:
   - UplinkMmcPayout
   conditions:
@@ -36,7 +36,7 @@
   description: mmc-uplink-generic-desc
   productEntity: SpaceCash100000
   cost:
-    MMCIndustrialCredit: 100
+    MMCIndustrialCredit: 500
   categories:
   - UplinkMmcPayout
   conditions:
@@ -51,7 +51,7 @@
   description: mmc-uplink-generic-desc
   productEntity: SpaceCash1000000
   cost:
-    MMCIndustrialCredit: 1000
+    MMCIndustrialCredit: 5000
   categories:
   - UplinkMmcPayout
   conditions:

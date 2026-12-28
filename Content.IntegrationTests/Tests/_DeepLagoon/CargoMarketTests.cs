@@ -83,7 +83,7 @@ public sealed class CargoMarketTests
             Assert.That(market.MarketDataList.Single().Quantity, Is.EqualTo(4));
             Assert.That(market.MarketDataList.Single().Prototype.Id, Is.EqualTo("SheetPlastitanium1"));
             Assert.That(entities.EntityQuery<StackComponent>()
-                .Where(stack => stack.StackTypeId == "MMCIndustrialCredit").Sum(stack => stack.Count), Is.EqualTo(500));
+                .Where(stack => stack.StackTypeId == "MMCIndustrialCredit").Sum(stack => stack.Count), Is.EqualTo(300));
         });
         await pair.CleanReturnAsync();
     }
