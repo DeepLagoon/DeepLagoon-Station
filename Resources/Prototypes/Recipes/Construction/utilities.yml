@@ -61,6 +61,8 @@
   objectType: Structure
   placementMode: SnapgridCenter
   canBuildInImpassable: true
+  conditions:
+  - !type:NoApcInTile
 
 - type: construction
   name: construction-recipe-CableTerminal-name

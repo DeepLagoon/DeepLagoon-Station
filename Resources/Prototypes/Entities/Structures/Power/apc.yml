@@ -6,6 +6,7 @@
   placement:
     mode: SnapgridCenter
   components:
+  - type: WallApc
   - type: WallAttachment
     requireWall: false
   - type: RCDDeconstructable
@@ -161,6 +162,7 @@
   placement:
     mode: SnapgridCenter
   components:
+  - type: WallApc
   - type: Clickable
   - type: InteractionOutline
   - type: Transform

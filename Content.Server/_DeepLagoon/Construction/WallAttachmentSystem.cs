@@ -165,14 +165,30 @@ public sealed class WallAttachmentSystem : EntitySystem
             || HasComp<ApartmentProtectedGridComponent>(Transform(uid).GridUid))
             return;
         var anchor = !Transform(uid).Anchored;
-        if (anchor && attachment.RequireWall && FindSupport(uid) == null)
+        if (anchor && !CanAttach(uid, attachment, args.User))
         {
-            _popup.PopupEntity(Loc.GetString("wall-attachment-requires-wall"), uid, args.User);
             args.Handled = true;
             return;
         }
         args.Handled = _tools.UseTool(args.Used, args.User, uid, attachment.ToolDelay,
             new[] { "Anchoring" }, new WallAttachmentToolDoAfterEvent(anchor));
+    }
+
+    private bool CanAttach(EntityUid uid, WallAttachmentComponent attachment, EntityUid user)
+    {
+        if (attachment.RequireWall && FindSupport(uid) == null)
+        {
+            _popup.PopupEntity(Loc.GetString("wall-attachment-requires-wall"), uid, user);
+            return false;
+        }
+
+        if (HasComp<WallApcComponent>(uid) && !NoApcInTile.IsFree(EntityManager, Transform(uid).Coordinates))
+        {
+            _popup.PopupEntity(Loc.GetString(NoApcInTile.Message), uid, user);
+            return false;
+        }
+
+        return true;
     }
 
     private void OnToolComplete(EntityUid uid, WallAttachmentComponent attachment, WallAttachmentToolDoAfterEvent args)
@@ -186,7 +202,7 @@ public sealed class WallAttachmentSystem : EntitySystem
             _transforms.Unanchor(uid);
             return;
         }
-        if (attachment.RequireWall && FindSupport(uid) == null)
+        if (!CanAttach(uid, attachment, args.User))
             return;
         _transforms.AnchorEntity(uid);
         RefreshBinding(uid, attachment);

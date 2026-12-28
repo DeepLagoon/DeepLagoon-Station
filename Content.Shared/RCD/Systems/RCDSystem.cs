@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Construction;
 using Content.Shared.Access.Components;
 using Content.Shared.Administration.Logs;
 using Content.Shared.Charges.Components;
@@ -575,6 +576,15 @@ public partial class RCDSystem : EntitySystem
         }
 
         // Entity specific rules
+
+        if (component.CachedPrototype.ConstructionRules.Contains(RcdConstructionRule.NoApcInTile) &&
+            !NoApcInTile.IsFree(EntityManager, mapGridData.Location))
+        {
+            if (popMsgs)
+                _popup.PopupClient(Loc.GetString(NoApcInTile.Message), uid, user);
+
+            return false;
+        }
 
         // Check rule: The tile is unoccupied
         var isWindow = component.CachedPrototype.ConstructionRules.Contains(RcdConstructionRule.IsWindow);

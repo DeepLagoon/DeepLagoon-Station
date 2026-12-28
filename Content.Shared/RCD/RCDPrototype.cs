@@ -140,6 +140,7 @@ public enum RcdConstructionRule : byte
     MustBuildOnSubfloor,        // Can only be built on exposed subfloor (e.g. catwalks on lattice or hull plating)
     IsWindow,                   // The entity is a window and can be built on grilles
     IsCatwalk,                  // The entity is a catwalk
+    NoApcInTile,                // A wall APC or frame already occupies the tile
 }
 
 public enum RcdRotation : byte

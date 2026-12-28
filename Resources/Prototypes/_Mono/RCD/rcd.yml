@@ -69,6 +69,8 @@
   sprite: /Textures/Interface/Radial/RCD/apc.png
   mode: ConstructObject
   prototype: BaseAPC
+  rules:
+    - NoApcInTile
   cost: 6
   delay: 2
   rotation: User
