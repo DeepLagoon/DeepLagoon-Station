@@ -6,6 +6,9 @@ public sealed partial class CCVars
 {
     public static readonly CVarDef<string> WikiOrigin = CVarDef.Create(
         "wiki.origin", "https://wiki.deep-lagoon-ss14.ru", CVar.SERVER | CVar.REPLICATED);
+    // Populated by WikiPageSystem from the public transfer relay, before lobby UI opens.
+    public static readonly CVarDef<string> WikiRelayAddress = CVarDef.Create(
+        "wiki.relay_address", "", CVar.SERVER | CVar.REPLICATED);
     public static readonly CVarDef<string> WikiRoutes = CVarDef.Create(
         "wiki.routes", "", CVar.SERVER | CVar.REPLICATED);
     public static readonly CVarDef<string> WikiTreeRoot = CVarDef.Create(

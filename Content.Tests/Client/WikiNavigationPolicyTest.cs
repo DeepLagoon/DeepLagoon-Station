@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Net;
 using Content.Client._DeepLagoon.WebUI;
 using NUnit.Framework;
 
@@ -8,6 +9,35 @@ namespace Content.Tests.Client;
 public sealed class WikiNavigationPolicyTest
 {
     private static readonly HashSet<string> Pages = new() { "/ru/rules" };
+
+    [TestCase("192.0.2.10", "192.0.2.10", "https://192.0.2.10")]
+    [TestCase("::ffff:192.0.2.10", "192.0.2.10", "https://192.0.2.10")]
+    [TestCase("2001:db8::1", "2001:db8::1", "https://[2001:db8::1]")]
+    [TestCase("192.0.2.11", "192.0.2.10", "https://docs.example.org")]
+    [TestCase("192.0.2.10", "", "https://docs.example.org")]
+    [TestCase(null, "192.0.2.10", "https://docs.example.org")]
+    public void ViewerUsesOnlyTheConnectedMirror(string peer, string relay, string expected)
+    {
+        var origin = WikiNavigationPolicy.ViewerOrigin("https://docs.example.org", relay,
+            peer == null ? null : IPAddress.Parse(peer));
+        Assert.That(origin, Is.EqualTo(expected));
+        Assert.That(WikiNavigationPolicy.IsOrigin(origin), Is.True);
+    }
+
+    [Test]
+    public void MirrorKeepsDocumentsAssetsAndTreeOnTheSameHost()
+    {
+        const string relay = "https://192.0.2.10";
+        const string book = "/ru/guidebook/in_game/books/ussplaw";
+        foreach (var host in new[] { relay, WikiNavigationPolicy.Origin })
+        {
+            var allowed = host == relay;
+            Assert.That(WikiNavigationPolicy.IsPage(host + "/ru/rules", Pages, relay), Is.EqualTo(allowed));
+            Assert.That(WikiNavigationPolicy.IsDocumentNavigation(host + book, Pages, relay, "/ru/in_game", book), Is.EqualTo(allowed));
+            Assert.That(WikiNavigationPolicy.IsAsset(host + "/_assets/js/app.js?v=1", relay), Is.EqualTo(allowed));
+            Assert.That(WikiNavigationPolicy.IsTreeRequest(host + "/graphql", relay), Is.EqualTo(allowed));
+        }
+    }
 
     [TestCase("")]
     [TestCase("   ")]

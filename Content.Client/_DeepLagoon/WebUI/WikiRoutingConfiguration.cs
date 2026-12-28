@@ -2,6 +2,7 @@ using System.Linq;
 using Content.Shared._DeepLagoon.WebUI;
 using Content.Shared.CCVar;
 using Robust.Shared.Configuration;
+using Robust.Shared.Network;
 using Robust.Shared.Prototypes;
 
 namespace Content.Client._DeepLagoon.WebUI;
@@ -9,6 +10,7 @@ namespace Content.Client._DeepLagoon.WebUI;
 public sealed partial class WikiRoutingConfiguration
 {
     [Dependency] private IConfigurationManager _cfg = default!;
+    [Dependency] private IClientNetManager _net = default!;
     [Dependency] private IPrototypeManager _prototypes = default!;
 
     private string? _previousConfiguration;
@@ -54,6 +56,8 @@ public sealed partial class WikiRoutingConfiguration
     }
 
     public string Origin => _cfg.GetCVar(CCVars.WikiOrigin).TrimEnd('/');
+    public string ViewerOrigin => WikiNavigationPolicy.ViewerOrigin(Origin,
+        _cfg.GetCVar(CCVars.WikiRelayAddress), _net.ServerChannel?.RemoteEndPoint.Address);
     public string TreeRoot => _cfg.GetCVar(CCVars.WikiTreeRoot).TrimEnd('/');
     public string TreeLocale => _cfg.GetCVar(CCVars.WikiTreeLocale);
     public float NewPlayerMinutes => _cfg.GetCVar(CCVars.WikiNewPlayerMinutes);

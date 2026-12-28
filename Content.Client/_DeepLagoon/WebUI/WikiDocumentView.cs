@@ -1,5 +1,4 @@
 using System.IO;
-using System.Numerics;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.WebView;
 using Robust.Client.UserInterface;
@@ -16,6 +15,10 @@ public sealed class WikiDocumentView : BoxContainer
     private readonly IUriOpener _uriOpener = IoCManager.Resolve<IUriOpener>();
     private readonly WebViewControl _web = new() { HorizontalExpand = true, VerticalExpand = true };
     private readonly Label _status = new();
+    private readonly BoxContainer _relayActions = new();
+    private readonly BoxContainer _confirmation = new() { Orientation = LayoutOrientation.Vertical };
+    private string _directOrigin = "";
+    private string _initialPath = "";
     private string? _statusKey;
     private readonly HashSet<string> _paths = new();
     private readonly string _treeScript;
@@ -38,14 +41,52 @@ public sealed class WikiDocumentView : BoxContainer
         _web.AddBeforeBrowseHandler(BeforeBrowse);
         _web.AddResourceRequestHandler(ResourceRequest);
         AddChild(_status);
+        var direct = new Button { Text = Loc.GetString("wiki-direct") };
+        direct.OnPressed += _ => ShowConfirmation(true);
+        var retry = new Button { Text = Loc.GetString("wiki-relay-retry") };
+        retry.OnPressed += _ => Reload();
+        _relayActions.AddChild(retry);
+        _relayActions.AddChild(direct);
+        _relayActions.Visible = false;
+        AddChild(_relayActions);
+
+        var warning = new RichTextLabel();
+        warning.SetMessage(Loc.GetString("wiki-direct-warning"));
+        var cancel = new Button { Text = Loc.GetString("wiki-direct-cancel") };
+        cancel.OnPressed += _ => ShowConfirmation(false);
+        var confirm = new Button { Text = Loc.GetString("wiki-direct-confirm") };
+        confirm.OnPressed += _ => ConfirmDirect();
+        _confirmation.AddChild(warning);
+        _confirmation.AddChild(new BoxContainer { Children = { cancel, confirm } });
+        _confirmation.Visible = false;
+        AddChild(_confirmation);
         AddChild(_web);
+    }
+
+    private void ShowConfirmation(bool show)
+    {
+        _relayActions.Visible = !show;
+        _confirmation.Visible = show;
+    }
+
+    private void ConfirmDirect()
+    {
+        if (!_confirmation.Visible || _shuttingDown) return;
+        var url = _web.Url;
+        var path = WikiNavigationPolicy.IsDocumentNavigation(url, _paths, _origin, _treeRoot, _bookPath)
+            && WikiNavigationPolicy.TryUri(url, out var uri) ? uri.AbsolutePath + uri.Fragment : _initialPath;
+        _confirmation.Visible = false;
+        _origin = _directOrigin;
+        Navigate(path);
     }
 
     public void LoadPath(string path, bool book = false)
     {
         _bookPath = book ? path : null;
         _status.Visible = true;
-        _origin = _configuration.Origin;
+        _confirmation.Visible = _relayActions.Visible = false;
+        _directOrigin = _configuration.Origin;
+        _origin = _configuration.ViewerOrigin;
         _treeRoot = _configuration.TreeRoot;
         _treeLocale = _configuration.TreeLocale;
         _paths.Clear();
@@ -62,8 +103,15 @@ public sealed class WikiDocumentView : BoxContainer
             return;
         }
         _paths.Add(path);
+        _initialPath = path;
+        _relayActions.Visible = _origin != _directOrigin;
         _web.Visible = true;
         _ensureViewport = true;
+        Navigate(path);
+    }
+
+    private void Navigate(string path)
+    {
         _loadSeconds = 0;
         _treeRefresh = 0;
         SetStatus("wiki-loading");
@@ -85,7 +133,8 @@ public sealed class WikiDocumentView : BoxContainer
         {
             context.DoCancel();
             if (_bookPath == null && context.Method == "GET" && context.UserGesture && !context.IsRedirect &&
-                WikiNavigationPolicy.IsExternalLink(context.Url, _origin))
+                WikiNavigationPolicy.IsExternalLink(context.Url, _origin) &&
+                WikiNavigationPolicy.IsExternalLink(context.Url, _directOrigin))
                 _uriOpener.OpenUri(context.Url);
         }
     }

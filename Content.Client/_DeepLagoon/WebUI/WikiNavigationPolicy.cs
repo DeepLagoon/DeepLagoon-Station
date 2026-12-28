@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Net;
 
 namespace Content.Client._DeepLagoon.WebUI;
 
@@ -6,6 +7,18 @@ namespace Content.Client._DeepLagoon.WebUI;
 public static class WikiNavigationPolicy
 {
     public const string Origin = "https://wiki.deep-lagoon-ss14.ru";
+
+    public static string ViewerOrigin(string direct, string relay, IPAddress? peer)
+    {
+        if (peer == null || relay.Length == 0 || !IsOrigin(direct))
+            return direct;
+        if (peer.IsIPv4MappedToIPv6)
+            peer = peer.MapToIPv4();
+        var host = peer.ToString();
+        if (!host.Equals(relay, StringComparison.OrdinalIgnoreCase))
+            return direct;
+        return host.Contains(':') ? $"https://[{host}]" : $"https://{host}";
+    }
 
     public static bool IsPage(string url, IReadOnlySet<string> paths, string origin = Origin, string treeRoot = "/ru/in_game")
     {

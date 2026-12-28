@@ -1,7 +1,12 @@
+using System;
+using System.Linq;
+using System.Reflection;
 using Content.Client.Lobby;
 using Robust.Client;
 using Robust.Client.State;
 using Robust.Client.Timing;
+using Robust.Client.UserInterface.Controls;
+using Robust.Client.WebView;
 using Content.Client._DeepLagoon.WebUI;
 using Content.Shared.Humanoid.Prototypes;
 using Content.Shared._DeepLagoon.WebUI;
@@ -12,6 +17,55 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class WikiConnectionTests
 {
+    [Test]
+    public async Task WikiDirectAccessRequiresConfirmationForEachMirroredView()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { InLobby = true, Destructive = true });
+        const string path = "/ru/rules";
+        const string direct = WikiNavigationPolicy.Origin + path;
+        const string mirrored = "https://127.0.0.1" + path;
+        await pair.Client.WaitAssertion(() =>
+        {
+            using var view = new WikiDocumentView();
+            view.LoadPath(path);
+            Assert.That(view.Children.OfType<WebViewControl>().Single().Url, Is.EqualTo(direct));
+        });
+
+        // The integration client's actual game peer is loopback.
+        await pair.Server.WaitPost(() => pair.Server.CfgMan.SetCVar("transfer.relay_address", "127.0.0.1"));
+        await pair.RunTicksSync(10);
+        await pair.Client.WaitAssertion(() =>
+        {
+            using var view = new WikiDocumentView();
+            var web = view.Children.OfType<WebViewControl>().Single();
+            var actions = view.Children.OfType<BoxContainer>().First();
+            var confirmation = view.Children.OfType<BoxContainer>().Last();
+            var buttons = confirmation.Children.OfType<BoxContainer>().Single().Children.OfType<Button>().ToArray();
+            view.LoadPath(path);
+            Assert.That(web.Url, Is.EqualTo(mirrored));
+            Press(actions.Children.OfType<Button>().Last());
+            Assert.That(confirmation.Visible, Is.True);
+            Assert.That(web.Url, Is.EqualTo(mirrored));
+            Press(buttons.First());
+            Assert.That(confirmation.Visible, Is.False);
+            Assert.That(web.Url, Is.EqualTo(mirrored));
+            Press(actions.Children.OfType<Button>().Last());
+            Press(buttons.Last());
+            Assert.That(web.Url, Is.EqualTo(direct));
+            view.LoadPath(path, book: true);
+            Assert.That(web.Url, Is.EqualTo(mirrored));
+            Assert.That(actions.Visible, Is.True);
+        });
+        await pair.CleanReturnAsync();
+
+        static void Press(BaseButton button)
+        {
+            var callback = (Action<BaseButton.ButtonEventArgs>) typeof(BaseButton)
+                .GetField(nameof(BaseButton.OnPressed), BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(button)!;
+            callback(new BaseButton.ButtonEventArgs(button, null!));
+        }
+    }
+
     [Test]
     public async Task EveryRoundStartSpeciesHasItsOwnArticleByDefault()
     {
