@@ -22,6 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # never enter the packet. Login decisions and wire layouts stay official.
 # Keep the pinned engine buildable until its next revision is reviewed and pinned.
 PREVIOUS_SOURCE_SHA256 = {
+    "Robust.Shared/Network/Messages/MsgState.cs":
+        "065260fa22cd1d1eb221670da57e31efe49aeaa3b840507dc54a9c16a13d07bd",
     "Robust.Server/Network/Transfer/ServerTransferImplWebSocket.cs":
         "fc1242d6e5e350b4796e20d8214d8fe474234d223a68c694a0283f7af38108ad",
     "Robust.Server/Upload/NetworkResourceManager.cs":
@@ -66,8 +68,9 @@ REVIEWED_SOURCE_SHA256 = {
         "773452eb5d1acd85399825bfd48200fdc3583561a4934d495830af1479d214ff",
     "Robust.Shared/Network/Messages/MsgEntity.cs":
         "af667314f58be6ed01fb4c0134ba9bc289de13e56f9857a04299a0c865e944e9",
+    # Same 299 state prefixes and payload. The sender now sizes its packet after compression.
     "Robust.Shared/Network/Messages/MsgState.cs":
-        "065260fa22cd1d1eb221670da57e31efe49aeaa3b840507dc54a9c16a13d07bd",
+        "0fd4945d3e1dcd9afdd967c65b812871eb48a79e541ed19a8e8424aefb4260cc",
     "Robust.Shared/Network/NetManager.ClientConnect.cs":
         "06ec6b56c353a42f33e538e6f607b9781ebd1919748326b4664efbcf9c44b6d5",
     "Robust.Shared/Network/NetManager.ServerAuth.cs":
@@ -232,6 +235,10 @@ REVIEWED_ENGINE_PATHS = frozenset({
     "Robust.Shared/Physics/Dynamics/Contacts/Contact.cs",
     "Robust.Shared/Physics/Systems/SharedBroadphaseSystem.cs",
     "Robust.Shared/Physics/Systems/SharedPhysicsSystem.Contacts.cs",
+    # Server-only swept contact correction. Client prediction and wire formats are unchanged.
+    "Robust.Shared/Physics/Systems/SharedPhysicsSystem.ContactPrediction.cs",
+    "Robust.Shared/Physics/Systems/SharedPhysicsSystem.RowPrediction.cs",
+    "Robust.Shared.IntegrationTests/Physics/ContactPredictionTests.cs",
     "Robust.Shared/Physics/Systems/SharedPhysicsSystem.LocalSubsteps.cs",
     "Robust.Shared/Physics/Systems/SharedPhysicsSystem.Solver.cs",
     "Robust.Shared.IntegrationTests/Physics/Broadphase_Test.cs",

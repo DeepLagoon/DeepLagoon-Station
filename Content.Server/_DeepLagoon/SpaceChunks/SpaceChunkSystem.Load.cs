@@ -171,6 +171,9 @@ public sealed partial class SpaceChunkSystem
     private void ForgetRegion(Region region)
     {
         _cold.Remove(region.Id);
+        if (_coldByMap.TryGetValue(region.Map, out var regions) &&
+            regions.Remove(region.Id) && regions.Count == 0)
+            _coldByMap.Remove(region.Map);
         if (_requested.Remove(region.Id, out var node)) node.List?.Remove(node);
         foreach (var cell in Cells(region.Bounds))
             if (_coldCells.TryGetValue((region.Map, cell), out var ids))

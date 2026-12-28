@@ -13,7 +13,7 @@ namespace Content.Server.Explosion.EntitySystems;
 /// </summary>
 internal sealed class ExplosionTileCommit(IEntityManager entities, SharedMapSystem maps, ExplosionSystem system) : IDisposable
 {
-    internal const int TilesPerBatch = 16;
+    internal const int TilesPerBatch = 8;
 
     private sealed class PendingGrid(Entity<MapGridComponent> grid)
     {

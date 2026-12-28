@@ -23,6 +23,8 @@ public sealed partial class StagedMapDeletionSystem
     // component or an incoming subtree invalidates membership. External references
     // (minds, FTL) and mutable local mind slots are read live before every branch.
     private EntityUid _indexedRoot;
+    private EntityUid _indexCandidate;
+    internal long IndexBuilds { get; private set; }
     private readonly List<EntityUid> _localMindSlots = new();
     private readonly HashSet<EntityUid> _itemBranch = new();
     private readonly List<EntityUid> _itemWalk = new();
@@ -31,6 +33,7 @@ public sealed partial class StagedMapDeletionSystem
     private void ClearRetirementIndex()
     {
         _indexedRoot = EntityUid.Invalid;
+        _indexCandidate = EntityUid.Invalid;
         _localMindSlots.Clear();
         _retirementLinks.Clear();
         _retirementProtection.Clear();
@@ -58,20 +61,62 @@ public sealed partial class StagedMapDeletionSystem
             _indexedRoot = EntityUid.Invalid;
     }
 
+    internal long DirectSubtreeChecks { get; private set; }
+
+    private static bool NeedsLiveSubtreeCheck(TransformComponent transform, bool grid) =>
+        !transform.Initialized || !grid && transform.ChildCount > 0;
+
+    private bool CheckNextBranchProtection(Removal removal)
+    {
+        // A container (or a pre-init branch) requires a full live check even
+        // after building the index. Avoid building it just to discard it.
+        // This peek only selects the check. Never carry the child or a verdict
+        // through cargo callbacks or use the peek as authority to delete.
+        if (_indexedRoot != removal.Root && !removal.AutomaticGrid &&
+            removal.Parents.TryPeek(out var parent) && TryComp(parent, out TransformComponent? transform))
+        {
+            var children = transform.ChildEnumerator;
+            if (children.MoveNext(out var child) && TryComp(child, out TransformComponent? current) &&
+                NeedsLiveSubtreeCheck(current, HasComp<MapGridComponent>(child)))
+            {
+                DirectSubtreeChecks++;
+                return IsRetirementProtected(removal.Root);
+            }
+        }
+
+        return BranchProtected(removal.Root);
+    }
+
     private bool BranchProtected(EntityUid root)
     {
         if (_indexedRoot != root)
         {
+            // Small jobs interleaved by the scheduler need a complete live check,
+            // but that check does not use or replace the large tree's membership.
+            // Moves and component additions still invalidate it during callbacks.
+            if (!TryComp(root, out TransformComponent? transform) || !transform.Initialized ||
+                (!HasComp<MapComponent>(root) && !HasComp<MapGridComponent>(root)) ||
+                !LargeRetirementTree(transform))
+                return IsRetirementProtected(root);
+
+            // The scheduler interleaves one branch from an overdue root with
+            // the active map. Run the full protection check for a one-off visit.
+            // Replace the index only if this root is actually getting more work.
+            if (_indexedRoot.IsValid() && _indexCandidate != root)
+            {
+                _indexCandidate = root;
+                return IsRetirementProtected(root);
+            }
+
             _indexedRoot = EntityUid.Invalid;
             _localMindSlots.Clear();
-            if (!TryComp<TransformComponent>(root, out var transform) || !transform.Initialized ||
-                (!HasComp<MapComponent>(root) && !HasComp<MapGridComponent>(root)) ||
-                !LargeRetirementTree(transform) ||
-                !IndexSimpleTree(root))
+            IndexBuilds++;
+            if (!IndexSimpleTree(root))
                 return IsRetirementProtected(root);
             _indexedRoot = root;
         }
 
+        _indexCandidate = EntityUid.Invalid;
         IndexedChecks++;
         _retirementProtection.Clear();
         foreach (var uid in _localMindSlots)
@@ -127,9 +172,30 @@ public sealed partial class StagedMapDeletionSystem
             Contains<BankCharacterComponent>() || Contains<RecoveryBodyComponent>() ||
             Contains<ShipOwnershipComponent>(exceptRoot: true))
             return false;
+        // Many empty slots share the same grid. Reuse a negative ancestry
+        // result only for siblings within this read-only scan. No parent or
+        // membership result from this shortcut survives a deletion callback.
+        var outsideParent = EntityUid.Invalid;
         var slots = AllEntityQuery<MindContainerComponent>();
         while (slots.MoveNext(out var uid, out _))
-            if (SourceInside(uid, root)) _localMindSlots.Add(uid);
+        {
+            if (TerminatingOrDeleted(uid))
+                continue;
+            if (!TryComp<TransformComponent>(uid, out var slot))
+                throw new InvalidOperationException("Cannot verify retirement ancestry");
+            if (uid != root)
+            {
+                if (slot.ParentUid == outsideParent)
+                    continue;
+                if (!SourceInside(slot.ParentUid, root, depth: 1))
+                {
+                    outsideParent = slot.ParentUid;
+                    continue;
+                }
+            }
+
+            _localMindSlots.Add(uid);
+        }
         return true;
 
         bool Contains<T>(bool exceptRoot = false) where T : Component
@@ -141,9 +207,9 @@ public sealed partial class StagedMapDeletionSystem
         }
     }
 
-    private bool SourceInside(EntityUid uid, EntityUid root)
+    private bool SourceInside(EntityUid uid, EntityUid root, int depth = 0)
     {
-        for (var depth = 0; uid.IsValid() && !TerminatingOrDeleted(uid); depth++)
+        for (; uid.IsValid() && !TerminatingOrDeleted(uid); depth++)
         {
             if (depth >= 512 || !TryComp<TransformComponent>(uid, out var transform))
                 throw new InvalidOperationException("Cannot verify retirement ancestry");

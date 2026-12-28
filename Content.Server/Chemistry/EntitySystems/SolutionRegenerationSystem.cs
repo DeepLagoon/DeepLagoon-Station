@@ -16,14 +16,21 @@ public sealed partial class SolutionRegenerationSystem : EntitySystem
     {
         base.Update(frameTime);
 
-        var query = EntityQueryEnumerator<SolutionRegenerationComponent, SolutionContainerManagerComponent>();
-        while (query.MoveNext(out var uid, out var regen, out var manager))
+        // Most timers are idle. Only look up pause state and the solution manager
+        // when a timer is due. Neither a pause nor a missing manager consumes a cycle.
+        var now = _timing.CurTime;
+        var metadata = GetEntityQuery<MetaDataComponent>();
+        var managers = GetEntityQuery<SolutionContainerManagerComponent>();
+        var query = AllEntityQuery<SolutionRegenerationComponent>();
+        while (query.MoveNext(out var uid, out var regen))
         {
-            if (_timing.CurTime < regen.NextRegenTime)
+            if (now < regen.NextRegenTime ||
+                !metadata.TryGetComponent(uid, out var meta) || meta.EntityPaused ||
+                !managers.TryGetComponent(uid, out var manager))
                 continue;
 
             // timer ignores if its full, it's just a fixed cycle
-            regen.NextRegenTime = _timing.CurTime + regen.Duration;
+            regen.NextRegenTime = now + regen.Duration;
             if (_solutionContainer.ResolveSolution((uid, manager), regen.SolutionName, ref regen.SolutionRef, out var solution))
             {
                 var amount = FixedPoint2.Min(solution.AvailableVolume, regen.Generated.Volume);

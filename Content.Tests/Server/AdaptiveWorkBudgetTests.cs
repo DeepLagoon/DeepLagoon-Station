@@ -9,6 +9,23 @@ namespace Content.Tests.Server;
 public sealed class AdaptiveWorkBudgetTests
 {
     [Test]
+    public void RetirementCapTracksThisTickWithoutEnlargingTheGrantedSlice()
+    {
+        long clock = 0;
+        var budget = new AdaptiveWorkBudget(() => clock);
+        Assert.That(budget.LimitRetirementMilliseconds(4), Is.EqualTo(4));
+        budget.Begin(false, 1, 5);
+        Assert.That(budget.LimitRetirementMilliseconds(4), Is.EqualTo(4));
+        clock = Stopwatch.Frequency * 30 / 1000;
+        Assert.That(budget.LimitRetirementMilliseconds(4), Is.EqualTo(1.33333).Within(.001));
+        clock = Stopwatch.Frequency * 35 / 1000;
+        Assert.That(budget.LimitRetirementMilliseconds(4), Is.EqualTo(.25));
+        Assert.That(budget.LimitRetirementMilliseconds(.1), Is.EqualTo(.1));
+        budget.Begin(true, 1, 5);
+        Assert.That(budget.LimitRetirementMilliseconds(4), Is.EqualTo(4));
+    }
+
+    [Test]
     public void LateMapRetirementBacksOffAfterAnExpensiveCallbackAndKeepsNormalTurns()
     {
         long clock = 0;

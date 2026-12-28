@@ -40,6 +40,18 @@ public sealed class AdaptiveWorkBudget(Func<long>? timestamp = null)
     // even if adaptive throttling is disabled or its trailing average is low.
     internal bool HasBatchHeadroom => _tickDeadline - _timestamp() > Stopwatch.Frequency / 500;
 
+    // The trailing work sample can miss a spike earlier in this very tick.
+    // Keep the same 2 ms margin and progress floor as the map scheduler.
+    // An expired or denied shared slice still cannot be extended by this cap.
+    internal double LimitRetirementMilliseconds(double requested)
+    {
+        if (_sequence == 0)
+            return requested;
+
+        var remaining = (_tickDeadline - _timestamp()) * 1000d / Stopwatch.Frequency;
+        return Math.Min(requested, Math.Max(.25, remaining - 2));
+    }
+
     public void Begin(bool enabled, double factor, double measuredTickMs)
     {
         PreviousMilliseconds = UsedMilliseconds;

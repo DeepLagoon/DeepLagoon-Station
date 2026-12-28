@@ -76,14 +76,86 @@ public sealed partial class ExplosionSystem
     private readonly List<EntityUid> _containedEntities = new();
 
     private readonly List<(EntityUid, DamageSpecifier)> _toDamage = new();
-    private readonly List<(EntityUid, TransformComponent)> _tileEntities = new();
+
+    // Keep a smaller upper bound than the historical 7 ms default. A single
+    // synchronous damage callback or a native split can still overrun a slice.
+    internal double SliceMilliseconds => Math.Min(3d, MaxProcessingTime);
+    internal long PausedTiles { get; private set; }
+
+    // A work limit in addition to the clock bounds bursts of cheap damage
+    // callbacks that enqueue more expensive work for later systems in the tick.
+    private const int TargetsPerTick = 128;
+    private int _targetsRemaining;
+    private long _overBudgetUpdates;
+    private long _slowUpdates;
+    private bool _normalFirst;
+
+    public void CollectMemoryDiagnostics(Action<string, long> add)
+    {
+        add("explosion.queued", _explosionQueue.Count);
+        add("explosion.micro_queued", _microQueue.Count);
+        add("explosion.preparing", _tileGeneration != null ? 1 : 0);
+        add("explosion.active", _activeExplosion != null ? 1 : 0);
+        add("explosion.retained_targets", (_activeExplosion?.RetainedTargets ?? 0) + _microWork.Targets.Count);
+        add("explosion.tracked_entities", (_activeExplosion?.ProcessedEntities.Count ?? 0) + _microProcessed.Count);
+        add("explosion.paused_tiles_total", PausedTiles);
+        add("explosion.over_budget_total", _overBudgetUpdates);
+        add("explosion.over_33ms_total", _slowUpdates);
+    }
+
+    internal enum TilePhase : byte
+    {
+        Lookup,
+        Damage,
+        Anchored,
+        Cables,
+        Throw,
+    }
+
+    // One instance per active blast. Micro-explosions can run between two parts
+    // of an ordinary tile and must never overwrite that tile's selected targets.
+    internal sealed class TileWork
+    {
+        public readonly List<EntityUid> Targets = new();
+        public readonly List<EntityUid> Anchored = new();
+        public readonly List<EntityUid> Cables = new();
+        public TilePhase Phase;
+        public bool InSpace;
+        public bool Blocked;
+        public int Next;
+
+        public void Advance(TilePhase phase)
+        {
+            Phase = phase;
+            Next = 0;
+        }
+
+        public void Clear()
+        {
+            Advance(TilePhase.Lookup);
+            InSpace = false;
+            Blocked = false;
+            Targets.Clear();
+            Anchored.Clear();
+            Cables.Clear();
+        }
+    }
+
+    private bool PauseTile(double deadline, bool target = false)
+    {
+        if (Stopwatch.Elapsed.TotalMilliseconds >= deadline || target && _targetsRemaining <= 0)
+        {
+            PausedTiles++;
+            return true;
+        }
+
+        if (target)
+            _targetsRemaining--;
+        return false;
+    }
 
     private const int ItemThrowsPerTick = 64;
     private int _remainingItemThrowsThisTick;
-
-    private List<EntityUid> _anchored = new();
-
-    private List<EntityUid> _subFloorDeferred = new(); // Exodus
 
     private void OnMapRemoved(MapRemovedEvent ev)
     {
@@ -109,19 +181,42 @@ public sealed partial class ExplosionSystem
             return;
 
         Stopwatch.Restart();
+        ProcessQueue();
+        var elapsed = Stopwatch.Elapsed.TotalMilliseconds;
+        if (elapsed > SliceMilliseconds)
+            _overBudgetUpdates++;
+        if (elapsed > 1000d / 30)
+            _slowUpdates++;
+    }
+
+    private double PreparationDeadline => Math.Max(SliceMilliseconds - 1, 0.1);
+
+    private void ProcessQueue()
+    {
         _measureConsequences = _cfg.IsCVarRegistered("log.perf_diagnostics") && _cfg.GetCVar<int>("log.perf_diagnostics") > 0;
         _remainingItemThrowsThisTick = ItemThrowsPerTick;
-        ProcessMicroExplosions();
+        // A synchronous damage callback can exceed its slice. Reserve the next
+        // tick for normal blasts if there was no time left to start one.
+        if (!_normalFirst || (_activeExplosion == null && _tileGeneration == null && _explosionQueue.Count == 0))
+        {
+            _targetsRemaining = TargetsPerTick / 2;
+            ProcessMicroExplosions();
+            _normalFirst = Stopwatch.Elapsed.TotalMilliseconds >= PreparationDeadline;
+        }
+        else
+            _normalFirst = false;
+
+        _targetsRemaining = TargetsPerTick;
 
         var tilesRemaining = TilesPerTick;
-        while (tilesRemaining > 0 && MaxProcessingTime > Stopwatch.Elapsed.TotalMilliseconds)
+        while (tilesRemaining > 0 && SliceMilliseconds > Stopwatch.Elapsed.TotalMilliseconds)
         {
             // if there is no active explosion, get a new one to process
             if (_activeExplosion == null)
             {
                 // EXPLOSION TODO allow explosion spawning to be interrupted by time limit. In the meantime, ensure that
                 // there is at-least 1ms of time left before creating a new explosion
-                if (MathF.Max(MaxProcessingTime - 1, 0.1f) < Stopwatch.Elapsed.TotalMilliseconds)
+                if (PreparationDeadline < Stopwatch.Elapsed.TotalMilliseconds)
                     break;
 
                 if (_tileGeneration == null)
@@ -132,7 +227,7 @@ public sealed partial class ExplosionSystem
                     var position = _transformSystem.ToMapCoordinates(queued.Epicenter);
                     if (!_map.MapExists(position.MapId)) continue;
                     var source = Transform(queued.Epicenter.EntityId).GridUid ?? queued.Epicenter.EntityId;
-                    if (TryComp<Content.Shared.Tiles.ProtectedGridComponent>(source, out var protectedGrid) && protectedGrid.PreventExplosions) continue;
+                    if (TryComp<ProtectedGridComponent>(source, out var protectedGrid) && protectedGrid.PreventExplosions) continue;
                     _tileGeneration = new TileGeneration { Queued = queued, Position = position, Started = System.Diagnostics.Stopwatch.GetTimestamp() };
                     _tileGeneration.Steps = GenerateExplosionTiles(position, queued.Proto.ID, queued.TotalIntensity,
                         queued.Slope, queued.MaxTileIntensity, _tileGeneration).GetEnumerator();
@@ -143,7 +238,7 @@ public sealed partial class ExplosionSystem
                 var preparationStarted = System.Diagnostics.Stopwatch.GetTimestamp();
                 try
                 {
-                    while (Stopwatch.Elapsed.TotalMilliseconds < MaxProcessingTime)
+                    while (Stopwatch.Elapsed.TotalMilliseconds < SliceMilliseconds)
                     {
                         if (generation.Steps.MoveNext()) continue;
                         ready = true; break;
@@ -206,6 +301,8 @@ public sealed partial class ExplosionSystem
             tilesRemaining -= processed;
 
             // has the explosion finished processing?
+            if (_activeExplosion == null)
+                break;
             if (_activeExplosion.FinishedProcessing)
             {
                 var comp = EnsureComp<TimedDespawnComponent>(_activeExplosion.VisualEnt);
@@ -214,6 +311,8 @@ public sealed partial class ExplosionSystem
                 _activeExplosion.Dispose();
                 _activeExplosion = null;
             }
+            else if (processed == 0 || _targetsRemaining == 0)
+                break;
 #if EXCEPTION_TOLERANCE
             }
             catch (Exception e)
@@ -272,8 +371,8 @@ public sealed partial class ExplosionSystem
     /// <summary>
     ///     Find entities on a grid tile using the EntityLookupComponent and apply explosion effects.
     /// </summary>
-    /// <returns>True if the underlying tile can be uprooted, false if the tile is blocked by a dense entity</returns>
-    internal bool ExplodeTile(BroadphaseComponent lookup,
+    /// <returns>Null while suspended, otherwise whether the floor can be uprooted.</returns>
+    internal bool? ExplodeTile(TileWork work, double deadline, BroadphaseComponent lookup,
         Entity<MapGridComponent> grid,
         Vector2i tile,
         float throwForce,
@@ -291,127 +390,146 @@ public sealed partial class ExplosionSystem
         var size = grid.Comp.TileSize;
         var gridBox = new Box2(tile * size, (tile + 1) * size);
 
-        // get the entities on a tile. Note that we cannot process them directly, or we get
-        // enumerator-changed-while-enumerating errors.
-        var list = _tileEntities;
-        list.Clear();
-        var state = (list, processed, EntityManager.TransformQuery);
-
-        // get entities:
-        using (MeasureConsequence(ConsequencePhase.EntityLookup, grid.Owner))
+        // Retain only IDs across updates. A component may be deleted or
+        // replaced between selection and the next tick.
+        var state = (work.Targets, processed);
+        if (work.Phase == TilePhase.Lookup)
         {
-            lookup.DynamicTree.QueryAabb(ref state, GridQueryCallback, gridBox, true);
-            lookup.StaticTree.QueryAabb(ref state, GridQueryCallback, gridBox, true);
-            lookup.SundriesTree.QueryAabb(ref state, GridQueryCallback, gridBox, true);
-            lookup.StaticSundriesTree.QueryAabb(ref state, GridQueryCallback, gridBox, true);
-        }
-
-        // process those entities
-        foreach (var (uid, xform) in list)
-        {
-            ProcessEntity(uid, epicenter, damage, throwForce, id, xform, fireStacks, cause, trace, ref remainingItemThrows);
-        }
-
-        // process anchored entities
-        var tileBlocked = false;
-        _anchored.Clear();
-        using (MeasureConsequence(ConsequencePhase.EntityLookup, grid.Owner))
-            _map.GetAnchoredEntities(grid, tile, _anchored);
-        _subFloorDeferred.Clear(); // Exodus
-        foreach (var entity in _anchored)
-        {
-            processed.Add(entity);
-            // Exodus-Start
-            if (_subFloorQuery.HasComponent(entity))
-            {
-                _subFloorDeferred.Add(entity);
-                continue;
-            }
-            // Exodus-End
-            ProcessEntity(entity, epicenter, damage, throwForce, id, null, fireStacks, cause, trace, ref remainingItemThrows);
-        }
-
-        // heat the atmosphere
-        if (temperature != null)
-        {
-            using var measurement = MeasureConsequence(ConsequencePhase.AtmosphereAndFire, grid.Owner);
-            _atmosphere.HotspotExpose(grid.Owner, tile, temperature.Value, currentIntensity, cause, true);
-        }
-
-        // Walls and reinforced walls will break into girders. These girders will also be considered turf-blocking for
-        // the purposes of destroying floors. Again, ideally the process of damaging an entity should somehow return
-        // information about the entities that were spawned as a result, but without that information we just have to
-        // re-check for new anchored entities. Compared to entity spawning & deleting, this should still be relatively minor.
-        if (_anchored.Count > 0)
-        {
-            _anchored.Clear();
             using (MeasureConsequence(ConsequencePhase.EntityLookup, grid.Owner))
-                _map.GetAnchoredEntities(grid, tile, _anchored);
-            foreach (var entity in _anchored)
             {
-                tileBlocked |= IsBlockingTurf(entity);
+                lookup.DynamicTree.QueryAabb(ref state, GridQueryCallback, gridBox, true);
+                lookup.StaticTree.QueryAabb(ref state, GridQueryCallback, gridBox, true);
+                lookup.SundriesTree.QueryAabb(ref state, GridQueryCallback, gridBox, true);
+                lookup.StaticSundriesTree.QueryAabb(ref state, GridQueryCallback, gridBox, true);
             }
+            work.Advance(TilePhase.Damage);
         }
-// ES START
-        if (!tileBlocked)
+
+        if (work.Phase == TilePhase.Damage)
         {
-            using var measurement = MeasureConsequence(ConsequencePhase.AtmosphereAndFire, grid.Owner);
-            var explosionType = _prototypeManager.Index<ExplosionPrototype>(id);
-            if (_robustRandom.Prob(explosionType.FireChance))
+            if (!DrainTargets(work, deadline, epicenter, damage, throwForce, id, fireStacks, cause, trace, ref remainingItemThrows))
+                return null;
+
+            using (MeasureConsequence(ConsequencePhase.EntityLookup, grid.Owner))
+                _map.GetAnchoredEntities(grid, tile, work.Anchored);
+            work.Advance(TilePhase.Anchored);
+        }
+
+        if (work.Phase == TilePhase.Anchored)
+        {
+            while (work.Next < work.Anchored.Count)
             {
-                _tileFire.TryDoTileFire(_map.ToCoordinates(grid, tile, grid),
-                    stage: _robustRandom.Next(explosionType.MinFireLevel, explosionType.MaxFireLevel + 1));
+                if (PauseTile(deadline, target: true))
+                    return null;
+                var entity = work.Anchored[work.Next++];
+                if (!StillAnchored(entity, grid.Owner))
+                    continue;
+
+                processed.Add(entity);
+                if (_subFloorQuery.HasComponent(entity))
+                    work.Cables.Add(entity);
+                else
+                    ProcessEntity(entity, epicenter, damage, throwForce, id, null, fireStacks, cause, trace, ref remainingItemThrows);
             }
-        }
-// ES END
 
-        // Process cables only after checking whether the remaining wall/window protects the tile.
-        if (!tileBlocked)
+            if (PauseTile(deadline))
+                return null;
+            if (temperature != null)
+            {
+                using var measurement = MeasureConsequence(ConsequencePhase.AtmosphereAndFire, grid.Owner);
+                _atmosphere.HotspotExpose(grid.Owner, tile, temperature.Value, currentIntensity, cause, true);
+            }
+
+            // Destroyed walls can spawn girders. Check the resulting blockers
+            // before igniting the tile or damaging cables under the floor.
+            if (work.Anchored.Count > 0)
+            {
+                work.Anchored.Clear();
+                using (MeasureConsequence(ConsequencePhase.EntityLookup, grid.Owner))
+                    _map.GetAnchoredEntities(grid, tile, work.Anchored);
+                foreach (var entity in work.Anchored)
+                    work.Blocked |= IsBlockingTurf(entity);
+            }
+
+            if (!work.Blocked)
+            {
+                using var measurement = MeasureConsequence(ConsequencePhase.AtmosphereAndFire, grid.Owner);
+                var explosionType = _prototypeManager.Index<ExplosionPrototype>(id);
+                if (_robustRandom.Prob(explosionType.FireChance))
+                    _tileFire.TryDoTileFire(_map.ToCoordinates(grid, tile, grid),
+                        stage: _robustRandom.Next(explosionType.MinFireLevel, explosionType.MaxFireLevel + 1));
+            }
+            work.Advance(TilePhase.Cables);
+        }
+
+        if (work.Phase == TilePhase.Cables)
         {
-            foreach (var entity in _subFloorDeferred)
-                ProcessEntity(entity, epicenter, damage, throwForce, id, null, fireStacks, cause, trace, ref remainingItemThrows);
+            while (!work.Blocked && work.Next < work.Cables.Count)
+            {
+                if (PauseTile(deadline, target: true))
+                    return null;
+                var entity = work.Cables[work.Next++];
+                if (StillAnchored(entity, grid.Owner))
+                    ProcessEntity(entity, epicenter, damage, throwForce, id, null, fireStacks, cause, trace, ref remainingItemThrows);
+            }
+
+            if (throwForce <= 0)
+                return !work.Blocked;
+
+            // Newly spawned debris gets an impulse, never a second damage pass.
+            using (MeasureConsequence(ConsequencePhase.EntityLookup, grid.Owner))
+            {
+                lookup.DynamicTree.QueryAabb(ref state, GridQueryCallback, gridBox, true);
+                lookup.SundriesTree.QueryAabb(ref state, GridQueryCallback, gridBox, true);
+            }
+            work.Advance(TilePhase.Throw);
         }
 
-        // Next, we get the intersecting entities AGAIN, but purely for throwing. This way, glass shards spawned from
-        // windows will be flung outwards, and not stay where they spawned. This is however somewhat unnecessary, and a
-        // prime candidate for computational cost-cutting. Alternatively, it would be nice if there was just some sort
-        // of spawned-on-destruction event that could be used to automatically assemble a list of new entities that need
-        // to be thrown.
-        //
-        // All things considered, until entity spawning & destruction is sped up, this isn't all that time consuming.
-        // And throwing is disabled for nukes anyways.
-        if (throwForce <= 0)
-            return !tileBlocked;
+        if (!DrainTargets(work, deadline, epicenter, null, throwForce, id, null, cause, trace, ref remainingItemThrows))
+            return null;
+        return !work.Blocked;
+    }
 
-        list.Clear();
-        using (MeasureConsequence(ConsequencePhase.EntityLookup, grid.Owner))
+    private bool StillAnchored(EntityUid entity, EntityUid grid) =>
+        !TerminatingOrDeleted(entity) && TryComp(entity, out TransformComponent? xform) &&
+        xform.Anchored && xform.GridUid == grid;
+
+    private bool DrainTargets(TileWork work, double deadline, MapCoordinates epicenter, DamageSpecifier? damage,
+        float throwForce, string id, float? fireStacks, EntityUid? cause, in CombatTraceSystem.Blast trace,
+        ref int remainingItemThrows)
+    {
+        while (work.Next < work.Targets.Count)
         {
-            lookup.DynamicTree.QueryAabb(ref state, GridQueryCallback, gridBox, true);
-            lookup.SundriesTree.QueryAabb(ref state, GridQueryCallback, gridBox, true);
-        }
+            if (PauseTile(deadline, target: true))
+                return false;
 
-        foreach (var (uid, xform) in list)
-        {
-            // Here we only throw, no dealing damage. Containers n such might drop their entities after being destroyed, but
-            // they should handle their own damage pass-through, with their own damage reduction calculation.
-            ProcessEntity(uid, epicenter, null, throwForce, id, xform, null, cause, trace, ref remainingItemThrows);
-        }
+            var uid = work.Targets[work.Next++];
+            if (!EntityManager.TransformQuery.TryGetComponent(uid, out var transform) ||
+                transform.MapID != epicenter.MapId || TerminatingOrDeleted(uid) ||
+                transform.GridUid is { } grid && TryComp<ProtectedGridComponent>(grid, out var protection) &&
+                protection.PreventExplosions)
+                continue;
 
-        return !tileBlocked;
+            // Finish one target and its contents atomically. Do not retain the
+            // nested damage worklist or a live ECS enumerator across ticks.
+            ProcessEntity(uid, epicenter, damage, throwForce, id, transform, fireStacks, cause, trace, ref remainingItemThrows);
+        }
+        work.Targets.Clear();
+        return true;
     }
 
     private static bool GridQueryCallback(
-        ref (List<(EntityUid, TransformComponent)> List, HashSet<EntityUid> Processed, EntityQuery<TransformComponent> XformQuery) state,
+        ref (List<EntityUid> List, HashSet<EntityUid> Processed) state,
         in EntityUid uid)
     {
-        if (state.Processed.Add(uid) && state.XformQuery.TryGetComponent(uid, out var xform))
-            state.List.Add((uid, xform));
+        if (state.Processed.Add(uid))
+            state.List.Add(uid);
 
         return true;
     }
 
     private static bool GridQueryCallback(
-        ref (List<(EntityUid, TransformComponent)> List, HashSet<EntityUid> Processed, EntityQuery<TransformComponent> XformQuery) state,
+        ref (List<EntityUid> List, HashSet<EntityUid> Processed) state,
         in FixtureProxy proxy)
     {
         var owner = proxy.Entity;
@@ -421,7 +539,7 @@ public sealed partial class ExplosionSystem
     /// <summary>
     ///     Same as <see cref="ExplodeTile"/>, but for SPAAAAAAACE.
     /// </summary>
-    internal void ExplodeSpace(Entity<BroadphaseComponent> lookup,
+    internal bool ExplodeSpace(TileWork work, Entity<BroadphaseComponent> lookup,
         Matrix3x2 spaceMatrix,
         Matrix3x2 invSpaceMatrix,
         Vector2i tile,
@@ -437,44 +555,40 @@ public sealed partial class ExplosionSystem
     {
         var gridBox = Box2.FromDimensions(tile * DefaultTileSize, new Vector2(DefaultTileSize, DefaultTileSize));
         var worldBox = spaceMatrix.TransformBox(gridBox);
-        var list = _tileEntities;
-        list.Clear();
-        var state = (list, processed, invSpaceMatrix, lookup.Owner, EntityManager.TransformQuery, gridBox, _transformSystem);
-
-        // get entities:
-        using (MeasureConsequence(ConsequencePhase.EntityLookup, lookup.Owner))
+        var state = (work.Targets, processed, invSpaceMatrix, lookup.Owner, EntityManager.TransformQuery, gridBox, _transformSystem);
+        if (work.Phase == TilePhase.Lookup)
         {
-            lookup.Comp.DynamicTree.QueryAabb(ref state, SpaceQueryCallback, worldBox, true);
-            lookup.Comp.StaticTree.QueryAabb(ref state, SpaceQueryCallback, worldBox, true);
-            lookup.Comp.SundriesTree.QueryAabb(ref state, SpaceQueryCallback, worldBox, true);
-            lookup.Comp.StaticSundriesTree.QueryAabb(ref state, SpaceQueryCallback, worldBox, true);
+            work.InSpace = true;
+            using (MeasureConsequence(ConsequencePhase.EntityLookup, lookup.Owner))
+            {
+                lookup.Comp.DynamicTree.QueryAabb(ref state, SpaceQueryCallback, worldBox, true);
+                lookup.Comp.StaticTree.QueryAabb(ref state, SpaceQueryCallback, worldBox, true);
+                lookup.Comp.SundriesTree.QueryAabb(ref state, SpaceQueryCallback, worldBox, true);
+                lookup.Comp.StaticSundriesTree.QueryAabb(ref state, SpaceQueryCallback, worldBox, true);
+            }
+            work.Advance(TilePhase.Damage);
         }
 
-        foreach (var (uid, xform) in state.Item1)
+        if (work.Phase == TilePhase.Damage)
         {
-            ProcessEntity(uid, epicenter, damage, throwForce, id, xform, fireStacks, cause, trace, ref remainingItemThrows);
+            if (!DrainTargets(work, SliceMilliseconds, epicenter, damage, throwForce, id, fireStacks, cause, trace, ref remainingItemThrows))
+                return false;
+            if (throwForce <= 0)
+                return true;
+
+            using (MeasureConsequence(ConsequencePhase.EntityLookup, lookup.Owner))
+            {
+                lookup.Comp.DynamicTree.QueryAabb(ref state, SpaceQueryCallback, worldBox, true);
+                lookup.Comp.SundriesTree.QueryAabb(ref state, SpaceQueryCallback, worldBox, true);
+            }
+            work.Advance(TilePhase.Throw);
         }
 
-        if (throwForce <= 0)
-            return;
-
-        // Also, throw any entities that were spawned as shrapnel. Compared to entity spawning & destruction, this extra
-        // lookup is relatively minor computational cost, and throwing is disabled for nukes anyways.
-        list.Clear();
-        using (MeasureConsequence(ConsequencePhase.EntityLookup, lookup.Owner))
-        {
-            lookup.Comp.DynamicTree.QueryAabb(ref state, SpaceQueryCallback, worldBox, true);
-            lookup.Comp.SundriesTree.QueryAabb(ref state, SpaceQueryCallback, worldBox, true);
-        }
-
-        foreach (var (uid, xform) in list)
-        {
-            ProcessEntity(uid, epicenter, null, throwForce, id, xform, fireStacks, cause, trace, ref remainingItemThrows);
-        }
+        return DrainTargets(work, SliceMilliseconds, epicenter, null, throwForce, id, fireStacks, cause, trace, ref remainingItemThrows);
     }
 
     private static bool SpaceQueryCallback(
-        ref (List<(EntityUid, TransformComponent)> List, HashSet<EntityUid> Processed, Matrix3x2 InvSpaceMatrix, EntityUid LookupOwner, EntityQuery<TransformComponent> XformQuery, Box2 GridBox, SharedTransformSystem System) state,
+        ref (List<EntityUid> List, HashSet<EntityUid> Processed, Matrix3x2 InvSpaceMatrix, EntityUid LookupOwner, EntityQuery<TransformComponent> XformQuery, Box2 GridBox, SharedTransformSystem System) state,
         in EntityUid uid)
     {
         if (state.Processed.Contains(uid))
@@ -486,14 +600,14 @@ public sealed partial class ExplosionSystem
         if (state.GridBox.Contains(Vector2.Transform(wpos, state.InvSpaceMatrix)))
         {
             state.Processed.Add(uid);
-            state.List.Add((uid, xform));
+            state.List.Add(uid);
         }
 
         return true;
     }
 
     private static bool SpaceQueryCallback(
-        ref (List<(EntityUid, TransformComponent)> List, HashSet<EntityUid> Processed, Matrix3x2 InvSpaceMatrix, EntityUid LookupOwner, EntityQuery<TransformComponent> XformQuery, Box2 GridBox, SharedTransformSystem System) state,
+        ref (List<EntityUid> List, HashSet<EntityUid> Processed, Matrix3x2 InvSpaceMatrix, EntityUid LookupOwner, EntityQuery<TransformComponent> XformQuery, Box2 GridBox, SharedTransformSystem System) state,
         in FixtureProxy proxy)
     {
         var uid = proxy.Entity;
@@ -595,6 +709,8 @@ public sealed partial class ExplosionSystem
                     _combatTrace.BlastEffect(trace, cause, entity, epicenter, (float) applied.GetTotal(), "урон");
 
             }
+            _toDamage.Clear();
+            _containedEntities.Clear();
         }
 
         // ignite entities with the flammable component
@@ -796,6 +912,8 @@ sealed class Explosion : IDisposable
     ///     The set of tiles that need to be updated when the explosion has finished processing. Used to avoid having
     ///     the explosion trigger chunk regeneration & shuttle-system processing every tick.
     /// </summary>
+    private readonly ExplosionSystem.TileWork _work = new();
+    internal int RetainedTargets => _work.Targets.Count;
     private readonly ExplosionTileCommit _tileCommit;
     private readonly Func<bool> _hasTimeRemaining;
 
@@ -874,7 +992,7 @@ sealed class Explosion : IDisposable
         _entMan = entMan;
         _damageable = damageable;
         _tileCommit = new(entMan, mapSystem, system);
-        _hasTimeRemaining = () => _system.Stopwatch.Elapsed.TotalMilliseconds < _system.MaxProcessingTime;
+        _hasTimeRemaining = () => _system.Stopwatch.Elapsed.TotalMilliseconds < _system.SliceMilliseconds;
 
         _xformQuery = entMan.GetEntityQuery<TransformComponent>();
         _physicsQuery = entMan.GetEntityQuery<PhysicsComponent>();
@@ -1005,21 +1123,31 @@ sealed class Explosion : IDisposable
         for (processed = 0; !_effectsFinished && processed < processingTarget; processed++)
         {
             if (processed % ExplosionSystem.TileCheckIteration == 0 &&
-                _system.Stopwatch.Elapsed.TotalMilliseconds > _system.MaxProcessingTime)
+                _system.Stopwatch.Elapsed.TotalMilliseconds > _system.SliceMilliseconds)
             {
                 break;
             }
 
-            // Is the current tile on a grid (instead of in space)?
-            if (_currentGrid is { } currentGrid &&
+            // A grid can move to another map or gain protection while the tile is paused.
+            if (_currentLookup.Comp.Deleted || _currentGrid is { } oldGrid &&
+                (oldGrid.Comp.Deleted || !_xformQuery.TryGetComponent(oldGrid.Owner, out var transform) ||
+                 transform.MapID != Epicenter.MapId ||
+                 _entMan.TryGetComponent<ProtectedGridComponent>(oldGrid.Owner, out var protection) &&
+                 protection.PreventExplosions))
+            {
+                _work.Clear();
+                if (!MoveNext())
+                    break;
+                continue;
+            }
+
+            if (!_work.InSpace && _currentGrid is { } currentGrid &&
                 _mapSystem.TryGetTileRef(currentGrid, currentGrid.Comp, _currentEnumerator.Current, out var tileRef) &&
                 !tileRef.Tile.IsEmpty)
             {
-                var tileUpdateList = _tileCommit.GetChanges(currentGrid);
-
                 // damage entities on the tile. Also figures out whether there are any solid entities blocking the floor
                 // from being destroyed.
-                var canDamageFloor = _system.ExplodeTile(_currentLookup,
+                var canDamageFloor = _system.ExplodeTile(_work, _system.SliceMilliseconds, _currentLookup,
                     currentGrid,
                     _currentEnumerator.Current,
                     _currentThrowForce,
@@ -1035,13 +1163,16 @@ sealed class Explosion : IDisposable
                     ref _remainingItemThrows);
 
                 // If the floor is not blocked by some dense object, damage the floor tiles.
-                if (canDamageFloor)
-                    _system.DamageFloorTile(tileRef, _currentIntensity * _tileBreakScale, _maxTileBreak, _canCreateVacuum, tileUpdateList, ExplosionType);
+                if (canDamageFloor == null)
+                    break;
+                if (canDamageFloor.Value)
+                    _system.DamageFloorTile(tileRef, _currentIntensity * _tileBreakScale, _maxTileBreak, _canCreateVacuum,
+                        _tileCommit.GetChanges(currentGrid), ExplosionType);
             }
-            else
+            else if (_work.InSpace || _work.Phase == ExplosionSystem.TilePhase.Lookup)
             {
-                // The current "tile" is in space. Damage any entities in that region
-                _system.ExplodeSpace(_currentLookup,
+                // Never replay a suspended grid tile as space if its floor vanished.
+                if (!_system.ExplodeSpace(_work, _currentLookup,
                     _spaceMatrix,
                     _invSpaceMatrix,
                     _currentEnumerator.Current,
@@ -1053,9 +1184,11 @@ sealed class Explosion : IDisposable
                     ExplosionType.FireStacks,
                     Cause,
                     Trace,
-                    ref _remainingItemThrows);
+                    ref _remainingItemThrows))
+                    break;
             }
 
+            _work.Clear();
             if (!MoveNext())
             {
                 processed++;
@@ -1079,7 +1212,11 @@ sealed class Explosion : IDisposable
         _tileCommit.Flush(_hasTimeRemaining, _effectsFinished);
     }
 
-    public void Dispose() => _tileCommit.Dispose();
+    public void Dispose()
+    {
+        _work.Clear();
+        _tileCommit.Dispose();
+    }
 }
 
 /// <summary>

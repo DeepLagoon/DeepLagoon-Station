@@ -62,6 +62,16 @@ public sealed partial class SpaceChunkSystem : EntitySystem
     private readonly Queue<EntityUid> _deferredWorldgenQueue = new();
     private readonly Dictionary<(EntityUid Map, Vector2i Cell), HashSet<Guid>> _coldCells = new();
     private readonly Dictionary<Guid, Region> _cold = new();
+    // Detach one world's index in O(1) from EntityDeleted. Visiting every
+    // sleeping region here could stall the tick that finishes a large map.
+    private readonly Dictionary<EntityUid, HashSet<Guid>> _coldByMap = new();
+    private readonly Queue<IEnumerator<Guid>> _deletedWorlds = new();
+    // Keep only the original directory and the ids of its detached snapshots.
+    // The active data root can change before round cleanup.
+    private readonly Dictionary<string, List<Guid>> _detachedFiles = new(StringComparer.Ordinal);
+    internal int PendingDeletedWorlds => _deletedWorlds.Count;
+    internal int DetachedSnapshotFiles { get; private set; }
+    internal long ReleasedRegions { get; private set; }
     private readonly HashSet<EntityUid> _retiring = new();
     private sealed class RetirementBatch(Region region, HashSet<EntityUid> graph)
     {
@@ -175,6 +185,8 @@ public sealed partial class SpaceChunkSystem : EntitySystem
     }
     private void OnDeleted(Entity<MetaDataComponent> entity)
     {
+        if (_coldByMap.Count != 0 && _coldByMap.Remove(entity.Owner, out var regions))
+            _deletedWorlds.Enqueue(regions.GetEnumerator());
         _staging.Remove(entity.Owner);
         OnChanged(entity); RemoveResidentRoot(entity.Owner); _moving.Remove(entity.Owner); _retiring.Remove(entity.Owner);
         if (_retiringBatches.Remove(entity.Owner, out var batch) && --batch.Remaining == 0)
@@ -243,8 +255,34 @@ public sealed partial class SpaceChunkSystem : EntitySystem
             (work.Graph.Contains(xform.ParentUid) || work.Roots.Contains(xform.GridUid ?? entity.Owner)))) work.Changed = true;
     }
 
+    private void ReleaseDeletedWorlds()
+    {
+        // Only a completed entity deletion is final. A temporarily disabled
+        // world, a paused region or a failed load must remain retryable.
+        var start = Stopwatch.GetTimestamp();
+        for (var i = 0; i < 16 && _deletedWorlds.TryPeek(out var ids); i++)
+        {
+            if (!ids.MoveNext())
+                _deletedWorlds.Dequeue().Dispose();
+            else if (_cold.TryGetValue(ids.Current, out var region))
+            {
+                // Preserve the normal lifetime of the file. The world no
+                // longer exists so no load can ever resolve its external map.
+                RememberDetachedFile(region);
+                ForgetRegion(region);
+                _items.ForgetDeletedWorldSnapshot(region.Id);
+                ReleasedRegions++;
+            }
+
+            if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= .1)
+                break;
+        }
+    }
+
     public override void Update(float frameTime)
     {
+        if (_deletedWorlds.Count != 0)
+            ReleaseDeletedWorlds();
         if (_clock.RealTime >= _nextObservers)
         {
             _nextObservers = _clock.RealTime + TimeSpan.FromMilliseconds(250);
@@ -335,6 +373,12 @@ public sealed partial class SpaceChunkSystem : EntitySystem
         foreach (var uid in _held.Keys.ToArray()) ReleaseChunkPause(uid);
         while (_wake.TryDequeue(out var uid)) ReleaseChunkPause(uid);
         foreach (var region in _cold.Values) DeleteLater(region.File);
+        foreach (var (directory, ids) in _detachedFiles)
+            DeleteDetachedLater(directory, ids);
+        _detachedFiles.Clear();
+        DetachedSnapshotFiles = 0;
+        while (_deletedWorlds.TryDequeue(out var ids)) ids.Dispose();
+        _coldByMap.Clear();
         _cold.Clear(); _coldCells.Clear(); _roots.Clear(); _residentCells.Clear(); _scan.Clear();
         _requested.Clear(); _requestQueue.Clear();
         _urgentRequestQueue.Clear(); _waitingForRetirement = false;

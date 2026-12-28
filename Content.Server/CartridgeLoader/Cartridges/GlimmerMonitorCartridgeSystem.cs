@@ -37,7 +37,7 @@ public sealed partial class GlimmerMonitorCartridgeSystem : EntitySystem
         if (!Resolve(uid, ref component))
             return;
 
-        var state = new GlimmerMonitorUiState(_glimmerReductionSystem.GlimmerValues);
+        var state = new GlimmerMonitorUiState(_glimmerReductionSystem.History.Snapshot());
         _cartridgeLoaderSystem?.UpdateCartridgeUiState(loaderUid, state);
     }
 }

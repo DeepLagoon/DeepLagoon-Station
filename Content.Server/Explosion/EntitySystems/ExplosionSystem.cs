@@ -161,6 +161,10 @@ public sealed partial class ExplosionSystem : SharedExplosionSystem
         _tileGeneration = null;
         _explosionQueue.Clear();
         _microQueue.Clear();
+        ClearMicroWork();
+        _normalFirst = false;
+        _toDamage.Clear();
+        _containedEntities.Clear();
         _queuedExplosions.Clear();
         if (_activeExplosion != null)
         {
@@ -178,6 +182,8 @@ public sealed partial class ExplosionSystem : SharedExplosionSystem
         _activeExplosion = null;
         _tileGeneration?.Steps.Dispose();
         _tileGeneration = null;
+        _microQueue.Clear();
+        ClearMicroWork();
         base.Shutdown();
         _nodeGroupSystem.PauseUpdating = false;
         _pathfindingSystem.PauseUpdating = false;

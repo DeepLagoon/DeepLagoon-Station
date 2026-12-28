@@ -28,7 +28,7 @@ public sealed partial class AutomaticAtmosSystem : EntitySystem
         if (ev.NewMass / ShuttleSystem.TileDensityMultiplier >= 7.0f)
         {
             AddComp<GridAtmosphereComponent>(ent);
-            Log.Info($"Giving grid {ent} GridAtmosphereComponent.");
+            Log.Info("Giving grid {Grid} GridAtmosphereComponent.", ent);
         }
 
         // It's not super important to remove it should the grid become too small again.

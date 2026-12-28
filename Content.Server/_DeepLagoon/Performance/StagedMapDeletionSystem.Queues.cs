@@ -111,6 +111,32 @@ public sealed partial class StagedMapDeletionSystem
             _deleting.DeletedEntities++;
     }
 
+    // Reading the fixed set of lanes avoids a world scan and the percentile
+    // copies in GetQueueMetrics. Deferred entries are included in pending.
+    public void CollectMemoryDiagnostics(Action<string, long> add)
+    {
+        long deleted = 0;
+        foreach (var lane in _lanes)
+            deleted += lane.DeletedEntities;
+
+        var maps = _lanes[(int)RetirementClass.LargeMap];
+        add("retirement.pending", PendingCount);
+        add("retirement.deferred", DeferredCount);
+        add("retirement.completed_total", CompletedCount);
+        add("retirement.deleted_entities_total", deleted);
+        add("retirement.maps_pending", maps.Pending.Count);
+        add("retirement.maps_ready", maps.Ready.Count);
+        add("retirement.maps_oldest_s", (long) maps.Oldest(_timing.RealTime));
+        add("retirement.maps_work_ms_total", (long) maps.WorkMs);
+        add("retirement.maps_deferred", maps.Deferred);
+        add("retirement.maps_deleted_entities_total", maps.DeletedEntities);
+        add("retirement.protection_scans_total", ProtectionScans);
+        add("retirement.indexed_checks_total", IndexedChecks);
+        add("retirement.index_builds_total", IndexBuilds);
+        add("retirement.direct_subtree_checks_total", DirectSubtreeChecks);
+        add("retirement.denied_slices_total", DeniedSlices);
+    }
+
     public RetirementQueueSnapshot[] GetQueueMetrics()
     {
         var result = new RetirementQueueSnapshot[_lanes.Length];

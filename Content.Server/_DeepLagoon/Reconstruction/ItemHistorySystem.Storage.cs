@@ -55,6 +55,10 @@ public sealed partial class ItemHistorySystem
         }
     }
 
+    // Only the transient YAML-to-ECS link expires. Historical trace records
+    // and manifests belonging to other snapshots or deliveries stay intact.
+    internal void ForgetDeletedWorldSnapshot(Guid key) => _stored.Remove(key);
+
     /// <summary>Move the exact same persisted graph into a delivery. A partial stack branches.</summary>
     internal void Rebind(Guid from, Guid to, bool retainOriginal = false)
     {

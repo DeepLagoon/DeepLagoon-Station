@@ -14,8 +14,7 @@ public sealed partial class PassiveGlimmerReductionSystem : EntitySystem
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private IConfigurationManager _cfg = default!;
 
-    /// List of glimmer values spaced by minute.
-    public List<int> GlimmerValues = new();
+    internal readonly GlimmerHistory History = new();
     public TimeSpan NextUpdateTime = default!;
     public TimeSpan LastUpdateTime = default!;
 
@@ -41,8 +40,29 @@ public sealed partial class PassiveGlimmerReductionSystem : EntitySystem
         var glimmerDecay = _glimmerLinearDecay * frameTime;
 
         _glimmerSystem.DeltaGlimmerOutput(-glimmerDecay);
-        GlimmerValues.Add((int) Math.Round(_glimmerSystem.GlimmerOutput));
+        History.Add((int) Math.Round(_glimmerSystem.GlimmerOutput));
     }
 
     private void UpdatePassiveGlimmer(float value) => _glimmerLinearDecay = value;
+}
+
+// The monitor displays the last 15 buckets of 1, 10, 50 or 100 samples.
+// Discard complete 100-sample blocks only, preserving every interval's
+// original boundaries, including the last partially filled bucket.
+internal sealed class GlimmerHistory
+{
+    private const int Block = 100;
+    private const int Capacity = 15 * Block;
+    private readonly List<int> _values = new(Capacity);
+
+    public int Count => _values.Count;
+
+    public void Add(int value)
+    {
+        if (_values.Count == Capacity)
+            _values.RemoveRange(0, Block);
+        _values.Add(value);
+    }
+
+    public List<int> Snapshot() => new(_values);
 }

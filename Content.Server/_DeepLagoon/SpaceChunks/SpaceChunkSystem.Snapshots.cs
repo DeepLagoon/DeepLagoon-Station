@@ -225,7 +225,7 @@ public sealed partial class SpaceChunkSystem
         if (writer.ErroringEntities.Count != 0 || writer.EntityData.Count != work.Graph.Count) throw new InvalidDataException("Incomplete space snapshot.");
         var id = Guid.NewGuid();
         var directory = Path.Combine(_resources.UserData.RootDir ?? throw new InvalidOperationException("Space storage unavailable."), "space-chunks", _run.ToString("N"), _epoch.ToString());
-        var file = Path.Combine(directory, id.ToString("N") + ".yml");
+        var file = SnapshotPath(directory, id);
         var metadata = writer.WriteMetadata(); var palette = writer.WriteTileMap();
         var grids = writer.WriteIds(writer.Grids); var maps = writer.WriteIds(writer.Maps);
         var orphans = writer.WriteIds(writer.Orphans); var nullspace = writer.WriteIds(writer.Nullspace);
@@ -328,6 +328,9 @@ public sealed partial class SpaceChunkSystem
                         EntityManager.System<Performance.StagedMapDeletionSystem>().AnyRetirementProtected(work.Roots))
                         throw new OperationCanceledException("Space graph became protected before commit.");
                     _cold.Add(region.Id, region);
+                    if (!_coldByMap.TryGetValue(region.Map, out var regions))
+                        _coldByMap.Add(region.Map, regions = new());
+                    regions.Add(region.Id);
                     foreach (var cell in Cells(region.Bounds))
                     {
                         if (!_coldCells.TryGetValue((region.Map, cell), out var ids)) _coldCells[(region.Map, cell)] = ids = new();
@@ -449,6 +452,39 @@ public sealed partial class SpaceChunkSystem
         }
     }
     private static void Observe(Task task) => _ = task.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+    private static string SnapshotPath(string directory, Guid id) => Path.Combine(directory, id.ToString("N") + ".yml");
+
+    private void RememberDetachedFile(Region region)
+    {
+        var directory = Path.GetDirectoryName(region.File.AsSpan());
+        var lookup = _detachedFiles.GetAlternateLookup<ReadOnlySpan<char>>();
+        if (!lookup.TryGetValue(directory, out var ids))
+            lookup[directory] = ids = new List<Guid>();
+
+        ids.Add(region.Id);
+        DetachedSnapshotFiles++;
+    }
+
+    // Stop hands off ownership of each list. Never enumerate or delete the
+    // directory itself, as it may also contain unrelated recovery files.
+    private static void DeleteDetachedLater(string directory, List<Guid> ids)
+    {
+        Observe(Task.Run(() =>
+        {
+            foreach (var id in ids)
+            {
+                try
+                {
+                    DeleteFiles(SnapshotPath(directory, id));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // A locked snapshot must not prevent cleanup of later ids.
+                }
+            }
+        }));
+    }
+
     private static void DeleteFiles(string file) => Performance.RuntimeSnapshotFiles.Delete(file);
     private static void DeleteLater(string file) => Observe(Task.Run(() => DeleteFiles(file)));
 }

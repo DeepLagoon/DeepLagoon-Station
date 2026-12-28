@@ -28,6 +28,8 @@
   description: You lift your head and look up at the sky.
   components:
   - type: InstantAction
+    # The viewer creates a new action each time a player takes control of the body.
+    temporary: true
     checkCanInteract: false
     icon:
       sprite: _CE/Actions/zLevels.rsi

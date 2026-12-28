@@ -314,6 +314,8 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
             // floor so retired maps cannot remain forever during a busy round.
             budget = Math.Min(budget, Math.Max(.25, 1000.0 / 30 - adaptive.TickWorkMs - 2));
         }
+        if (adaptive.Enabled)
+            budget = adaptive.BackgroundWork.LimitRetirementMilliseconds(budget);
         var deadline = Math.Min(slice.Deadline, started + (long)(budget * System.Diagnostics.Stopwatch.Frequency / 1000));
         GrantedBudgetMs += Math.Min(slice.Seconds * 1000, budget);
         // A granted progress slice may expire during setup or a scheduler/GC
@@ -360,7 +362,7 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
             try
             {
                 cancel = removal.AutomaticGrid && !StillAbandoned(removal);
-                protect = !cancel && BranchProtected(removal.Root);
+                protect = !cancel && CheckNextBranchProtection(removal);
             }
             catch (Exception ex)
             {
@@ -399,8 +401,6 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
                     continue;
                 }
             }
-            if (_deferredRoots.Remove(removal.Root))
-                metrics.Deferred--;
             // An empty stack is not proof of completion if a callback left the
             // root alive. Only actual entity termination completes the request.
             if (removal.Parents.Count == 0) removal.Parents.Push(removal.Root);
@@ -426,7 +426,7 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
                 // Pre-init reparenting can bypass EntParentChangedMessage. Always
                 // revalidate an uninitialized branch or an atomic subtree, which
                 // could contain a silently attached protected descendant.
-                if (_indexedRoot == removal.Root && (!current.Initialized || !grid && current.ChildCount > 0))
+                if (_indexedRoot == removal.Root && NeedsLiveSubtreeCheck(current, grid))
                 {
                     _indexedRoot = EntityUid.Invalid;
                     try { protect = IsRetirementProtected(removal.Root); }
@@ -469,6 +469,10 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
                 continue;
             }
 
+            // A retry can still be blocked by a linked grid. Keep its original
+            // deferred state until a branch actually passes all the guards.
+            if (_deferredRoots.Remove(removal.Root))
+                metrics.Deferred--;
             var finalizingGrid = child == parent && (HasComp<MapGridComponent>(child) || HasComp<MapComponent>(child));
             var before = System.Diagnostics.Stopwatch.GetTimestamp();
             // Only this hull was appraised. A split fragment has its own

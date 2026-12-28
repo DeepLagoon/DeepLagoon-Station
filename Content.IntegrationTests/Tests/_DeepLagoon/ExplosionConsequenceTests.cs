@@ -2,6 +2,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Content.Server.Explosion.EntitySystems;
+using Content.Shared._DeepLagoon.Performance;
+using Content.Shared.Damage;
+using Robust.Shared.Configuration;
 using Content.Shared.Damage.Components;
 using Robust.Server.Physics;
 using Robust.Shared.GameObjects;
@@ -14,6 +17,72 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class ExplosionConsequenceTests
 {
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    public async Task CrowdedTileResumesWithoutLosingOrRepeatingDamage(bool micro, bool protect)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false, Destructive = true });
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var maps = em.System<SharedMapSystem>();
+            var explosions = em.System<ExplosionSystem>();
+            var config = pair.Server.ResolveDependency<IConfigurationManager>();
+            config.SetCVar(MonolithPerformanceCVars.MicroExplosions, micro);
+            var map = maps.CreateMap(out var id, runMapInit: true);
+            var floor = new Tile(pair.Server.ResolveDependency<ITileDefinitionManager>()["Plating"].TileId);
+            var grid = maps.CreateGridEntity(id);
+            maps.SetTile(grid, Vector2i.Zero, floor);
+            var at = new EntityCoordinates(grid, new Vector2(.5f));
+            var crates = Enumerable.Range(0, 192).Select(_ => em.SpawnAttachedTo("CrateGenericSteel", at)).ToList();
+            var before = explosions.PausedTiles;
+            if (micro)
+                explosions.QueueExplosion(em.SpawnAttachedTo(null, at), "Default", 2, 1, 2, 0, 0, false, addLog: false);
+            else
+                explosions.QueueExplosion(at, "Default", 600, 5, 20, null, 0, 0, false, false);
+
+            var counters = new Dictionary<string, long>();
+            void ReadCounters() => explosions.CollectMemoryDiagnostics((name, value) => counters[name] = value);
+            ReadCounters();
+            Assert.That(counters[micro ? "explosion.micro_queued" : "explosion.queued"], Is.Positive);
+            float[]? beforeProtection = null;
+            var removed = false;
+            var finished = false;
+            for (var tick = 0; tick < 500 && !finished; tick++)
+            {
+                explosions.Update(1f / 30);
+                ReadCounters();
+                if (!removed && counters["explosion.retained_targets"] > 0)
+                {
+                    var untouched = crates.First(uid => em.GetComponent<DamageableComponent>(uid).TotalDamage == 0);
+                    crates.Remove(untouched);
+                    em.DeleteEntity(untouched);
+                    if (protect)
+                    {
+                        beforeProtection = ReadDamage();
+                        em.EnsureComponent<Content.Shared.Tiles.ProtectedGridComponent>(grid).PreventExplosions = true;
+                    }
+                    removed = true;
+                }
+                finished = counters["explosion.queued"] + counters["explosion.active"] +
+                           counters["explosion.preparing"] + counters["explosion.micro_queued"] == 0;
+            }
+
+            Assert.That(removed && finished, Is.True);
+            Assert.That(explosions.PausedTiles, Is.GreaterThan(before));
+            Assert.That(counters["explosion.retained_targets"], Is.Zero);
+            float[] ReadDamage() => crates.Select(uid => em.GetComponent<DamageableComponent>(uid).TotalDamage.Float()).ToArray();
+            if (protect)
+                Assert.That(ReadDamage(), Is.EqualTo(beforeProtection));
+            else
+                Assert.That(ReadDamage(), Is.All.EqualTo(micro ? 70f : 700f));
+            em.DeleteEntity(map);
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task SplitDeferralsNestWithoutChangingSavedOrExternallyUpdatedSettings()
     {
@@ -275,7 +344,7 @@ public sealed class ExplosionConsequenceTests
                 Assert.That(grid.Comp.CanSplit, Is.True);
                 if (!deleteMap)
                 {
-                    Assert.That(maps.GetAllTiles(grid, grid.Comp).Count(), Is.EqualTo(48), "New protection must stop subsequent batches.");
+                    Assert.That(maps.GetAllTiles(grid, grid.Comp).Count(), Is.EqualTo(64 - ExplosionTileCommit.TilesPerBatch), "New protection must stop subsequent batches.");
                     em.DeleteEntity(map);
                 }
             }
