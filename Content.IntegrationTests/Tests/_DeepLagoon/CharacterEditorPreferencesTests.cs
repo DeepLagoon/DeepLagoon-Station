@@ -2,7 +2,9 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Content.Client._DeepLagoon.WebUI;
+using Content.Client.Lobby;
 using Content.Client.Lobby.UI.Loadouts;
+using Content.Server.Database;
 using Content.Shared._DeepLagoon.Loadouts;
 using Content.Shared.CCVar;
 using Content.Shared.Preferences;
@@ -159,6 +161,41 @@ public sealed class CharacterEditorPreferencesTests
                     .Any(item => system.Conflicts(profile, personal, prototypes.Index(item.Prototype))), Is.False);
             }
             finally { editor.Dispose(); }
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task SynthSerialNumberSurvivesCharacterSave()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        const string name = "AMSR-S2307";
+        await pair.Client.WaitAssertion(() =>
+        {
+            var prefs = pair.Client.ResolveDependency<IClientPreferencesManager>();
+            var profile = HumanoidCharacterProfile.DefaultWithSpecies("Synth").WithName(name);
+            prefs.UpdateCharacter(profile, prefs.Preferences!.SelectedCharacterIndex);
+            Assert.That(prefs.Preferences.SelectedCharacter.Name, Is.EqualTo(name));
+        });
+
+        await pair.RunTicksSync(10);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(pair.Server.CfgMan.GetCVar(CCVars.RestrictedNames), Is.True);
+            var db = pair.Server.ResolveDependency<IServerDbManager>();
+            var saved = db.GetPlayerPreferencesAsync(pair.Player!.UserId, default).GetAwaiter().GetResult();
+            Assert.That(saved!.SelectedCharacter.Name, Is.EqualTo(name));
+
+            string Validate(string species, string input)
+            {
+                var profile = HumanoidCharacterProfile.DefaultWithSpecies(species).WithName(input);
+                profile.EnsureValid(pair.Player, IoCManager.Instance!);
+                return profile.Name;
+            }
+
+            Assert.That(Validate("Synth", "Ёж-00#7"), Is.EqualTo("Ёж-007"));
+            Assert.That(Validate("Human", name), Is.EqualTo("AMSR-S"));
+            Assert.That(Validate("IPC", name), Is.EqualTo(name));
         });
         await pair.CleanReturnAsync();
     }
