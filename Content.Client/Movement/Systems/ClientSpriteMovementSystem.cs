@@ -1,3 +1,4 @@
+using Content.Shared._Arcane.SiliconStanding;
 using Content.Shared.Movement.Components;
 using Content.Shared.Movement.Systems;
 using Robust.Client.GameObjects;
@@ -24,22 +25,16 @@ public sealed partial class ClientSpriteMovementSystem : SharedSpriteMovementSys
 
     private void OnAfterAutoHandleState(Entity<SpriteMovementComponent> ent, ref AfterAutoHandleStateEvent args)
     {
-        if (!_spriteQuery.TryGetComponent(ent, out var sprite))
-            return;
+        if (_spriteQuery.TryGetComponent(ent, out var sprite) && !HasComp<SiliconRestingComponent>(ent))
+            ApplyLayers(ent, sprite);
+    }
 
-        if (ent.Comp.IsMoving)
+    public void ApplyLayers(Entity<SpriteMovementComponent> ent, SpriteComponent sprite)
+    {
+        var layers = ent.Comp.IsMoving ? ent.Comp.MovementLayers : ent.Comp.NoMovementLayers;
+        foreach (var (layer, state) in layers)
         {
-            foreach (var (layer, state) in ent.Comp.MovementLayers)
-            {
-                _sprite.LayerSetData((ent.Owner, sprite), layer, state);
-            }
-        }
-        else
-        {
-            foreach (var (layer, state) in ent.Comp.NoMovementLayers)
-            {
-                _sprite.LayerSetData((ent.Owner, sprite), layer, state);
-            }
+            _sprite.LayerSetData((ent.Owner, sprite), layer, state);
         }
     }
 }

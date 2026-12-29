@@ -41,6 +41,11 @@ public sealed partial class PuddleSystem
                 dumpableSolution.MaxVolume = FixedPoint2.Max(dumpableSolution.MaxVolume, dumpableSolution.Volume + split.Volume);
                 success = _solutionContainerSystem.ForceAddSolution(dumpableSoln.Value, split);
             }
+            else if (dumpableSolution.AvailableVolume <= FixedPoint2.Zero)
+            {
+                // Adding an empty split succeeds, but nothing was actually poured.
+                success = false;
+            }
             else
             {
                 var split = _solutionContainerSystem.SplitSolution(soln.Value, dumpableSolution.AvailableVolume);

@@ -106,14 +106,6 @@
       cell_slot:
         name: power-cell-slot-component-slot-name-default
         startingItem: PowerCellMedium
-  - type: GhostRole
-    requiresBorgBrain: true
-    name: ghost-role-information-cursed-borg-name
-    description: ghost-role-information-cursed-borg-description
-    rules: ghost-role-information-silicon-rules
-    mindRoles:
-    - MindRoleGhostRoleSilicon
-  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgGenericRaptorPC
   parent: BorgChassisGeneric
@@ -174,14 +166,6 @@
       cell_slot:
         name: power-cell-slot-component-slot-name-default
         startingItem: PowerCellMedium
-  - type: GhostRole
-    requiresBorgBrain: true
-    name: ghost-role-information-cursed-borg-name
-    description: ghost-role-information-cursed-borg-description
-    rules: ghost-role-information-silicon-rules
-    mindRoles:
-    - MindRoleGhostRoleSilicon
-  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgMiningCargoHound
   parent: BorgChassisMining
@@ -249,14 +233,6 @@
       cell_slot:
         name: power-cell-slot-component-slot-name-default
         startingItem: PowerCellMedium
-  - type: GhostRole
-    requiresBorgBrain: true
-    name: ghost-role-information-cursed-borg-name
-    description: ghost-role-information-cursed-borg-description
-    rules: ghost-role-information-silicon-rules
-    mindRoles:
-    - MindRoleGhostRoleSilicon
-  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgMiningRaptorCargo
   parent: BorgChassisMining
@@ -321,14 +297,6 @@
       cell_slot:
         name: power-cell-slot-component-slot-name-default
         startingItem: PowerCellMedium
-  - type: GhostRole
-    requiresBorgBrain: true
-    name: ghost-role-information-cursed-borg-name
-    description: ghost-role-information-cursed-borg-description
-    rules: ghost-role-information-silicon-rules
-    mindRoles:
-    - MindRoleGhostRoleSilicon
-  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgEngineeringEngHound
   parent: BorgChassisEngineer
@@ -393,14 +361,6 @@
       cell_slot:
         name: power-cell-slot-component-slot-name-default
         startingItem: PowerCellMedium
-  - type: GhostRole
-    requiresBorgBrain: true
-    name: ghost-role-information-cursed-borg-name
-    description: ghost-role-information-cursed-borg-description
-    rules: ghost-role-information-silicon-rules
-    mindRoles:
-    - MindRoleGhostRoleSilicon
-  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgEngineeringDrake
   parent: BorgChassisEngineer
@@ -466,14 +426,6 @@
       cell_slot:
         name: power-cell-slot-component-slot-name-default
         startingItem: PowerCellMedium
-  - type: GhostRole
-    requiresBorgBrain: true
-    name: ghost-role-information-cursed-borg-name
-    description: ghost-role-information-cursed-borg-description
-    rules: ghost-role-information-silicon-rules
-    mindRoles:
-    - MindRoleGhostRoleSilicon
-  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgEngineeringRaptor
   parent: BorgChassisEngineer
@@ -545,14 +497,6 @@
       cell_slot:
         name: power-cell-slot-component-slot-name-default
         startingItem: PowerCellMedium
-  - type: GhostRole
-    requiresBorgBrain: true
-    name: ghost-role-information-cursed-borg-name
-    description: ghost-role-information-cursed-borg-description
-    rules: ghost-role-information-silicon-rules
-    mindRoles:
-    - MindRoleGhostRoleSilicon
-  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgJanitorRaptor
   parent: BorgChassisJanitor
@@ -618,14 +562,6 @@
       cell_slot:
         name: power-cell-slot-component-slot-name-default
         startingItem: PowerCellMedium
-  - type: GhostRole
-    requiresBorgBrain: true
-    name: ghost-role-information-cursed-borg-name
-    description: ghost-role-information-cursed-borg-description
-    rules: ghost-role-information-silicon-rules
-    mindRoles:
-    - MindRoleGhostRoleSilicon
-  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgMedicalDrake
   parent: BorgChassisMedical
@@ -695,14 +631,6 @@
       cell_slot:
         name: power-cell-slot-component-slot-name-default
         startingItem: PowerCellMedium
-  - type: GhostRole
-    requiresBorgBrain: true
-    name: ghost-role-information-cursed-borg-name
-    description: ghost-role-information-cursed-borg-description
-    rules: ghost-role-information-silicon-rules
-    mindRoles:
-    - MindRoleGhostRoleSilicon
-  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgMedicalRaptor
   parent: BorgChassisMedical
@@ -775,14 +703,6 @@
       cell_slot:
         name: power-cell-slot-component-slot-name-default
         startingItem: PowerCellMedium
-  - type: GhostRole
-    requiresBorgBrain: true
-    name: ghost-role-information-cursed-borg-name
-    description: ghost-role-information-cursed-borg-description
-    rules: ghost-role-information-silicon-rules
-    mindRoles:
-    - MindRoleGhostRoleSilicon
-  - type: GhostTakeoverAvailable
 - type: entity
   id: DLCursedBorgServiceDrake
   parent: BorgChassisService
@@ -890,6 +810,13 @@
       cell_slot:
         name: power-cell-slot-component-slot-name-default
         startingItem: PowerCellMedium
+
+# Only these explicitly spawned variants advertise a role to observers.
+- type: entity
+  id: BaseDLCursedBorgGhostRole
+  abstract: true
+  suffix: Ghost role
+  components:
   - type: GhostRole
     requiresBorgBrain: true
     name: ghost-role-information-cursed-borg-name
@@ -898,3 +825,80 @@
     mindRoles:
     - MindRoleGhostRoleSilicon
   - type: GhostTakeoverAvailable
+
+- type: entity
+  id: DLCursedBorgGenericBadBoyGhostRole
+  parent: [BaseDLCursedBorgGhostRole, DLCursedBorgGenericBadBoy]
+  components:
+  - type: GhostRole
+    name: ent-DLCursedBorgGenericBadBoy
+
+- type: entity
+  id: DLCursedBorgGenericRaptorPCGhostRole
+  parent: [BaseDLCursedBorgGhostRole, DLCursedBorgGenericRaptorPC]
+  components:
+  - type: GhostRole
+    name: ent-DLCursedBorgGenericRaptorPC
+
+- type: entity
+  id: DLCursedBorgMiningCargoHoundGhostRole
+  parent: [BaseDLCursedBorgGhostRole, DLCursedBorgMiningCargoHound]
+  components:
+  - type: GhostRole
+    name: ent-DLCursedBorgMiningCargoHound
+
+- type: entity
+  id: DLCursedBorgMiningRaptorCargoGhostRole
+  parent: [BaseDLCursedBorgGhostRole, DLCursedBorgMiningRaptorCargo]
+  components:
+  - type: GhostRole
+    name: ent-DLCursedBorgMiningRaptorCargo
+
+- type: entity
+  id: DLCursedBorgEngineeringEngHoundGhostRole
+  parent: [BaseDLCursedBorgGhostRole, DLCursedBorgEngineeringEngHound]
+  components:
+  - type: GhostRole
+    name: ent-DLCursedBorgEngineeringEngHound
+
+- type: entity
+  id: DLCursedBorgEngineeringDrakeGhostRole
+  parent: [BaseDLCursedBorgGhostRole, DLCursedBorgEngineeringDrake]
+  components:
+  - type: GhostRole
+    name: ent-DLCursedBorgEngineeringDrake
+
+- type: entity
+  id: DLCursedBorgEngineeringRaptorGhostRole
+  parent: [BaseDLCursedBorgGhostRole, DLCursedBorgEngineeringRaptor]
+  components:
+  - type: GhostRole
+    name: ent-DLCursedBorgEngineeringRaptor
+
+- type: entity
+  id: DLCursedBorgJanitorRaptorGhostRole
+  parent: [BaseDLCursedBorgGhostRole, DLCursedBorgJanitorRaptor]
+  components:
+  - type: GhostRole
+    name: ent-DLCursedBorgJanitorRaptor
+
+- type: entity
+  id: DLCursedBorgMedicalDrakeGhostRole
+  parent: [BaseDLCursedBorgGhostRole, DLCursedBorgMedicalDrake]
+  components:
+  - type: GhostRole
+    name: ent-DLCursedBorgMedicalDrake
+
+- type: entity
+  id: DLCursedBorgMedicalRaptorGhostRole
+  parent: [BaseDLCursedBorgGhostRole, DLCursedBorgMedicalRaptor]
+  components:
+  - type: GhostRole
+    name: ent-DLCursedBorgMedicalRaptor
+
+- type: entity
+  id: DLCursedBorgServiceDrakeGhostRole
+  parent: [BaseDLCursedBorgGhostRole, DLCursedBorgServiceDrake]
+  components:
+  - type: GhostRole
+    name: ent-DLCursedBorgServiceDrake

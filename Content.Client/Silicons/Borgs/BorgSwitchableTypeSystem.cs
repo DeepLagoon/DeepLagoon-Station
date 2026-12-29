@@ -1,9 +1,10 @@
 using Content.Shared.Movement.Components;
 using Content.Shared.Silicons.Borgs;
 using Content.Shared.Silicons.Borgs.Components;
+using Content.Client.Movement.Systems;
 using Robust.Client.GameObjects;
+using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
-using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.TypeSerializers.Implementations;
 using Content.Client._Arcane.SiliconStanding;
 using Content.Shared._Arcane.SiliconStanding;
@@ -20,7 +21,7 @@ public sealed partial class BorgSwitchableTypeSystem : SharedBorgSwitchableTypeS
     [Dependency] private SiliconRestingVisualizerSystem _restingVisualizer = default!;
     [Dependency] private BorgSystem _borgSystem = default!;
     [Dependency] private AppearanceSystem _appearance = default!;
-    [Dependency] private IPrototypeManager _prototypeManager = default!;
+    [Dependency] private ClientSpriteMovementSystem _movement = default!;
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private SpriteSystem _sprite = default!;
 
@@ -29,6 +30,7 @@ public sealed partial class BorgSwitchableTypeSystem : SharedBorgSwitchableTypeS
         base.Initialize();
 
         SubscribeLocalEvent<BorgSwitchableTypeComponent, AfterAutoHandleStateEvent>(AfterStateHandler);
+        SubscribeLocalEvent<BorgSwitchableSubtypeComponent, AfterAutoHandleStateEvent>(AfterSubtypeState);
         SubscribeLocalEvent<BorgSwitchableTypeComponent, ComponentStartup>(OnComponentStartup);
     }
 
@@ -42,6 +44,13 @@ public sealed partial class BorgSwitchableTypeSystem : SharedBorgSwitchableTypeS
         UpdateEntityAppearance(ent);
     }
 
+    private void AfterSubtypeState(Entity<BorgSwitchableSubtypeComponent> ent, ref AfterAutoHandleStateEvent args)
+    {
+        // Observers can receive the subtype after the chassis type has already been applied.
+        if (TryComp<BorgSwitchableTypeComponent>(ent, out var type))
+            UpdateEntityAppearance((ent.Owner, type));
+    }
+
     protected override void UpdateEntityAppearance(
         Entity<BorgSwitchableTypeComponent> entity,
         BorgTypePrototype prototype,
@@ -52,18 +61,32 @@ public sealed partial class BorgSwitchableTypeSystem : SharedBorgSwitchableTypeS
         var noMindState = subtypePrototype.NoMindState ?? prototype.SpriteNoMindState;
         var toggleLightState = subtypePrototype.ToggleLightState ?? prototype.SpriteToggleLightState;
 
-        TryComp(entity, out SpriteComponent? sprite);
-        if (sprite != null)
+        var rsiPath = SpriteSpecifierSerializer.TextureRoot / subtypePrototype.SpritePath;
+        if (TryComp(entity, out SpriteComponent? sprite) &&
+            _resourceCache.TryGetResource<RSIResource>(rsiPath, out var resource))
         {
-            var rsiPath = SpriteSpecifierSerializer.TextureRoot / subtypePrototype.SpritePath;
-            if (_resourceCache.TryGetResource<RSIResource>(rsiPath, out var resource))
+            var rsi = resource.RSI;
+            _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.Body, rsi, bodyState);
+            _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.Light, rsi, noMindState);
+            _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.LightStatus, rsi, toggleLightState);
+
+            if (TryComp(entity, out SpriteMovementComponent? movement))
             {
-                _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.Body, resource.RSI, bodyState);
-                _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.Light, resource.RSI, noMindState);
-                _sprite.LayerSetRsi((entity, sprite), BorgVisualLayers.LightStatus, resource.RSI, toggleLightState);
+                // Keep the replicated IsMoving flag even when this skin only has idle frames.
+                movement.NoMovementLayers.Clear();
+                movement.MovementLayers.Clear();
+                if (!subtypePrototype.DisableMovementVisuals)
+                {
+                    AddMovementLayer(movement, rsi, "movement", bodyState,
+                        subtypePrototype.BodyMovementState ?? prototype.SpriteBodyMovementState);
+                    AddMovementLayer(movement, rsi, "movement_light", hasMindState,
+                        subtypePrototype.HasMindMovementState ?? subtypePrototype.NoMindMovementState);
+                    AddMovementLayer(movement, rsi, "movement_lightstatus", toggleLightState,
+                        subtypePrototype.ToggleLightMovementState);
+                    if (movement.IsMoving)
+                        _movement.ApplyLayers((entity.Owner, movement), sprite);
+                }
             }
-            _sprite.LayerSetRsiState((entity, sprite), BorgVisualLayers.Body, bodyState);
-            _sprite.LayerSetRsiState((entity, sprite), BorgVisualLayers.LightStatus, toggleLightState);
         }
 
         if (TryComp(entity, out BorgChassisComponent? chassis))
@@ -80,63 +103,6 @@ public sealed partial class BorgSwitchableTypeSystem : SharedBorgSwitchableTypeS
             }
         }
 
-        var movementState = subtypePrototype.BodyMovementState ?? prototype.SpriteBodyMovementState;
-        if (!subtypePrototype.DisableMovementVisuals && movementState is { } bodyMovementState)
-        {
-            var spriteMovement = EnsureComp<SpriteMovementComponent>(entity);
-            spriteMovement.NoMovementLayers.Clear();
-            spriteMovement.MovementLayers.Clear();
-
-            spriteMovement.NoMovementLayers["movement"] = new PrototypeLayerData
-            {
-                State = bodyState,
-            };
-            spriteMovement.MovementLayers["movement"] = new PrototypeLayerData
-            {
-                State = bodyMovementState,
-            };
-
-            // Imported borg RSIs can carry animated mind/flashlight overlays too.
-            var mindMovementState = subtypePrototype.HasMindMovementState
-                                    ?? subtypePrototype.NoMindMovementState;
-            if (mindMovementState is not null)
-            {
-                spriteMovement.NoMovementLayers["movement_light"] = new PrototypeLayerData
-                {
-                    State = hasMindState,
-                };
-                spriteMovement.MovementLayers["movement_light"] = new PrototypeLayerData
-                {
-                    State = mindMovementState,
-                };
-            }
-
-            if (subtypePrototype.ToggleLightMovementState is { } lightMovementState)
-            {
-                spriteMovement.NoMovementLayers["movement_lightstatus"] = new PrototypeLayerData
-                {
-                    State = toggleLightState,
-                };
-                spriteMovement.MovementLayers["movement_lightstatus"] = new PrototypeLayerData
-                {
-                    State = lightMovementState,
-                };
-            }
-
-            // Apply the current movement state immediately if the subtype was switched mid-move.
-            var activeLayers = spriteMovement.IsMoving
-                ? spriteMovement.MovementLayers
-                : spriteMovement.NoMovementLayers;
-            foreach (var (layer, data) in activeLayers)
-            {
-                _sprite.LayerSetData((entity.Owner, sprite), layer, data);
-            }
-        }
-        else
-        {
-            RemComp<SpriteMovementComponent>(entity);
-        }
-
         base.UpdateEntityAppearance(entity, prototype, subtypePrototype);
         if (HasComp<SiliconRestingComponent>(entity.Owner))
         {
@@ -144,5 +110,16 @@ public sealed partial class BorgSwitchableTypeSystem : SharedBorgSwitchableTypeS
                 entity.Owner,
                 overrideResting: true);
         }
+    }
+
+    private static void AddMovementLayer(SpriteMovementComponent movement, RSI rsi,
+        string layer, string idle, string? moving)
+    {
+        // The parent type's walk cycle need not exist in the selected subtype's RSI.
+        if (moving == null || moving == idle || !rsi.TryGetState(moving, out _))
+            return;
+
+        movement.NoMovementLayers[layer] = new PrototypeLayerData { State = idle };
+        movement.MovementLayers[layer] = new PrototypeLayerData { State = moving };
     }
 }

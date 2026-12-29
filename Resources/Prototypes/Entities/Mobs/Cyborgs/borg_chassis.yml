@@ -7,12 +7,12 @@
     - state: robot
       map: ["enum.BorgVisualLayers.Body", "movement"]
     - state: robot_e_r
-      map: ["enum.BorgVisualLayers.Light"]
+      map: ["enum.BorgVisualLayers.Light", "movement_light"]
       shader: unshaded
       visible: false
     - state: robot_l
       shader: unshaded
-      map: ["light","enum.BorgVisualLayers.LightStatus"]
+      map: ["light", "enum.BorgVisualLayers.LightStatus", "movement_lightstatus"]
       visible: false
   - type: BorgChassis
     # Default borg can take no modules until selected type.

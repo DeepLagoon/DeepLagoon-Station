@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using System.Reflection;
 using System.Text;
 using Content.Client.Paper.UI;
 using Content.Shared.Paper;
@@ -8,6 +9,7 @@ using NUnit.Framework;
 using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Input;
 using Robust.Shared.IoC;
 using Robust.Shared.Maths;
 using Robust.Shared.Utility;
@@ -31,8 +33,11 @@ public sealed class PaperWidthTest : RobustUnitTest
     [OneTimeSetUp]
     public void InitializeUi() => IoCManager.Resolve<IUserInterfaceManager>().InitializeTesting();
 
-    [TestCase("[color=#CE3412]██[/color][color=#412316]▀▀▀[/color] ▄▄█", true)]
-    [TestCase("■■■■■■■■", true)]
+    [TestCase("[color=#CE3412]██[/color][color=#412316]▀▀▀[/color] ▄▄█\r\n■■■■■■■■", true)]
+    [TestCase("■■■■■■■■", false)]
+    [TestCase("Текст\n██████████\nПодпись", false)]
+    [TestCase("████████\n\n████████", false)]
+    [TestCase("████████\n████████ Пример", false)]
     [TestCase("■■■■\r\n■■■■", false)]
     [TestCase("[color=red]Обычное письмо[/color] со знаком ■", false)]
     public void DetectVisiblePixels(string source, bool art)
@@ -136,7 +141,8 @@ public sealed class PaperWidthTest : RobustUnitTest
             Element<Label>().Prop("font", new LayoutFont()),
         });
         window.ForceRunStyleUpdate();
-        var sheet = new PaperComponent { Content = new string('█', 35) };
+        var row = new string('█', 35);
+        var sheet = new PaperComponent { Content = row + "\n" + row };
         window.Populate(sheet);
         Assert.That(window.SetWidth, Is.InRange(MathF.Min(width, 770), (float) width));
         window.SetWidth = 520;
@@ -144,24 +150,94 @@ public sealed class PaperWidthTest : RobustUnitTest
         Assert.That(window.SetWidth, Is.EqualTo(520));
         sheet.Mode = PaperComponent.PaperAction.Write;
         window.Populate(sheet);
-        Assert.That(window.FindControl<ScrollContainer>("ScrollingContents").HScrollEnabled, Is.False);
-        Assert.That(window.FindControl<CheckBox>("KeepLines").Visible, Is.False);
+        Assert.That(window.FindControl<ScrollContainer>("ScrollingContents").HScrollEnabled, Is.True);
+        Assert.That(window.FindControl<CheckBox>("KeepLines").Visible, Is.True);
         Assert.That(Rope.Collapse(window.Input.TextRope), Is.EqualTo(sheet.Content));
     }
 
     [Test]
-    public void FixedWidthMediaKeepTheirOwnLimits()
+    public void EditorMeasuresRawRowsAndKeepsManualChoice()
+    {
+        using var window = new PaperWindow();
+        window.Stylesheet = new Stylesheet(new StyleRule[]
+        {
+            Element<RichTextLabel>().Prop("font", new LayoutFont()),
+            Element<TextEdit>().Prop("font", new LayoutFont()),
+            Element<Label>().Prop("font", new LayoutFont()),
+        });
+        window.ForceRunStyleUpdate();
+        var sheet = new PaperComponent { Mode = PaperComponent.PaperAction.Write };
+        var scroll = window.FindControl<ScrollContainer>("ScrollingContents");
+        var toggle = window.FindControl<CheckBox>("KeepLines");
+        window.Populate(sheet);
+        Assert.That(toggle.Visible, Is.True);
+        const string row = "[color=red]███████████████████████████████████[/color]";
+        window.Input.InsertAtCursor(row);
+        Assert.That(scroll.HScrollEnabled, Is.False);
+        window.Input.InsertAtCursor("\n████████");
+        Layout();
+        Assert.That(scroll.HScrollEnabled, Is.True);
+        Assert.That(window.Input.Width, Is.GreaterThanOrEqualTo(row.Length * 22));
+        Assert.That(window.Input.GetLineCount(), Is.EqualTo(2));
+
+        Click();
+        window.Populate(sheet);
+        Layout();
+        Assert.That(scroll.HScrollEnabled, Is.False);
+        Assert.That(window.Input.MinWidth, Is.Zero);
+        Assert.That(window.Input.Width, Is.LessThanOrEqualTo(scroll.Width));
+        Assert.That(window.Input.GetLineCount(), Is.GreaterThan(2));
+        Assert.That(Rope.Collapse(window.Input.TextRope), Is.EqualTo(row + "\n████████"));
+
+        sheet.Content = row;
+        sheet.Mode = PaperComponent.PaperAction.Read;
+        window.Populate(sheet);
+        Assert.That(toggle.Visible, Is.True);
+        Click();
+        window.Populate(sheet);
+        Assert.That(scroll.HScrollEnabled, Is.True);
+        sheet.Mode = PaperComponent.PaperAction.Write;
+        window.Populate(sheet);
+        Layout();
+        Assert.That(window.Input.Width, Is.GreaterThanOrEqualTo(row.Length * 22));
+        Assert.That(window.Input.GetLineCount(), Is.EqualTo(1));
+
+        void Layout()
+        {
+            // Detached controls don't receive the UI manager's queued layout pass.
+            for (Control current = window.Input; current != null; current = current.Parent)
+            {
+                current.InvalidateMeasure();
+                current.InvalidateArrange();
+            }
+
+            window.Measure(window.SetSize);
+            window.Arrange(UIBox2.FromDimensions(Vector2.Zero, window.SetSize));
+        }
+
+        void Click()
+        {
+            toggle.Mode = BaseButton.ActionMode.Press;
+            toggle.MuteSounds = true;
+            var args = new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Down,
+                default, true, Vector2.Zero, Vector2.Zero);
+            typeof(BaseButton).GetMethod("KeyBindDown", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(toggle, new object[] { args });
+        }
+    }
+
+    [TestCase(PaperComponent.PaperAction.Read)]
+    [TestCase(PaperComponent.PaperAction.Write)]
+    public void FixedWidthMediaKeepTheirOwnLimits(PaperComponent.PaperAction mode)
     {
         using var window = new PaperWindow();
         window.InitVisuals(default, new PaperVisualsComponent { MaxWritableArea = new Vector2(240, 160) });
-        window.Populate(new PaperComponent { Content = new string('█', 35) });
+        window.Populate(new PaperComponent { Content = "████████████████\n████████████████", Mode = mode });
         var scroll = window.FindControl<ScrollContainer>("ScrollingContents");
         Assert.That(scroll.HScrollEnabled, Is.False);
         Assert.That(scroll.MaxWidth, Is.EqualTo(240));
         Assert.That(window.FindControl<CheckBox>("KeepLines").Visible, Is.False);
     }
-
-
 
     private sealed class LayoutFont : Font
     {

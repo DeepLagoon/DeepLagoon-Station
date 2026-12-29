@@ -151,6 +151,7 @@ public sealed partial class ActionUIController
         if (target.Locked || to < 0 || to > _actions.Count)
             return true;
 
+        _hiddenModActions.Remove(action);
         var from = _actions.IndexOf(action);
         var displaced = target.ActionId;
         if (to == _actions.Count)

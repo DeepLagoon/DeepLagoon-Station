@@ -54,6 +54,7 @@ public sealed partial class ActionUIController : UIController, IOnStateChanged<G
 
     private ActionButtonContainer? _container;
     private readonly List<EntityUid?> _actions = new();
+    private readonly HashSet<EntityUid> _hiddenModActions = new();
     private readonly DragDropHelper<ActionButton> _menuDragHelper;
     private readonly TextureRect _dragShadow;
     private ActionsWindow? _window;
@@ -380,7 +381,7 @@ public sealed partial class ActionUIController : UIController, IOnStateChanged<G
         if (action is BaseTargetActionComponent targetAction && action.Toggled)
             StartTargeting(actionId, targetAction);
 
-        if (_actions.Contains(actionId))
+        if (_actions.Contains(actionId) || _hiddenModActions.Contains(actionId))
             return;
 
         AddBarAction(actionId);
@@ -388,6 +389,7 @@ public sealed partial class ActionUIController : UIController, IOnStateChanged<G
 
     private void OnActionRemoved(EntityUid actionId)
     {
+        _hiddenModActions.Remove(actionId);
         if (_container == null)
             return;
 
@@ -409,7 +411,8 @@ public sealed partial class ActionUIController : UIController, IOnStateChanged<G
         {
             foreach (var id in granted.Actions)
             {
-                if (_entMan.HasComponent<ModActionButtonComponent>(id) && !_actions.Contains(id) &&
+                if (_entMan.HasComponent<ModActionButtonComponent>(id) && !_hiddenModActions.Contains(id) &&
+                    !_actions.Contains(id) &&
                     _actionsSystem.TryGetActionData(id, out var action, logError: false) &&
                     action.AttachedEntity == _playerManager.LocalEntity && action.AutoPopulate)
                     AddBarAction(id);
@@ -610,26 +613,37 @@ public sealed partial class ActionUIController : UIController, IOnStateChanged<G
             return;
         }
 
-        EntityUid? swapAction = null;
-        var currentlyHovered = UIManager.MouseGetControl(_input.MouseScreenPosition);
-        if (currentlyHovered is ActionButton button && TryMoveBarAction(action, button))
+        var target = UIManager.MouseGetControl(_input.MouseScreenPosition) as ActionButton;
+        DropAction(dragged, action, target);
+        _menuDragHelper.EndDrag();
+    }
+
+    private void DropAction(ActionButton dragged, EntityUid action, ActionButton? target)
+    {
+        if (target != null && TryMoveBarAction(action, target))
         {
-            _menuDragHelper.EndDrag();
             OnActionsUpdated();
             return;
         }
-        // A drop outside the bar must not hide a MOD button that is still pinned on the server.
-        // Right-clicking the module sends the actual unpin request.
+
         if (dragged.Parent is ActionButtonContainer && _entMan.HasComponent<ModActionButtonComponent>(action))
         {
-            _menuDragHelper.EndDrag();
+            // Pinned modules remain on the bar until the server confirms a right-click unpin.
+            if (_actionsSystem == null || !_actionsSystem.TryGetActionData(action, out var data) ||
+                data.BaseEvent is ModPinnedModuleEvent)
+                return;
+
+            // Built-in buttons can be hidden for the lifetime of this grant.
+            _hiddenModActions.Add(action);
+            SetAction(dragged, null);
             return;
         }
 
-        if (currentlyHovered is ActionButton destination)
+        EntityUid? swapAction = null;
+        if (target != null)
         {
-            swapAction = destination.ActionId;
-            SetAction(destination, action, false);
+            swapAction = target.ActionId;
+            SetAction(target, action, false);
         }
 
         if (dragged.Parent is ActionButtonContainer)
@@ -637,8 +651,6 @@ public sealed partial class ActionUIController : UIController, IOnStateChanged<G
 
         if (_actionsSystem != null)
             _container?.SetActionData(_actionsSystem, _actions.ToArray());
-
-        _menuDragHelper.EndDrag();
     }
 
     private void OnClearPressed(ButtonEventArgs args)
@@ -878,6 +890,7 @@ public sealed partial class ActionUIController : UIController, IOnStateChanged<G
 
     public void OnSystemUnloaded(ActionsSystem system)
     {
+        _hiddenModActions.Clear();
         system.LinkActions -= OnComponentLinked;
         system.UnlinkActions -= OnComponentUnlinked;
         system.ClearAssignments -= ClearActions;
@@ -896,6 +909,8 @@ public sealed partial class ActionUIController : UIController, IOnStateChanged<G
         if (_actionsSystem == null)
             return;
 
+        // Rebuilding the HUD re-links the same actions without removing the suit.
+        _hiddenModActions.IntersectWith(component.Actions);
         LoadDefaultActions();
         _container?.SetActionData(_actionsSystem, _actions.ToArray());
         QueueWindowUpdate();
@@ -915,6 +930,7 @@ public sealed partial class ActionUIController : UIController, IOnStateChanged<G
 
         LoadRoundSlots();
         var actions = _actionsSystem.GetClientActions()
+            .Where(action => !_hiddenModActions.Contains(action.Id))
             .Where(action => action.Comp.AutoPopulate ||
                 _savedSlots.Length > 0 && SlotKey(action.Id) is {} key && Array.IndexOf(_savedSlots, key) >= 0)
             .ToList();

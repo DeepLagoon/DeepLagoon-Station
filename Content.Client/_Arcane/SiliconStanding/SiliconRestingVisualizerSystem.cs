@@ -1,4 +1,6 @@
+using Content.Client.Movement.Systems;
 using Content.Shared._Arcane.SiliconStanding;
+using Content.Shared.Movement.Components;
 using Content.Shared.ActionBlocker;
 using Content.Shared.Light.Components;
 using Content.Shared.Silicons.Borgs.Components;
@@ -6,12 +8,13 @@ using Robust.Client.GameObjects;
 
 namespace Content.Client._Arcane.SiliconStanding;
 
-public sealed class SiliconRestingVisualizerSystem : EntitySystem
+public sealed partial class SiliconRestingVisualizerSystem : EntitySystem
 {
-    [Dependency] private readonly ActionBlockerSystem _actionBlocker = default!;
-    [Dependency] private readonly AppearanceSystem _appearance = default!;
-    [Dependency] private readonly SpriteSystem _sprite = default!;
-    [Dependency] private readonly SharedSiliconStandingSystem _standing = default!;
+    [Dependency] private ActionBlockerSystem _actionBlocker = default!;
+    [Dependency] private AppearanceSystem _appearance = default!;
+    [Dependency] private ClientSpriteMovementSystem _movement = default!;
+    [Dependency] private SpriteSystem _sprite = default!;
+    [Dependency] private SharedSiliconStandingSystem _standing = default!;
 
     public override void Initialize()
     {
@@ -54,6 +57,8 @@ public sealed class SiliconRestingVisualizerSystem : EntitySystem
 
         UpdateLightLayer(spriteEnt, borg);
         UpdateLightStatusLayer(spriteEnt, uid);
+        if (TryComp<SpriteMovementComponent>(uid, out var movement) && movement.IsMoving)
+            _movement.ApplyLayers((uid, movement), sprite);
     }
 
     private void UpdateLightLayer(Entity<SpriteComponent?> spriteEnt, BorgChassisComponent borg)

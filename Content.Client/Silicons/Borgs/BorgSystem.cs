@@ -1,4 +1,5 @@
 using Content.Shared.Mobs;
+using Content.Shared.Movement.Components;
 using Content.Shared.Silicons.Borgs;
 using Content.Shared.Silicons.Borgs.Components;
 using Robust.Client.GameObjects;
@@ -11,6 +12,7 @@ namespace Content.Client.Silicons.Borgs;
 /// <inheritdoc/>
 public sealed partial class BorgSystem : SharedBorgSystem
 {
+    [Dependency] private SpriteSystem _sprite = default!;
     [Dependency] private AppearanceSystem _appearance = default!;
     [Dependency] private SiliconRestingVisualizerSystem _restingVisualizer = default!;
 
@@ -68,7 +70,7 @@ public sealed partial class BorgSystem : SharedBorgSystem
         {
             if (state != MobState.Alive)
             {
-                sprite.LayerSetVisible(BorgVisualLayers.Light, false);
+                _sprite.LayerSetVisible((uid, sprite), BorgVisualLayers.Light, false);
                 return;
             }
         }
@@ -77,8 +79,13 @@ public sealed partial class BorgSystem : SharedBorgSystem
             hasPlayer = false;
 
         var brainEntity = component.BrainContainer?.ContainedEntity;
-        sprite.LayerSetVisible(BorgVisualLayers.Light, brainEntity != null || hasPlayer);
-        sprite.LayerSetState(BorgVisualLayers.Light, hasPlayer ? component.HasMindState : component.NoMindState);
+        _sprite.LayerSetVisible((uid, sprite), BorgVisualLayers.Light, brainEntity != null || hasPlayer);
+        var lightState = hasPlayer ? component.HasMindState : component.NoMindState;
+        if (TryComp<SpriteMovementComponent>(uid, out var movement) && movement.IsMoving &&
+            movement.MovementLayers.TryGetValue("movement_light", out var light) && light.State is { } movingState)
+            lightState = movingState;
+
+        _sprite.LayerSetRsiState((uid, sprite), BorgVisualLayers.Light, lightState);
     }
 
     private void OnMMIAppearanceChanged(EntityUid uid, MMIComponent component, ref AppearanceChangeEvent args)

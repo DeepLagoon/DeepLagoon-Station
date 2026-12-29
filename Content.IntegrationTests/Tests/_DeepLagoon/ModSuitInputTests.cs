@@ -150,6 +150,20 @@ public sealed class ModSuitInputTests
         var controller = pair.Client.ResolveDependency<IUserInterfaceManager>().GetUIController<ActionUIController>();
         EntityUid user = default, suit = default, bag = default;
         NetEntity netSuit = default, netBag = default, pin = default;
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        ActionButtonContainer Bar() => (ActionButtonContainer) typeof(ActionUIController)
+            .GetField("_container", flags)!.GetValue(controller)!;
+
+        ActionButton QuickEquip() => Bar().GetButtons().SingleOrDefault(button =>
+            button.ActionId is {} action && ce.GetComponent<MetaDataComponent>(action).EntityPrototype?.ID == "ActionModQuickEquip");
+
+        void DropOutside(ActionButton button)
+        {
+            typeof(ActionUIController).GetMethod("DropAction", flags)!
+                .Invoke(controller, new object[] { button, button.ActionId, null });
+            typeof(ActionUIController).GetMethod("OnActionsUpdated", flags)!.Invoke(controller, null);
+        }
+
         await pair.Server.WaitAssertion(() =>
         {
             user = em.SpawnEntity("MobHuman", map.GridCoords);
@@ -164,6 +178,16 @@ public sealed class ModSuitInputTests
         await pair.RunTicksSync(16);
         await pair.Client.WaitPost(() => pair.Client.ResolveDependency<IStateManager>().RequestStateChange<GameplayState>());
         await pair.RunTicksSync(5);
+        await pair.Client.WaitAssertion(() =>
+        {
+            var quick = QuickEquip();
+            Assert.That(quick, Is.Not.Null);
+            DropOutside(quick!);
+            Assert.That(QuickEquip(), Is.Null);
+            ce.System<ActionsSystem>().UnlinkAllActions();
+            ce.System<ActionsSystem>().LinkAllActions();
+            Assert.That(QuickEquip(), Is.Null, "Rebuilding the HUD must preserve hidden buttons.");
+        });
         await pair.Server.WaitAssertion(() =>
             Assert.That(em.System<SharedUserInterfaceSystem>().TryOpenUi(suit, ModUiKey.Key, user), Is.True));
         await pair.RunTicksSync(10);
@@ -178,13 +202,13 @@ public sealed class ModSuitInputTests
         });
         await pair.Client.WaitAssertion(() =>
         {
-            var bar = (ActionButtonContainer) typeof(ActionUIController)
-                .GetField("_container", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(controller)!;
+            var bar = Bar();
             var id = ce.GetEntity(pin);
+            Assert.That(QuickEquip(), Is.Null, "Pinning a module must not restore a hidden built-in action.");
+            DropOutside(bar.GetButtons().Single(b => b.ActionId == id));
             Assert.That(bar.GetButtons().Count(b => b.ActionId == id), Is.EqualTo(1));
 
             // Simulate a client missing the slot while the action is still granted.
-            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             typeof(ActionUIController).GetMethod("OnActionRemoved", flags)!.Invoke(controller, new object[] { id });
             typeof(ActionUIController).GetMethod("OnActionsUpdated", flags)!.Invoke(controller, null);
             Assert.That(bar.GetButtons().Count(b => b.ActionId == id), Is.EqualTo(1));
@@ -216,7 +240,25 @@ public sealed class ModSuitInputTests
         {
             var action = em.GetComponent<ModModuleComponent>(bag).PinnedAction!.Value;
             Assert.That(em.GetComponent<InstantActionComponent>(action).AttachedEntity, Is.EqualTo(user));
+            pin = em.GetNetEntity(action);
         });
+
+        ActionButton pinned = default!;
+        await pair.Client.WaitAssertion(() =>
+            pinned = Bar().GetButtons().Single(b => b.ActionId == ce.GetEntity(pin)));
+        await pair.Client.DoGuiEvent(pinned, new GUIBoundKeyEventArgs(EngineKeyFunctions.UIRightClick,
+            BoundKeyState.Down, default, true, default, default));
+        await pair.RunTicksSync(12);
+        await pair.Server.WaitAssertion(() =>
+        {
+            Assert.That(em.GetComponent<ModModuleComponent>(bag).PinnedAction, Is.Null);
+            Assert.That(em.System<InventorySystem>().TryUnequip(user, "back", force: true), Is.True);
+        });
+        await pair.RunTicksSync(12);
+        await pair.Server.WaitAssertion(() =>
+            Assert.That(em.System<InventorySystem>().TryEquip(user, suit, "back", force: true), Is.True));
+        await pair.RunTicksSync(12);
+        await pair.Client.WaitAssertion(() => Assert.That(QuickEquip(), Is.Not.Null));
         await pair.CleanReturnAsync();
     }
 }

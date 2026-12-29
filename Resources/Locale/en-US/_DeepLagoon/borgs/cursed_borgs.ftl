@@ -26,5 +26,44 @@ ent-DLCursedBorgMedicalRaptor = Raptor medical cyborg
 ent-DLCursedBorgServiceDrake = Drake security cyborg
     .desc = A draconic security chassis with incendiary capabilities, a personal shield, and built-in ranged weaponry.
 
+ent-DLCursedBorgGenericBadBoyGhostRole = { ent-DLCursedBorgGenericBadBoy }
+    .desc = { ent-DLCursedBorgGenericBadBoy.desc }
+    .suffix = Ghost role
+
+ent-DLCursedBorgGenericRaptorPCGhostRole = { ent-DLCursedBorgGenericRaptorPC }
+    .suffix = Ghost role
+
+ent-DLCursedBorgMiningCargoHoundGhostRole = { ent-DLCursedBorgMiningCargoHound }
+    .desc = { ent-DLCursedBorgMiningCargoHound.desc }
+    .suffix = Ghost role
+
+ent-DLCursedBorgMiningRaptorCargoGhostRole = { ent-DLCursedBorgMiningRaptorCargo }
+    .suffix = Ghost role
+
+ent-DLCursedBorgEngineeringEngHoundGhostRole = { ent-DLCursedBorgEngineeringEngHound }
+    .suffix = Ghost role
+
+ent-DLCursedBorgEngineeringDrakeGhostRole = { ent-DLCursedBorgEngineeringDrake }
+    .suffix = Ghost role
+
+ent-DLCursedBorgEngineeringRaptorGhostRole = { ent-DLCursedBorgEngineeringRaptor }
+    .desc = { ent-DLCursedBorgEngineeringRaptor.desc }
+    .suffix = Ghost role
+
+ent-DLCursedBorgJanitorRaptorGhostRole = { ent-DLCursedBorgJanitorRaptor }
+    .suffix = Ghost role
+
+ent-DLCursedBorgMedicalDrakeGhostRole = { ent-DLCursedBorgMedicalDrake }
+    .desc = { ent-DLCursedBorgMedicalDrake.desc }
+    .suffix = Ghost role
+
+ent-DLCursedBorgMedicalRaptorGhostRole = { ent-DLCursedBorgMedicalRaptor }
+    .desc = { ent-DLCursedBorgMedicalRaptor.desc }
+    .suffix = Ghost role
+
+ent-DLCursedBorgServiceDrakeGhostRole = { ent-DLCursedBorgServiceDrake }
+    .desc = { ent-DLCursedBorgServiceDrake.desc }
+    .suffix = Ghost role
+
 ghost-role-information-cursed-borg-name = Cursed Cyborg
 ghost-role-information-cursed-borg-description = An unusual cyborg chassis with a positronic brain installed, waiting for a mind to take control.

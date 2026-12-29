@@ -12,6 +12,7 @@ using Robust.Shared.Utility;
 using Robust.Client.UserInterface.RichText;
 using Content.Client.UserInterface.RichText;
 using Robust.Shared.Input;
+using Robust.Shared.Timing;
 
 namespace Content.Client.Paper.UI
 {
@@ -43,6 +44,7 @@ namespace Content.Client.Paper.UI
         private bool? _keepLinesOverride;
         private bool _initialRead = true;
         private bool _isBlockArt;
+        private int _lastCursor = -1;
 
         private readonly Type[] _allowedTags = new Type[] {
             typeof(BoldItalicTag),
@@ -83,7 +85,7 @@ namespace Content.Client.Paper.UI
             KeepLines.OnToggled += args =>
             {
                 _keepLinesOverride = args.Pressed;
-                ScrollingContents.HScrollEnabled = args.Pressed;
+                UpdateWrapping();
             };
 
             Input.OnKeyBindDown += args => // Solution while TextEdit don't have events
@@ -100,9 +102,22 @@ namespace Content.Client.Paper.UI
                 }
             };
 
-            Input.OnTextChanged += args =>
+            Input.OnTextChanged += _ =>
             {
                 UpdateFillState();
+                if (KeepLines.Visible && _keepLinesOverride == null)
+                {
+                    var text = Rope.Collapse(Input.TextRope);
+                    _isBlockArt = false;
+                    if (text.Contains('\n'))
+                    {
+                        var draft = new FormattedMessage();
+                        draft.AddMarkupPermissive(text);
+                        _isBlockArt = IsBlockArt(draft);
+                    }
+                }
+
+                UpdateWrapping();
             };
 
             SaveButton.OnPressed += _ =>
@@ -212,9 +227,17 @@ namespace Content.Client.Paper.UI
 
         protected override Vector2 MeasureOverride(Vector2 availableSize)
         {
+            // TextEdit wraps at its own pixel width. Include the literal markup in the editor.
+            var editorWidth = InputContainer.Visible && ScrollingContents.HScrollEnabled
+                ? MeasureEditorText() + 2
+                : 0;
+            if (Input.MinWidth != editorWidth)
+                Input.MinWidth = editorWidth;
+
             // Match the row advance to the full block at the current UI scale.
             var scale = 1f;
-            if (_isBlockArt && WrittenTextLabel.TryGetStyleProperty<Font>("font", out var font)
+            if (_isBlockArt && WrittenTextLabel.Visible && ScrollingContents.HScrollEnabled
+                && WrittenTextLabel.TryGetStyleProperty<Font>("font", out var font)
                 && font.GetCharMetrics(new Rune('█'), UIScale, fallback: false) is { Height: > 0 } block)
             {
                 var lineHeight = font.GetLineHeight(UIScale);
@@ -275,10 +298,8 @@ namespace Content.Client.Paper.UI
             bool wasEditing = InputContainer.Visible;
             InputContainer.Visible = isEditing;
             EditButtons.Visible = isEditing;
-            KeepLines.Visible = !isEditing && !state.ContentHidden && state.Content.Length > 0
+            KeepLines.Visible = !state.ContentHidden && (isEditing || state.Content.Length > 0)
                 && (_allowedResizeModes & DragMode.Right) != 0;
-            if (!KeepLines.Visible)
-                ScrollingContents.HScrollEnabled = false;
 
             // A second state update must not overwrite an in-progress edit, even an empty draft.
             if (isEditing && !wasEditing)
@@ -286,7 +307,6 @@ namespace Content.Client.Paper.UI
                 Input.TextRope = Rope.Leaf.Empty;
                 Input.CursorPosition = new TextEdit.CursorPos();
                 Input.InsertAtCursor(state.Content);
-                UpdateFillState();
             }
 
             if (!isEditing)
@@ -303,18 +323,14 @@ namespace Content.Client.Paper.UI
 
                 WrittenTextLabel.SetMessage(msg, _allowedTags, DefaultTextColor);
                 _isBlockArt = KeepLines.Visible && IsBlockArt(msg);
-                if (KeepLines.Visible)
-                {
-                    KeepLines.Pressed = _keepLinesOverride ?? _isBlockArt;
-                    ScrollingContents.HScrollEnabled = KeepLines.Pressed;
-                }
             }
 
+            UpdateWrapping();
             WrittenTextLabel.Visible = !isEditing && state.Content.Length > 0;
             BlankPaperIndicator.Visible = !isEditing && !state.HasContent;
 
             // Only fit the first view. Updates and stamps must respect manual resizing.
-            if (_initialRead && KeepLines.Visible)
+            if (_initialRead && !isEditing && KeepLines.Visible)
             {
                 _initialRead = false;
                 if (KeepLines.Pressed && Parent != null && Parent.Width > SetWidth)
@@ -374,22 +390,84 @@ namespace Content.Client.Paper.UI
             return mode & _allowedResizeModes;
         }
 
-        // A color tag can surround each pixel. Count visible cells across tags, never across rows.
+        private void UpdateWrapping()
+        {
+            KeepLines.Pressed = KeepLines.Visible && (_keepLinesOverride ?? _isBlockArt);
+            if (ScrollingContents.HScrollEnabled != KeepLines.Pressed)
+            {
+                ScrollingContents.HScrollEnabled = KeepLines.Pressed;
+                ScrollingContents.HScroll = 0;
+                _lastCursor = -1;
+            }
+            InvalidateMeasure();
+        }
+
+        // Without a cursor, measure the widest row. With one, measure its offset on that row.
+        private float MeasureEditorText(int? cursor = null)
+        {
+            var font = Input.StylePropertyDefault("font", UserInterfaceManager.ThemeDefaults.DefaultFont);
+            var width = 0;
+            var widest = 0;
+            var index = 0;
+            foreach (var rune in Rope.EnumerateRunes(Input.TextRope))
+            {
+                if (index == cursor)
+                    break;
+
+                if (rune.Value == '\n')
+                {
+                    widest = Math.Max(widest, width);
+                    width = 0;
+                }
+                else if (font.TryGetCharMetrics(rune, UIScale, out var metrics))
+                    width += metrics.Advance;
+
+                index += rune.Utf16SequenceLength;
+            }
+
+            return (cursor == null ? Math.Max(widest, width) : width) / UIScale;
+        }
+
+        protected override void FrameUpdate(FrameEventArgs args)
+        {
+            base.FrameUpdate(args);
+            if (!InputContainer.Visible || !ScrollingContents.HScrollEnabled || !Input.HasKeyboardFocus()
+                || _lastCursor == Input.CursorPosition.Index)
+                return;
+
+            // Follow typing and keyboard navigation, but let the reader scroll independently.
+            _lastCursor = Input.CursorPosition.Index;
+            var x = Input.GlobalPosition.X - ScrollingContents.GlobalPosition.X + MeasureEditorText(_lastCursor);
+            var right = ScrollingContents.Width - 16;
+            if (x > right)
+                ScrollingContents.HScroll += x - right;
+            else if (x < 0)
+                ScrollingContents.HScroll += x;
+        }
+
+        // A color tag can surround each pixel. Require adjacent rows to ignore isolated dividers.
         internal static bool IsBlockArt(FormattedMessage message)
         {
+            const int minCells = 8;
+            var previousRow = false;
             var cells = 0;
             foreach (var rune in message.EnumerateRunes())
             {
-                if (rune.Value is '\r' or '\n')
-                    cells = 0;
-                else if (rune.Value is >= 0x2580 and <= 0x259F or '■' or '□' or '⬛' or '⬜')
+                if (rune.Value == '\n')
                 {
-                    if (++cells >= 8)
+                    if (previousRow && cells >= minCells)
                         return true;
+
+                    previousRow = cells >= minCells;
+                    cells = 0;
                 }
+                else if (cells >= 0 && rune.Value is >= 0x2580 and <= 0x259F or '■' or '□' or '⬛' or '⬜')
+                    cells++;
+                else if (!Rune.IsWhiteSpace(rune))
+                    cells = -1;
             }
 
-            return false;
+            return previousRow && cells >= minCells;
         }
 
         private void RunOnSaved()
