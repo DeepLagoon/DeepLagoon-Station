@@ -23,7 +23,6 @@ using Content.Shared.Labels.EntitySystems;
 using Content.Shared.PowerCell.Components;
 using Content.Shared.PowerCell;
 using Content.Shared.Preferences;
-using Content.Shared.Stacks;
 using Content.Shared.Storage.EntitySystems;
 using Content.Shared.Storage;
 using Content.Shared.Whitelist;
@@ -70,7 +69,7 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
 
     // The box GUID scopes the row keys to the exact committed deposit in this round.
     private readonly Dictionary<Guid, (EntityUid Entity, long Link, Dictionary<int, int> Originals)> _storedBoxes = new();
-    private readonly record struct RestoredItem(int RowId, EntityUid Entity, int MergedCount = 0);
+    private readonly record struct RestoredItem(int RowId, EntityUid Entity, ItemStorageLocation? Location);
     // Bound transient binary buffers when several terminals withdraw full laptops together.
     private readonly SemaphoreSlim _mediaReads = new(1, 1);
     private readonly HashSet<Guid> _pendingBoxes = new();
@@ -590,6 +589,12 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
         contents = new(storageComp.Container.ContainedEntities.Count);
         foreach (var item in storageComp.Container.ContainedEntities)
         {
+            if (!storageComp.StoredItems.TryGetValue(item, out var location))
+            {
+                Log.Warning($"Missing grid location for {ToPrettyString(item)} in safety deposit box {boxId}");
+                return false;
+            }
+
             string? snapshot;
             var stored = new WayfarerSafetyDepositBoxItem();
             var marked = new List<EntityUid>();
@@ -597,6 +602,7 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
             {
                 if (!_devices.SnapshotDeposit(item, stored.Parts, marked))
                     return false;
+                AddComp<SafetyDepositLocationComponent>(item).Location = location;
                 using var writer = new StringWriter();
                 snapshot = _loader.TrySaveEntity(item, writer) ? writer.ToString() : null;
             }
@@ -607,6 +613,7 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
             }
             finally
             {
+                RemComp<SafetyDepositLocationComponent>(item);
                 foreach (var device in marked)
                     RemComp<DepositDeviceComponent>(device);
             }
@@ -769,6 +776,7 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
         }
 
         EntityUid? stagedBox = null;
+        var restored = new List<RestoredItem>();
         try
         {
             var box = await _dbManager.GetSafetyDepositBox(boxId);
@@ -823,20 +831,11 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
                 return;
             }
 
-            var restored = _trace.Enabled && _storedBoxes.ContainsKey(boxId) ? new List<RestoredItem>() : null;
-            foreach (var item in box.Items)
+            if (!await TryRestoreContentsAsync(box, boxEntity, restored) ||
+                !TryPlaceItems(boxId, (boxEntity, storageComp), restored))
             {
-                if (string.IsNullOrWhiteSpace(item.EntityData))
-                {
-                    Log.Warning($"Skipping empty legacy item {item.Id} in safety deposit box {boxId}");
-                    continue;
-                }
-
-                if (!await TryRestoreItemAsync(boxId, (boxEntity, storageComp), item, restored))
-                {
-                    ShowOperationFailure(consoleUid, component, player, "safety-deposit-restore-failed");
-                    return;
-                }
+                ShowOperationFailure(consoleUid, component, player, "safety-deposit-restore-failed");
+                return;
             }
 
             if (TerminatingOrDeleted(boxEntity) ||
@@ -861,19 +860,15 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
                 _trace.Record(TraceKind.Restore, player, boxEntity, consoleUid, detail: "Банковская ячейка",
                     count: storageComp.Container.ContainedEntities.Count, link: link);
                 TraceContents(boxEntity, player, consoleUid, link, TraceKind.Restore);
-                if (known && restored != null)
+                if (known)
                 {
-                    foreach (var (rowId, current, merged) in restored)
+                    foreach (var (rowId, current, _) in restored)
                     {
                         if (!saved.Originals.TryGetValue(rowId, out var previous) ||
                             !storageComp.Container.Contains(current))
                             continue;
-                        if (merged > 0)
-                            _trace.Record(TraceKind.Merge, player, current, boxEntity, new EntityUid(previous),
-                                "Содержимое банковской ячейки", count: merged, link: link);
-                        else
-                            _trace.Record(TraceKind.Alias, player, current, new EntityUid(previous), consoleUid,
-                                "Содержимое банковской ячейки", link: link);
+                        _trace.Record(TraceKind.Alias, player, current, new EntityUid(previous), consoleUid,
+                            "Содержимое банковской ячейки", link: link);
                     }
                 }
             }
@@ -894,32 +889,48 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
         finally
         {
             _pendingBoxes.Remove(boxId);
-            if (stagedBox is { } unissuedBox && !TerminatingOrDeleted(unissuedBox))
-                Del(unissuedBox);
+            if (stagedBox is { } unissuedBox)
+            {
+                if (!TerminatingOrDeleted(unissuedBox))
+                    Del(unissuedBox);
+                // A failed load or placement can leave roots outside the staged container.
+                foreach (var item in restored)
+                    if (!TerminatingOrDeleted(item.Entity))
+                        Del(item.Entity);
+            }
         }
     }
 
-    private async Task<bool> TryRestoreItemAsync(Guid boxId, Entity<StorageComponent> box, WayfarerSafetyDepositBoxItem item,
-        List<RestoredItem>? restored)
+    private async Task<bool> TryRestoreContentsAsync(WayfarerSafetyDepositBox box, EntityUid boxEntity,
+        List<RestoredItem> restored)
     {
-        using var reader = new StringReader(item.EntityData);
-        if (!_loader.TryLoadEntity(reader, $"safety deposit box {boxId}, item {item.Id}", out var loaded))
-            return false;
-
-        var entity = loaded.Value.Owner;
-        var inserted = false;
-        try
+        foreach (var item in box.Items.OrderBy(i => i.Id))
         {
+            if (string.IsNullOrWhiteSpace(item.EntityData))
+            {
+                Log.Warning($"Skipping empty legacy item {item.Id} in safety deposit box {box.BoxId}");
+                continue;
+            }
+
+            using var reader = new StringReader(item.EntityData);
+            if (!_loader.TryLoadEntity(reader, $"safety deposit box {box.BoxId}, item {item.Id}", out var loaded))
+                return false;
+
+            var entity = loaded.Value.Owner;
+            var location = CompOrNull<SafetyDepositLocationComponent>(entity)?.Location;
+            restored.Add(new(item.Id, entity, location));
+            RemComp<SafetyDepositLocationComponent>(entity);
+
             if (_devices.HasDepositData(entity))
             {
                 await _mediaReads.WaitAsync();
                 try
                 {
                     var parts = await _dbManager.GetSafetyDepositParts(item.Id);
-                    if (TerminatingOrDeleted(entity) || TerminatingOrDeleted(box.Owner) ||
+                    if (TerminatingOrDeleted(entity) || TerminatingOrDeleted(boxEntity) ||
                         !_devices.RestoreDeposit(entity, parts))
                     {
-                        Log.Warning($"Cannot restore device contents for deposit box {boxId}, item {item.Id}");
+                        Log.Warning($"Cannot restore device contents for deposit box {box.BoxId}, item {item.Id}");
                         return false;
                     }
                 }
@@ -930,36 +941,9 @@ public sealed partial class SafetyDepositBoxSystem : EntitySystem
             }
 
             EnsureComp<SafetyDepositStoredComponent>(entity);
-            // Insert may distribute a stack across several earlier rows, leaving a separate
-            // remainder or consuming the staged entity entirely. Preserve the gameplay behaviour.
-            List<(EntityUid Id, StackComponent Stack, int Before)>? stacks = null;
-            if (restored != null && HasComp<StackComponent>(entity))
-            {
-                foreach (var other in box.Comp.Container.ContainedEntities)
-                    if (TryComp<StackComponent>(other, out var stack))
-                        (stacks ??= new()).Add((other, stack, stack.Count));
-            }
-            inserted = _storage.Insert(box.Owner, entity, out _, storageComp: box.Comp, playSound: false);
-            if (!inserted)
-                Log.Warning($"Cannot restore item {item.Id} to safety deposit box {boxId}");
-            else if (restored != null)
-            {
-                if (box.Comp.Container.Contains(entity))
-                    restored.Add(new(item.Id, entity));
-                if (stacks != null)
-                {
-                    foreach (var (id, stack, before) in stacks)
-                        if (stack.Count > before)
-                            restored.Add(new(item.Id, id, stack.Count - before));
-                }
-            }
-            return inserted;
         }
-        finally
-        {
-            if (!inserted && !TerminatingOrDeleted(entity))
-                Del(entity);
-        }
+
+        return true;
     }
 
     private void TraceContents(EntityUid parent, EntityUid player, EntityUid consoleUid, long link, TraceKind kind)

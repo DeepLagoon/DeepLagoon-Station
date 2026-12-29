@@ -16,6 +16,7 @@ using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Shared.Containers.ItemSlots;
 using Content.Shared.Interaction;
 using Content.Shared.PowerCell.Components;
+using Content.Shared.Stacks;
 using Content.Shared.Storage.EntitySystems;
 using Content.Shared.Storage;
 using Content.Shared._DeepLagoon.DigitalCamera;
@@ -26,6 +27,7 @@ using Robust.Shared.Configuration;
 using Robust.Shared.EntitySerialization.Systems;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Log;
+using Robust.Shared.Maths;
 using Robust.UnitTesting;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
@@ -269,6 +271,8 @@ public sealed class SafetyDepositBoxTests
             {
                 Assert.That(console.BoxSlot.Item, Is.EqualTo(box));
                 Assert.That(storage.Container.ContainedEntities, Is.EquivalentTo(new[] { validItem, unsavableItem }));
+                Assert.That(entities.HasComponent<SafetyDepositLocationComponent>(validItem), Is.False);
+                Assert.That(entities.HasComponent<SafetyDepositLocationComponent>(unsavableItem), Is.False);
                 Assert.That(persisted!.LastWithdrawn, Is.Not.Null);
                 Assert.That(persisted.LastWithdrawnRoundId, Is.EqualTo(1));
                 Assert.That(persisted.Items, Is.Empty);
@@ -372,6 +376,144 @@ public sealed class SafetyDepositBoxTests
             }
             folder.Delete(recursive: true);
         }
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task DepositPreservesManualPositionsRotationsAndSeparateStacks()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        var server = pair.Server;
+        var map = await pair.CreateTestMap();
+        await server.WaitAssertion(() =>
+        {
+            var em = server.EntMan;
+            var tasks = server.ResolveDependency<ITaskManager>();
+            var db = server.ResolveDependency<IServerDbManager>();
+            var system = em.System<SafetyDepositBoxSystem>();
+            var actor = em.SpawnEntity("MobHumanDummy", map.GridCoords);
+            var terminal = em.SpawnEntity("SafetyDepositConsole", map.GridCoords);
+            var console = em.GetComponent<SafetyDepositConsoleComponent>(terminal);
+            var owner = Guid.NewGuid();
+            var id = Complete(tasks, db.PurchaseSafetyDepositBox(owner, 0, "Test", "SafetyDepositBoxLarge")).BoxId;
+            Assert.That(Complete(tasks, db.ClearSafetyDepositBoxItems(id, 1)), Is.True);
+            var box = em.SpawnEntity("SafetyDepositBoxLarge", map.GridCoords);
+            var storage = em.GetComponent<StorageComponent>(box);
+            Assert.That(em.System<ItemSlotsSystem>().TryInsert(terminal, console.BoxSlot, box, user: null), Is.True);
+
+            var expected = new Dictionary<int, ItemStorageLocation>
+            {
+                [7] = new(Angle.FromDegrees(180), (1, 5)),
+                [11] = new(Angle.Zero, (0, 0)),
+                [0] = new(Angle.FromDegrees(270), (0, 3)),
+            };
+            foreach (var (count, location) in expected)
+            {
+                var proto = count == 0 ? "ClothingMaskGasVoiceChameleon" : "QuadraticCapacitorStockPart";
+                var item = em.SpawnEntity(proto, map.GridCoords);
+                if (count != 0)
+                    em.System<SharedStackSystem>().SetCount(item, count);
+                Assert.That(em.System<SharedStorageSystem>().InsertAt(box, item, location, out _,
+                    playSound: false, stackAutomatically: false), Is.True);
+            }
+
+            Complete(tasks, system.DepositBoxAsync(terminal, console, actor, box, id, storage));
+            Assert.That(em.EntityExists(box), Is.False);
+            Assert.That(Complete(tasks, db.GetSafetyDepositBox(id))!.Items, Has.Count.EqualTo(3));
+            Complete(tasks, system.WithdrawBoxAsync(terminal, console, actor, owner, 0, id));
+            var issued = em.EntityQuery<SafetyDepositBoxComponent>(includePaused: true).Single(b => b.BoxId == id);
+            var contents = em.GetComponent<StorageComponent>(issued.Owner);
+            var actual = contents.Container.ContainedEntities.ToDictionary(
+                item => em.TryGetComponent<StackComponent>(item, out var stack) ? stack.Count : 0,
+                item => contents.StoredItems[item]);
+            Assert.That(actual, Is.EquivalentTo(expected));
+            Assert.That(em.EntityQuery<SafetyDepositLocationComponent>(includePaused: true), Is.Empty);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase("legacy")]
+    [TestCase("stale")]
+    [TestCase("separate stacks")]
+    [TestCase("impossible")]
+    [TestCase("blacklisted")]
+    public async Task WithdrawalRearrangesOnlyWhenNeededAndNeverIssuesPartOfABox(string scenario)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        var server = pair.Server;
+        var map = await pair.CreateTestMap();
+        await server.WaitAssertion(() =>
+        {
+            var em = server.EntMan;
+            var tasks = server.ResolveDependency<ITaskManager>();
+            var database = server.ResolveDependency<IServerDbManager>();
+            var actor = em.SpawnEntity("MobHumanDummy", map.GridCoords);
+            var terminal = em.SpawnEntity("SafetyDepositConsole", map.GridCoords);
+            var console = em.GetComponent<SafetyDepositConsoleComponent>(terminal);
+            var owner = Guid.NewGuid();
+            var id = Complete(tasks, database.PurchaseSafetyDepositBox(owner, 0, "Test", "SafetyDepositBoxLarge")).BoxId;
+            Assert.That(Complete(tasks, database.ClearSafetyDepositBoxItems(id, 1)), Is.True);
+            var rows = new List<(int Token, WayfarerSafetyDepositBoxItem Row)>();
+
+            void Save(string proto, int count = 0, ItemStorageLocation? location = null)
+            {
+                var item = em.SpawnEntity(proto, map.GridCoords);
+                if (count > 0)
+                    em.System<SharedStackSystem>().SetCount(item, count);
+                if (scenario == "stale" && location.HasValue)
+                    em.AddComponent<SafetyDepositLocationComponent>(item).Location = location.Value;
+                using var writer = new StringWriter();
+                Assert.That(em.System<MapLoaderSystem>().TrySaveEntity(item, writer), Is.True);
+                rows.Add((rows.Count, new WayfarerSafetyDepositBoxItem { EntityData = writer.ToString() }));
+                em.DeleteEntity(item);
+            }
+
+            // A vertical mask after two small stacks leaves eight free cells but no 2x4 rectangle.
+            var sameType = scenario == "separate stacks";
+            Save("QuadraticCapacitorStockPart", sameType ? 7 : 25, new ItemStorageLocation(Angle.Zero, (0, 0)));
+            Save(sameType ? "QuadraticCapacitorStockPart" : "FemtoManipulatorStockPart", sameType ? 11 : 25,
+                new ItemStorageLocation(Angle.Zero, (1, 0)));
+            Save("ClothingMaskGasVoiceChameleon", location: new ItemStorageLocation(Angle.Zero, (0, 1)));
+            // A card fits geometrically but must still be rejected after the other items were inserted.
+            if (scenario == "blacklisted")
+                Save("PassengerIDCard");
+            else
+                Save("WeaponRifleAsakimAutopulserADM", location: new ItemStorageLocation(Angle.FromDegrees(90), (0, 2)));
+            if (scenario == "impossible")
+                Save("Pen");
+
+            Assert.That(Complete(tasks, database.DepositSafetyDepositBoxItems(id, rows)), Is.Not.Null);
+            var before = Complete(tasks, database.GetSafetyDepositBox(id))!;
+            var system = em.System<SafetyDepositBoxSystem>();
+            Complete(tasks, system.WithdrawBoxAsync(terminal, console, actor, owner, 0, id));
+            var after = Complete(tasks, database.GetSafetyDepositBox(id))!;
+            var issued = em.EntityQuery<SafetyDepositBoxComponent>(includePaused: true).Where(b => b.BoxId == id).ToArray();
+            if (scenario is "impossible" or "blacklisted")
+            {
+                Assert.That(issued, Is.Empty);
+                Assert.That(after.LastWithdrawn, Is.Null);
+                Assert.That(after.Items.Select(i => (i.Id, i.EntityData)),
+                    Is.EquivalentTo(before.Items.Select(i => (i.Id, i.EntityData))));
+                Assert.That(em.EntityQuery<SafetyDepositStoredComponent>(includePaused: true), Is.Empty);
+                return;
+            }
+
+            Assert.That(after.LastWithdrawn, Is.Not.Null);
+            Assert.That(after.Items, Is.Empty);
+            var box = issued.Single().Owner;
+            var contents = em.GetComponent<StorageComponent>(box);
+            Assert.That(contents.Container.ContainedEntities, Has.Count.EqualTo(4));
+            var storage = em.System<SharedStorageSystem>();
+            var counts = new List<int>();
+            foreach (var item in contents.Container.ContainedEntities)
+            {
+                Assert.That(storage.ItemFitsInGridLocation(item, box, contents.StoredItems[item]), Is.True);
+                if (em.TryGetComponent<StackComponent>(item, out var stack))
+                    counts.Add(stack.Count);
+                Assert.That(em.HasComponent<SafetyDepositLocationComponent>(item), Is.False);
+            }
+            Assert.That(counts, Is.EquivalentTo(sameType ? new[] { 7, 11 } : new[] { 25, 25 }));
+        });
         await pair.CleanReturnAsync();
     }
 
