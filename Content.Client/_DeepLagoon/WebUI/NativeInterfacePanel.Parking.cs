@@ -99,15 +99,11 @@ public sealed partial class NativeInterfacePanel
                     var enabled = usable && !data.Bool("hasShip") && fits;
                     if (freeReturn || place.Bool("recovering"))
                     {
-                        Text(_body, place.Bool("preserveUpgrades") ? "С сохранением улучшений и щита" : "Со сбросом улучшений машин и щита");
+                        Text(_body, freeReturn ? "Возврат без сброса улучшений и щита" : place.Bool("preserveUpgrades") ? "С сохранением улучшений и щита" : "Со сбросом улучшений машин и щита");
                         var label = place.Bool("paid") ? "Получить оплаченный шаттл…" : freeReturn ? "Вернуть бесплатно…" : "Завершить выкуп…";
                         var question = place.Bool("paid") ? "Завершить оплаченный выкуп?"
-                            : freeReturn ? "Вернуть шаттл бесплатно со сбросом улучшений и щита?" : "Выкупить за " + place.String("price") + " кр.?";
+                            : freeReturn ? "Вернуть шаттл бесплатно со всем сохранённым содержимым?" : "Выкупить за " + place.String("price") + " кр.?";
                         ConfirmParking(label, question, () => Act("redeem", Fields().Bool("preserveUpgrades", place.Bool("preserveUpgrades"))), enabled && !waiting);
-                        if (freeReturn && place.Bool("upgradesAvailable") && long.TryParse(place.String("fullPrice"), out var fullPrice) && fullPrice > 0)
-                            ConfirmParking("Полный выкуп · " + place.String("fullPrice") + " кр.",
-                                "Выкупить за " + place.String("fullPrice") + " кр. с сохранением улучшений и щита?",
-                                () => Act("redeem", Fields().Bool("preserveUpgrades", true)), enabled);
                     }
                     else
                     {
@@ -143,9 +139,9 @@ public sealed partial class NativeInterfacePanel
         }
         if (data.String("reviewToken").Length > 0)
         {
-            Text(_body, "Следующие предметы исключены из сохранения. Запрещённые будут проданы в вашу пользу, остальные останутся у консоли.");
+            Text(_body, "До конца смены вы можете бесплатно вернуть шаттл со всем содержимым. Если оставите его на следующую смену, перечисленный груз, включая вложенные предметы, будет продан в вашу пользу по оценке.");
             foreach (var excluded in data.Array("excluded")) Text(_body, "• " + excluded.String("name"));
-            Text(_body, "Разрешённые предметы, которые не удастся сохранить, останутся у консоли. После сохранения шаттл будет убран из мира.");
+            Text(_body, "Выплата за груз, материалы и технологии поступит только при переносе в следующую смену. Предметы с нулевой оценкой не принесут дохода.");
             var confirm = new CheckBox { Text = "Я проверил список" }; _body.AddChild(confirm);
             var save = Button(_body, "Сохранить шаттл", () => Act("save", new TguiData().String("slot", data.String("reviewSlot")).String("token", data.String("reviewToken"))), false);
             confirm.OnToggled += args => save.Disabled = !args.Pressed || !usable;

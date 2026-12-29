@@ -80,6 +80,82 @@ public sealed class ParkingWriterTests
         finally { DeleteDatabase(path); }
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ReusingSlotCancelsEveryReturnedSaleAndRejectsDuplicateDeliveries(bool leaveShip)
+    {
+        using var store = new ParkingStore(":memory:");
+        var owner = Guid.NewGuid();
+        var shift = Guid.NewGuid();
+        var slot = Guid.NewGuid();
+        store.GrantPurchase(owner, store.BeginPurchase(owner, slot, 1));
+        var ship = new StoredShuttle(Guid.NewGuid(), "Test", "Captain", 1, 100, "filtered", "",
+            SavedShift: shift, UpgradesPreserved: true);
+        ParkingPayout lastSale = null;
+
+        for (var cycle = 1; cycle <= 50; cycle++)
+        {
+            var full = $"cargo-{cycle}";
+            lastSale = cycle % 3 == 0 ? null : new ParkingPayout(Guid.NewGuid(), owner, 0, cycle * 100);
+            await store.SaveCapturedAsync(owner, slot, ship, full, lastSale);
+            await store.FinishSaveAsync(owner, slot);
+            Assert.That(store.PendingPayouts(), Is.Empty);
+
+            var claims = await Task.WhenAll(
+                store.BeginRedeemAsync(owner, slot, 0, shift, TimeSpan.Zero, false),
+                store.BeginRedeemAsync(owner, slot, 0, shift, TimeSpan.Zero, true));
+            Assert.That(claims[0].Ship!.Grid, Is.EqualTo(full));
+            Assert.That(claims[1], Is.EqualTo(claims[0]));
+            if (leaveShip && cycle == 50) break;
+
+            store.CompleteFreeReturn(owner, slot, claims[0].Ship!, shift, TimeSpan.Zero);
+            Assert.Throws<InvalidOperationException>(() =>
+                store.CompleteFreeReturn(owner, slot, claims[1].Ship!, shift, TimeSpan.Zero));
+            Assert.That(store.Slot(owner, slot).Phase, Is.EqualTo("empty"));
+        }
+
+        store.SettleRoundReturns();
+        store.SettleRoundReturns();
+        Assert.That(store.PendingPayouts(), Is.EqualTo(leaveShip ? new[] { lastSale } : Array.Empty<ParkingPayout>()));
+    }
+
+    [Test]
+    public async Task RestartSettlesInterruptedRoundOnceEvenIfSlotWasStillSaving()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "parking-round-" + Guid.NewGuid() + ".db");
+        var owner = Guid.NewGuid();
+        var ship = new StoredShuttle(Guid.NewGuid(), "Test", "Captain", 1, 100, "filtered", "",
+            SavedShift: Guid.NewGuid(), UpgradesPreserved: true);
+        var payout = new ParkingPayout(Guid.NewGuid(), owner, 0, 250, ProfileId: 7,
+            Costs: new Dictionary<string, long> { ["Materials"] = 200, ["Industry"] = 50 });
+        var slot = Guid.NewGuid();
+        try
+        {
+            using (var store = new ParkingStore(path))
+            {
+                store.GrantPurchase(owner, store.BeginPurchase(owner, slot, 1));
+                await store.SaveCapturedAsync(owner, slot, ship, "full", payout);
+                Assert.That(store.PendingPayouts(), Is.Empty);
+            }
+
+            using (var restarted = new ParkingStore(path))
+            {
+                var receipt = restarted.PendingPayouts().Single();
+                Assert.That(receipt.Id, Is.EqualTo(payout.Id));
+                Assert.That(receipt.Costs, Is.EquivalentTo(payout.Costs));
+                Assert.That(receipt.ProfileId, Is.EqualTo(7));
+                var paid = restarted.BeginRedeem(owner, slot, 0, Guid.NewGuid());
+                Assert.That(paid.Ship!.Grid, Is.EqualTo("filtered"));
+                Assert.That(paid.RedemptionPrice, Is.EqualTo(100));
+                restarted.FinishPayout(payout.Id);
+            }
+
+            using var reopened = new ParkingStore(path);
+            Assert.That(reopened.PendingPayouts(), Is.Empty);
+        }
+        finally { DeleteDatabase(path); }
+    }
+
     private static void DeleteDatabase(string path)
     {
         SqliteConnection.ClearAllPools();

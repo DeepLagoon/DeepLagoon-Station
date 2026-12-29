@@ -231,15 +231,11 @@ export const ShuttleParking = () => {
           </button>
           {selected && <RecallMap key={place.id} map={data.storageRecallMap} dock={storagePort?.id || ''} setDock={setStorageDock} disabled={!usable} />}
           {freeReturn || place.recovering ? <>
-            <p>{place.preserveUpgrades ? 'С сохранением улучшений и щита' : 'Со сбросом улучшений машин и щита'}</p>
+            <p>{freeReturn ? 'Возврат без сброса улучшений и щита' : place.preserveUpgrades ? 'С сохранением улучшений и щита' : 'Со сбросом улучшений машин и щита'}</p>
             <Confirm label={place.paid ? 'Получить оплаченный шаттл…' : freeReturn ? 'Вернуть бесплатно…' : 'Завершить выкуп…'}
-              question={place.paid ? 'Завершить оплаченный выкуп?' : freeReturn ? 'Вернуть шаттл бесплатно со сбросом улучшений и щита?' : `Выкупить за ${place.price} кр.?`}
+              question={place.paid ? 'Завершить оплаченный выкуп?' : freeReturn ? 'Вернуть шаттл бесплатно со всем сохранённым содержимым?' : `Выкупить за ${place.price} кр.?`}
               disabled={!usable || data.hasShip || !arrival || waiting}
               onConfirm={() => act('redeem', { slot:place.id, dock:arrival, preserveUpgrades:!!place.preserveUpgrades })} />
-            {freeReturn && place.upgradesAvailable && place.fullPrice > 0 && <Confirm label={`Полный выкуп · ${place.fullPrice} кр.`}
-              question={`Выкупить за ${place.fullPrice} кр. с сохранением улучшений и щита?`}
-              disabled={!usable || data.hasShip || !arrival}
-              onConfirm={() => act('redeem', { slot:place.id, dock:arrival, preserveUpgrades:true })} />}
           </> : <>
             <Confirm label={`Обычный выкуп · ${place.price} кр.`}
               question={`Выкупить за ${place.price} кр.? Улучшения машин и щит вернутся к исходному уровню.`}
@@ -262,9 +258,9 @@ export const ShuttleParking = () => {
           question={`Оплатить ${category.count ? category.extra : category.first} LC за место хранения?`} disabled={!usable}
           onConfirm={() => act('buy', { category:category.id, token:data.buyToken })} />
       </section>)}</>}
-    {data.reviewToken && <section className="ShuttleParking__review"><h3>Проверка перед сохранением</h3><p>Эти предметы исключены из сохранения. Запрещённые будут проданы в вашу пользу, остальные останутся у консоли.</p>
+    {data.reviewToken && <section className="ShuttleParking__review"><h3>Проверка перед сохранением</h3><p>До конца смены вы можете бесплатно вернуть шаттл со всем содержимым. Если оставите его на следующую смену, перечисленный груз, включая вложенные предметы, будет продан в вашу пользу по оценке.</p>
       <ul>{(data.excluded || []).map((entry,i) => <li key={i}>{entry.name}</li>)}</ul>
-      <p>Разрешённые предметы, которые не удастся сохранить, останутся у консоли. После сохранения шаттл будет убран из мира.</p>
+      <p>Выплата за груз, материалы и технологии поступит только при переносе в следующую смену. Предметы с нулевой оценкой не принесут дохода.</p>
       <label className="ShuttleParking__check"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} />Я проверил список</label>
       <div className="ShuttleParking__actions"><button disabled={!usable || !checked} onClick={() => { setChecked(false); act('save', { slot:data.reviewSlot, token:data.reviewToken }); }}>Сохранить шаттл</button><button onClick={() => act('cancel')}>Отмена</button></div>
     </section>}

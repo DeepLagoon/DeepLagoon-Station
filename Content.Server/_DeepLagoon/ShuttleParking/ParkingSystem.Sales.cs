@@ -55,6 +55,7 @@ public sealed partial class ParkingSystem
     private void SettleParkedShuttles()
     {
         DrainSaveWork();
+        _store.SettleRoundReturns();
         var captures = _freeParkingCaptures.ToDictionary();
         StopFreeParking();
         if (_freeParkingIndex is { } index)

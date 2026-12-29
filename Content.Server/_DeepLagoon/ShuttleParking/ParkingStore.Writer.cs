@@ -12,15 +12,15 @@ public sealed partial class ParkingStore
     public Task SaveAsync(Guid owner, Guid slot, StoredShuttle ship, ParkingPayout? payout = null)
         => WriteSave(owner, slot, ship, payout, captureChecksum: false);
 
-    internal Task SaveCapturedAsync(Guid owner, Guid slot, StoredShuttle ship, ParkingPayout? payout = null)
-        => WriteSave(owner, slot, ship, payout, captureChecksum: true);
+    internal Task SaveCapturedAsync(Guid owner, Guid slot, StoredShuttle ship, string fullGrid, ParkingPayout? payout)
+        => WriteSave(owner, slot, ship, payout, captureChecksum: true, fullGrid: fullGrid);
 
     internal Task SaveRoundEndAsync(Guid owner, Guid slot, StoredShuttle ship, ParkingPayout? payout, FreeParkingSnapshot? source)
         => WriteSave(owner, slot, ship with { SavedShift = Guid.Empty, FreeReturnAt = null }, payout,
             captureChecksum: true, roundEnd: true, source: source);
 
     private Task WriteSave(Guid owner, Guid slot, StoredShuttle ship, ParkingPayout? payout, bool captureChecksum,
-        bool roundEnd = false, FreeParkingSnapshot? source = null)
+        bool roundEnd = false, FreeParkingSnapshot? source = null, string? fullGrid = null)
     {
         var connectionString = _connectionString;
         return Task.Run(() =>
@@ -29,6 +29,9 @@ public sealed partial class ParkingStore
             if (ship.Version != 1 || ship.Identity == Guid.Empty || ship.Grid.Length > 32_000_000
                 || !captureChecksum && ship.Checksum != checksum) throw new InvalidDataException("Некорректный снимок шаттла.");
             if (captureChecksum) ship = ship with { Checksum = checksum };
+            var fullChecksum = fullGrid == null ? null : Hash(fullGrid);
+            if (fullGrid != null && (fullGrid.Length is 0 or > 32_000_000 || ship.SavedShift == Guid.Empty || ship.FreeReturnAt != null))
+                throw new InvalidDataException("Некорректный снимок для возврата в текущей смене.");
             ParkingRules.RedemptionPrice(ship.OriginalPrice);
             var json = JsonSerializer.Serialize(ship);
             using var db = new SqliteConnection(connectionString);
@@ -80,7 +83,18 @@ public sealed partial class ParkingStore
             save.Parameters.AddWithValue("$category", ship.Category);
             if (save.ExecuteNonQuery() != 1) throw new InvalidOperationException("Место уже занято или не подходит шаттлу.");
             ArchiveSnapshot(db, transaction, owner, ship);
-            if (payout != null)
+            if (fullGrid != null)
+            {
+                using var capture = db.CreateCommand();
+                capture.Transaction = transaction;
+                capture.CommandText = "INSERT INTO parking_round_returns(slot,grid,checksum,payout) VALUES($id,$grid,$checksum,$payout)";
+                capture.Parameters.AddWithValue("$id", slot.ToString());
+                capture.Parameters.AddWithValue("$grid", fullGrid);
+                capture.Parameters.AddWithValue("$checksum", fullChecksum!);
+                capture.Parameters.AddWithValue("$payout", payout == null ? DBNull.Value : JsonSerializer.Serialize(payout));
+                capture.ExecuteNonQuery();
+            }
+            else if (payout != null)
             {
                 using var receipt = db.CreateCommand();
                 receipt.Transaction = transaction;
@@ -111,7 +125,7 @@ public sealed partial class ParkingStore
         });
     }
 
-    public Task FinishSaveAsync(Guid owner, Guid slot, TimeSpan freeReturnAt)
+    public Task FinishSaveAsync(Guid owner, Guid slot, TimeSpan? freeReturnAt = null)
     {
         var connectionString = _connectionString;
         return Task.Run(() =>
@@ -121,13 +135,15 @@ public sealed partial class ParkingStore
             using var command = db.CreateCommand();
             command.CommandText = "PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;";
             command.ExecuteNonQuery();
-            command.CommandText = """
+            command.CommandText = freeReturnAt == null
+                ? "UPDATE parking_slots SET phase='stored' WHERE owner=$owner AND id=$id AND phase='saving'"
+                : """
                 UPDATE parking_slots SET phase='stored',ship=json_set(ship,'$.FreeReturnAt',$deadline)
                 WHERE owner=$owner AND id=$id AND phase='saving'
                 """;
             command.Parameters.AddWithValue("$owner", owner.ToString());
             command.Parameters.AddWithValue("$id", slot.ToString());
-            command.Parameters.AddWithValue("$deadline", freeReturnAt.ToString("c", System.Globalization.CultureInfo.InvariantCulture));
+            if (freeReturnAt is { } deadline) command.Parameters.AddWithValue("$deadline", deadline.ToString("c", System.Globalization.CultureInfo.InvariantCulture));
             command.ExecuteNonQuery();
         });
     }

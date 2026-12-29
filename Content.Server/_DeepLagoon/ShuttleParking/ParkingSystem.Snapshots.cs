@@ -28,7 +28,6 @@ using Content.Shared._Crescent.Hardpoints;
 using Content.Shared._Crescent.ShipShields;
 using Content.Shared._DeepLagoon.ShuttleParking;
 using Content.Shared._Mono.ShipRepair.Components;
-using Content.Shared.Clothing.Components;
 using Content.Shared.Construction.Components;
 using Content.Shared.DeviceNetwork.Components;
 using Content.Shared.Ghost;
@@ -224,27 +223,14 @@ public sealed partial class ParkingSystem
     private List<string> ExclusionPreview(EntityUid grid)
     {
         var excluded = ExcludedEntities(grid);
-        var confiscated = ConfiscatedEntities(grid, excluded);
-        var groups = excluded
-            .GroupBy(entity => (Name: Name(entity), Confiscated: confiscated.Contains(entity)))
-            .ToList();
+        var groups = excluded.GroupBy(entity => Name(entity)).ToList();
         var preview = groups.Take(ExclusionPreviewLimit).Select(group =>
-        {
-            var (name, confiscation) = group.Key;
-            var count = group.Count();
-            var label = count > 1 ? $"{name} × {count}" : name;
-            return confiscation ? $"{label} (конфискация)" : label;
-        }).ToList();
+            group.Count() > 1 ? $"{group.Key} × {group.Count()}" : group.Key).ToList();
         if (groups.Count > ExclusionPreviewLimit)
-        {
-            var remaining = groups.Skip(ExclusionPreviewLimit).ToList();
-            var confiscatedCount = remaining.Where(group => group.Key.Confiscated).Sum(group => group.Count());
-            var returnedCount = remaining.Sum(group => group.Count()) - confiscatedCount;
-            preview.Add($"Остальные предметы: {confiscatedCount} к конфискации, {returnedCount} к выдаче у консоли.");
-        }
+            preview.Add($"Других предметов к продаже: {groups.Skip(ExclusionPreviewLimit).Sum(group => group.Count())}.");
         var sale = PreviewStorageSale(grid);
-        preview.Add($"Содержимое хранилищ материалов будет продано за {sale.Materials:0.##} кредитов; технологии — за {sale.Research:0.##}.");
-        preview.Add("При выкупе можно выбрать сброс улучшений машин и щита или их полное сохранение.");
+        preview.Add($"При переносе в следующую смену содержимое хранилищ материалов будет продано за {sale.Materials:0.##} кредитов; технологии — за {sale.Research:0.##}.");
+        preview.Add("В следующей смене при выкупе можно выбрать сброс улучшений машин и щита или их полное сохранение.");
         if (sale.UnpricedResearch > 0)
             preview.Add($"Знания без определённого эквивалента диска будут сброшены без выплаты: {sale.UnpricedResearch}.");
         return preview;
@@ -274,6 +260,10 @@ public sealed partial class ParkingSystem
     private SnapshotWrite SerializeSnapshot(EntityUid grid, bool recover) => SerializeSnapshotSteps(grid, recover, false).Last()!;
 
     private IEnumerable<SnapshotWrite?> SerializeSnapshotSteps(EntityUid grid, bool recover, bool backgroundEncode, bool idleParking = false)
+        => WriteSnapshotSteps(grid, recover, backgroundEncode, idleParking, includeRuntime: idleParking);
+
+    private IEnumerable<SnapshotWrite?> WriteSnapshotSteps(EntityUid grid, bool recover, bool backgroundEncode,
+        bool idleParking, bool includeRuntime)
     {
         CheckVoucherParkingAllowed(grid);
         _savePhase = "collect_entities";
@@ -282,7 +272,7 @@ public sealed partial class ParkingSystem
         var writerTypes = new HashSet<Type>();
         foreach (var entity in Descendants(grid, IsParkingAudio))
         {
-            if (idleParking && entity != grid && (HasComp<ActorComponent>(entity) ||
+            if (includeRuntime && entity != grid && (HasComp<ActorComponent>(entity) ||
                 IsParkingOccupant(entity) || HasComp<Content.Server._NF.Bank.BankCharacterComponent>(entity) || HasComp<MapGridComponent>(entity)))
                 throw new InvalidOperationException("На парковке обнаружен пассажир или связанный корпус; снимок отложен.");
             collected.Add(entity);
@@ -308,13 +298,13 @@ public sealed partial class ParkingSystem
         var collectedCount = 0;
         foreach (var entity in descendants)
         {
-            // Free parking is runtime escrow, not a normalized map template.
+            // Copies for same-round recall include runtime cargo.
             // Preserve loose runtime items too; only audio/shield visuals are rebuilt.
-            if (!IsSnapshotEntity(entity) && !(idleParking && !IsParkingAudio(entity) &&
+            if (!IsSnapshotEntity(entity) && !(includeRuntime && !IsParkingAudio(entity) &&
                 !HasComp<ShipShieldComponent>(entity) && MetaData(entity).EntityPrototype is { MapSavable: false })) skipped.Add(entity);
             if (idleParking && ++collectedCount % 16 == 0) yield return null;
         }
-        if (skipped.Count != 0 && !idleParking) DetachOriginalSurvivors(grid, skipped);
+        if (skipped.Count != 0 && !includeRuntime) DetachOriginalSurvivors(grid, skipped);
         var inside = new HashSet<EntityUid>();
         collectedCount = 0;
         foreach (var entity in descendants)
@@ -346,9 +336,9 @@ public sealed partial class ParkingSystem
             // Reserve all references first, then use the engine's single-entity API.
             // Never leave temporary component/link substitutions installed across a yield.
             var eligible = new HashSet<EntityUid>();
-            foreach (var entity in Descendants(grid, entity => !inside.Contains(entity) || !idleParking && !serializer.IsSerializable(entity)))
+            foreach (var entity in Descendants(grid, entity => !inside.Contains(entity) || !includeRuntime && !serializer.IsSerializable(entity)))
             {
-                if (idleParking ? inside.Contains(entity) : serializer.IsSerializable(entity)) eligible.Add(entity);
+                if (includeRuntime ? inside.Contains(entity) : serializer.IsSerializable(entity)) eligible.Add(entity);
                 if (idleParking && eligible.Count % 16 == 0) yield return null;
             }
             if (idleParking)
@@ -419,7 +409,7 @@ public sealed partial class ParkingSystem
                         {
                             if (!serializer.ErroringEntities.Contains(entity))
                             {
-                                if (idleParking && MetaData(entity).EntityPrototype is { MapSavable: false }) serializer.SerializeRuntimeEntity(entity, inside);
+                                if (includeRuntime && MetaData(entity).EntityPrototype is { MapSavable: false }) serializer.SerializeRuntimeEntity(entity, inside);
                                 else serializer.SerializeEntity(entity);
                             }
                             processed++;
@@ -444,8 +434,8 @@ public sealed partial class ParkingSystem
                 yield return null;
             }
 
-            if (idleParking && serializer.EntityData.Count != inside.Count)
-                throw new InvalidDataException("Неполный снимок бесплатной парковки; исходный шаттл сохранён.");
+            if (includeRuntime && serializer.EntityData.Count != inside.Count)
+                throw new InvalidDataException("Неполный снимок парковки; исходный шаттл сохранён.");
             if (serializer.ErroringEntities.Count == 0)
                 break;
             if (serializer.ErroringEntities.Contains(grid))
@@ -456,7 +446,7 @@ public sealed partial class ParkingSystem
             inside.ExceptWith(serializer.ErroringEntities);
         }
         var recoveryAssets = new HashSet<Guid>();
-        var manifest = idleParking ? _items.BeginManifest() : null;
+        var manifest = includeRuntime ? _items.BeginManifest() : null;
         foreach (var entity in serializer.EntityData.Values)
         {
             if (manifest != null)
@@ -519,7 +509,7 @@ public sealed partial class ParkingSystem
             result = encoding.GetAwaiter().GetResult();
         }
         else result = Encode();
-        yield return new(result, recover ? serializer.EntityData.ToDictionary(pair => pair.Key, pair => pair.Value.Uid) : [], omitted,
+        yield return new(result, recover || includeRuntime && !idleParking ? serializer.EntityData.ToDictionary(pair => pair.Key, pair => pair.Value.Uid) : [], omitted,
             idleParking ? recoveryAssets.ToArray() : null, revisions, manifest);
     }
     public EntityUid LoadSnapshot(string snapshot) => LoadSnapshot(snapshot, connectDevices: true);
@@ -737,12 +727,16 @@ public sealed partial class ParkingSystem
     }
 
     private sealed record FilteredSnapshotResult(string Data, HashSet<EntityUid> Omitted, HashSet<EntityUid> Retained,
-        Reconstruction.ItemManifest? Manifest = null);
+        Reconstruction.ItemManifest? Manifest = null, SnapshotWrite? Full = null);
 
     private IEnumerable<FilteredSnapshotResult?> FilteredSnapshotSteps(EntityUid grid, bool backgroundEncode, bool preserveUpgrades = false)
+        => PrepareStorageSnapshots(grid, backgroundEncode, preserveUpgrades, keepFull: false);
+
+    private IEnumerable<FilteredSnapshotResult?> PrepareStorageSnapshots(EntityUid grid, bool backgroundEncode,
+        bool preserveUpgrades, bool keepFull)
     {
         SnapshotWrite initial = default!;
-        foreach (var step in SerializeSnapshotSteps(grid, true, backgroundEncode))
+        foreach (var step in WriteSnapshotSteps(grid, recover: !keepFull, backgroundEncode, idleParking: false, includeRuntime: keepFull))
         {
             if (step == null) yield return null;
             else initial = step;
@@ -758,6 +752,8 @@ public sealed partial class ParkingSystem
             _savePhase = "filter_clone";
             var origins = MatchSnapshotEntities(initial, clone);
             var omitted = ReportSnapshotOmissions(grid, initial, origins).ToHashSet();
+            if (keepFull && omitted.Count != 0)
+                throw new InvalidDataException("Проверка полного снимка выявила потерю предметов. Шаттл остался на парковке.");
             var excluded = ExcludedEntities(clone).ToHashSet();
             DetachOriginalSurvivors(clone, excluded);
             foreach (var entity in excluded.Where(e => !HasExcludedParent(e, excluded, clone)).ToArray()) Del(entity);
@@ -803,7 +799,7 @@ public sealed partial class ParkingSystem
                     if (_docking.GetDocks(grid).Count != 0 && _docking.GetDocks(check).Count == 0)
                         throw new InvalidDataException("После загрузки шаттл потерял все стыковочные порты и его нельзя вернуть с парковки.");
 
-                    var manifest = backgroundEncode ? _items.BeginManifest() : null;
+                    var manifest = backgroundEncode && !keepFull ? _items.BeginManifest() : null;
                     var matches = MatchSnapshotEntities(snapshot, check, origins, manifest);
                     var lostDuringLoad = false;
                     foreach (var missing in ReportSnapshotOmissions(grid, snapshot, matches))
@@ -820,7 +816,7 @@ public sealed partial class ParkingSystem
                     {
                         var retained = origins.Values.ToHashSet();
                         ReportOriginalEquipmentMismatch(grid, check);
-                        yield return new(snapshot.Data, omitted, retained, manifest);
+                        yield return new(snapshot.Data, omitted, retained, manifest, keepFull ? initial : null);
                         yield break;
                     }
 
@@ -852,7 +848,7 @@ public sealed partial class ParkingSystem
             EvacuateParkingOccupants(grid, NearbyStationDocks(context.Console));
             ReleaseGhosts(Descendants(grid).Where(HasComp<GhostComponent>).ToList());
         }
-        var work = new SaveWork(context, slot, grid, FilteredSnapshotSteps(grid, true, preserveUpgrades: true).GetEnumerator());
+        var work = new SaveWork(context, slot, grid, PrepareStorageSnapshots(grid, true, preserveUpgrades: true, keepFull: true).GetEnumerator());
         _saveWork = work;
         return work.Completion.Task;
     }
@@ -863,26 +859,24 @@ public sealed partial class ParkingSystem
     private SavePlan PrepareSavePlan(EntityUid grid, Guid owner, int character, Guid shift, FilteredSnapshotResult snapshot)
     {
         var ship = Comp<ParkingShuttleComponent>(grid);
-        var excluded = ExcludedEntities(grid).ToHashSet();
         var retained = snapshot.Retained;
-        var confiscated = ConfiscatedEntities(grid, excluded);
+        // Count each removed item once, including nested cargo. A container's own
+        // appraisal excludes its children, which can individually survive transfer.
+        var confiscated = snapshot.Full is { } full
+            ? full.Written.Values.ToHashSet()
+            : ConfiscatedEntities(grid, ExcludedEntities(grid));
         confiscated.ExceptWith(retained);
         var researchSale = QuoteResearchSale(retained);
         var materialValue = StoredMaterialValue(retained);
-        var confiscatedValue = confiscated.Where(IsSnapshotEntity)
+        var confiscatedValue = confiscated.Where(entity => snapshot.Full != null || IsSnapshotEntity(entity))
             .Sum(entity => _pricing.GetPriceWithVendingDiscount(entity, grid, includeContents: false));
         var price = (int) Math.Clamp(confiscatedValue + materialValue + researchSale.Price, 0, int.MaxValue);
         var payout = price > 0 ? new ParkingPayout(Guid.NewGuid(), owner, character, price) : null;
         var stored = new StoredShuttle(ship.Identity, Name(grid), ship.OwnerName, GetCategory(grid), ship.OriginalPrice,
             snapshot.Data, "", SavedShift: shift, PurchasedWithVoucher: ship.PurchasedWithVoucher,
             OriginFaction: ship.OriginFaction, OwnerProfile: ship.ParkingProfile, Vessel: ship.Vessel, UpgradesPreserved: true);
-        excluded.UnionWith(snapshot.Omitted);
-        var researchNotice = researchSale.Unsupported > 0
-            ? $" Сброшены без выплаты знания без эквивалента диска: {researchSale.Unsupported}." : "";
-        if (researchSale.Recipes.Count > 0 && researchSale.Price == 0)
-            researchNotice += " Штатная стоимость проданных техдисков равна нулю.";
-        return new(stored, payout, retained, excluded, confiscated, confiscatedValue, materialValue,
-            researchSale.Price, researchSale.Unsupported, researchNotice, snapshot.Manifest);
+        return new(stored, payout, retained, confiscatedValue, materialValue, researchSale.Price,
+            researchSale.Unsupported, snapshot.Full);
     }
 
     private string FinishSavedShip(SaveWork work, SavePlan plan)
@@ -893,13 +887,10 @@ public sealed partial class ParkingSystem
         var ship = Comp<ParkingShuttleComponent>(grid);
         ForgetFreeParkingAfterPaidSave(ship.Identity);
         RecordPaidSave(plan);
-        _items.Stored(ship.Identity, plan.Manifest, "платная парковка", grid, context.Actor, context.Console);
-        ReturnParkingItems(grid, context.Console, plan.Excluded, plan.Confiscated, plan.Retained);
+        _items.Stored(ship.Identity, plan.Full!.Manifest, "платная парковка", grid, context.Actor, context.Console);
         RemoveParkedShip(grid, ship);
         _reviews.Remove(user);
-        return plan.Payout == null
-            ? "Шаттл сохранён. Разрешённые исключённые предметы оставлены у консоли." + plan.ResearchNotice
-            : $"Шаттл сохранён. Выплата за конфискат, материалы и технологии: {plan.Payout.Amount} кредитов; зачисление будет проверено автоматически." + plan.ResearchNotice;
+        return "Шаттл сохранён. До конца смены его можно вернуть бесплатно со всем содержимым.";
     }
 
     private void RecordPaidSave(SavePlan plan)
@@ -908,49 +899,10 @@ public sealed partial class ParkingSystem
             EntityManager.System<Content.Server._DeepLagoon.Procurement.ProcurementSystem>()
                 .CaptureParkingManifest(payout.Id, payout.Owner, payout.Character, payout.Amount, plan.ConfiscatedValue,
                     plan.MaterialValue, plan.ResearchPrice, plan.UnsupportedResearch, plan.Retained);
-        EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>().ResearchPersisted(plan.Retained);
-        EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>().Persisted(plan.Retained);
-    }
-
-    private void ReturnParkingItems(EntityUid grid, EntityUid console, HashSet<EntityUid> excluded,
-        HashSet<EntityUid> confiscated, HashSet<EntityUid> retained)
-    {
-        var entities = Descendants(grid).Skip(1).ToArray();
-        var returned = new HashSet<EntityUid>();
-        foreach (var entity in entities)
-        {
-            if (!retained.Contains(entity) && !confiscated.Contains(entity)
-                && (excluded.Contains(entity) || returned.Contains(Transform(entity).ParentUid)))
-                returned.Add(entity);
-        }
-
-        // The original suit can otherwise delete its former hood when the ship is removed.
-        foreach (var entity in returned)
-        {
-            if (TryComp<AttachedClothingComponent>(entity, out var attached) && !returned.Contains(attached.AttachedUid))
-                RemComp<AttachedClothingComponent>(entity);
-        }
-
-        // Split the contents by destination before moving or deleting their containers.
-        foreach (var entity in entities.Reverse())
-        {
-            if (TerminatingOrDeleted(entity))
-                continue;
-
-            var parentReturned = returned.Contains(Transform(entity).ParentUid);
-            if (confiscated.Contains(entity))
-                Del(entity);
-            else if (returned.Contains(entity) && !parentReturned)
-            {
-                _containers.TryRemoveFromContainer(entity, force: true);
-                _transform.DropNextTo(entity, console);
-            }
-            else if (parentReturned && retained.Contains(entity))
-            {
-                _containers.TryRemoveFromContainer(entity, force: true);
-                _transform.SetCoordinates(entity, new EntityCoordinates(grid, Vector2.Zero));
-            }
-        }
+        IEnumerable<EntityUid> persisted = plan.Full is { } full ? full.Written.Values : plan.Retained;
+        var recovery = EntityManager.System<Content.Server._DeepLagoon.CrashRecovery.CrashRecoverySystem>();
+        recovery.ResearchPersisted(persisted);
+        recovery.Persisted(persisted);
     }
 
     private void RemoveParkedShip(EntityUid grid, ParkingShuttleComponent ship)

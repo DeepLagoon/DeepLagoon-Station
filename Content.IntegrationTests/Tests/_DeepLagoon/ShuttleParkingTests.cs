@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.IO;
 using System.Numerics;
-using System.Text.Json;
 using Content.Client._DeepLagoon.ShuttleParking;
 using Content.Server._DeepLagoon.ShuttleParking;
 using Content.Server._Mono.FireControl;
@@ -13,6 +12,9 @@ using Content.Server.Atmos.EntitySystems;
 using Content.Server.Construction;
 using Content.Server.Construction.Components;
 using Content.Server.Database;
+using Content.Server.Cargo.Systems;
+using Content.Server._NF.Bank;
+using Content.Shared.Stacks;
 using Content.Server.Decals;
 using Content.Server.DeviceLinking.Systems;
 using Content.Server.Lathe;
@@ -114,7 +116,7 @@ public sealed class ShuttleParkingTests
 
             static IEnumerable<Control> Descendants(Control control) => control.Children.SelectMany(child => Descendants(child).Prepend(child));
             Button ReturnButton() => Descendants(panel).OfType<Button>().Single(button => button.Text == "Вернуть бесплатно…");
-            Button FullButton() => Descendants(panel).OfType<Button>().Single(button => button.Text == "Полный выкуп · 367799 кр.");
+            bool OffersPaidUpgrade() => Descendants(panel).OfType<Button>().Any(button => button.Text == "Полный выкуп · 367799 кр.");
 
             panel.UpdateState("ShuttleParking", State(65));
             var countdown = Descendants(panel).OfType<Robust.Client.UserInterface.Controls.RichTextLabel>()
@@ -127,21 +129,21 @@ public sealed class ShuttleParkingTests
             update.Invoke(countdown, [readyAtMs]);
             Assert.That(countdown.Text, Is.EqualTo("Бесплатный возврат через 0:00"));
             Assert.That(ReturnButton().Disabled, Is.True);
-            Assert.That(FullButton().Disabled, Is.False);
+            Assert.That(OffersPaidUpgrade(), Is.False);
 
             panel.UpdateState("ShuttleParking", State(0));
             Assert.That(ReturnButton().Disabled, Is.False);
-            Assert.That(FullButton().Disabled, Is.False);
+            Assert.That(OffersPaidUpgrade(), Is.False);
             Assert.That(Descendants(panel).Any(control => control.GetType().Name == "NativeParkingDockMap"), Is.True);
             panel.UpdateState("ShuttleParking", State(0, "blocked"));
             Assert.That(ReturnButton().Disabled, Is.True, "A selected port that no longer fits must disable the native return button.");
-            Assert.That(FullButton().Disabled, Is.True);
+            Assert.That(OffersPaidUpgrade(), Is.False);
         });
         await pair.CleanReturnAsync();
     }
 
     [Test]
-    public async Task ParkingCountdownResumesWhenConsoleReopens()
+    public async Task SameRoundReturnStaysFreeWhenConsoleReopens()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
         var map = await pair.CreateTestMap();
@@ -176,7 +178,7 @@ public sealed class ShuttleParkingTests
             var owner = session.UserId.UserId;
             store.GrantPurchase(owner, store.BeginPurchase(owner, slot, 0));
             store.Save(owner, slot, new StoredShuttle(Guid.NewGuid(), "Orion-P", "Капитан", 0, 1_000, "", ParkingStore.Hash(""), SavedShift: shift));
-            store.FinishSave(owner, slot, now + ParkingRules.FreeReturnDelay);
+            store.FinishSave(owner, slot, TimeSpan.Zero);
         });
         await pair.RunTicksSync(5);
 
@@ -215,9 +217,9 @@ public sealed class ShuttleParkingTests
                     .TryGetOpenUi(client.GetEntity(netConsole), ParkingUiKey.Key, out _), Is.False));
         }
 
-        await CheckOpening(0, 300);
-        await CheckOpening(90, 210);
-        await CheckOpening(300, 0);
+        await CheckOpening(0, 0);
+        await CheckOpening(90, 0);
+        await CheckOpening(18000, 0);
         await pair.CleanReturnAsync();
     }
 
@@ -758,7 +760,8 @@ public sealed class ShuttleParkingTests
     [TestCase(false, false, TestName = "ParkingEvacuatesNestedPassengerPausesShipAndPaysOfflineOwnerAtRoundEnd")]
     [TestCase(true, false, TestName = "RecalledShuttleWithMoreThan500ExcludedItemsCanUseMatchingStorageSlot")]
     [TestCase(true, true, TestName = "FailedSlotWriteKeepsCargoOnRecalledShipAndRetryReturnsItemsOnce")]
-    public async Task ParkingRoundTrip(bool saveToStorage, bool failFirstWrites)
+    [TestCase(true, false, true, TestName = "RepeatedSameRoundReturnsKeepOneCargoAndPayOnlyForFinalDeposit")]
+    public async Task ParkingRoundTrip(bool saveToStorage, bool failFirstWrites, bool repeatStorage = false)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
         Func<bool> recallCompleted = null!;
@@ -878,6 +881,12 @@ public sealed class ShuttleParkingTests
                     Assert.That(transforms.GetWorldRotation(ship.Owner).Reduced(), Is.EqualTo(compatible.ShipAngle));
 
                 });
+                if (repeatStorage)
+                {
+                    await RepeatStorageCycles(pair, parking, ship.Owner, console, actor, card, first, bag, lathe);
+                    await pair.Server.WaitPost(() => pair.Server.PlayerMan.SetAttachedEntity(session, null));
+                    return;
+                }
                 if (saveToStorage)
                 {
                     var failureLevel = pair.ServerLogHandler.FailureLevel;
@@ -922,6 +931,156 @@ public sealed class ShuttleParkingTests
         await pair.CleanReturnAsync();
     }
 
+    private static async Task RepeatStorageCycles(Content.IntegrationTests.Pair.TestPair pair, ParkingSystem parking,
+        EntityUid ship, EntityUid console, EntityUid actor, EntityUid card, EntityUid dock, EntityUid bag, EntityUid lathe)
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        const int returns = 5;
+        var entities = pair.Server.EntMan;
+        var database = pair.Server.ResolveDependency<IServerDbManager>();
+        var tasks = pair.Server.ResolveDependency<ITaskManager>();
+        var store = (ParkingStore) typeof(ParkingSystem).GetField("_store", flags)!.GetValue(parking)!;
+        var busy = (HashSet<Guid>) typeof(ParkingSystem).GetField("_busy", flags)!.GetValue(parking)!;
+        var reviews = (IDictionary) typeof(ParkingSystem).GetField("_reviews", flags)!.GetValue(parking)!;
+        var slot = Guid.NewGuid();
+        Guid owner = default, identity = default, token = default;
+        int character = default;
+        long balance = default, sale = default;
+        EntityUid station = default;
+
+        long Bank()
+        {
+            var account = database.ReadEconomyAccountAsync(owner, character);
+            tasks.BlockWaitOnTask(account);
+            return account.GetAwaiter().GetResult().Bank;
+        }
+
+        EntityUid[] Items(EntityUid grid, string prototype) => entities.EntityQuery<MetaDataComponent, TransformComponent>(true)
+            .Where(item => item.Item2.GridUid == grid && item.Item1.EntityPrototype?.ID == prototype)
+            .Select(item => item.Item1.Owner).ToArray();
+
+        int Credits(EntityUid grid) => entities.EntityQuery<StackComponent, TransformComponent>(true)
+            .Where(item => item.Item2.GridUid == grid && item.Item1.StackTypeId == "Credit").Sum(item => item.Item1.Count);
+
+        void CheckBalance()
+        {
+            Assert.That(store.PendingPayouts(), Is.Empty);
+            Assert.That(Bank(), Is.EqualTo(balance));
+            Assert.That(store.ReadFreeParkingForRoundEnd().Any(s => s.Identity == identity), Is.False);
+        }
+
+        async Task Submit(string action, bool twice = false)
+        {
+            await pair.Server.WaitAssertion(() =>
+            {
+                for (var i = 0; i < (twice ? 2 : 1); i++)
+                    entities.EventBus.RaiseLocalEvent(console, new ParkingAction(action, slot, token: token,
+                        dock: entities.GetNetEntity(dock)) { Actor = actor, UiKey = ParkingUiKey.Key });
+            });
+            // The client must process each dock/undock before the next ship replaces the grid.
+            for (var tick = 0; busy.Contains(owner) && tick < pair.SecondsToTicks(60); tick++)
+                await pair.RunTicksSync(1);
+            Assert.That(busy.Contains(owner), Is.False, action);
+            await pair.RunUntilSynced();
+        }
+
+        await pair.Server.WaitAssertion(() =>
+        {
+            var account = entities.GetComponent<BankCharacterComponent>(actor);
+            owner = account.User;
+            character = account.Slot;
+            balance = Bank();
+            identity = entities.GetComponent<ParkingShuttleComponent>(ship).Identity;
+            station = entities.GetComponent<TransformComponent>(console).GridUid!.Value;
+            store.GrantPurchase(owner, store.BeginPurchase(owner, slot, parking.GetCategory(ship)));
+            var coords = new EntityCoordinates(ship, new Vector2(1.5f));
+            var containers = entities.System<SharedContainerSystem>();
+            var inner = entities.SpawnEntity("ClothingBackpack", coords);
+            Assert.That(containers.Insert(inner, containers.EnsureContainer<Container>(bag, "nested")), Is.True);
+            var contents = containers.EnsureContainer<Container>(inner, "contents");
+            Assert.That(containers.Insert(entities.SpawnEntity("SpaceCash1000", coords), contents), Is.True);
+            Assert.That(containers.Insert(entities.SpawnEntity("Wrench", coords), contents), Is.True);
+            entities.SpawnEntity("Claymore", coords);
+            entities.SpawnEntity("Claymore", coords);
+            Assert.That(entities.System<MaterialStorageSystem>().TryChangeMaterialAmount(lathe, "Steel", 1234,
+                entities.GetComponent<MaterialStorageComponent>(lathe), localOnly: true), Is.True);
+        });
+
+        await pair.RunUntilSynced();
+        for (var cycle = 1; cycle <= returns + 1; cycle++)
+        {
+            await pair.Server.WaitAssertion(() =>
+            {
+                if (cycle == 4)
+                {
+                    // A previous snapshot must never bring unloaded cargo back aboard.
+                    var unloaded = Items(ship, "Claymore").First();
+                    entities.System<SharedTransformSystem>().SetCoordinates(unloaded, new EntityCoordinates(station, Vector2.One));
+                }
+
+                if (cycle == returns + 1)
+                {
+                    var pricing = entities.System<PricingSystem>();
+                    var cargo = parking.ExcludedEntities(ship).Sum(item => pricing.GetPriceWithVendingDiscount(item, ship, includeContents: false));
+                    sale = (long) (cargo + parking.PreviewStorageSale(ship).Materials);
+                    Assert.That(sale, Is.GreaterThanOrEqualTo(1000));
+                }
+            });
+            await Submit("preview");
+            await pair.Server.WaitAssertion(() =>
+            {
+                var review = reviews[owner]!;
+                token = (Guid) review.GetType().GetProperty("Token")!.GetValue(review)!;
+            });
+            await Submit("save", twice: true);
+            await pair.Server.WaitAssertion(() =>
+            {
+                Assert.That(store.Slot(owner, slot).Phase, Is.EqualTo("stored"));
+                Assert.That(entities.EntityExists(ship), Is.False);
+                Assert.That(entities.HasComponent<ShuttleDeedComponent>(card), Is.False);
+                Assert.That(Items(station, "Claymore"), Has.Length.EqualTo(cycle >= 4 ? 1 : 0));
+                Assert.That(Items(station, "Wrench"), Is.Empty);
+                Assert.That(Credits(station), Is.Zero);
+                CheckBalance();
+            });
+            if (cycle > returns) break;
+
+            await Submit("redeem", twice: true);
+            await pair.Server.WaitAssertion(() =>
+            {
+                ship = entities.GetComponent<ShuttleDeedComponent>(card).ShuttleUid!.Value;
+                Assert.That(store.Slot(owner, slot).Phase, Is.EqualTo("empty"));
+                Assert.That(entities.EntityQuery<ParkingShuttleComponent>(true)
+                    .Where(s => s.Identity == identity && !parking.IsParkingStagingGrid(s.Owner))
+                    .Select(s => s.Owner), Is.EqualTo(new[] { ship }));
+                Assert.That(Items(ship, "Claymore"), Has.Length.EqualTo(cycle >= 4 ? 1 : 2));
+                Assert.That(Items(station, "Claymore"), Has.Length.EqualTo(cycle >= 4 ? 1 : 0));
+                Assert.That(Items(ship, "ClothingBackpack"), Has.Length.EqualTo(2));
+                Assert.That(Items(ship, "Wrench"), Has.Length.EqualTo(1));
+                Assert.That(Credits(ship), Is.EqualTo(1000));
+                Assert.That(Credits(station), Is.Zero);
+                var machine = Items(ship, "Autolathe").Single();
+                Assert.That(entities.GetComponent<MaterialStorageComponent>(machine).Storage["Steel"], Is.EqualTo(1234));
+                CheckBalance();
+            });
+        }
+
+        await pair.Server.WaitAssertion(() =>
+        {
+            parking.SellParkedShuttles();
+            Assert.That(Bank(), Is.EqualTo(balance + sale));
+            parking.SellParkedShuttles();
+            Assert.That(Bank(), Is.EqualTo(balance + sale));
+            Assert.That(store.PendingPayouts(), Is.Empty);
+            var transferred = parking.LoadSnapshot(store.Slot(owner, slot).Ship!.Grid);
+            Assert.That(Credits(transferred), Is.Zero);
+            Assert.That(Items(transferred, "Claymore"), Is.Empty);
+            Assert.That(Items(transferred, "Wrench"), Is.Empty);
+            Assert.That(parking.PreviewStorageSale(transferred).Materials, Is.Zero);
+            entities.DeleteEntity(transferred);
+        });
+    }
+
     private static async Task SaveRecalledShuttle(Content.IntegrationTests.Pair.TestPair pair, IEntityManager entities, ParkingSystem parking, EntityUid ship, EntityUid console,
         EntityUid actor, EntityUid dock, Guid owner, EntityUid suit, EntityUid lathe, bool failFirstWrites)
     {
@@ -940,12 +1099,21 @@ public sealed class ShuttleParkingTests
                 entities.SpawnEntity("Claymore", new EntityCoordinates(ship, new Vector2(1.5f, 0.5f)));
 
             var containers = entities.System<SharedContainerSystem>();
+            var outerBag = entities.EntityQuery<MetaDataComponent, TransformComponent>(true)
+                .Single(entry => entry.Item2.GridUid == ship && entry.Item1.EntityPrototype?.ID == "ClothingBackpack").Item1.Owner;
+            var innerBag = entities.SpawnEntity("ClothingBackpack", new EntityCoordinates(ship, Vector2.One));
+            var wrench = entities.SpawnEntity("Wrench", new EntityCoordinates(ship, Vector2.One));
+            Assert.That(containers.Insert(innerBag, containers.EnsureContainer<Container>(outerBag, "parking-test")), Is.True);
+            Assert.That(containers.Insert(wrench, containers.EnsureContainer<Container>(innerBag, "parking-test")), Is.True);
             var hood = containers.GetContainer(suit, ToggleableClothingComponent.DefaultClothingContainerId).ContainedEntities.Single();
-            entities.AddComponent<GridEditorBrokenExportComponent>(hood);
+            if (failFirstWrites) entities.AddComponent<GridEditorBrokenExportComponent>(hood);
             var migrated = entities.SpawnEntity("ChairWood", new EntityCoordinates(ship, new Vector2(1.5f)));
             var lathePosition = entities.GetComponent<TransformComponent>(lathe).LocalPosition;
             var latheComponent = entities.GetComponent<LatheComponent>(lathe);
             latheComponent.Paused = true;
+            Assert.That(entities.System<MaterialStorageSystem>().TryChangeMaterialAmount(lathe, "Steel", 1234,
+                entities.GetComponent<MaterialStorageComponent>(lathe), localOnly: true), Is.True);
+            entities.System<SharedLatheSystem>().SetLatheMultipliers(lathe, materialUse: .5f, time: .25f);
             var prototypes = entities.EntitySysManager.DependencyCollection.Resolve<IPrototypeManager>();
             var crowbar = prototypes.Index(new ProtoId<LatheRecipePrototype>("CrowbarGreen"));
             var screwdriver = prototypes.Index(new ProtoId<LatheRecipePrototype>("Screwdriver"));
@@ -958,14 +1126,14 @@ public sealed class ShuttleParkingTests
             var mob = entities.SpawnEntity("MobHuman", new EntityCoordinates(ship, new Vector2(1.5f)));
             var inventoryItem = entities.SpawnEntity("Claymore", new EntityCoordinates(ship, new Vector2(1.5f)));
             Assert.That(containers.Insert(inventoryItem, containers.EnsureContainer<Container>(mob, "test-equipment")), Is.True);
-            Assert.That(parking.ExcludedEntities(ship), Has.Count.EqualTo(excludedCount));
+            Assert.That(parking.ExcludedEntities(ship), Does.Contain(wrench));
             entities.EventBus.RaiseLocalEvent(console, new ParkingAction("preview", slot.Id) { Actor = actor, UiKey = ParkingUiKey.Key });
             var reviews = (IDictionary) typeof(ParkingSystem).GetField("_reviews", flags)!.GetValue(parking)!;
             var review = reviews[owner];
             Assert.That(review, Is.Not.Null);
             var token = (Guid) review!.GetType().GetProperty("Token")!.GetValue(review)!;
             var preview = (List<string>) typeof(ParkingSystem).GetMethod("ExclusionPreview", flags)!.Invoke(parking, [ship])!;
-            Assert.That(preview.Count(line => line.Contains($"× {excludedCount} (конфискация)")), Is.EqualTo(1));
+            Assert.That(preview.Count(line => line.Contains($"× {excludedCount}")), Is.EqualTo(1));
             Assert.That(entities.GetComponent<TransformComponent>(mob).GridUid, Is.EqualTo(ship));
 
             var sound = new SoundPathSpecifier("/Audio/_Goobstation/Ambience/ambilathe1.ogg");
@@ -983,7 +1151,6 @@ public sealed class ShuttleParkingTests
 
             var saveField = typeof(ParkingSystem).GetField("_saveWork", flags)!;
             var busy = (HashSet<Guid>)typeof(ParkingSystem).GetField("_busy", flags)!.GetValue(parking)!;
-            var timing = entities.EntitySysManager.DependencyCollection.Resolve<IGameTiming>();
             var failures = typeof(ParkingSystem).GetField("_saveFailures", flags)!;
             var failuresBefore = (long)failures.GetValue(parking)!;
             var payoutsBeforeSave = store.PendingPayouts();
@@ -1053,6 +1220,7 @@ public sealed class ShuttleParkingTests
                                 Assert.That(store.PendingPayouts(), Is.EquivalentTo(payoutsBeforeSave));
                                 Assert.That(entities.GetComponent<ParkingShuttleComponent>(ship).Parked, Is.True);
                                 AssertCargoAboard();
+                                if (attempt == 1) entities.RemoveComponent<GridEditorBrokenExportComponent>(hood);
                             });
                         }
                         await pair.Server.WaitAssertion(() =>
@@ -1076,9 +1244,7 @@ public sealed class ShuttleParkingTests
                     }
                 }
 
-                var savedAfter = TimeSpan.Zero;
                 ParkingSlot saved = null!;
-                await pair.Server.WaitPost(() => savedAfter = timing.RealTime);
                 await SubmitSave();
                 await pair.Server.WaitAssertion(() =>
                 {
@@ -1086,15 +1252,14 @@ public sealed class ShuttleParkingTests
                     Assert.That(saved.Phase, Is.EqualTo("stored"));
                     Assert.That(saved.Ship?.Category, Is.EqualTo(category));
                     Assert.That(saved.Ship!.SavedShift, Is.Not.EqualTo(Guid.Empty));
-                    Assert.That(saved.Ship.FreeReturnAt, Is.InRange(savedAfter + ParkingRules.FreeReturnDelay, timing.RealTime + ParkingRules.FreeReturnDelay));
+                    Assert.That(store.SlotSummaries(owner).Single().Ship!.FreeReturnDeadline(saved.Ship.SavedShift), Is.EqualTo(TimeSpan.Zero));
+                    Assert.That(store.PendingPayouts(), Is.EquivalentTo(payoutsBeforeSave));
                     Assert.That(entities.EntityExists(ship), Is.False);
                     Assert.That(entities.GetComponent<TransformComponent>(mob).GridUid, Is.EqualTo(entities.GetComponent<TransformComponent>(dock).GridUid));
                     Assert.That(entities.GetComponent<TransformComponent>(inventoryItem).ParentUid, Is.EqualTo(mob));
-                    Assert.That(entities.GetComponent<TransformComponent>(hood).GridUid, Is.EqualTo(consoleGrid));
-                    Assert.That(entities.GetComponent<TransformComponent>(migrated).GridUid, Is.EqualTo(consoleGrid));
-                    Assert.That(entities.HasComponent<AttachedClothingComponent>(hood), Is.False);
-                    Assert.That(entities.IsQueuedForDeletion(hood), Is.False);
-
+                    Assert.That(ReturnedItems(), Is.Empty);
+                    Assert.That(entities.EntityExists(hood), Is.False);
+                    Assert.That(entities.EntityExists(migrated), Is.False);
                 });
                 if (failFirstWrites)
                 {
@@ -1105,7 +1270,7 @@ public sealed class ShuttleParkingTests
                     {
                         Assert.That(store.Slot(owner, slot.Id), Is.EqualTo(saved));
                         Assert.That(store.PendingPayouts(), Is.EquivalentTo(payoutsAfterSave));
-                        Assert.That(ReturnedItems(), Is.EquivalentTo(new[] { hood, migrated }));
+                        Assert.That(ReturnedItems(), Is.Empty);
                     });
                 }
                 await pair.Server.WaitAssertion(() =>
@@ -1118,7 +1283,9 @@ public sealed class ShuttleParkingTests
                     var restoredPrototypes = entities.EntityQuery<MetaDataComponent, TransformComponent>(true)
                         .Where(entry => entry.Item2.GridUid == restored).Select(entry => entry.Item1.EntityPrototype?.ID).ToHashSet();
                     Assert.That(restoredPrototypes, Does.Contain("ClothingOuterSuitRad"));
-                    Assert.That(restoredPrototypes, Does.Not.Contain("ClothingHeadHatHoodRad").And.Not.Contain("ChairWood"));
+                    Assert.That(restoredPrototypes, Does.Contain("ClothingHeadHatHoodRad"));
+                    Assert.That(restoredPrototypes, Does.Not.Contain("ChairWood").And.Not.Contain("Claymore").And.Not.Contain("Wrench"));
+                    Assert.That(parking.PreviewStorageSale(restored).Materials, Is.Zero);
                     entities.DeleteEntity(restored);
 
 
@@ -1131,36 +1298,32 @@ public sealed class ShuttleParkingTests
                 await WaitOperation();
                 await pair.Server.WaitAssertion(() =>
                 {
-                    Assert.That(store.Slot(owner, slot.Id), Is.EqualTo(saved), "Early return must leave the slot untouched");
-                    // Move only the stored deadline to exercise the real console return without waiting five minutes.
-                    var connection = (SqliteConnection) typeof(ParkingStore).GetField("_db", flags)!.GetValue(store)!;
-                    using var deadline = connection.CreateCommand();
-                    deadline.CommandText = "UPDATE parking_slots SET ship=$ship WHERE id=$id AND owner=$owner";
-                    deadline.Parameters.AddWithValue("$ship", JsonSerializer.Serialize(saved.Ship with { FreeReturnAt = timing.RealTime }));
-                    deadline.Parameters.AddWithValue("$id", slot.Id.ToString());
-                    deadline.Parameters.AddWithValue("$owner", owner.ToString());
-                    Assert.That(deadline.ExecuteNonQuery(), Is.EqualTo(1));
-
-                    AssertActionReady("final redemption");
-                    Assert.That(typeof(ParkingSystem).GetMethod("GetContext", flags)!.Invoke(parking, [console, actor]), Is.Not.Null);
-                    entities.EventBus.RaiseLocalEvent(console, new ParkingAction("redeem", slot.Id, dock: entities.GetNetEntity(dock))
-                        { Actor = actor, UiKey = ParkingUiKey.Key });
-                });
-                await WaitOperation();
-                await pair.Server.WaitAssertion(() =>
-                {
                     Assert.That(store.Slot(owner, slot.Id).Phase, Is.EqualTo("empty"));
                     var card = entities.GetComponent<ParkingConsoleComponent>(console).Card.Item!.Value;
                     var delivered = entities.GetComponent<ShuttleDeedComponent>(card).ShuttleUid!.Value;
                     Assert.That(entities.GetComponent<MetaDataComponent>(delivered).EntityPaused, Is.False);
                     Assert.That(entities.GetComponent<DockingComponent>(dock).DockedWith, Is.Not.Null);
-                    Assert.That(ReturnedItems(), Is.EquivalentTo(new[] { hood, migrated }));
+                    Assert.That(ReturnedItems(), Is.Empty);
 
+                    Assert.That(store.PendingPayouts(), Is.EquivalentTo(payoutsBeforeSave));
+                    var aboard = entities.EntityQuery<MetaDataComponent, TransformComponent>(true)
+                        .Where(entry => entry.Item2.GridUid == delivered).Select(entry => entry.Item1.EntityPrototype?.ID).ToArray();
+                    Assert.That(aboard.Count(id => id == "Claymore"), Is.EqualTo(excludedCount));
+                    Assert.That(aboard.Count(id => id == "ChairWood"), Is.EqualTo(1));
+                    var returnedWrench = entities.EntityQuery<MetaDataComponent, TransformComponent>(true)
+                        .Single(entry => entry.Item2.GridUid == delivered && entry.Item1.EntityPrototype?.ID == "Wrench").Item2;
+                    var returnedBag = entities.GetComponent<TransformComponent>(returnedWrench.ParentUid);
+                    Assert.That(containers.GetContainer(returnedBag.Owner, "parking-test").Contains(returnedWrench.Owner), Is.True);
+                    Assert.That(containers.GetContainer(returnedBag.ParentUid, "parking-test").Contains(returnedBag.Owner), Is.True);
+                    Assert.That(aboard.Count(id => id == "ClothingHeadHatHoodRad"), Is.EqualTo(1));
                     Assert.That(entities.EntityExists(lathe), Is.False);
                     var (returnedLathe, transform) = entities.EntityQuery<LatheComponent, TransformComponent>(true)
                         .Single(entry => entry.Item2.GridUid == delivered);
                     Assert.That(entities.GetComponent<MetaDataComponent>(returnedLathe.Owner).EntityPrototype?.ID, Is.EqualTo("Autolathe"));
                     Assert.That(transform.Coordinates, Is.EqualTo(new EntityCoordinates(delivered, lathePosition)));
+                    Assert.That(entities.GetComponent<MaterialStorageComponent>(returnedLathe.Owner).Storage["Steel"], Is.EqualTo(1234));
+                    Assert.That(returnedLathe.MaterialUseMultiplier, Is.EqualTo(.5f));
+                    Assert.That(returnedLathe.TimeMultiplier, Is.EqualTo(.25f));
                     Assert.That(returnedLathe.Paused, Is.True);
                     Assert.That(returnedLathe.Queue.Select(batch => (batch.Recipe, batch.ItemsPrinted, batch.ItemsRequested)),
                         Is.EqualTo(new[] { (crowbar, 2, 5), (screwdriver, 0, 3) }));

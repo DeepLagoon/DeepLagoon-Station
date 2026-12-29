@@ -164,7 +164,7 @@ public sealed class ParkingStoreTests
     }
 
     [Test]
-    public void SameShiftReturnOpensAtFiveMinutesAndConsumesOnlyTheMatchingSnapshot()
+    public void LegacyReturnRespectsExplicitDeadlineAndConsumesOnlyTheMatchingSnapshot()
     {
         using var store = new ParkingStore(":memory:");
         var owner = Guid.NewGuid();
@@ -197,7 +197,7 @@ public sealed class ParkingStoreTests
         var shift = Guid.NewGuid();
         var purchase = store.BeginPurchase(owner, Guid.NewGuid(), 1);
         store.GrantPurchase(owner, purchase);
-        var deadline = ParkingRules.FreeReturnDelay;
+        var deadline = TimeSpan.Zero;
         var ship = Ship(1) with { SavedShift = shift, FreeReturnAt = deadline };
         store.Save(owner, purchase.Id, ship);
         store.FinishSave(owner, purchase.Id);
@@ -215,23 +215,55 @@ public sealed class ParkingStoreTests
     }
 
     [Test]
-    public void FullRedemptionIsAvailableBeforeSameShiftFreeReturn()
+    public async System.Threading.Tasks.Task SameRoundReturnAlwaysUsesFullCopyAndCancelsSale()
     {
         using var store = new ParkingStore(":memory:");
         var owner = Guid.NewGuid();
         var shift = Guid.NewGuid();
         var slot = store.BeginPurchase(owner, Guid.NewGuid(), 1);
-        var ship = Ship(1) with { SavedShift = shift, FreeReturnAt = ParkingRules.FreeReturnDelay, UpgradesPreserved = true };
         store.GrantPurchase(owner, slot);
-        store.Save(owner, slot.Id, ship);
-        store.FinishSave(owner, slot.Id);
+        var ship = Ship(1) with { SavedShift = shift, UpgradesPreserved = true };
+        var sale = new ParkingPayout(Guid.NewGuid(), owner, 0, 100);
+        await store.SaveCapturedAsync(owner, slot.Id, ship, "with cargo", sale);
+        await store.FinishSaveAsync(owner, slot.Id);
 
-        Assert.Throws<InvalidOperationException>(() => store.BeginRedeem(owner, slot.Id, 0, shift, TimeSpan.Zero));
-        var pending = store.BeginRedeem(owner, slot.Id, 0, shift, TimeSpan.Zero, preserveUpgrades: true);
+        Assert.That(store.SlotSummaries(owner).Single().Ship!.FreeReturnDeadline(shift), Is.EqualTo(TimeSpan.Zero));
+        Assert.That(store.PendingPayouts(), Is.Empty);
+        var ready = store.BeginRedeem(owner, slot.Id, 0, shift, TimeSpan.Zero, preserveUpgrades: true);
+        Assert.That(ready.Phase, Is.EqualTo("stored"));
+        Assert.That(ready.RedemptionPrice, Is.Zero);
+        Assert.That(ready.Ship!.Grid, Is.EqualTo("with cargo"));
+        Assert.That(store.BeginRedeem(owner, slot.Id, 0, shift, TimeSpan.FromHours(5)), Is.EqualTo(ready));
+        Assert.Throws<InvalidOperationException>(() => store.CompleteFreeReturn(owner, slot.Id, ready.Ship with { Checksum = ship.Checksum }, shift, TimeSpan.Zero));
+        store.CompleteFreeReturn(owner, slot.Id, ready.Ship, shift, TimeSpan.Zero);
+        Assert.Throws<InvalidOperationException>(() => store.CompleteFreeReturn(owner, slot.Id, ready.Ship, shift, TimeSpan.Zero));
+        store.SettleRoundReturns();
+        Assert.That(store.PendingPayouts(), Is.Empty);
+        Assert.That(store.Slot(owner, slot.Id).Phase, Is.EqualTo("empty"));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async System.Threading.Tasks.Task RoundChangeSettlesOnceAndOnlyFilteredCopyCanBePurchased(bool fullPrice)
+    {
+        using var store = new ParkingStore(":memory:");
+        var owner = Guid.NewGuid();
+        var shift = Guid.NewGuid();
+        var slot = store.BeginPurchase(owner, Guid.NewGuid(), 1);
+        store.GrantPurchase(owner, slot);
+        var ship = Ship(1) with { SavedShift = shift, UpgradesPreserved = true };
+        var sale = new ParkingPayout(Guid.NewGuid(), owner, 0, 100);
+        await store.SaveCapturedAsync(owner, slot.Id, ship, "with cargo", sale);
+        await store.FinishSaveAsync(owner, slot.Id);
+        var stale = store.BeginRedeem(owner, slot.Id, 0, shift, TimeSpan.Zero);
+        store.SettleRoundReturns();
+        store.SettleRoundReturns();
+        Assert.Throws<InvalidOperationException>(() => store.CompleteFreeReturn(owner, slot.Id, stale.Ship!, shift, TimeSpan.Zero));
+        Assert.That(store.PendingPayouts(), Is.EqualTo(new[] { sale }));
+        var pending = store.BeginRedeem(owner, slot.Id, 0, Guid.NewGuid(), TimeSpan.Zero, fullPrice);
         Assert.That(pending.Phase, Is.EqualTo("redeeming"));
-        Assert.That(pending.PreserveUpgrades, Is.True);
-        Assert.That(pending.RedemptionPrice, Is.EqualTo(ParkingRules.RedemptionPrice(ship.OriginalPrice, true)));
-        Assert.Throws<InvalidOperationException>(() => store.BeginRedeem(owner, slot.Id, 0, shift, TimeSpan.Zero));
+        Assert.That(pending.Ship!.Grid, Is.EqualTo(ship.Grid));
+        Assert.That(pending.RedemptionPrice, Is.EqualTo(ParkingRules.RedemptionPrice(ship.OriginalPrice, fullPrice)));
         Assert.Throws<InvalidOperationException>(() => store.CompleteRedeem(owner, slot.Id));
         store.MarkPaid(owner, slot.Id);
         store.CompleteRedeem(owner, slot.Id);

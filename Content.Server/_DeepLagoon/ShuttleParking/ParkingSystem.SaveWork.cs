@@ -26,8 +26,7 @@ public sealed partial class ParkingSystem
     }
 
     private sealed record SavePlan(StoredShuttle Stored, ParkingPayout? Payout, HashSet<EntityUid> Retained,
-        HashSet<EntityUid> Excluded, HashSet<EntityUid> Confiscated, double ConfiscatedValue, double MaterialValue,
-        double ResearchPrice, int UnsupportedResearch, string ResearchNotice, Reconstruction.ItemManifest? Manifest = null);
+        double ConfiscatedValue, double MaterialValue, double ResearchPrice, int UnsupportedResearch, SnapshotWrite? Full);
 
     private sealed class SaveWork(Context context, Guid slot, EntityUid grid, IEnumerator<FilteredSnapshotResult?> steps)
     {
@@ -56,8 +55,6 @@ public sealed partial class ParkingSystem
                 _savePhase = "finish_commit";
                 if (!finish.IsCompleted) return;
                 finish.GetAwaiter().GetResult();
-                if (work.Plan!.Payout is { } payout && PaySale(payout))
-                    work.Message = $"Шаттл сохранён. Зачислено {payout.Amount} кредитов." + work.Plan.ResearchNotice;
                 CompleteSaveWork(work, null);
                 return;
             }
@@ -67,10 +64,9 @@ public sealed partial class ParkingSystem
                 if (!commit.IsCompleted) return;
                 commit.GetAwaiter().GetResult();
                 _savePhase = "remove_source";
-                // A successful durable commit always precedes returning cargo/deleting the source.
+                // A successful durable commit always precedes deleting the source.
                 if (Exists(work.Grid)) work.Message = FinishSavedShip(work, work.Plan!);
-                work.Finish = _store.FinishSaveAsync(work.Context.Session.UserId.UserId, work.Slot,
-                    _timing.RealTime + Content.Shared._DeepLagoon.ShuttleParking.ParkingRules.FreeReturnDelay);
+                work.Finish = _store.FinishSaveAsync(work.Context.Session.UserId.UserId, work.Slot);
                 return;
             }
             if (work.Receipt is { } receipt)
@@ -79,7 +75,7 @@ public sealed partial class ParkingSystem
                 if (!receipt.IsCompleted) return;
                 work.Plan = receipt.GetAwaiter().GetResult();
                 work.Commit = _store.SaveCapturedAsync(work.Context.Session.UserId.UserId, work.Slot,
-                    work.Plan.Stored, work.Plan.Payout);
+                    work.Plan.Stored, work.Plan.Full!.Data, work.Plan.Payout);
                 return;
             }
             if (TerminatingOrDeleted(work.Grid) || !Comp<ParkingShuttleComponent>(work.Grid).Parked)
@@ -96,7 +92,7 @@ public sealed partial class ParkingSystem
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
             }
             else work.Commit = _store.SaveCapturedAsync(work.Context.Session.UserId.UserId, work.Slot,
-                work.Plan.Stored, work.Plan.Payout);
+                work.Plan.Stored, work.Plan.Full!.Data, work.Plan.Payout);
         }
         catch (Exception error) { CompleteSaveWork(work, error); }
         finally

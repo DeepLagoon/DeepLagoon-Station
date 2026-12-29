@@ -124,6 +124,7 @@ public sealed partial class ParkingSystem : EntitySystem
             DrainSaveWork();
             StopStoredVoucherSales();
             StopFreeParking();
+            _store.SettleRoundReturns();
             _shift = Guid.NewGuid();
             _freeParkingCrashRevisions.Clear();
             _parkingMaps.Clear();
@@ -294,7 +295,7 @@ public sealed partial class ParkingSystem : EntitySystem
                 var freeReturn = slot.Phase == "stored" ? slot.Ship?.FreeReturnDeadline(_shift) : null;
                 var price = slot.Ship == null || freeReturn.HasValue ? 0
                     : slot.Phase == "redeeming" ? slot.RedemptionPrice : ParkingRules.RedemptionPrice(slot.Ship.OriginalPrice);
-                var fullPrice = slot.Ship is { UpgradesPreserved: true } ship
+                var fullPrice = !freeReturn.HasValue && slot.Ship is { UpgradesPreserved: true } ship
                     ? ParkingRules.RedemptionPrice(ship.OriginalPrice, preserveUpgrades: true) : 0;
                 if (_store.CompensationSlot(user, slot.Id) != null) fullPrice = 0;
                 var wait = freeReturn is { } deadline ? Math.Max(0, (int)Math.Ceiling((deadline - now).TotalSeconds)) : 0;
@@ -580,7 +581,7 @@ public sealed partial class ParkingSystem : EntitySystem
         var snapshot = slot.Ship!;
         var compensation = _store.CompensationSlot(user, slotId);
         var restoration = await RestoreStoredGrid(context, shift, snapshot,
-            compensation == null && snapshot.UpgradesPreserved && (freeReturn || !slot.PreserveUpgrades));
+            compensation == null && snapshot.UpgradesPreserved && !freeReturn && !slot.PreserveUpgrades);
         var grid = restoration.Grid!.Value;
         try
         {

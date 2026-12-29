@@ -43,7 +43,7 @@ public sealed partial class ParkingSystem
         return value;
     }
 
-    // Materials and research are paid out at storage time, regardless of the later redemption choice.
+    // Only the cross-round copy loses resources covered by the deferred sale.
     private void ClearSoldStorageResources(EntityUid grid)
     {
         foreach (var entity in Descendants(grid).ToArray())

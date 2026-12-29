@@ -5,8 +5,7 @@ namespace Content.Shared._DeepLagoon.ShuttleParking;
 
 public static class ParkingRules
 {
-    public const string StorageDescription = "В той же смене шаттл можно вернуть бесплатно через 5 минут после сохранения. При обычном выкупе улучшения машин и щит возвращаются к исходному уровню. Полный выкуп сохраняет установленные улучшения и щит.";
-    public static readonly TimeSpan FreeReturnDelay = TimeSpan.FromMinutes(5);
+    public const string StorageDescription = "До конца этой смены шаттл можно сразу вернуть бесплатно со всем грузом, ресурсами, технологиями, улучшениями и щитом. Со следующей смены выкуп платный. Обычный выкуп сбрасывает улучшения машин и щит до исходного уровня, полный сохраняет их.";
     public static string CategoryName(int category) => category switch
     {
         0 => "Маленький", 1 => "Средний", 2 => "Большой", 3 => "Сверхмассивный", 4 => "Капитальный", _ => "Недопустимый размер",

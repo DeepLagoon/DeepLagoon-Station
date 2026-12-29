@@ -101,6 +101,7 @@ public sealed partial class ParkingStore : IDisposable
         Execute("UPDATE parking_slots SET phase='stored' WHERE phase='saving'");
         // Older binaries retain this durable hold. Publish only once exact legacy-equipment exceptions are supported.
         Execute("UPDATE parking_slots SET phase='stored' WHERE phase='legacy-restoration-pending'");
+        InitializeRoundReturns();
         InitializeFreeParking(path);
         InitializeCrashWitness();
         InitializeSlotSummaries();
@@ -169,7 +170,7 @@ public sealed partial class ParkingStore : IDisposable
     public bool ContainsRecoveryIdentity(Guid identity)
     {
         if (ContainsFreeParkingIdentity(identity)) return true;
-        using var command = Command("SELECT 1 FROM parking_slots WHERE ship IS NOT NULL AND instr(lower(ship),$identity)>0 LIMIT 1",
+        using var command = Command("SELECT 1 FROM parking_slots WHERE ship IS NOT NULL AND instr(lower(ship),$identity)>0 UNION ALL SELECT 1 FROM parking_round_returns WHERE instr(lower(grid),$identity)>0 LIMIT 1",
             ("$identity", identity.ToString().ToLowerInvariant()));
         return command.ExecuteScalar() != null;
     }
@@ -236,13 +237,21 @@ public sealed partial class ParkingStore : IDisposable
     {
         // Use small persisted metadata; only unconverted legacy rows need JSON parsing.
         // The typed summary cannot accidentally be used as a restorable snapshot.
-        using var cmd = Command("SELECT id,category,COALESCE(summary,json_remove(ship,'$.Grid')),phase,paid,preserve_upgrades,redemption_price FROM parking_slots WHERE owner=$owner ORDER BY category,rowid",
+        using var cmd = Command("""
+            SELECT id,category,COALESCE(summary,json_remove(ship,'$.Grid')),phase,paid,preserve_upgrades,redemption_price,
+                EXISTS(SELECT 1 FROM parking_round_returns WHERE slot=parking_slots.id)
+            FROM parking_slots WHERE owner=$owner ORDER BY category,rowid
+            """,
             ("$owner", owner.ToString()));
         using var reader = cmd.ExecuteReader();
         var result = new List<ParkingSlotSummary>();
-        while (reader.Read()) result.Add(new(Guid.Parse(reader.GetString(0)), reader.GetInt32(1),
-            reader.IsDBNull(2) ? null : JsonSerializer.Deserialize<StoredShuttleSummary>(reader.GetString(2)),
-            reader.GetString(3), reader.GetInt64(4) != 0, reader.GetInt64(5) != 0, reader.GetInt64(6)));
+        while (reader.Read())
+        {
+            var ship = reader.IsDBNull(2) ? null : JsonSerializer.Deserialize<StoredShuttleSummary>(reader.GetString(2));
+            if (ship != null && reader.GetBoolean(7)) ship = ship with { FreeReturnAt = TimeSpan.Zero };
+            result.Add(new(Guid.Parse(reader.GetString(0)), reader.GetInt32(1), ship,
+                reader.GetString(3), reader.GetInt64(4) != 0, reader.GetInt64(5) != 0, reader.GetInt64(6)));
+        }
         return result;
     }
     public ParkingPurchase? PendingPurchase(Guid owner) => Purchase(owner, null);
@@ -367,7 +376,14 @@ public sealed partial class ParkingStore : IDisposable
             if (target.PreserveUpgrades != preserveUpgrades) throw new InvalidOperationException("Завершите выкуп с ранее выбранными условиями.");
             return target;
         }
-        if (!preserveUpgrades && target.Ship.FreeReturnDeadline(shift) is { } deadline)
+        if (shift != Guid.Empty && target.Ship.SavedShift == shift && target.Ship.FreeReturnAt == null)
+        {
+            // An in-flight free return must never start a purchase if settlement won the race.
+            var full = ReadRoundReturn(db, slot, target.Ship)
+                ?? throw new InvalidOperationException("Смена завершилась или сохранение изменилось. Обновите список.");
+            return target with { Ship = full };
+        }
+        if (target.Ship.FreeReturnDeadline(shift) is { } deadline)
         {
             if (now < deadline)
                 throw new InvalidOperationException($"Бесплатный возврат будет доступен через {Math.Ceiling((deadline - now).TotalSeconds):0} сек.");
@@ -411,7 +427,9 @@ public sealed partial class ParkingStore : IDisposable
         using var cmd = Command("""
             UPDATE parking_slots SET ship=NULL,phase='empty',operation='',character=-1,paid=0,preserve_upgrades=0,redemption_price=0
             WHERE id=$id AND owner=$owner AND phase='stored'
-                AND json_extract(ship,'$.Identity')=$ship AND json_extract(ship,'$.SavedShift')=$shift AND json_extract(ship,'$.Checksum')=$checksum
+                AND json_extract(ship,'$.Identity')=$ship AND json_extract(ship,'$.SavedShift')=$shift
+                AND COALESCE((SELECT checksum FROM parking_round_returns WHERE slot=$id),
+                    CASE WHEN json_extract(ship,'$.FreeReturnAt') IS NOT NULL THEN json_extract(ship,'$.Checksum') END)=$checksum
             """, ("$id", slot.ToString()), ("$owner", owner.ToString()), ("$ship", ship.Identity.ToString()),
             ("$shift", shift.ToString()), ("$checksum", ship.Checksum));
         if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("Сохранение шаттла изменилось.");
