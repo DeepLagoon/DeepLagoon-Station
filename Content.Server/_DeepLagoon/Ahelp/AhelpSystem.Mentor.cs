@@ -19,7 +19,6 @@ public sealed partial class AhelpSystem
 
     // A change invalidates all in-flight reads for this user, including attachment previews.
     private readonly Dictionary<Guid, Task> _dutyChanges = new();
-    private TimeSpan _nextMentorReminder;
 
     private void AdminDutyChanged(AdminPermsChangedEventArgs args)
     {
@@ -99,25 +98,21 @@ public sealed partial class AhelpSystem
         return true;
     }
 
-    private async Task RemindMentors(long cutoff)
+    private async Task<bool> RemindMentors(AhelpStore.GameReminder alert)
     {
-        if (_timing.RealTime < _nextMentorReminder || !_mentorSessions.Values.Any(role => role != MentorAccess.None))
-            return;
-        var excluded = await Task.Run(() => Store.MentorReminderExclusions(cutoff));
-        if (excluded == null) return;
-
         AhelpNotice? reminder = null;
         foreach (var (uid, role) in _mentorSessions.ToArray())
         {
-            if (role == MentorAccess.None || excluded.Contains(uid) ||
+            if (role == MentorAccess.None || alert.Excluded.Contains(uid) ||
                 await RefreshMentor(uid) == MentorAccess.None ||
                 !_players.TryGetSessionById(new NetUserId(uid), out var session) || session.Status != SessionStatus.InGame)
                 continue;
             reminder ??= new AhelpNotice(Guid.Empty, --_reminderSequence, true, false, true, mentor: true);
             Reply(session, reminder);
+            if (alert.Text.Length != 0)
+                _chat.DispatchServerMessage(session, alert.Text);
         }
-        if (reminder != null)
-            _nextMentorReminder = _timing.RealTime + TimeSpan.FromSeconds(Math.Max(1, _config.GetCVar(CCVars.AhelpReminderRepeatSeconds)));
+        return reminder != null;
     }
 
     private async Task<MentorAccess> AccessFor(Guid actor, bool game = false)
@@ -161,6 +156,18 @@ public sealed partial class AhelpSystem
         var roles = new Dictionary<string, MentorAccess>();
         foreach (var id in request.Mentors) roles[id] = MentorAccess.Mentor;
         foreach (var id in request.Leads) roles[id] = MentorAccess.Lead;
+        // Hosts are also in Leads so a rolling bot update works with older Station builds.
+        if (request.Hosts != null)
+        {
+            if (request.Hosts.Length > request.Leads.Length)
+                return new { error = "invalid_request" };
+            foreach (var id in request.Hosts)
+            {
+                if (id == null || roles.GetValueOrDefault(id) != MentorAccess.Lead)
+                    return new { error = "invalid_request" };
+                roles[id] = MentorAccess.Host;
+            }
+        }
         var blocked = await Task.Run(() => roles.Keys.Where(id => Store.IsBlocked(Guid.Empty, id)).ToArray());
         foreach (var id in blocked) roles.Remove(id);
         var previous = _discordMentors;
@@ -194,7 +201,7 @@ public sealed partial class AhelpSystem
     }
 
     private async Task<AhelpStore.Result> MentorAction(Guid ticketId, Guid actor, string name, MentorAccess access,
-        AhelpAction action, string reason, string origin, long assignment, bool fromDiscord = false, long reviewReply = 0)
+        AhelpAction action, string reason, string origin, long assignment, bool fromDiscord = false, long reviewReply = 0, Guid recipient = default)
     {
         var ticket = await Task.Run(() => Store.Get(ticketId));
         if (ticket is not { Mentor: true }) return new("forbidden");
@@ -202,16 +209,38 @@ public sealed partial class AhelpSystem
         if (ticket.Player != actor && discord != null && discord == _identity.AhelpDiscordId(ticket.Player))
             return new("forbidden");
         var assigned = ticket.Assignee is { } helper ? _identity.AhelpDiscordId(helper) : null;
-        if (ticket.Assignee is { } target && action is AhelpAction.Accept or AhelpAction.Suspend or AhelpAction.ReviewPay)
+        if (ticket.Forum && action is AhelpAction.Offer or AhelpAction.ConfirmTransfer or AhelpAction.DeclineTransfer or AhelpAction.Reinstate)
+        {
+            if (access == MentorAccess.None) return new("forbidden");
+            return await TransferHelp(ticket, actor, name, action, reason, origin, access.IsLead());
+        }
+        if (ticket.Forum && action == AhelpAction.Accept && !await EligibleRecipient(ticket, recipient))
+            return new("recipient_unavailable");
+        if (action is AhelpAction.ReviewPay or AhelpAction.ReviewClose or AhelpAction.Resolve)
+        {
+            if (!access.IsLead()) return new("not_lead");
+            if (actor == ticket.Player || actor == ticket.Assignee || discord != null && discord == assigned)
+                return new("self_approval");
+            if (action == AhelpAction.ReviewPay)
+            {
+                if (!access.CanApprovePayment(ticket.Forum || ticket.Escalated)) return new("invitation_required");
+                if (recipient == Guid.Empty) return new("recipient_required");
+                if (recipient == actor || discord != null && discord == _identity.AhelpDiscordId(recipient))
+                    return new("self_approval");
+                if (!await EligibleRecipient(ticket, recipient)) return new("recipient_unavailable");
+            }
+        }
+        if (ticket.Assignee is { } target && action is AhelpAction.Accept or AhelpAction.Suspend)
         {
             var role = await AccessFor(target);
-            if (action == AhelpAction.Suspend && role == MentorAccess.Lead ||
-                (action is AhelpAction.Accept or AhelpAction.ReviewPay) &&
+            if (action == AhelpAction.Suspend && role.IsLead() ||
+                action == AhelpAction.Accept &&
                 (role == MentorAccess.None || assigned != null && assigned == discord))
                 return new("forbidden");
         }
         if (action == AhelpAction.Forward)
         {
+            if (fromDiscord && ticket.Forum) return new("forbidden");
             var round = EntityManager.System<Content.Server.GameTicking.GameTicker>().RoundId;
             return await Task.Run(() => Store.Forward(ticketId, actor, name, origin, Now, round));
         }
@@ -219,8 +248,16 @@ public sealed partial class AhelpSystem
         string? replacementName = null;
         if (action == AhelpAction.Reassign)
         {
-            if (access != MentorAccess.Lead) return new("forbidden");
-            var user = await _locator.LookupIdByNameOrIdAsync(reason);
+            if (!access.IsLead()) return new("forbidden");
+            var targetName = reason;
+            if (ticket.Forum)
+            {
+                var parts = reason.Split('|', 2);
+                if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[1])) return new("reason_required");
+                targetName = parts[0].Trim();
+                reason = parts[1].Trim();
+            }
+            var user = await _locator.LookupIdByNameOrIdAsync(targetName);
             if (user == null || await AccessFor(user.UserId.UserId) == MentorAccess.None ||
                 _identity.AhelpDiscordId(user.UserId.UserId) is { } other && other == _identity.AhelpDiscordId(ticket.Player))
                 return new("forbidden");
@@ -228,7 +265,7 @@ public sealed partial class AhelpSystem
             replacementName = user.Username;
         }
         var result = await Task.Run(() => Store.MentorChange(ticketId, actor, name, access, action, reason,
-            origin, Now, assignment, assigned, replacement, replacementName, discord: fromDiscord, reviewReply: reviewReply));
+            origin, Now, assignment, assigned, replacement, replacementName, discord: fromDiscord, reviewReply: reviewReply, recipient: recipient));
         if (action == AhelpAction.Suspend && result.Applied && ticket.Assignee is { } suspended)
         {
             _mentorSessions.Remove(suspended);
@@ -239,17 +276,40 @@ public sealed partial class AhelpSystem
         return result;
     }
 
-    private async Task<bool> MentorApprovalStillValid(AhelpStore.Entry approval)
+    private async Task<MentorPanel?> EligiblePanel(AhelpTicket? ticket, MentorPanel? panel, Guid actor)
+    {
+        if (ticket == null || panel == null || panel.Recipients.Length == 0) return panel;
+        var discord = _identity.AhelpDiscordId(actor);
+        var eligible = new List<MentorRecipient>();
+        foreach (var candidate in panel.Recipients)
+        {
+            if (discord != null && discord == _identity.AhelpDiscordId(candidate.Id)) continue;
+            if (await EligibleRecipient(ticket, candidate.Id)) eligible.Add(candidate);
+        }
+        return panel with { Recipients = eligible.ToArray() };
+    }
+
+    private async Task<bool> EligibleRecipient(AhelpTicket ticket, Guid recipient)
+    {
+        if (recipient == Guid.Empty || recipient == ticket.Player) return false;
+        var discord = _identity.AhelpDiscordId(recipient);
+        if (discord != null && discord == _identity.AhelpDiscordId(ticket.Player)) return false;
+        return await AccessFor(recipient) != MentorAccess.None;
+    }
+
+    private async Task<MentorAccess> MentorApprovalAccess(AhelpStore.Entry approval)
     {
         var ticket = approval.Ticket;
         var lead = approval.Line.Author;
-        if (ticket.Assignee is not { } helper || await AccessFor(helper) == MentorAccess.None ||
-            await AccessFor(lead) != MentorAccess.Lead)
-            return false;
+        if (approval.Recipient is not { } helper || !await EligibleRecipient(ticket, helper))
+            return MentorAccess.None;
 
         var discord = _identity.AhelpDiscordId(lead);
-        return discord == null || discord != _identity.AhelpDiscordId(ticket.Player) &&
-            discord != _identity.AhelpDiscordId(helper);
+        if (discord != null && (discord == _identity.AhelpDiscordId(ticket.Player) ||
+                                discord == _identity.AhelpDiscordId(helper) ||
+                                ticket.Assignee is { } current && discord == _identity.AhelpDiscordId(current)))
+            return MentorAccess.None;
+        return await AccessFor(lead);
     }
 
     private async Task CheckMentorAssignments()

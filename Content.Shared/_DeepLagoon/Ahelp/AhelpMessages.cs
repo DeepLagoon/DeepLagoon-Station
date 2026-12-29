@@ -17,20 +17,28 @@ public static class AhelpLimits
 public enum AhelpStatus : byte { New, Claimed, Closing, Resolved, Rejected, Closed }
 
 [Serializable, NetSerializable]
-public enum AhelpAction : byte { Read, Send, Claim, Resolve, Reject, Close, Attachment, Preview, History, Accept, Release, Escalate, Suspend, Forward, Overview, Reassign, ReviewPay, ReviewClose }
+public enum AhelpAction : byte { Read, Send, Claim, Resolve, Reject, Close, Attachment, Preview, History, Accept, Release, Escalate, Suspend, Forward, Overview, Reassign, ReviewPay, ReviewClose, Offer, ConfirmTransfer, DeclineTransfer, Reinstate }
 
 [Serializable, NetSerializable]
-public enum MentorAccess : byte { None, Mentor, Lead }
+public enum MentorAccess : byte { None, Mentor, Lead, Host }
+
+public static class MentorAccessExtensions
+{
+    public static bool IsLead(this MentorAccess access) => access is MentorAccess.Lead or MentorAccess.Host;
+
+    public static bool CanApprovePayment(this MentorAccess access, bool escalated)
+        => access == MentorAccess.Host || access == MentorAccess.Lead && escalated;
+}
 
 [Serializable, NetSerializable]
 public sealed record AhelpTicket(Guid Id, long Number, Guid Player, string PlayerName, Guid? Assignee,
     string? AssigneeName, AhelpStatus Status, long Created, bool Unread = false, int RoundNumber = 0, bool Mentor = false,
-    bool Escalated = false, long Assignment = 0, bool Answered = false, long ReviewReply = 0)
+    bool Escalated = false, long Assignment = 0, bool Answered = false, long ReviewReply = 0, bool Forum = false, bool Excluded = false, Guid? OfferedTo = null, long ForwardTarget = 0, bool Senior = false)
 {
     // Closing tickets may still import Discord messages sent before the channel was frozen.
     public bool CanReplyAsMentor(Guid actor, MentorAccess access)
         => Mentor && Assignee != null && access != MentorAccess.None &&
-           (Assignee == actor || Escalated && access == MentorAccess.Lead);
+           !Excluded && (Forum || Assignee == actor || Escalated && access.IsLead());
 }
 
 [Serializable, NetSerializable]
@@ -38,10 +46,19 @@ public sealed record AhelpLine(long Id, Guid Author, string AuthorName, string T
     string? File = null, string? Mime = null);
 
 [Serializable, NetSerializable]
+public sealed record MentorRecipient(Guid Id, string Name);
+
+[Serializable, NetSerializable]
+public sealed record MentorAssignment(long At, string Description);
+
+[Serializable, NetSerializable]
+public sealed record MentorPanel(MentorRecipient[] Recipients, MentorAssignment[] History);
+
+[Serializable, NetSerializable]
 public sealed class AhelpRequest(AhelpAction action, Guid ticket, Guid player = default, Guid operation = default,
     string text = "", bool staff = false, bool sound = true, string file = "", int size = 0,
     long before = 0, long attachment = 0, string round = "", long start = 0, long end = 0, long historyBefore = 0, bool mentor = false,
-    long assignment = 0, long reviewReply = 0) : EntityEventArgs
+    long assignment = 0, long reviewReply = 0, Guid recipient = default) : EntityEventArgs
 {
     public readonly AhelpAction Action = action;
     public readonly Guid Ticket = ticket;
@@ -56,6 +73,7 @@ public sealed class AhelpRequest(AhelpAction action, Guid ticket, Guid player = 
     public readonly long Attachment = attachment;
     public readonly long Assignment = assignment;
     public readonly long ReviewReply = reviewReply;
+    public readonly Guid Recipient = recipient;
     public readonly string Round = round;
     public readonly long Start = start;
     public readonly long End = end;
@@ -84,8 +102,9 @@ public sealed class AhelpDownload(long attachment, int offset, int size, byte[] 
 [Serializable, NetSerializable]
 public sealed class AhelpSnapshot(bool enabled, AhelpTicket[] tickets, AhelpTicket? selected,
     AhelpLine[] lines, long before, string error = "", Guid operation = default, string round = "", long historyBefore = 0, bool mentor = false,
-    MentorAccess access = MentorAccess.None, int adminUnread = 0, int mentorUnread = 0) : EntityEventArgs
+    MentorAccess access = MentorAccess.None, int adminUnread = 0, int mentorUnread = 0, MentorPanel? panel = null) : EntityEventArgs
 {
+    public readonly MentorPanel? Panel = panel;
     public readonly MentorAccess Access = access;
     public readonly int AdminUnread = adminUnread;
     public readonly int MentorUnread = mentorUnread;

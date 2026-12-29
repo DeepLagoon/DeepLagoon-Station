@@ -22,6 +22,7 @@ using Robust.Shared.Enums;
 using Robust.Shared.Network;
 using Robust.Shared.Player;
 using Robust.Shared.Timing;
+using Robust.Shared.Utility;
 
 namespace Content.Server._DeepLagoon.Ahelp;
 
@@ -68,7 +69,7 @@ public sealed partial class AhelpSystem : EntitySystem
     private string _roundEpoch = Guid.NewGuid().ToString("N");
     internal bool Enabled => _config.GetCVar(CCVars.AhelpTickets);
     internal AhelpStore Store => _store!.Value;
-    private TimeSpan _nextReminder;
+    private readonly Dictionary<(bool Mentor, int Delay, int Repeat, string Text), TimeSpan> _nextReminders = new();
     private TimeSpan _nextMaintenance;
     private bool _maintaining;
     private bool _stopping;
@@ -343,9 +344,11 @@ public sealed partial class AhelpSystem : EntitySystem
                 var snapshot = await Task.Run(() => Store.Read(actor, admin, request.Ticket, request.Player, request.Before,
                     operation: request.Operation, history: request.Action == AhelpAction.History, search: request.Text.Trim(),
                     start: request.Start, end: request.End, historyBefore: request.HistoryBefore, mentor: request.Mentor, access: access));
+                var panel = await EligiblePanel(snapshot.Selected, snapshot.Panel, actor);
+                var senior = admin && snapshot.Selected is { Forum: true } && await IsHelpLead(actor);
                 if (round == Volatile.Read(ref _roundGeneration) && StillAuthorized())
                 {
-                    Reply(session, snapshot);
+                    Reply(session, snapshot, panel, senior);
                     if (snapshot.Selected != null) SendTyping(session, snapshot.Selected);
                 }
                 return;
@@ -400,7 +403,7 @@ public sealed partial class AhelpSystem : EntitySystem
             else if (request.Mentor)
             {
                 result = await MentorAction(request.Ticket, actor, name, access, request.Action, text, origin, request.Assignment,
-                    reviewReply: request.ReviewReply);
+                    reviewReply: request.ReviewReply, recipient: request.Recipient);
             }
             else if (request.Action == AhelpAction.Close && (!admin || target == actor))
             {
@@ -408,7 +411,12 @@ public sealed partial class AhelpSystem : EntitySystem
             }
             else if (admin)
             {
-                result = await Task.Run(() => Store.Change(request.Ticket, actor, name, request.Action, text, origin, Now));
+                var lead = await IsHelpLead(actor);
+                if (request.Action is AhelpAction.Offer or AhelpAction.ConfirmTransfer or AhelpAction.DeclineTransfer or AhelpAction.Release
+                    && await Task.Run(() => Store.Get(request.Ticket)) is { Mentor: false } transfer)
+                    result = await TransferHelp(transfer, actor, name, request.Action, text, origin, lead);
+                else
+                    result = await Task.Run(() => Store.Change(request.Ticket, actor, name, request.Action, text, origin, Now, lead));
             }
             else
             {
@@ -422,7 +430,9 @@ public sealed partial class AhelpSystem : EntitySystem
             var selected = request.Action == AhelpAction.Forward ? request.Ticket : result.Event?.Ticket.Id ?? request.Ticket;
             var state = await Task.Run(() => Store.Read(actor, admin, selected, target, 0, result.Error, request.Operation,
                 mentor: request.Mentor, access: access));
-            if (round == Volatile.Read(ref _roundGeneration) && StillAuthorized()) Reply(session, state);
+            var details = await EligiblePanel(state.Selected, state.Panel, actor);
+            var mayDecide = admin && state.Selected is { Forum: true } && await IsHelpLead(actor);
+            if (round == Volatile.Read(ref _roundGeneration) && StillAuthorized()) Reply(session, state, details, mayDecide);
         }
         catch (Exception ex)
         {
@@ -461,12 +471,12 @@ public sealed partial class AhelpSystem : EntitySystem
         finally { _previewJobs.Remove(user); }
     }
 
-    private void Reply(ICommonSession session, EntityEventArgs message)
+    private void Reply(ICommonSession session, EntityEventArgs message, MentorPanel? panel = null, bool senior = false)
     {
         if (message is AhelpSnapshot snapshot)
-            message = new AhelpSnapshot(snapshot.Enabled, snapshot.Tickets, snapshot.Selected, snapshot.Lines,
+            message = new AhelpSnapshot(snapshot.Enabled, snapshot.Tickets, snapshot.Selected is { } selected ? selected with { Senior = senior } : null, snapshot.Lines,
                 snapshot.Before, snapshot.Error, snapshot.Operation, _roundEpoch, snapshot.HistoryBefore,
-                snapshot.Mentor, snapshot.Access, snapshot.AdminUnread, snapshot.MentorUnread);
+                snapshot.Mentor, snapshot.Access, snapshot.AdminUnread, snapshot.MentorUnread, panel);
         if (!_stopping && session.Status is SessionStatus.InGame or SessionStatus.Connected)
             RaiseNetworkEvent(message, session.Channel);
     }
@@ -495,9 +505,9 @@ public sealed partial class AhelpSystem : EntitySystem
             {
                 if (access == MentorAccess.None || uid == ticket.Player ||
                     !_players.TryGetSessionById(new NetUserId(uid), out var recipient)) continue;
-                if (access == MentorAccess.Lead || uid == ticket.Assignee || entry.Kind is "created" or "claimed" or "released")
+                if (ticket.Forum || access.IsLead() || uid == ticket.Assignee || entry.Kind is "created" or "claimed" or "released")
                     Reply(recipient, new AhelpNotice(ticket.Id, entry.Id, adminSound ||
-                        entry.Kind == "escalated" && access == MentorAccess.Lead, false, false, mentor: true));
+                        entry.Kind == "escalated" && access.IsLead(), false, false, mentor: true));
             }
         }
         else
@@ -582,28 +592,39 @@ public sealed partial class AhelpSystem : EntitySystem
                 Publish(expired, sound: false);
             foreach (var review in await Task.Run(() => Store.MarkMentorReviews(Now)))
                 Publish(review, sound: false);
-            var cutoff = Now - Math.Max(1, _config.GetCVar(CCVars.AhelpReminderSeconds));
-            var admins = _admins.ActiveAdmins.Where(CanHelp).ToArray();
-            if (admins.Length != 0 && _timing.RealTime >= _nextReminder &&
-                await Task.Run(() => Store.ReminderAssignees(cutoff)) is { } assignees)
+            var delay = Math.Max(1, _config.GetCVar(CCVars.AhelpReminderSeconds));
+            var repeat = Math.Max(1, _config.GetCVar(CCVars.AhelpReminderRepeatSeconds));
+            var alerts = await Task.Run(() => Store.GameReminders(Now, delay, repeat));
+            foreach (var key in _nextReminders.Where(x => x.Value <= _timing.RealTime).Select(x => x.Key).ToArray())
+                _nextReminders.Remove(key);
+            foreach (var alert in alerts)
             {
-                var available = admins.Where(admin => CanHelp(admin) && !assignees.Contains(admin.UserId.UserId)).ToArray();
-                if (available.Length != 0)
+                var key = (alert.Mentor, alert.DelaySeconds, alert.RepeatSeconds, alert.Text);
+                if (_nextReminders.ContainsKey(key)) continue;
+                if (alert.Mentor)
                 {
-                    _nextReminder = _timing.RealTime + TimeSpan.FromSeconds(Math.Max(1, _config.GetCVar(CCVars.AhelpReminderRepeatSeconds)));
+                    if (!await RemindMentors(alert)) continue;
+                }
+                else
+                {
+                    var available = _admins.ActiveAdmins.Where(admin =>
+                        CanHelp(admin) && !alert.Excluded.Contains(admin.UserId.UserId)).ToArray();
+                    if (available.Length == 0) continue;
                     var reminder = new AhelpNotice(Guid.Empty, --_reminderSequence, true, false, true);
                     foreach (var admin in available)
                     {
                         Reply(admin, reminder);
-                        _chat.ChatMessageToOne(ChatChannel.AdminAlert, Reminder, Reminder, default, false, admin.Channel, Color.Red);
+                        if (alert.Text.Length != 0)
+                            _chat.ChatMessageToOne(ChatChannel.AdminAlert, alert.Text, FormattedMessage.EscapeText(alert.Text),
+                                default, false, admin.Channel, Color.Red);
                     }
                 }
+                _nextReminders[key] = _timing.RealTime + TimeSpan.FromSeconds(alert.RepeatSeconds);
             }
-            await RemindMentors(cutoff);
             foreach (var reward in await Task.Run(() => Store.Rewards()))
             {
                 if (_stopping) break;
-                var recipient = reward.Ticket.Mentor ? reward.Ticket.Assignee!.Value : reward.Line.Author;
+                var recipient = reward.Recipient ?? reward.Line.Author;
                 await _coins.Grant(new NetUserId(recipient), 1,
                     $"{(reward.Ticket.Mentor ? "MHelp" : "Ahelp")} #{reward.Ticket.Number}", null,
                     $"ahelp:resolve:{reward.Ticket.Id}");

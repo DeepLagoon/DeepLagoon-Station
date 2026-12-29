@@ -33,7 +33,8 @@ public sealed partial class AhelpSystem
         string Request = "", bool AdminRole = false, bool Staff = false, string Text = "", string File = "",
         byte[]? Data = null, bool Drain = false, bool Wait = false, string Media = "", bool Active = true,
         int Part = 0, long Start = 0, long End = 0, bool Mentor = false, long Assignment = 0,
-        string[]? Mentors = null, string[]? Leads = null, long ReviewReply = 0);
+        string[]? Mentors = null, string[]? Leads = null, long ReviewReply = 0, string[]? Hosts = null, Guid Recipient = default, bool AdminForums = false, bool MentorForums = false, bool Senior = false,
+        AhelpStore.Reminders? AdminReminders = null, AhelpStore.Reminders? MentorReminders = null);
 
     private void RegisterRelay() => _status.AddHandler(HandleRelay);
 
@@ -195,6 +196,14 @@ public sealed partial class AhelpSystem
         return completion.Task.WaitAsync(TimeSpan.FromSeconds(45));
     }
 
+    private AhelpStore.Reminders ResolveDefaults(AhelpStore.Reminders settings) => settings with
+    {
+        GameDelaySeconds = settings.GameDelaySeconds == 0
+            ? Math.Max(1, _config.GetCVar(CCVars.AhelpReminderSeconds)) : settings.GameDelaySeconds,
+        GameRepeatSeconds = settings.GameRepeatSeconds == 0
+            ? Math.Max(1, _config.GetCVar(CCVars.AhelpReminderRepeatSeconds)) : settings.GameRepeatSeconds,
+    };
+
     private async Task<object> Relay(RelayRequest request)
     {
         var generation = Volatile.Read(ref _roundGeneration);
@@ -203,6 +212,24 @@ public sealed partial class AhelpSystem
             return new { error = "round_changed" };
         switch (request.Action)
         {
+            case "forum-settings":
+                if (request.AdminReminders?.Valid() != true || request.MentorReminders?.Valid() != true)
+                    return new { error = "invalid_reminders" };
+                var adminSettings = ResolveDefaults(request.AdminReminders);
+                var mentorSettings = ResolveDefaults(request.MentorReminders);
+                await Task.Run(() => Store.SetForumModes(request.AdminForums, request.MentorForums, adminSettings, mentorSettings));
+                return new { forumVersion = 1, reminderVersion = 1 };
+            case "forum-modes":
+                await Task.Run(() => Store.SetForumModes(request.AdminForums, request.MentorForums));
+                return new { forumVersion = 1 };
+            case "forum-owners":
+                if (request.Mentors is not { Length: > 0 and <= 100 } ids || ids.Any(id => !Guid.TryParse(id, out _)))
+                    return new { error = "invalid_request" };
+                var links = await Task.Run(() => ids.Select(id => Store.Get(Guid.Parse(id))).ToArray());
+                return new { owners = links.Where(t => t is { Forum: true }).Select(t => new
+                    { id = t!.Id, discord = _identity.AhelpDiscordId(t.Player) }).ToArray() };
+            case "forum-version":
+                return new { forumVersion = 1, reminderVersion = 1 };
             case "mentor-sync":
                 return await SyncMentors(request);
             case "mentor-eligibility" when ulong.TryParse(request.Discord, out _):
@@ -245,13 +272,15 @@ public sealed partial class AhelpSystem
                 var current = await Task.Run(() => Store.Get(request.Ticket));
                 var author = current == null ? null : _identity.AhelpDiscordId(current.Player);
                 var assignee = current?.Assignee is { } id ? _identity.AhelpDiscordId(id) : null;
-                return new { ticket = current, author, assignee };
+                var proposed = current?.OfferedTo is { } newId ? _identity.AhelpDiscordId(newId) : null;
+                var reminders = current?.Forum == true ? await Task.Run(() => Store.TicketReminders(request.Ticket)) : null;
+                return new { ticket = current, author, assignee, proposed, reminders, hostReview = true, mentorSelection = true };
             case "complete":
                 var approval = await Task.Run(() => Store.PendingMentorPayment(request.Ticket));
                 if (approval != null && request.Event != 0 && approval.Id != request.Event)
                     return new { ok = true };
-                var valid = approval == null || await MentorApprovalStillValid(approval);
-                Publish(await Task.Run(() => Store.Complete(request.Ticket, Now, approval?.Id ?? request.Event, valid)));
+                var approvalAccess = approval == null ? MentorAccess.None : await MentorApprovalAccess(approval);
+                Publish(await Task.Run(() => Store.Complete(request.Ticket, Now, approval?.Id ?? request.Event, approvalAccess)));
                 return new { ok = true };
         }
 
@@ -286,6 +315,13 @@ public sealed partial class AhelpSystem
         }
         if (!ticket.Mentor && request.AdminRole && !admin && uid != ticket.Player)
             return new { error = "not_staff" };
+        if (request.Action == "mentor-panel")
+        {
+            if (!ticket.Mentor || !access.IsLead() && !(ticket.Forum && uid == ticket.Player)) return new { error = "not_lead" };
+            var panel = await Task.Run(() => Store.Panel(ticket, uid));
+            var eligible = await EligiblePanel(ticket, panel, uid);
+            return new { error = "", panel.History, eligible!.Recipients };
+        }
         if (request.Action == "typing")
         {
             if (generation != Volatile.Read(ref _roundGeneration)) return new { error = "round_changed" };
@@ -299,22 +335,27 @@ public sealed partial class AhelpSystem
         {
             var mentorAction = request.Action switch
             {
+                "offer" => AhelpAction.Offer,
+                "confirm-transfer" => AhelpAction.ConfirmTransfer,
+                "decline-transfer" => AhelpAction.DeclineTransfer,
                 "claim" => AhelpAction.Claim,
                 "accept" => AhelpAction.Accept,
                 "release" => AhelpAction.Release,
                 "escalate" => AhelpAction.Escalate,
                 "close" => AhelpAction.Close,
                 "finish" => AhelpAction.Resolve,
+                "pay-selected" => AhelpAction.ReviewPay,
                 "reviewpay" => AhelpAction.ReviewPay,
                 "reviewclose" => AhelpAction.ReviewClose,
                 "suspend" => AhelpAction.Suspend,
                 "reassign" => AhelpAction.Reassign,
                 "forward" => AhelpAction.Forward,
+                "reinstate" => AhelpAction.Reinstate,
                 _ => (AhelpAction?) null,
             };
             if (mentorAction == null) return new { error = "invalid_request" };
             result = await MentorAction(ticket.Id, uid, name, access, mentorAction.Value, request.Text.Trim(), origin, request.Assignment,
-                fromDiscord: true, reviewReply: request.ReviewReply);
+                fromDiscord: true, reviewReply: request.ReviewReply, recipient: request.Recipient);
         }
         else if (request.Action == "send")
         {
@@ -361,17 +402,23 @@ public sealed partial class AhelpSystem
                 return new { error = "forbidden" };
             var action = request.Action switch
             {
+                "offer" => AhelpAction.Offer,
+                "confirm-transfer" => AhelpAction.ConfirmTransfer,
+                "decline-transfer" => AhelpAction.DeclineTransfer,
                 "claim" => AhelpAction.Claim,
                 "resolve" => AhelpAction.Resolve,
+                "release" => AhelpAction.Release,
                 "reject" => AhelpAction.Reject,
                 "close" => AhelpAction.Close,
                 _ => (AhelpAction?) null,
             };
             if (action == null)
                 return new { error = "invalid_request" };
-            result = request.Action == "close" && uid == ticket.Player
+            if (action.Value is AhelpAction.Offer or AhelpAction.ConfirmTransfer or AhelpAction.DeclineTransfer or AhelpAction.Release)
+                result = await TransferHelp(ticket, uid, name, action.Value, request.Text.Trim(), origin, request.Senior);
+            else result = request.Action == "close" && uid == ticket.Player
                 ? await Task.Run(() => Store.CloseByPlayer(ticket.Id, uid, name, origin, Now))
-                : await Task.Run(() => Store.Change(ticket.Id, uid, name, action.Value, request.Text.Trim(), origin, Now));
+                : await Task.Run(() => Store.Change(ticket.Id, uid, name, action.Value, request.Text.Trim(), origin, Now, request.Senior && admin));
         }
         if (generation != Volatile.Read(ref _roundGeneration)) return new { error = "round_changed" };
         Publish(result);

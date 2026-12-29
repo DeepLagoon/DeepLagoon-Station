@@ -44,7 +44,9 @@ public sealed class MentorHelpTests
                 var id = Guid.NewGuid();
                 type.GetField("_readId", flags)!.SetValue(panel, id);
                 type.GetMethod("OnState", flags)!.Invoke(panel, [new AhelpSnapshot(true, [current], current,
-                    [], 0, operation: id, round: "round", mentor: true, access: access)]);
+                    [], 0, operation: id, round: "round", mentor: true, access: access,
+                    panel: access.IsLead() ? new MentorPanel([new MentorRecipient(Guid.NewGuid(), "Former")],
+                        [new MentorAssignment(5, "Former · deadmin")]) : null)]);
             }
             string[] Actions() => ((BoxContainer) Field("_toolbar")).Children.OfType<Button>().Select(b => b.Text!).ToArray();
             Load(ticket, MentorAccess.Mentor);
@@ -58,16 +60,25 @@ public sealed class MentorHelpTests
             Load(ticket with { Player = actor, Assignee = author, Answered = false }, MentorAccess.None);
             Assert.That(Actions(), Does.Not.Contain("Помогло · +1 LC ментору"));
             Load(ticket with { ReviewReply = 4 }, MentorAccess.Lead);
-            Assert.That(Actions(), Does.Not.Contain("Завершить с выплатой 1 LC"));
+            Assert.That(Actions(), Does.Not.Contain("Выплатить 1 LC…"));
             var other = ticket with { Assignee = Guid.NewGuid(), Answered = false };
+            Load(other, MentorAccess.Host);
+            Assert.That(((BoxContainer) Field("_tabs")).Children.OfType<Button>().Select(b => b.Text),
+                Does.Contain("Смена ответственного"));
+            Assert.That(Actions(), Does.Contain("Выплатить 1 LC…").And.Contain("Завершить без LC"));
+            Assert.That(type.GetProperty("CanWrite", flags)!.GetValue(panel), Is.False);
+            Load(other with { Escalated = true }, MentorAccess.Host);
+            Assert.That(type.GetProperty("CanWrite", flags)!.GetValue(panel), Is.True);
+            Load(ticket, MentorAccess.Host);
+            Assert.That(Actions(), Does.Not.Contain("Выплатить 1 LC…"));
             Load(other with { ReviewReply = 4 }, MentorAccess.Lead);
-            Assert.That(Actions(), Does.Not.Contain("Завершить с выплатой 1 LC"));
+            Assert.That(Actions(), Does.Not.Contain("Выплатить 1 LC…"));
             Assert.That(type.GetProperty("CanWrite", flags)!.GetValue(panel), Is.False);
             Load(other with { Escalated = true }, MentorAccess.Lead);
             Assert.That(type.GetProperty("CanWrite", flags)!.GetValue(panel), Is.True);
-            Assert.That(Actions(), Does.Contain("Завершить с выплатой 1 LC"));
+            Assert.That(Actions(), Does.Contain("Выплатить 1 LC…"));
             Load(other with { Escalated = true, Answered = true, ReviewReply = 4 }, MentorAccess.Lead);
-            Assert.That(Actions(), Does.Contain("Завершить с выплатой 1 LC").And.Contain("Завершить без LC"));
+            Assert.That(Actions(), Does.Contain("Выплатить 1 LC…").And.Contain("Завершить без LC"));
             Assert.That(((Button) Field("_mentorReviewQueue")).Visible, Is.True);
             Load(ticket, MentorAccess.Lead);
             var closed = false;
@@ -172,7 +183,7 @@ public sealed class MentorHelpTests
         // The released ticket just restarted its timer. Another ticket is already overdue.
         var other = Guid.NewGuid();
         store.Send(default, other, "Other", other, "Other", false, false, "question", "waiting", 1, mentor: true);
-        await server.WaitPost(() => type.GetField("_nextMentorReminder", flags)!.SetValue(system, TimeSpan.Zero));
+        await server.WaitPost(() => ((System.Collections.IDictionary)type.GetField("_nextReminders", flags)!.GetValue(system)!).Clear());
         await Remind();
         Assert.That(notices.Count(n => n.Remind), Is.EqualTo(1));
         var before = notices.Count;
@@ -202,6 +213,51 @@ public sealed class MentorHelpTests
     }
 
     [Test]
+    public async Task RelayReturnsSettingsFromCreationEvenAfterReconfiguration()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { InLobby = true, Destructive = true });
+        var server = pair.Server;
+        var system = server.System<AhelpSystem>();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(AhelpSystem);
+        var store = (AhelpStore) type.GetProperty("Store", flags)!.GetValue(system)!;
+        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        async Task<JsonElement> Call(object body)
+        {
+            Task<object> response = default!;
+            await server.WaitPost(() =>
+            {
+                var request = JsonSerializer.Deserialize(JsonSerializer.Serialize(body, json),
+                    type.GetNestedType("RelayRequest", flags)!, json)!;
+                response = (Task<object>) type.GetMethod("Relay", flags)!.Invoke(system, new[] { request })!;
+            });
+            await PoolManager.WaitUntil(server, () => response.IsCompleted);
+            return JsonSerializer.SerializeToElement(await response, json);
+        }
+
+        var admin = new AhelpStore.Reminders(3, 5, 10, "Queue", "Reply", "Lead", 0, 0, "Admin", 24);
+        var mentor = admin with { QueueMinutes = 7, GameText = "", ReviewHours = 2 };
+        async Task Configure(AhelpStore.Reminders profile)
+        {
+            var result = await Call(new { action = "forum-settings", adminForums = true, mentorForums = true,
+                adminReminders = admin, mentorReminders = profile });
+            Assert.That(result.GetProperty("reminderVersion").GetInt32(), Is.EqualTo(1));
+        }
+
+        await Configure(mentor);
+        var author = Guid.NewGuid();
+        var ticket = store.Send(default, author, "Player", author, "Player", false, false, "Help",
+            "question", DateTimeOffset.UtcNow.ToUnixTimeSeconds(), mentor: true).Event!.Ticket.Id;
+        await Configure(admin);
+        var saved = (await Call(new { action = "ticket", ticket })).GetProperty("reminders");
+        Assert.That(saved.GetProperty("queueMinutes").GetInt32(), Is.EqualTo(7));
+        Assert.That(saved.GetProperty("reviewHours").GetInt32(), Is.EqualTo(2));
+        Assert.That(saved.GetProperty("gameDelaySeconds").GetInt32(), Is.Positive);
+        Assert.That(saved.GetProperty("gameRepeatSeconds").GetInt32(), Is.Positive);
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
     public async Task RelayRechecksBothMentorRolesBeforePaying()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { InLobby = true, Destructive = true });
@@ -222,6 +278,9 @@ public sealed class MentorHelpTests
             AhelpAction.Claim, "", "claim", 2).Event!.Ticket.Assignment;
         store.MentorChange(ticket, author, "Player", MentorAccess.None, AhelpAction.Escalate, "", "invite", 3);
 
+        store.Send(ticket, author, "Player", helper, "Helper", false, false, "Answer", "answer", 3,
+            mentor: true, access: MentorAccess.Mentor);
+
         async Task GrantRank(Guid uid, string name, string shortName)
         {
             var rank = new AdminRank { Name = name, ShortName = shortName, Flags = new() };
@@ -232,7 +291,7 @@ public sealed class MentorHelpTests
         async Task CompleteThroughRelay(Guid approver, Guid recipient)
         {
             var close = store.MentorChange(ticket, approver, "Lead", MentorAccess.Lead, AhelpAction.ReviewPay,
-                "approved", Guid.NewGuid().ToString(), 4, assignment).Event!;
+                "approved", Guid.NewGuid().ToString(), 4, assignment, recipient: recipient).Event!;
             Assert.That(close.Ticket.Assignee, Is.EqualTo(recipient));
             Task<object> response = null!;
             await server.WaitAssertion(() =>
@@ -262,7 +321,7 @@ public sealed class MentorHelpTests
     [TestCase(false, false)]
     [TestCase(true, true)]
     [TestCase(true, false)]
-    public async Task MentorPaymentReachesTheAssignedWalletOnceAfterRelayCompletion(bool invited, bool reviewed)
+    public async Task MentorPaymentReachesTheSelectedWalletOnceAfterRelayCompletion(bool invited, bool reviewed)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { InLobby = true, Destructive = true });
         var server = pair.Server;
@@ -281,18 +340,27 @@ public sealed class MentorHelpTests
             AhelpAction.Claim, "", "mentor-claim", 2).Event!.Ticket.Assignment;
         if (invited)
             store.MentorChange(ticket, author, "Player", MentorAccess.None, AhelpAction.Escalate, "", "invite", 2);
-        if (!invited || reviewed)
-            store.Send(ticket, author, "Player", user.UserId, "Mentor", false, false,
-                "Answer", "mentor-answer", 3, mentor: true, access: MentorAccess.Mentor);
+        store.Send(ticket, author, "Player", user.UserId, "Mentor", false, false,
+            "Answer", "mentor-answer", 3, mentor: true, access: MentorAccess.Mentor);
+        // Reproduce #5527: only the previous mentor answered, the new assignee never replied.
+        if (invited && !reviewed)
+        {
+            Assert.That(store.MentorChange(ticket, user.UserId, "Mentor", MentorAccess.Mentor,
+                AhelpAction.Release, "", "mentor-return", 3, claim).Applied, Is.True);
+            var next = Guid.NewGuid();
+            claim = store.MentorChange(ticket, next, "New mentor", MentorAccess.Mentor,
+                AhelpAction.Claim, "", "next-claim", 3).Event!.Ticket.Assignment;
+            Assert.That(store.Get(ticket)!.Assignee, Is.EqualTo(next));
+        }
         var balance = await database.GetLagoonCoinsAsync(user);
         var closingAt = reviewed ? 86403 : 4;
         var closing = invited
             ? store.MentorChange(ticket, Guid.NewGuid(), "Lead", MentorAccess.Lead, AhelpAction.ReviewPay, "Reviewed answer",
-                "mentor-review", closingAt, claim, reviewReply: reviewed ? store.MarkMentorReviews(closingAt).Single().Event!.Ticket.ReviewReply : 0)
+                "mentor-review", closingAt, claim, recipient: user.UserId, reviewReply: reviewed ? store.MarkMentorReviews(closingAt).Single().Event!.Ticket.ReviewReply : 0)
             : store.MentorChange(ticket, author, "Player", MentorAccess.None, AhelpAction.Accept, "", "mentor-accept", closingAt, claim);
         Assert.That(closing.Event!.Ticket.Status, Is.EqualTo(AhelpStatus.Closing));
         Assert.That(store.Rewards(), Is.Empty);
-        store.Complete(ticket, closingAt + 1, closing.Event.Id);
+        store.Complete(ticket, closingAt + 1, closing.Event.Id, MentorAccess.Lead);
         store.Complete(ticket, closingAt + 2, closing.Event.Id);
         await server.WaitAssertion(() => typeof(AhelpSystem).GetMethod("Maintain", flags)!.Invoke(system, null));
         await PoolManager.WaitUntil(server, () => store.Rewards().Length == 0, 600);

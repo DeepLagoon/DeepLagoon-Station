@@ -88,7 +88,7 @@ public sealed partial class AhelpSystem
     private void SendTyping(ICommonSession session, AhelpTicket ticket)
     {
         var admin = ticket.Mentor
-            ? _mentorSessions.GetValueOrDefault(session.UserId.UserId) == MentorAccess.Lead ||
+            ? _mentorSessions.GetValueOrDefault(session.UserId.UserId).IsLead() ||
               ticket.Assignee == session.UserId.UserId && _mentorSessions.GetValueOrDefault(session.UserId.UserId) != MentorAccess.None
             : CanHelp(session);
         if (!admin && session.UserId.UserId != ticket.Player) return;

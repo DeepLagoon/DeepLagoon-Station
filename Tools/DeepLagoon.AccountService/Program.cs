@@ -318,8 +318,9 @@ public sealed partial class AccountOperations(ServiceSettings settings) : IDispo
                 target.Uid, request.KnownUids, action == "whitelist_check" && request.IncludeAccounts, cancel);
             if (action == "whitelist_check")
             {
+                var activeWhitelist = await db.Whitelist.AnyAsync(w => w.UserId == target.Uid, cancel);
                 AssertStableLink(request.DiscordId, target.Uid);
-                return new { uid = target.Uid, username = target.Username, existing = false, review };
+                return new { uid = target.Uid, username = target.Username, existing = false, activeWhitelist, review };
             }
             if (review is { ActiveBan: true })
                 throw new WhitelistReviewRequired("whitelist_active_ban", review);
