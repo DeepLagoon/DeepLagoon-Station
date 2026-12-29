@@ -78,6 +78,12 @@ public sealed partial class AtmosphereSystem
             {
                 var indices = tile.Value.GridIndices;
 
+                if (originalGridAtmos.SealedAir.Remove(indices, out var sealedAir))
+                {
+                    newGridAtmos.SealedAir[indices] = sealedAir;
+                    newGridAtmos.InvalidatedCoords.Add(indices);
+                }
+
                 // This split event happens *before* the spaced tiles have been invalidated, therefore we can still
                 // access their gas data. On the next atmos update tick, these tiles will be spaced. Poof!
                 if (!originalGridAtmos.Tiles.TryGetValue(indices, out var tileAtmosphere))
@@ -269,52 +275,6 @@ public sealed partial class AtmosphereSystem
 
         args.Result = tile.Hotspot.Valid;
         args.Handled = true;
-    }
-
-    private void GridFixTileVacuum(TileAtmosphere tile)
-    {
-        DebugTools.AssertNotNull(tile.Air);
-        DebugTools.Assert(tile.Air?.Immutable == false);
-        tile.AirArchived = null;
-        tile.ArchivedCycle = 0;
-
-        var count = 0;
-        foreach (var adj in tile.AdjacentTiles)
-        {
-            if (adj?.Air != null)
-                count++;
-        }
-
-        if (count == 0)
-            return;
-
-        var ratio = 1f / count;
-        var totalTemperature = 0f;
-
-        foreach (var adj in tile.AdjacentTiles)
-        {
-            if (adj?.Air == null)
-                continue;
-
-            totalTemperature += adj.Temperature;
-
-            // TODO ATMOS. Why is this removing and then re-adding air to the neighbouring tiles?
-            // Is it some rounding issue to do with Atmospherics.GasMinMoles? because otherwise this is just unnecessary.
-            // if we get rid of this, then this could also just add moles and then multiply by ratio at the end, rather
-            // than having to iterate over adjacent tiles twice.
-
-            // Remove a bit of gas from the adjacent ratio...
-            var mix = adj.Air.RemoveRatio(ratio);
-
-            // And merge it to the new tile air.
-            Merge(tile.Air, mix);
-
-            // Return removed gas to its original mixture.
-            Merge(adj.Air, mix);
-        }
-
-        // New temperature is the arithmetic mean of the sum of the adjacent temperatures...
-        tile.Air.Temperature = totalTemperature / count;
     }
 
     /// <summary>

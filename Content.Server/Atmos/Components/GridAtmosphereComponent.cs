@@ -2,6 +2,7 @@ using Content.Server.Atmos.EntitySystems;
 using Content.Server.Atmos.Piping.Components;
 using Content.Server.Atmos.Serialization;
 using Content.Server.NodeContainer.NodeGroups;
+using Content.Shared.Atmos;
 
 namespace Content.Server.Atmos.Components
 {
@@ -27,6 +28,10 @@ namespace Content.Server.Atmos.Components
         [ViewVariables]
         [IncludeDataField(customTypeSerializer:typeof(TileAtmosCollectionSerializer))]
         public Dictionary<Vector2i, TileAtmosphere> Tiles = new(1000);
+
+        // Blocked tiles have no accessible Air. Persist their own mixture separately until they reopen.
+        [DataField]
+        public Dictionary<Vector2i, GasMixture> SealedAir = new();
 
         [ViewVariables]
         public HashSet<TileAtmosphere> MapTiles = new(1000);

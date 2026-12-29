@@ -29,19 +29,6 @@ namespace Content.Server.Atmos.Components
         [DataField]
         public bool AirBlocked { get; set; } = true;
 
-        /// <summary>
-        /// If true, entities on this tile will attempt to draw air from surrounding tiles when they become unblocked
-        /// and currently have no air. This is generally only required when <see cref="NoAirWhenFullyAirBlocked"/> is
-        /// true, or if the entity is likely to occupy the same tile as another no-air airtight entity.
-        /// </summary>
-        [DataField]
-        public bool FixVacuum { get; set; } = true;
-        // I think fixvacuum exists to ensure that repeatedly closing/opening air-blocking doors doesn't end up
-        // depressurizing a room. However it can also effectively be used as a means of generating gasses for free
-        // TODO ATMOS Mass conservation. Make it actually push/pull air from adjacent tiles instead of destroying & creating,
-
-
-        // TODO ATMOS Do we need these two fields?
         [DataField("rotateAirBlocked")]
         public bool RotateAirBlocked { get; set; } = true;
 
@@ -50,7 +37,7 @@ namespace Content.Server.Atmos.Components
         public bool FixAirBlockedDirectionInitialize { get; set; } = true;
 
         /// <summary>
-        /// If true, then the tile that this entity is on will have no air at all if all directions are blocked.
+        /// If true, then the tile that this entity is on isolates its air from the simulation while all directions are blocked.
         /// </summary>
         [DataField]
         public bool NoAirWhenFullyAirBlocked { get; set; } = true;

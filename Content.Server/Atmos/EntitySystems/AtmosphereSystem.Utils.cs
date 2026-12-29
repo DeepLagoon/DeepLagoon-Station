@@ -75,8 +75,7 @@ public partial class AtmosphereSystem
         return Atmospherics.CellVolume * mapGrid.TileSize * tiles;
     }
 
-    public readonly record struct AirtightData(AtmosDirection BlockedDirections, bool NoAirWhenBlocked,
-        bool FixVacuum);
+    public readonly record struct AirtightData(AtmosDirection BlockedDirections, bool NoAirWhenBlocked);
 
     private void UpdateAirtightData(EntityUid uid, GridAtmosphereComponent atmos, MapGridComponent grid, TileAtmosphere tile)
     {
@@ -94,14 +93,11 @@ public partial class AtmosphereSystem
     {
         var blockedDirs = AtmosDirection.Invalid;
         var noAirWhenBlocked = false;
-        var fixVacuum = false;
 
         foreach (var ent in _map.GetAnchoredEntities(uid, grid, tile))
         {
             if (!_airtightQuery.TryGetComponent(ent, out var airtight))
                 continue;
-
-            fixVacuum |= airtight.FixVacuum;
 
             if (!airtight.AirBlocked)
                 continue;
@@ -109,11 +105,11 @@ public partial class AtmosphereSystem
             blockedDirs |= airtight.AirBlockedDirection;
             noAirWhenBlocked |= airtight.NoAirWhenFullyAirBlocked;
 
-            if (blockedDirs == AtmosDirection.All && noAirWhenBlocked && fixVacuum)
+            if (blockedDirs == AtmosDirection.All && noAirWhenBlocked)
                 break;
         }
 
-        return new AirtightData(blockedDirs, noAirWhenBlocked, fixVacuum);
+        return new AirtightData(blockedDirs, noAirWhenBlocked);
     }
 
     /// <summary>

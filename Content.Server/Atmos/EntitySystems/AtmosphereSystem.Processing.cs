@@ -207,6 +207,8 @@ namespace Content.Server.Atmos.EntitySystems
             {
                 if (!tile.MapAtmosphere)
                 {
+                    // The floor is gone. Rebuilding it must not resurrect gas from the old tile.
+                    ent.Comp1.SealedAir.Remove(idx);
                     (tile.Air, tile.Space) = GetDefaultMapAtmosphere(mapAtmos, ent.Owner, ent.Comp4.MapUid);
                     tile.MapAtmosphere = true;
                     ent.Comp1.MapTiles.Add(tile);
@@ -261,6 +263,8 @@ namespace Content.Server.Atmos.EntitySystems
                 if (tile.Air == null)
                     return;
 
+                RemoveActiveTile(ent.Comp1, tile);
+                ent.Comp1.SealedAir[tile.GridIndices] = tile.Air;
                 tile.Air = null;
                 tile.AirArchived = null;
                 tile.ArchivedCycle = 0;
@@ -272,10 +276,12 @@ namespace Content.Server.Atmos.EntitySystems
             if (tile.Air != null)
                 return;
 
-            tile.Air = new GasMixture(volume){Temperature = Atmospherics.T20C};
-
-            if (data.FixVacuum)
-                GridFixTileVacuum(tile);
+            // Move the original mixture back exactly once. A newly opened empty tile fills
+            // through normal diffusion, which also debits the neighbouring tiles.
+            tile.Air = ent.Comp1.SealedAir.Remove(tile.GridIndices, out var air)
+                ? air
+                : new GasMixture(volume) { Temperature = Atmospherics.T20C };
+            AddActiveTile(ent.Comp1, tile);
         }
 
         private void QueueRunTiles(

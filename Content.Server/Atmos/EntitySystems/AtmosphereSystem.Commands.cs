@@ -155,6 +155,7 @@ public sealed partial class AtmosphereSystem
         atmos.CurrentRunInvalidatedTiles.Clear();
         atmos.PossiblyDisconnectedTiles.Clear();
         atmos.Tiles.Clear();
+        atmos.SealedAir.Clear();
 
         var volume = GetVolumeForTiles(ent);
         TryComp(ent.Comp4.MapUid, out MapAtmosphereComponent? mapAtmos);
