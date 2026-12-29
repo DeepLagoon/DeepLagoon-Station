@@ -1,5 +1,6 @@
 using Robust.Shared.Prototypes;
 using Content.Server._DeepLagoon.Mapping;
+using Content.Server._DeepLagoon.Performance;
 using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
@@ -264,18 +265,35 @@ public sealed partial class SalvageSystem
         }
     }
 
-    private async Task TakeMagnetOffer(Entity<SalvageMagnetDataComponent> data, int index, Entity<SalvageMagnetComponent> magnet)
+    internal async Task TakeMagnetOffer(Entity<SalvageMagnetDataComponent> data, int index, Entity<SalvageMagnetComponent> magnet)
     {
         var seed = data.Comp.Offered[index];
 
         var offering = GetSalvageOffering(seed);
         var salvMap = _mapSystem.CreateMap();
+        try
+        {
+            await GenerateMagnetOffer(data, magnet, salvMap, seed, offering);
+        }
+        finally
+        {
+            // Generation can fail or outlive the magnet. Only the original
+            // private map belongs to this request, never the destination.
+            if (!TerminatingOrDeleted(salvMap))
+                EntityManager.System<StagedMapDeletionSystem>().QueueFrom(salvMap, RetirementSource.AsteroidMagnet);
+        }
+    }
+
+    private async Task GenerateMagnetOffer(Entity<SalvageMagnetDataComponent> data, Entity<SalvageMagnetComponent> magnet,
+        EntityUid salvMap, int seed, ISalvageMagnetOffering offering)
+    {
         var salvMapXform = Transform(salvMap);
 
         // Set values while awaiting asteroid dungeon if relevant so we can't double-take offers.
+        var endTime = _timing.CurTime + data.Comp.ActiveTime;
         data.Comp.ActiveSeed = seed;
-        data.Comp.EndTime = _timing.CurTime + data.Comp.ActiveTime;
-        data.Comp.NextOffer = data.Comp.EndTime.Value;
+        data.Comp.EndTime = endTime;
+        data.Comp.NextOffer = endTime;
         UpdateMagnetUIs(data);
 
         switch (offering)
@@ -295,7 +313,6 @@ public sealed partial class SalvageSystem
                 if (!_loader.TryLoadGridTracked(salvMapXform.MapID, salvageProto.MapPath, out _))
                 {
                     Report(magnet, MagnetChannel, "salvage-system-announcement-spawn-debris-disintegrated");
-                    EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(salvMap);
                     return;
                 }
 
@@ -304,15 +321,12 @@ public sealed partial class SalvageSystem
                 throw new ArgumentOutOfRangeException();
         }
 
-        Box2? bounds = null;
-
-        if (salvMapXform.ChildCount == 0)
-        {
-            Report(magnet.Owner, MagnetChannel, "salvage-system-announcement-spawn-no-debris-available");
-            EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(salvMap);
+        if (TerminatingOrDeleted(salvMap) || TerminatingOrDeleted(magnet.Owner) || magnet.Comp.Deleted ||
+            TerminatingOrDeleted(data.Owner) || data.Comp.Deleted || data.Comp.ActiveSeed != seed ||
+            data.Comp.EndTime != endTime || endTime <= _timing.CurTime)
             return;
-        }
 
+        Box2? bounds = null;
         var mapChildren = salvMapXform.ChildEnumerator;
 
         while (mapChildren.MoveNext(out var mapChild))
@@ -330,6 +344,12 @@ public sealed partial class SalvageSystem
                 _metaData.SetEntityName(mapChild, Loc.GetString("salvage-asteroid-name"));
                 _gravity.EnableGravity(mapChild);
             }
+        }
+
+        if (bounds is not { } spawnBounds)
+        {
+            Report(magnet.Owner, MagnetChannel, "salvage-system-announcement-spawn-no-debris-available");
+            return;
         }
 
         var magnetXform = _xformQuery.GetComponent(magnet.Owner);
@@ -354,20 +374,16 @@ public sealed partial class SalvageSystem
             worldAngle = _random.NextAngle();
         }
 
-        if (!TryGetSalvagePlacementLocation(magnet, mapId, attachedBounds, bounds!.Value, worldAngle, out var spawnLocation, out var spawnAngle))
+        if (!TryGetSalvagePlacementLocation(magnet, mapId, attachedBounds, spawnBounds, worldAngle, out var spawnLocation, out var spawnAngle))
         {
             Report(magnet.Owner, MagnetChannel, "salvage-system-announcement-spawn-no-debris-available");
-            EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(salvMap);
             return;
         }
 
         // I have no idea if we want to return on failure or not
         // but I assume trying to set the parent with a null value wouldn't have worked out anyways
         if (!_mapSystem.TryGetMap(spawnLocation.MapId, out var spawnUid))
-        {
-            EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(salvMap);
             return;
-        }
 
         data.Comp.ActiveEntities = null;
         mapChildren = salvMapXform.ChildEnumerator;
@@ -397,8 +413,6 @@ public sealed partial class SalvageSystem
         }
 
         Report(magnet.Owner, MagnetChannel, "salvage-system-announcement-arrived", ("timeLeft", data.Comp.ActiveTime.TotalSeconds));
-        EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(salvMap);
-
         data.Comp.Announced = false;
 
         var active = new SalvageMagnetActivatedEvent()

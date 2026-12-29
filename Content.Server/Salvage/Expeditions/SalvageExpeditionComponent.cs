@@ -47,6 +47,10 @@ public sealed partial class SalvageExpeditionComponent : SharedSalvageExpedition
     public TimeSpan? DispatchExpiresAt;
     public TimeSpan MissionDuration;
 
+    // Generation is complete but a cancelled first jump never fires FTLCompleted.
+    // The map stays paused until landing, so this deadline uses the round clock.
+    internal void AwaitFirstLanding(TimeSpan now) => DispatchExpiresAt = now + TimeSpan.FromMinutes(10);
+
     [ViewVariables] public bool Completed = false;
 
     /// <summary>

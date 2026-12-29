@@ -43,15 +43,74 @@ internal sealed class RetirementPolicy
     internal bool ReservedTurn => _extra;
 
     public bool BoostSpace { get; private set; }
-    public bool BoostMaps { get; set; }
+    public bool BoostMaps { get; private set; }
+    public bool MapBacklog { get; private set; }
+    internal const int MaxEmptyStagesPerUpdate = 4;
+    internal const int ArrivalStepLimit = 64;
+    private const int StageBurst = MaxEmptyStagesPerUpdate * 3;
+    private const int BackgroundTurns = 32;
+    private int _stages;
+    private int _beforeStages;
+    internal const double ArrivalTimeLimitMs = AdaptiveWorkBudget.MapDeletionSeconds * 1000 / 2;
+    private bool _yieldArrival;
+    private double _arrivalMs;
+    private int _arrivalSteps;
+
+    // A continuous stream of empty staging maps used to get twelve
+    // attempts after *each* ordinary branch. Alternate bounded bursts
+    // while both sides are runnable. Never save a claim on an idle lane.
+    public bool PreferStage(bool stageReady, bool backgroundReady)
+    {
+        if (!stageReady || !backgroundReady)
+            _stages = _beforeStages = 0;
+        return stageReady && _beforeStages == 0;
+    }
+
+    public void AttemptStage()
+    {
+        if (++_stages < StageBurst) return;
+        _stages = 0;
+        _beforeStages = BackgroundTurns;
+    }
+
+    public void ObserveMaps(int ready, TimeSpan headAge)
+    {
+        // Waiting for a protected body or flight is not runnable pressure.
+        BoostMaps = ready >= 4 || ready > 0 && headAge >= TimeSpan.FromMinutes(1);
+        MapBacklog = ready >= 16 || ready > 0 && headAge >= PromotionAge;
+    }
+
+    // Finalizing a normal grid or map ends the update, even if part of the
+    // slice remains. Serve a waiting player first, then leave at least half
+    // the step slots and a separate turn for background jobs. If one slow
+    // arrival exhausted the deadline, let background run first next time.
+    public void BeginUpdate()
+    {
+        _arrivalMs = 0;
+        _arrivalSteps = _yieldArrival ? ArrivalStepLimit : 0;
+        _yieldArrival = false;
+    }
+
+    public bool ChooseArrival()
+    {
+        if (_arrivalSteps >= ArrivalStepLimit || _arrivalMs >= ArrivalTimeLimitMs)
+        {
+            _yieldArrival = false;
+            return false;
+        }
+
+        _arrivalSteps++;
+        _yieldArrival = true;
+        return true;
+    }
+
+    public void ChargeArrival(double elapsedMs) => _arrivalMs += elapsedMs;
+
     // A single large basalt dungeon had ~25k direct grid children. Wait for
     // half a dungeon of remaining work before reopening automatic admission.
     internal static bool DeferDungeon(long children, bool waiting) =>
         waiting ? children > 12000 : children >= 24000;
 
-    internal static bool CanAccelerate(double tps, double recoveryTps, double workMs) =>
-        double.IsFinite(tps) && double.IsFinite(recoveryTps) && recoveryTps >= 18 &&
-        tps >= Math.Max(18, .85 * recoveryTps) && workMs is > 0 and <= 60;
     public bool ThrottleSpaceCaptures { get; private set; }
     private double _previousFill;
 
@@ -71,7 +130,8 @@ internal sealed class RetirementPolicy
         Array.Clear(_credit);
         _active = -1;
         _turn = _overdueCursor = 0;
-        BoostMaps = false;
+        _stages = _beforeStages = 0;
+        BoostMaps = MapBacklog = _yieldArrival = false;
         ObservePressure(0, 0);
     }
 
@@ -99,7 +159,11 @@ internal sealed class RetirementPolicy
                 continue;
             }
 
-            var weight = BoostMaps && i == (int)RetirementClass.LargeMap ? 45 : Shares[i];
+            var weight = Shares[i];
+            // Under a sustained map backlog, allocate 60% of ordinary
+            // weighted time to maps before any age or space promotions.
+            if (i == (int)RetirementClass.LargeMap && BoostMaps)
+                weight = MapBacklog ? 135 : 45;
             if ((promoted & (1 << i)) != 0)
                 weight *= 2;
             _weights[i] = weight;
@@ -128,6 +192,7 @@ internal sealed class RetirementPolicy
 
     public void Charge(double elapsedMs)
     {
+        if (_beforeStages > 0) _beforeStages--;
         _steps++;
         _spentMs += elapsedMs;
         if (_extra || _active < 0)

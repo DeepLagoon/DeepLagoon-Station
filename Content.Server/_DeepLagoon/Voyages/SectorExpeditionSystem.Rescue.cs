@@ -92,6 +92,10 @@ public sealed partial class SectorExpeditionSystem
     }
     private void RescueDestroyedShip(Trip trip)
     {
+        if (trip.PendingGeneration != null)
+            _salvage.CancelDeferredGeneration(trip.Ship);
+        CancelNewPlanet(trip);
+
         // The destroyed hull cannot fly. Retrieve remaining bodies onto a small rescue craft at home.
         if (!Exists(trip.HomeMap) || !_voyages.Ready) return;
         var old = trip.Ship;

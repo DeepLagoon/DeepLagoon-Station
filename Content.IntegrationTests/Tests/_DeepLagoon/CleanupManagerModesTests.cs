@@ -54,6 +54,46 @@ public sealed class CleanupManagerModesTests
     }
 
     [Test]
+    public async Task HistoryReleasesExpiredAndCompletedTargetsInBoundedSteps()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false, DummyTicker = false });
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var e = pair.Server.EntMan;
+            var admin = e.System<AdminCleanupSystem>();
+            var items = Enumerable.Range(0, 300).Select(_ => e.SpawnAttachedTo("SheetSteel1", map.GridCoords)).ToArray();
+            var expired = Ready(admin, Mode.OtherFloor);
+            var first = expired.Targets.Single(t => t.Uid == items[0]);
+            var label = first.Label;
+            admin.Update(0);
+            Assert.That(first.Meta, Is.Not.Null);
+            Assert.That(first.Evidence, Is.Not.Null);
+
+            expired.PreparedAt -= TimeSpan.FromMinutes(6);
+            admin.Update(0);
+            Assert.That(expired.ReleaseIndex, Is.InRange(1, 256));
+            Assert.That(expired.ReleaseIndex, Is.LessThan(expired.Targets.Count));
+            for (var i = 0; i < 1000 && expired.ReleaseIndex < expired.Targets.Count; i++)
+                admin.Update(0);
+            Assert.That(expired.Targets.All(t => t.Meta == null && t.Evidence == null), Is.True);
+            Assert.That(first.Label, Is.EqualTo(label));
+            Assert.Throws<InvalidOperationException>(() => admin.Apply(expired));
+            Assert.That(items.All(uid => e.EntityExists(uid)), Is.True);
+
+            var applied = Ready(admin, Mode.OtherFloor);
+            admin.Apply(applied);
+            Drive(admin, applied);
+            for (var i = 0; i < 1000 && applied.ReleaseIndex < applied.Targets.Count; i++)
+                admin.Update(0);
+            Assert.That(applied.Targets.All(t => t.Meta == null && t.Evidence == null), Is.True);
+            Assert.That(applied.Targets.Any(t => t.Uid == items[0] && t.State == "REMOVED"), Is.True);
+            Assert.That(e.EntityExists(items[0]), Is.False);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
     public async Task ScanIsIncrementalAndOnlyAcceptsUnchangedMembersAtClick()
     {
         var samples = new double[10000];

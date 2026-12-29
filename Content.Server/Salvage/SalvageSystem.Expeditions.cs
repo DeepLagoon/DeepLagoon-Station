@@ -164,7 +164,7 @@ public sealed partial class SalvageSystem
 
         foreach (var (job, cancelToken) in _salvageJobs.ToArray())
         {
-            if (job.Station == component.Station)
+            if (job.OwnsMap(uid))
             {
                 cancelToken.Cancel();
                 _salvageJobs.Remove((job, cancelToken));
@@ -181,7 +181,10 @@ public sealed partial class SalvageSystem
         // Finish mission
         if (TryComp<SalvageExpeditionDataComponent>(component.Station, out var data))
         {
-            FinishExpedition(data, uid, component, component.Station); // Frontier: null<component.Station
+            // An old map may retire long after its ship has begun another mission.
+            var updateSource = data.ActiveMission == 0 || data.ActiveMission == component.MissionParams.Index &&
+                (!data.Missions.TryGetValue(data.ActiveMission, out var current) || ReferenceEquals(current, component.MissionParams));
+            FinishExpedition(data, uid, component, component.Station, updateSource);
         }
         sectors.ForgetRetainedPlanet(uid);
     }
@@ -492,7 +495,12 @@ public sealed partial class SalvageSystem
     // Frontier: handle exped spawn job failures gracefully - reset the console
     private void OnExpeditionSpawnComplete(EntityUid uid, SalvageExpeditionDataComponent component, ExpeditionSpawnCompleteEvent ev)
     {
-        EntityManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().SectorGenerationResult(uid, ev.Success);
+        if (ev.Station != uid || ev.Generation != null &&
+            component.Missions.TryGetValue(ev.MissionIndex, out var current) && !ReferenceEquals(current, ev.Generation))
+            return;
+        if (!EntityManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>()
+                .SectorGenerationResult(uid, ev.Success, ev.Generation))
+            return;
         if (component.ActiveMission == ev.MissionIndex && !ev.Success)
         {
             component.ActiveMission = 0;

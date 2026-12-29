@@ -303,13 +303,20 @@ public sealed partial class AdminCleanupSystem
 
     private bool ApplyEntity(Operation job, Target target)
     {
-        if (TerminatingOrDeleted(target.Uid) || !ReferenceEquals(MetaData(target.Uid), target.Meta)) { Skip(job, target, "missing_or_identity_changed"); return false; }
+        var savedMeta = target.Meta;
+        var savedBody = target.Body;
+        if (job.Phase == Phase.Undoing && target.Evidence is SleepIdentity identity)
+        {
+            identity.Meta.TryGetTarget(out savedMeta);
+            identity.Body.TryGetTarget(out savedBody);
+        }
+        if (TerminatingOrDeleted(target.Uid) || !ReferenceEquals(MetaData(target.Uid), savedMeta)) { Skip(job, target, "missing_or_identity_changed"); return false; }
         if (job.Mode >= Mode.SpaceCargo) return ApplyManager(job, target);
         if (job.Mode == Mode.SleepPaused)
         {
             var undo = job.Phase == Phase.Undoing;
             var reject = SleepRejection(target.Uid, !undo);
-            if (reject != null || !TryComp<PhysicsComponent>(target.Uid, out var body) || !ReferenceEquals(body, target.Body)) { Skip(job, target, reject ?? "physics_changed"); return false; }
+            if (reject != null || !TryComp<PhysicsComponent>(target.Uid, out var body) || !ReferenceEquals(body, savedBody)) { Skip(job, target, reject ?? "physics_changed"); return false; }
             if (undo)
             {
                 if (!_physics.WakeBody(target.Uid, body: body)) { Skip(job, target, "wake_failed"); return false; }

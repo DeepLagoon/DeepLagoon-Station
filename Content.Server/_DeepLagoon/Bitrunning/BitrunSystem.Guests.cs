@@ -1,4 +1,10 @@
+using Content.Server.Administration.Managers;
+using Content.Server.GameTicking;
 using Content.Server.Ghost.Roles.Events;
+using Content.Shared.Follower;
+using Content.Shared.Follower.Components;
+using Robust.Shared.Map;
+using Robust.Shared.Player;
 using Content.Shared._DeepLagoon.Bitrunning;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Components;
@@ -36,6 +42,8 @@ public sealed partial class BitrunTemporaryRoleComponent : Component
 public sealed partial class BitrunSystem
 {
     [Dependency] private NpcFactionSystem _npcFactions = default!;
+    [Dependency] private IAdminManager _admins = default!;
+    [Dependency] private FollowerSystem _followers = default!;
 
     private void InitializeGuests()
     {
@@ -61,7 +69,12 @@ public sealed partial class BitrunSystem
         temporary.User = args.Player.UserId;
     }
 
-    private void OnTemporaryMindAdded(EntityUid uid, BitrunTemporaryRoleComponent component, MindAddedMessage args) => component.TemporaryMind = args.Mind.Owner;
+    private void OnTemporaryMindAdded(EntityUid uid, BitrunTemporaryRoleComponent component, MindAddedMessage args)
+    {
+        // Only the fresh ghost-role mind belongs to the domain. Never capture a later takeover.
+        if (args.Mind.Comp.UserId == component.User && args.Mind.Comp.OriginalOwnedEntity == GetNetEntity(uid))
+            component.TemporaryMind ??= args.Mind.Owner;
+    }
 
     private void OnTemporaryRoleTerminating(Entity<BitrunTemporaryRoleComponent> ent, ref EntityTerminatingEvent args) => RestoreTemporaryMind(ent);
 
@@ -71,19 +84,78 @@ public sealed partial class BitrunSystem
             RestoreTemporaryMind(ent);
     }
 
-    private void RestoreTemporaryMind(Entity<BitrunTemporaryRoleComponent> ent)
+    private void RestoreTemporaryMind(Entity<BitrunTemporaryRoleComponent> ent, EntityCoordinates? origin = null)
     {
-        if (ent.Comp.TemporaryMind is not { } temporary ||
-            !_mind.TryGetMind(ent.Comp.User, out var current, out _) || current != temporary ||
-            !TryComp<MindComponent>(ent.Comp.PreviousMind, out var previous))
+        if (ent.Comp.TemporaryMind is not { } temporary || temporary == ent.Comp.PreviousMind ||
+            !_mind.TryGetMind(ent.Comp.User, out var current, out var role) || current != temporary ||
+            role.OriginalOwnedEntity != GetNetEntity(ent.Owner) ||
+            role.OwnedEntity != ent.Owner && !OrdinaryObserver(role.OwnedEntity) ||
+            role.VisitingEntity is { } visit && !OrdinaryObserver(visit) ||
+            !TryComp<MindComponent>(ent.Comp.PreviousMind, out var previous) || previous.UserId != null ||
+            HasComp<ActorComponent>(previous.CurrentEntity))
             return;
+
         ent.Comp.TemporaryMind = null;
         _mind.SetUserId(ent.Comp.PreviousMind, ent.Comp.User, previous);
-        if (previous.CurrentEntity is not { } body || TerminatingOrDeleted(body))
-            _mind.TransferTo(ent.Comp.PreviousMind, null, ghostCheckOverride: true, mind: previous);
+        // SetUserId detaches the player but leaves the old mind on its body. Even a detached
+        // mind protects LastMob and OriginalOwnedEntity from staged deletion. These roles and
+        // their temporary mind were spawned in nullspace and do not leave with the map.
+        _mind.TransferTo(temporary, null, ghostCheckOverride: true, createGhost: false, mind: role);
+        foreach (var id in role.MindRoles)
+        {
+            if (TryComp<MindRoleComponent>(id, out var marker) && marker.Mind.Owner == temporary)
+                QueueDel(id);
+        }
+        QueueDel(temporary);
+
+        if (previous.CurrentEntity is not { } body || TerminatingOrDeleted(body) || EntityManager.IsQueuedForDeletion(body))
+            _ghosts.SpawnGhost((ent.Comp.PreviousMind, previous), origin, canReturn: false);
         else if (!HasComp<GhostComponent>(body) && _mobState.IsDead(body))
             _ghosts.OnGhostAttempt(ent.Comp.PreviousMind, true, mind: previous);
     }
+
+    private void ReleaseDomainGuests(Run run)
+    {
+        // The retiring map is paused. Waiting for death or entity termination would deadlock
+        // with retirement's player protection. Only release the roles of this finished run.
+        var origin = TryComp<TransformComponent>(run.Server, out var server) && CanReturnTo(server.Coordinates)
+            ? server.Coordinates
+            : (EntityCoordinates?) null;
+        foreach (var guest in FindMapEntities<BitrunTemporaryRoleComponent>(run.Map))
+        {
+            if (TryComp<BitrunVirtualEntityComponent>(guest, out var simulated) && simulated.Domain == run.Map &&
+                TryComp<BitrunTemporaryRoleComponent>(guest, out var role))
+                RestoreTemporaryMind((guest, role), origin);
+        }
+
+        // Move the existing observer, preserving its mind, role and ability to return to a body.
+        foreach (var uid in FindMapEntities<GhostComponent>(run.Map))
+        {
+            if (TerminatingOrDeleted(uid) || EntityManager.IsQueuedForDeletion(uid) ||
+                !OrdinaryObserver(uid) ||
+                !TryComp<ActorComponent>(uid, out var actor) || _admins.IsAdmin(actor.PlayerSession, includeDeAdmin: true) ||
+                !_mind.TryGetMind(actor.PlayerSession.UserId, out _, out var mind) || mind.CurrentEntity != uid)
+                continue;
+
+            origin ??= _ticker.GetObserverSpawnPoint();
+            if (!CanReturnTo(origin.Value))
+                break;
+            if (TryComp<FollowerComponent>(uid, out var follower))
+                _followers.StopFollowingEntity(uid, follower.Following, deparent: false);
+            _transform.SetCoordinates(uid, origin.Value);
+            _transform.AttachToGridOrMap(uid);
+        }
+    }
+
+    private bool OrdinaryObserver(EntityUid? uid) =>
+        uid is { } entity && TryComp<GhostComponent>(entity, out var ghost) &&
+        !ghost.AdminMovement && !ghost.CanGhostInteract &&
+        MetaData(entity).EntityPrototype?.ID == GameTicker.ObserverPrototypeName;
+
+    private bool CanReturnTo(EntityCoordinates coordinates) =>
+        coordinates.IsValid(EntityManager) && !TerminatingOrDeleted(coordinates.EntityId) &&
+        coordinates.GetMapUid(EntityManager) is { } map && !TerminatingOrDeleted(map) &&
+        !_maps.IsPaused(map) && !_domains.ContainsKey(map) && !_retirement.IsPendingAt(coordinates);
 
     private void OnDomainGuestInit(Entity<BitrunDomainGuestComponent> guest, ref MapInitEvent args)
     {

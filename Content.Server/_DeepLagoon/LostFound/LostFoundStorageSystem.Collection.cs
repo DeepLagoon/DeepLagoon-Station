@@ -171,7 +171,7 @@ public sealed partial class LostFoundStorageSystem
     {
         if (_busy || _collection is not { } work) return;
         var adaptive = EntityManager.System<AdaptiveLoadSystem>();
-        using var slice = adaptive.BackgroundWork.Acquire(AdaptiveWorkKind.LostFound, .001 * adaptive.BackgroundFactor);
+        using var slice = adaptive.BackgroundWork.Acquire(AdaptiveWorkKind.LostFound, AdaptiveWorkBudget.MaintenanceSeconds);
         // Observe an intervening pickup, outage or bot departure even on denied ticks.
         if (!work.Cancelled && !StillEligible(work)) work.Cancelled = true;
         if (!slice.Granted) return;

@@ -24,7 +24,8 @@ public sealed class RetirementPolicyTests
     [Test]
     public void MapPressureRedistributesTimeWithoutStarvingOtherLanes()
     {
-        var policy = new RetirementPolicy { BoostMaps = true };
+        var policy = new RetirementPolicy();
+        policy.ObserveMaps(4, TimeSpan.Zero);
         var shares = Run(policy, All);
         Assert.That(shares[3], Is.EqualTo(45d / 135).Within(.005));
         Assert.That(shares, Is.All.GreaterThan(.1));
@@ -32,14 +33,83 @@ public sealed class RetirementPolicyTests
         Assert.That(policy.BoostMaps, Is.False);
     }
 
-    [TestCase(20.7, 20.7, 47, true)]
-    [TestCase(16.9, 20.7, 58, false)]
-    [TestCase(19, 25, 50, false)]
-    [TestCase(21, 17, 47, false)]
-    [TestCase(21, 21, 61, false)]
-    [TestCase(double.NaN, 21, 45, false)]
-    public void ExtraProgressRequiresStableTicks(double tps, double reference, double work, bool expected)
-        => Assert.That(RetirementPolicy.CanAccelerate(tps, reference, work), Is.EqualTo(expected));
+    [Test]
+    public void LargeBacklogPromotesOnlyRunnableMapsAndEveryOtherLaneStillProgresses()
+    {
+        var policy = new RetirementPolicy();
+        policy.ObserveMaps(0, RetirementPolicy.WarningAge);
+        Assert.That(policy.BoostMaps || policy.MapBacklog, Is.False);
+        policy.ObserveMaps(15, TimeSpan.Zero);
+        Assert.That(policy.BoostMaps, Is.True);
+        Assert.That(policy.MapBacklog, Is.False);
+        policy.ObserveMaps(16, TimeSpan.Zero);
+        Assert.That(policy.MapBacklog, Is.True);
+        var shares = Run(policy, All);
+        Assert.That(shares[(int)RetirementClass.LargeMap], Is.EqualTo(.6).Within(.005));
+        Assert.That(shares, Is.All.GreaterThan(.05));
+        policy.Reset();
+        policy.ObserveMaps(1, RetirementPolicy.PromotionAge);
+        Assert.That(policy.MapBacklog, Is.True);
+        var overdue = Run(policy, All, Maps, Maps);
+        Assert.That(overdue, Is.All.GreaterThan(0));
+        Assert.That(overdue[(int)RetirementClass.LargeMap], Is.GreaterThan(.6));
+        policy.Reset();
+        Assert.That(policy.BoostMaps || policy.MapBacklog, Is.False);
+    }
+
+    [Test]
+    public void ArrivalAndBacklogShareEachUpdateAndAnOverrunCannotStarveEither()
+    {
+        var policy = new RetirementPolicy();
+        policy.ObserveMaps(16, TimeSpan.Zero);
+        policy.BeginUpdate();
+        for (var i = 0; i < RetirementPolicy.ArrivalStepLimit; i++)
+            Assert.That(policy.ChooseArrival(), Is.True);
+        Assert.That(policy.ChooseArrival(), Is.False);
+        Assert.That(policy.ChooseArrival(), Is.False);
+
+        policy.BeginUpdate();
+        Assert.That(policy.ChooseArrival(), Is.True);
+        policy.ChargeArrival(RetirementPolicy.ArrivalTimeLimitMs);
+        Assert.That(policy.ChooseArrival(), Is.False);
+
+        // A slow branch takes the entire update. The next one must start
+        // with background progress, without adding time to the grant.
+        policy.BeginUpdate();
+        Assert.That(policy.ChooseArrival(), Is.True);
+        policy.ChargeArrival(40);
+        policy.BeginUpdate();
+        Assert.That(policy.ChooseArrival(), Is.False);
+        policy.BeginUpdate();
+        Assert.That(policy.ChooseArrival(), Is.True);
+    }
+
+    [Test]
+    public void ContinuousStagesGiveTheWeightedQueuesMoreThanOneBranchBetweenBatches()
+    {
+        var policy = new RetirementPolicy();
+        for (var cycle = 0; cycle < 4; cycle++)
+        {
+            for (var i = 0; i < RetirementPolicy.MaxEmptyStagesPerUpdate * 3; i++)
+            {
+                Assert.That(policy.PreferStage(true, true), Is.True);
+                policy.AttemptStage();
+            }
+
+            for (var i = 0; i < 32; i++)
+            {
+                Assert.That(policy.PreferStage(true, true), Is.False);
+                Assert.That(policy.Select(Maps, 0, 0), Is.EqualTo((int)RetirementClass.LargeMap));
+                policy.Charge(.2);
+            }
+        }
+
+        for (var i = 0; i < RetirementPolicy.MaxEmptyStagesPerUpdate * 3; i++)
+            policy.AttemptStage();
+        Assert.That(policy.PreferStage(true, false), Is.True);
+        Assert.That(policy.PreferStage(false, true), Is.False);
+        Assert.That(policy.PreferStage(true, true), Is.True);
+    }
 
     [TestCase(true)]
     [TestCase(false)]

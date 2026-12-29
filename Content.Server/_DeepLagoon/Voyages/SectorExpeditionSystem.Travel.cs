@@ -229,7 +229,8 @@ public sealed partial class SectorExpeditionSystem
         if (_salvage.GridExpeditionSettings(ship) is { Enabled: false }) throw new InvalidOperationException("Экспедиции на этом шаттле отключены");
         var key = (PlanetSessionKey(trip), planet);
         if (_createdPlanets.Contains(key) && !SavedPlanetAvailable(key)) throw new InvalidOperationException(MissingSavedPlanet);
-        if (!_planetLaunching.Add(key)) throw new InvalidOperationException("Подготовка планеты другим экипажем ещё не завершена");
+        if (_planetReleases.Contains((trip.Id, planet)) || !_planetLaunching.Add(key))
+            throw new InvalidOperationException("Подготовка планеты другим экипажем ещё не завершена");
         var leased = false;
         try
         {
@@ -266,6 +267,7 @@ public sealed partial class SectorExpeditionSystem
                     var previous = _visits[map].FindIndex(v => v.Trip == trip.Id);
                     if (previous >= 0) _visits[map][previous] = visit;
                     else _visits[map].Add(visit);
+                    ForgetDeferredLanding(map);
                 }
                 catch { if (_landingReservations.TryGetValue(map, out var reservations)) reservations.Remove(ship); trip.PlanetMap = null; throw; }
                 _planetLaunching.Remove(key);
@@ -273,12 +275,17 @@ public sealed partial class SectorExpeditionSystem
             }
             if (trip.Revisit) throw new InvalidOperationException(MissingSavedPlanet);
             if (!trip.LocalPlanet) { await _db.LeaseSectorPlanetAsync(trip.Cycle, trip.Sector, planet, count, trip.Id, _run, false); leased = true; }
-            if (!CanUse(session, console) || !_voyages.Ready) throw new InvalidOperationException("Доступ к консоли потерян");
+            if (!CanUse(session, console) || !_voyages.Ready || !_trips.TryGetValue(ship, out var leasedTrip) ||
+                leasedTrip != trip || trip.Phase != Phase.Orbit)
+                throw new InvalidOperationException("Доступ к консоли потерян");
             ValidateShip(ship, planetLanding: true); CaptureCrew(trip); trip.Planet = planet; trip.Phase = Phase.GeneratingPlanet; trip.Console = console;
-            _salvage.BeginSectorPlanet(ship, console, SectorResearchDefinition.MissionParameters(trip.Sector, planet, world.Seed));
+            trip.PlanetMap = null;
+            trip.PendingGeneration = SectorResearchDefinition.MissionParameters(trip.Sector, planet, world.Seed);
+            _salvage.BeginSectorPlanet(ship, console, trip.PendingGeneration);
         }
         catch
         {
+            trip.PendingGeneration = null;
             _planetLaunching.Remove(key); trip.Phase = Phase.Orbit;
             if (_planetMaps.TryGetValue(key, out var idleMap) && Exists(idleMap) && !ShipOnOrApproachingPlanet(ship, idleMap))
             {
@@ -291,31 +298,55 @@ public sealed partial class SectorExpeditionSystem
     }
     private void OnPlanetGenerated(EntityUid entity, SectorExpeditionShipComponent component, SectorPlanetGeneratedEvent args)
     {
-        if (!_trips.TryGetValue(entity, out var trip)) return;
+        if (!_trips.TryGetValue(entity, out var trip) ||
+            !TryComp<SalvageExpeditionComponent>(args.Map, out var mission) || mission.Station != entity)
+            return;
+        if (trip.PendingGeneration is { } request)
+        {
+            if (!ReferenceEquals(mission.MissionParams, request) || !OwnsPlanetGeneration(entity, request))
+                return;
+        }
+        else if (trip.Phase != Phase.Planet || mission.Stage != ExpeditionStage.Running ||
+                 !mission.ReturnLocations.ContainsKey(entity))
+            return;
+
         trip.PlanetMap = args.Map; _planetMaps[(PlanetSessionKey(trip), trip.Planet)] = args.Map;
         _visits[args.Map] = [new(trip.Id, trip.Cycle, trip.Sector, trip.Planet, trip.User, trip.Profile, trip.Slot, trip.Service, trip.Ship, SessionKey: PlanetSessionKey(trip), Local: trip.LocalPlanet)];
     }
-    public void SectorGenerationResult(EntityUid entity, bool success)
+    internal bool OwnsPlanetGeneration(EntityUid ship, SalvageMissionParams request) =>
+        _trips.TryGetValue(ship, out var trip) && trip.Phase == Phase.GeneratingPlanet &&
+        !trip.Revisit && ReferenceEquals(trip.PendingGeneration, request) &&
+        TryComp<SectorExpeditionShipComponent>(ship, out var marker) && marker.Trip == trip.Id;
+
+    // False means that even the console state belongs to another request.
+    public bool SectorGenerationResult(EntityUid entity, bool success, SalvageMissionParams? generation = null)
     {
-        if (!_trips.TryGetValue(entity, out var trip)) return;
-        _planetLaunching.Remove((PlanetSessionKey(trip), trip.Planet));
-        if (success) _createdPlanets.Add((PlanetSessionKey(trip), trip.Planet));
-        if (!success) _ = ReleaseFailedGeneration(trip);
-    }
-    private async Task ReleaseFailedGeneration(Trip trip)
-    {
-        try
+        if (!_trips.TryGetValue(entity, out var trip))
+            return true;
+
+        var key = (PlanetSessionKey(trip), trip.Planet);
+        if (generation == null)
         {
-            if (!trip.LocalPlanet) await _db.LeaseSectorPlanetAsync(trip.Cycle, trip.Sector, trip.Planet, SectorResearchDefinition.Count(trip.Sector, _voyages.WorldSnapshot.Seed), trip.Id, _run, true);
-            if (trip.PlanetMap is { } map)
-            {
-                _visits.Remove(map); _landingOrigins.Remove(map); _landingReservations.Remove(map);
-                _planetMaps.Remove((PlanetSessionKey(trip), trip.Planet));
-            }
-            trip.Phase = Phase.Orbit; trip.PlanetMap = null;
+            // A running surface may be registered after the crew has already landed.
+            if (trip.PendingGeneration != null || trip.FirstLanding != null)
+                return false;
+            if (success && trip.Phase == Phase.Planet && trip.PlanetMap != null)
+                _createdPlanets.Add(key);
+            return true;
         }
-        catch (Exception e) { Log.Warning($"Sector generation lease release deferred: {e.Message}"); }
+
+        if (!ReferenceEquals(trip.PendingGeneration, generation))
+            return false;
+        if (!success)
+            return CancelNewPlanet(trip);
+
+        trip.PendingGeneration = null;
+        trip.FirstLanding = generation;
+        _planetLaunching.Remove(key);
+        _createdPlanets.Add(key);
+        return true;
     }
+
     private void LeavePlanet(EntityUid ship)
     {
         if (!_trips.TryGetValue(ship, out var trip) || trip.Phase != Phase.Planet)
@@ -339,6 +370,7 @@ public sealed partial class SectorExpeditionSystem
     }
     private void OnFtlCompleted(ref FTLCompletedEvent args)
     {
+        ForgetDeferredLanding(args.MapUid);
         if (_trips.TryGetValue(args.Entity, out var trip)) _ = FinishArrival(trip, args.MapUid);
     }
     private async Task FinishArrival(Trip trip, EntityUid map)
@@ -347,12 +379,19 @@ public sealed partial class SectorExpeditionSystem
         {
             if (map == trip.HomeMap)
             {
+                if (trip.PendingGeneration != null)
+                    CancelNewPlanet(trip);
                 ReleaseEmergencyCrew(trip);
                 _researchClaims.Remove((trip.User, trip.Profile));
                 _trips.Remove(trip.Ship); RemComp<SectorExpeditionShipComponent>(trip.Ship);
                 _hireSettlements[trip.Id] = trip; return;
             }
-            if (HasComp<SalvageExpeditionComponent>(map)) { trip.Phase = Phase.Planet; return; }
+            if (HasComp<SalvageExpeditionComponent>(map))
+            {
+                trip.FirstLanding = null;
+                trip.Phase = Phase.Planet;
+                return;
+            }
             if (TryComp<SectorExpeditionMapComponent>(map, out var orbit))
             {
                 trip.Phase = Phase.Orbit; trip.Sector = orbit.Sector;
@@ -383,7 +422,9 @@ public sealed partial class SectorExpeditionSystem
         if (_retainedPlanets.Contains(map)) _visits[map] = new();
         else if (visits.Count > 0)
         {
-            _planetMaps.Remove((visits[0].SessionKey, visits[0].Planet));
+            var key = (visits[0].SessionKey, visits[0].Planet);
+            if (_planetMaps.TryGetValue(key, out var current) && current == map)
+                _planetMaps.Remove(key);
             _landingOrigins.Remove(map); _landingReservations.Remove(map);
         }
         if (visits.Count == 0) return;

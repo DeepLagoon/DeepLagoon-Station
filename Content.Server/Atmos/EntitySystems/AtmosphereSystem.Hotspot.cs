@@ -166,36 +166,32 @@ namespace Content.Server.Atmos.EntitySystems
         private void HotspotExpose(GridAtmosphereComponent gridAtmosphere, TileAtmosphere tile,
             float exposedTemperature, float exposedVolume, bool soh = false, EntityUid? sparkSourceUid = null)
         {
-            if (tile.Air == null || SuppressesHotspot(tile))
+            if (tile.Air == null)
                 return;
 
             var oxygen = tile.Air.GetMoles(Gas.Oxygen);
-
             if (oxygen < 0.5f)
                 return;
 
+            // Checking a green zone requires world coordinates and a zone
+            // query. No source can ignite or strengthen a tile without fuel.
             var plasma = tile.Air.GetMoles(Gas.Plasma);
             var tritium = tile.Air.GetMoles(Gas.Tritium);
+            if (!(plasma > 0.5f || tritium > 0.5f))
+                return;
 
-            // If a hotspot already exists on this tile, just strengthen it and return early.
             if (tile.Hotspot.Valid)
             {
-                if (soh)
-                {
-                    if (plasma > 0.5f || tritium > 0.5f)
-                    {
-                        if (tile.Hotspot.Temperature < exposedTemperature)
-                            tile.Hotspot.Temperature = exposedTemperature;
-                        if (tile.Hotspot.Volume < exposedVolume)
-                            tile.Hotspot.Volume = exposedVolume;
-                    }
-                }
-
+                if (!soh || SuppressesHotspot(tile))
+                    return;
+                if (tile.Hotspot.Temperature < exposedTemperature)
+                    tile.Hotspot.Temperature = exposedTemperature;
+                if (tile.Hotspot.Volume < exposedVolume)
+                    tile.Hotspot.Volume = exposedVolume;
                 return;
             }
 
-            // If the conditions are right for a hotspot to be created, do so!
-            if ((exposedTemperature > Atmospherics.PlasmaMinimumBurnTemperature && (plasma > 0.5f || tritium > 0.5f)))
+            if (exposedTemperature > Atmospherics.PlasmaMinimumBurnTemperature && !SuppressesHotspot(tile))
             {
                 if (sparkSourceUid.HasValue)
                     _adminLog.Add(LogType.Flammable, LogImpact.High, $"Heat/spark of {ToPrettyString(sparkSourceUid.Value)} caused atmos ignition of gas: {tile.Air.Temperature.ToString():temperature}K - {oxygen}mol Oxygen, {plasma}mol Plasma, {tritium}mol Tritium");

@@ -5,7 +5,12 @@ using System.Numerics;
 using System.Diagnostics;
 using System.Reflection;
 using System.Threading.Tasks;
+using Content.Server._DeepLagoon.Cleanup;
 using Content.Server._DeepLagoon.Performance;
+using Content.Server._NF.Bank;
+using Content.Shared.GameTicking;
+using GameTiming = Robust.Shared.Timing.GameTiming;
+using IGameTiming = Robust.Shared.Timing.IGameTiming;
 using Content.Server._DeepLagoon.SpaceChunks;
 using Content.Shared._DeepLagoon.SpaceEnvironment;
 using Robust.Shared.GameObjects;
@@ -17,6 +22,187 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 
 public sealed partial class SpaceChunkPersistenceTests
 {
+    [Test]
+    public async Task RepeatedFlushClearsDeferredAndPriorityRetirementsWithoutDroppingLiveRoots()
+    {
+        await using var pair = await StartHarness();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var maps = em.System<SharedMapSystem>();
+            var deletion = em.System<StagedMapDeletionSystem>();
+            var budget = em.System<AdaptiveLoadSystem>().BackgroundWork;
+            var age = em.System<AgeCleanupSystem>();
+
+            void CleanupTick()
+            {
+                budget.Begin(true, .125, 70);
+                var granted = deletion.GrantedBudgetMs;
+                deletion.Update(0);
+                Assert.That(deletion.GrantedBudgetMs - granted, Is.EqualTo(4).Within(.001));
+            }
+
+            try
+            {
+                for (var round = 0; round < 3; round++)
+                {
+                    var protectedMap = maps.CreateMap(out _);
+                    var protectedBody = em.SpawnAttachedTo(null, new EntityCoordinates(protectedMap, Vector2.Zero));
+                    em.AddComponent<BankCharacterComponent>(protectedBody).User = Guid.NewGuid();
+                    deletion.Queue(protectedMap);
+                    CleanupTick();
+                    Assert.That(deletion.DeferredCount, Is.EqualTo(1));
+                    deletion.Prioritize(protectedMap);
+                    CleanupTick();
+                    Assert.That(deletion.GetQueueMetrics()[(int)RetirementClass.Arrival].Deferred, Is.EqualTo(1));
+
+                    em.EventBus.RaiseEvent(EventSource.Local, new RoundRestartCleanupEvent());
+                    Assert.That(em.EntityExists(protectedBody), Is.True);
+                    Assert.That(deletion.IsPending(protectedMap), Is.True,
+                        "Other round-end handlers may still need the old retirement and cargo state.");
+
+                    // Model a loader that queues a final cancelled job during
+                    // teardown, after the round notification but before flush.
+                    var late = maps.CreateMap(out _, runMapInit: false);
+                    em.AddComponent<AgeCleanupComponent>(em.SpawnAttachedTo(null, new EntityCoordinates(late, Vector2.Zero)));
+                    deletion.Queue(late);
+                    deletion.Prioritize(late);
+                    Assert.That(age.ScheduledCount, Is.Positive);
+                    var periodic = em.System<Content.Server._Mono.Cleanup.GridCleanupSystem>();
+                    for (var i = 0; i < 32; i++)
+                        maps.CreateGridEntity(em.GetComponent<MapComponent>(late).MapId);
+                    Assert.That(periodic.CandidateCapacity, Is.GreaterThanOrEqualTo(32));
+                    em.FlushEntities();
+                    Assert.That(periodic.CandidateCapacity, Is.Zero);
+                    Assert.That(deletion.PendingCount, Is.Zero);
+                    Assert.That(deletion.DeferredCount, Is.Zero);
+                    Assert.That(deletion.CargoInTransit, Is.Zero);
+                    Assert.That(age.ScheduledCount, Is.Zero);
+                    Assert.That(age.TrackedCount, Is.Zero);
+                    Assert.That(deletion.GetQueueMetrics().All(q => q.Pending == 0 && q.Deferred == 0), Is.True);
+
+                    var fresh = maps.CreateMap(out _, runMapInit: false);
+                    deletion.Queue(fresh);
+                    CleanupTick();
+                    Assert.That(em.EntityExists(fresh), Is.False);
+                    if (deletion.IsPending(fresh)) CleanupTick();
+                    Assert.That(deletion.PendingCount, Is.Zero);
+                }
+            }
+            finally
+            {
+                budget.Begin(false, 1, 0);
+            }
+        });
+    }
+
+    [Test]
+    public async Task DeletingAMapUnlinksEveryAgeCheckImmediatelyIncludingTheCurrentPassTail()
+    {
+        await using var pair = await StartHarness();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var maps = em.System<SharedMapSystem>();
+            var age = em.System<AgeCleanupSystem>();
+            var clock = (GameTiming)pair.Server.ResolveDependency<IGameTiming>();
+            var original = clock.TimeBase;
+            try
+            {
+                var kept = maps.CreateMap(out _, runMapInit: false);
+                var survivor = em.SpawnAttachedTo(null, new EntityCoordinates(kept, Vector2.Zero));
+                em.AddComponent<AgeCleanupComponent>(survivor);
+                for (var cycle = 1; cycle <= 4; cycle++)
+                {
+                    var old = maps.CreateMap(out _, runMapInit: false);
+                    for (var i = 0; i < 384; i++)
+                        em.AddComponent<AgeCleanupComponent>(em.SpawnAttachedTo(null, new EntityCoordinates(old, Vector2.Zero)));
+                    Assert.That(age.ScheduledCount, Is.EqualTo(385));
+                    clock.TimeBase = (original.Item1 + TimeSpan.FromSeconds(11 * cycle), original.Item2);
+                    age.Update(0); // At most 128 checks, so the original tail is still queued.
+                    em.DeleteEntity(old);
+                    Assert.That(age.ScheduledCount, Is.EqualTo(1));
+                    Assert.That(age.TrackedCount, Is.EqualTo(1));
+                    Assert.That(em.EntityExists(survivor), Is.True);
+                }
+                em.DeleteEntity(kept);
+                Assert.That(age.ScheduledCount, Is.Zero);
+            }
+            finally
+            {
+                clock.TimeBase = original;
+            }
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task RetirementRechecksChildrenReplacedInADeletionCallback(bool protectNewChild)
+    {
+        await using var pair = await StartHarness();
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var maps = em.System<SharedMapSystem>();
+            var transform = em.System<SharedTransformSystem>();
+            var deletion = em.System<StagedMapDeletionSystem>();
+            var clock = (GameTiming)pair.Server.ResolveDependency<IGameTiming>();
+            var original = clock.TimeBase;
+            var kept = maps.CreateMap(out _);
+            var safe = new EntityCoordinates(kept, Vector2.Zero);
+            var children = Enumerable.Range(0, 40)
+                .Select(_ => em.SpawnAttachedTo(null, map.GridCoords))
+                .ToArray();
+            var added = EntityUid.Invalid;
+            var moved = EntityUid.Invalid;
+            var removed = 0;
+            void OnDeleted(Entity<MetaDataComponent> entity)
+            {
+                if (!children.Contains(entity.Owner) || ++removed != 10)
+                    return;
+
+                // Removing a second sibling and adding a new one leaves exactly
+                // the expected child count, but changes the live enumeration.
+                moved = children.First(uid => uid != entity.Owner && em.EntityExists(uid));
+                transform.SetCoordinates(moved, safe);
+                added = em.SpawnAttachedTo(null, map.GridCoords);
+                if (protectNewChild)
+                    em.AddComponent<BankCharacterComponent>(added).User = Guid.NewGuid();
+            }
+
+            try
+            {
+                em.EntityDeleted += OnDeleted;
+                deletion.Queue(map.MapUid);
+                for (var i = 0; i < 128 && deletion.PendingCount != 0 && deletion.DeferredCount == 0; i++)
+                    deletion.Update(0);
+                Assert.That(added.IsValid(), Is.True);
+                Assert.That(em.EntityExists(moved), Is.True);
+                Assert.That(em.EntityExists(added), Is.EqualTo(protectNewChild));
+                Assert.That(deletion.DeferredCount, Is.EqualTo(protectNewChild ? 1 : 0));
+                if (protectNewChild)
+                {
+                    Assert.That(em.EntityExists(map.Grid.Owner), Is.True);
+                    transform.SetCoordinates(added, safe);
+                    clock.TimeBase = (original.Item1 + TimeSpan.FromSeconds(2), original.Item2);
+                }
+
+                DrainPriorityTestQueue(deletion);
+                Assert.That(em.EntityExists(map.Grid.Owner), Is.False);
+                Assert.That(removed, Is.EqualTo(children.Length - 1));
+                Assert.That(em.EntityExists(moved), Is.True);
+                Assert.That(em.EntityExists(added), Is.EqualTo(protectNewChild));
+            }
+            finally
+            {
+                em.EntityDeleted -= OnDeleted;
+                clock.TimeBase = original;
+                em.DeleteEntity(kept);
+            }
+        });
+    }
+
     [Test]
     public async Task OnlyEmptySpaceStagesCanShareAFinalizationSlice()
     {

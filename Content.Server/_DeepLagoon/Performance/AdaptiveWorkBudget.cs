@@ -5,125 +5,95 @@ namespace Content.Server._DeepLagoon.Performance;
 public enum AdaptiveWorkKind { Generation, NpcPlanning, MapDeletion, Appraisal, CleanupManager, LostFound }
 
 /// <summary>
-/// Shared tick-thread deadline for cooperative background work. Each lane owns a
-/// small reservation so an earlier queue cannot consume every later queue's slice.
-/// Atomic ECS callbacks cannot be preempted; their real overrun is charged, logged
-/// by callers where appropriate, and never converted into catch-up work.
+/// Cooperative tick-thread deadlines. Cleanup keeps its normal per-update time
+/// even if simulation has already overrun. Each lane pays for its own callbacks,
+/// including overruns. No credit or debt survives the next Begin.
 /// </summary>
 public sealed class AdaptiveWorkBudget(Func<long>? timestamp = null)
 {
+    internal const double MapDeletionSeconds = .004;
+    internal const double MaintenanceSeconds = .001;
+    private const int LaneCount = (int) AdaptiveWorkKind.LostFound + 1;
     private readonly Func<long> _timestamp = timestamp ?? Stopwatch.GetTimestamp;
-    // Keep generation and retirement at 1/4 each. The two small maintenance
-    // reservations come from planning and appraisal, not from extra tick time.
-    private static readonly int[] Shares = [4, 3, 4, 3, 1, 1];
-    private static readonly AdaptiveWorkKind[] ProgressOrder =
-    [
-        AdaptiveWorkKind.Generation, AdaptiveWorkKind.NpcPlanning,
-        AdaptiveWorkKind.MapDeletion, AdaptiveWorkKind.CleanupManager,
-        AdaptiveWorkKind.Generation, AdaptiveWorkKind.Appraisal,
-        AdaptiveWorkKind.MapDeletion, AdaptiveWorkKind.LostFound,
-    ];
-    private readonly long[] _spent = new long[Shares.Length];
-    private readonly bool[] _running = new bool[Shares.Length];
-    private readonly double[] _sliceSeconds = new double[Shares.Length];
+    private readonly long[] _spent = new long[LaneCount];
+    private readonly bool[] _running = new bool[LaneCount];
+    private readonly double[] _sliceSeconds = new double[LaneCount];
     private long _sequence;
-    private long _allowance, _used, _tickStart, _tickDeadline;
-    private long _nextExtraRetirement, _extraWindowEnd, _extraSpent;
-    public long ExtraRetirementSlices { get; private set; }
+    private long _generationLimit, _planningLimit, _used, _tickDeadline;
     private bool _enabled;
+
     public double PreviousMilliseconds { get; private set; }
     public double UsedMilliseconds => _used * 1000.0 / Stopwatch.Frequency;
-    public double BudgetMilliseconds => _allowance * 1000.0 / Stopwatch.Frequency;
+    public double BudgetMilliseconds => (_generationLimit + _planningLimit) * 1000.0 / Stopwatch.Frequency
+        + (MapDeletionSeconds + 3 * MaintenanceSeconds) * 1000;
     public int Deferred { get; private set; }
-    // Keep normal one-step progress independent of this condition. Extra grid
-    // finalizations also need real headroom in the current simulation tick,
-    // even if adaptive throttling is disabled or its trailing average is low.
+
+    // Only the optional batching of finalizations needs live tick headroom.
     internal bool HasBatchHeadroom => _tickDeadline - _timestamp() > Stopwatch.Frequency / 500;
-
-    // The trailing work sample can miss a spike earlier in this very tick.
-    // Keep the same 2 ms margin and progress floor as the map scheduler.
-    // An expired or denied shared slice still cannot be extended by this cap.
-    internal double LimitRetirementMilliseconds(double requested)
-    {
-        if (_sequence == 0)
-            return requested;
-
-        var remaining = (_tickDeadline - _timestamp()) * 1000d / Stopwatch.Frequency;
-        return Math.Min(requested, Math.Max(.25, remaining - 2));
-    }
 
     public void Begin(bool enabled, double factor, double measuredTickMs)
     {
         PreviousMilliseconds = UsedMilliseconds;
         _sequence++;
         _enabled = enabled;
-        Array.Clear(_spent); Array.Clear(_running); Array.Clear(_sliceSeconds); _used = 0; Deferred = 0;
-        // Remove the previous background share when estimating the core workload.
-        // Retain a bounded progress allowance during sustained overload: retired
-        // maps and admitted generation jobs must not starve for a whole round.
-        var core = Math.Max(0, measuredTickMs - PreviousMilliseconds);
+
+        // Only subtract the work being adapted. The normal cleanup load is
+        // part of this tick's cost estimate and cannot be lent to other jobs.
+        var previousAdaptive = _spent[(int) AdaptiveWorkKind.Generation] + _spent[(int) AdaptiveWorkKind.NpcPlanning];
+        var core = Math.Max(0, measuredTickMs - previousAdaptive * 1000.0 / Stopwatch.Frequency);
         var milliseconds = Math.Min(4 * factor, Math.Max(.5, 1000.0 / 30 - core - 2));
-        _allowance = Math.Max(1, (long)(milliseconds * Stopwatch.Frequency / 1000));
-        _tickStart = _timestamp();
-        _tickDeadline = _tickStart + Stopwatch.Frequency / 30;
+        var allowance = Math.Max(1, (long)(milliseconds * Stopwatch.Frequency / 1000));
+        // Preserve the original 4/16 and 3/16 shares of the adaptive window.
+        _generationLimit = enabled ? allowance * 4 / 16 : (long)(.002 * Stopwatch.Frequency);
+        _planningLimit = enabled ? allowance * 3 / 16 : (long)(.004 * Stopwatch.Frequency);
+        Array.Clear(_spent);
+        Array.Clear(_running);
+        Array.Clear(_sliceSeconds);
+        _used = 0;
+        Deferred = 0;
+        _tickDeadline = _timestamp() + Stopwatch.Frequency / 30;
     }
 
     public Slice Acquire(AdaptiveWorkKind kind, double normalSeconds)
-        => Acquire(kind, normalSeconds, false);
-
-    internal Slice AcquireRetirement(double normalSeconds, bool catchUp)
-        => Acquire(AdaptiveWorkKind.MapDeletion, normalSeconds, catchUp);
-
-    private Slice Acquire(AdaptiveWorkKind kind, double normalSeconds, bool catchUp)
     {
         var index = (int)kind;
         var start = _timestamp();
         if (_running[index]) throw new InvalidOperationException("Background lane cannot be re-entered");
         var requested = (long)(normalSeconds * Stopwatch.Frequency);
-        var available = !_enabled ? requested : Math.Min(requested,
-            Math.Min(_allowance - _used, Math.Min(_allowance * Shares[index] / 16 - _spent[index], _tickDeadline - start)));
-        // Even when core simulation has already overrun this tick, give one lane
-        // a rotating 0.1 ms progress slice. Generation and retirement keep
-        // their four-tick cadence. Other lanes get a turn every eight ticks.
-        if (_enabled && available <= 0 && _spent[index] == 0 && ProgressOrder[_sequence % ProgressOrder.Length] == kind)
-            available = Math.Min(requested, Math.Max(1, Stopwatch.Frequency / 10000));
-        // Only supplement a denied retirement turn, halfway between normal
-        // guaranteed turns. Charge actual callback costs, even beyond the deadline.
-        var extra = false;
-        // A stall in this tick may not yet be reflected in the TPS sample.
-        if (catchUp && _enabled && available <= 0 && requested > 0 && _spent[index] == 0 &&
-            _sequence % 4 == 0 && start >= _nextExtraRetirement &&
-            start - _tickStart <= Stopwatch.Frequency * 60 / 1000)
+        var limit = kind switch
         {
-            if (start >= _extraWindowEnd)
-            {
-                _extraWindowEnd = start + Stopwatch.Frequency;
-                _extraSpent = 0;
-            }
-            if (_extraSpent < Stopwatch.Frequency * 8 / 1000)
-            {
-                available = Math.Min(requested, Math.Max(1, Stopwatch.Frequency / 10000));
-                extra = true;
-                ExtraRetirementSlices++;
-            }
+            AdaptiveWorkKind.Generation => _enabled ? _generationLimit : requested,
+            AdaptiveWorkKind.NpcPlanning => _enabled ? _planningLimit : requested,
+            AdaptiveWorkKind.MapDeletion => (long)(MapDeletionSeconds * Stopwatch.Frequency),
+            _ => (long)(MaintenanceSeconds * Stopwatch.Frequency),
+        };
+        // With adaptation off each system owns its original per-update slice.
+        var available = Math.Min(requested, _enabled ? limit - _spent[index] : limit);
+        if (_enabled && kind is (AdaptiveWorkKind.Generation or AdaptiveWorkKind.NpcPlanning))
+        {
+            // Even if cleanup or core simulation ran late, advance each
+            // adaptive lane once per four ticks on separate turns.
+            var remaining = _tickDeadline - start;
+            var turn = kind == AdaptiveWorkKind.Generation ? 0 : 1;
+            if (_spent[index] == 0 && _sequence % 4 == turn)
+                remaining = Math.Max(remaining, Math.Max(1, Stopwatch.Frequency / 10000));
+            available = Math.Min(available, remaining);
         }
+
         if (available <= 0) { Deferred++; return default; }
         _running[index] = true;
         _sliceSeconds[index] = available / (double)Stopwatch.Frequency;
-        return new Slice(this, index, start, available, extra);
+        return new Slice(this, index, start, available);
     }
 
     public double SliceSeconds(AdaptiveWorkKind kind) => _sliceSeconds[(int)kind];
 
-    private void Complete(int kind, long start, bool extra)
+    private void Complete(int kind, long start)
     {
-        var now = _timestamp();
-        var elapsed = Math.Max(0, now - start);
-        if (extra)
-            _extraSpent += elapsed;
-        if (kind == (int)AdaptiveWorkKind.MapDeletion && elapsed >= Stopwatch.Frequency * 4 / 1000)
-            _nextExtraRetirement = now + 5 * Stopwatch.Frequency;
-        _spent[kind] += elapsed; _used += elapsed; _running[kind] = false;
+        var elapsed = Math.Max(0, _timestamp() - start);
+        _spent[kind] += elapsed;
+        _used += elapsed;
+        _running[kind] = false;
         _sliceSeconds[kind] = 0;
     }
 
@@ -132,12 +102,11 @@ public sealed class AdaptiveWorkBudget(Func<long>? timestamp = null)
         private readonly AdaptiveWorkBudget? _owner;
         private readonly int _kind;
         private readonly long _start, _ticks;
-        private readonly bool _extra;
         public long Deadline => _start + _ticks;
         public double Seconds => _ticks / (double)Stopwatch.Frequency;
         public bool Granted => _owner != null;
-        internal Slice(AdaptiveWorkBudget owner, int kind, long start, long ticks, bool extra)
-        { _owner = owner; _kind = kind; _start = start; _ticks = ticks; _extra = extra; }
-        public void Dispose() => _owner?.Complete(_kind, _start, _extra);
+        internal Slice(AdaptiveWorkBudget owner, int kind, long start, long ticks)
+        { _owner = owner; _kind = kind; _start = start; _ticks = ticks; }
+        public void Dispose() => _owner?.Complete(_kind, _start);
     }
 }

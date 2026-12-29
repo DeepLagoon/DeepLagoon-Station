@@ -90,6 +90,9 @@ public sealed partial class SpaceChunkSystem : EntitySystem
     public int RetiringEntities => _retiringEntities;
     public int RetiringRoots => _retiring.Count;
     private readonly HashSet<EntityUid> _staging = new();
+    // Only completed retirements can enter here. An active load or capture
+    // can also have an empty private map between two incremental steps.
+    private readonly Queue<EntityUid> _retainedRetirementMaps = new();
     private readonly Queue<IEnumerator<EntityUid>> _garbage = new();
     private Work? _work;
     private Load? _load;
@@ -104,7 +107,14 @@ public sealed partial class SpaceChunkSystem : EntitySystem
         public TimeSpan Idle;
         public bool CaptureAlone;
     }
-    public bool Enabled => _cfg.GetCVar(SpaceChunkCVars.Enabled);
+    public bool Enabled { get; private set; }
+    private EntityQuery<WorldControllerComponent> _trackedWorlds;
+    private EntityQuery<SpaceEnvironmentComponent> _trackedSectors;
+    private EntityQuery<Content.Shared.Projectiles.ProjectileComponent> _trackedShots;
+    private EntityQuery<MapGridComponent> _trackedGrids;
+    private EntityQuery<MapComponent> _trackedMaps;
+    private EntityQuery<AudioComponent> _trackedAudio;
+    private EntityQuery<WorldChunkComponent> _trackedChunks;
     public int SleepingRegions => _cold.Count;
     public int TrackedRoots => _roots.Count;
     private TimeSpan Budget => TimeSpan.FromMilliseconds(Math.Clamp(_cfg.GetCVar(SpaceChunkCVars.BudgetMs), .1f, 2f));
@@ -113,6 +123,14 @@ public sealed partial class SpaceChunkSystem : EntitySystem
     public override void Initialize()
     {
         UpdatesBefore.Add(typeof(SharedPhysicsSystem));
+        _trackedWorlds = GetEntityQuery<WorldControllerComponent>();
+        _trackedSectors = GetEntityQuery<SpaceEnvironmentComponent>();
+        _trackedShots = GetEntityQuery<Content.Shared.Projectiles.ProjectileComponent>();
+        _trackedGrids = GetEntityQuery<MapGridComponent>();
+        _trackedMaps = GetEntityQuery<MapComponent>();
+        _trackedAudio = GetEntityQuery<AudioComponent>();
+        _trackedChunks = GetEntityQuery<WorldChunkComponent>();
+        Enabled = _cfg.GetCVar(SpaceChunkCVars.Enabled);
         _travelBodies = GetEntityQuery<PhysicsComponent>();
         _travelTransforms = GetEntityQuery<TransformComponent>();
         EntityManager.EntityInitialized += OnInitialized;
@@ -126,13 +144,13 @@ public sealed partial class SpaceChunkSystem : EntitySystem
         SubscribeLocalEvent<WorldControllerComponent, ComponentStartup>((uid, _, _) => IndexMap(uid));
         SubscribeLocalEvent<SpaceEnvironmentComponent, ComponentStartup>((uid, _, _) => IndexMap(uid));
         SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => Stop());
-        Subs.CVar(_cfg, SpaceChunkCVars.Enabled, enabled => { if (enabled) Bootstrap(); else RequestAll(); });
+        Subs.CVar(_cfg, SpaceChunkCVars.Enabled, enabled => { Enabled = enabled; if (enabled) Bootstrap(); else RequestAll(); });
         Bootstrap();
     }
 
-    private bool World(EntityUid map) => !_staging.Contains(map) && !TerminatingOrDeleted(map) &&
-        HasComp<MapComponent>(map) && !HasComp<MapGridComponent>(map) &&
-        (HasComp<WorldControllerComponent>(map) || HasComp<SpaceEnvironmentComponent>(map)) &&
+    private bool World(EntityUid map) => (_trackedWorlds.HasComp(map) || _trackedSectors.HasComp(map)) &&
+        !_staging.Contains(map) && !TerminatingOrDeleted(map) &&
+        _trackedMaps.HasComp(map) && !_trackedGrids.HasComp(map) &&
         !HasComp<Content.Server.Salvage.Expeditions.SalvageExpeditionComponent>(map) &&
         !HasComp<Content.Server._DeepLagoon.Voyages.SectorExpeditionMapComponent>(map);
 
@@ -180,8 +198,8 @@ public sealed partial class SpaceChunkSystem : EntitySystem
         // whose original children have already been validated.
         if (_work is { Watching: true }) OnChanged((args.Sender, args.Entity.Comp2));
         if (!args.ParentChanged && args.Component.ParentUid != args.Component.MapUid &&
-            !HasComp<Content.Shared.Projectiles.ProjectileComponent>(args.Sender)) return;
-        Track(args.Sender);
+            !_trackedShots.HasComp(args.Sender)) return;
+        Track(args.Sender, args.Component);
     }
     private void OnDeleted(Entity<MetaDataComponent> entity)
     {
@@ -200,19 +218,51 @@ public sealed partial class SpaceChunkSystem : EntitySystem
                     EntityManager.System<StagedMapDeletionSystem>().QueueSpaceStagingMap(batch.Staging);
                 }
                 else
+                {
+                    if (batch.Ready)
+                        _retainedRetirementMaps.Enqueue(batch.Staging);
                     Log.Warning($"Retained non-empty space retirement map {batch.Staging} for region {batch.Region.Id}.");
+                }
             }
         }
     }
-    private void Track(EntityUid uid)
+
+    private void RetryRetiredMap()
     {
-        if (Enabled && HasComp<Content.Shared.Projectiles.ProjectileComponent>(uid) && TryComp<TransformComponent>(uid, out var shot) &&
-            shot.MapUid is { } shotMap && World(shotMap)) { _moving[uid] = null; return; }
-        if (!Enabled || TerminatingOrDeleted(uid) || _retiring.Contains(uid) || HasComp<MapComponent>(uid) ||
-            HasComp<AudioComponent>(uid) || HasComp<Content.Shared.Projectiles.ProjectileComponent>(uid) || HasComp<WorldChunkComponent>(uid) || !TryComp<TransformComponent>(uid, out var xform) ||
-            xform.MapUid is not { } map || xform.ParentUid != map || !World(map))
+        if (!_retainedRetirementMaps.TryDequeue(out var uid) || !_staging.Contains(uid) ||
+            TerminatingOrDeleted(uid) || !_trackedMaps.TryComp(uid, out var map) ||
+            map.MapInitialized || !map.MapPaused || _trackedGrids.HasComp(uid) ||
+            !HasComp<Reconstruction.ItemStagingComponent>(uid))
+            return;
+
+        // A late child is outside the saved graph. Never retire it with the
+        // originals, even if it is only a single loose item.
+        if (Transform(uid).ChildCount != 0)
+        {
+            _retainedRetirementMaps.Enqueue(uid);
+            return;
+        }
+
+        _staging.Remove(uid);
+        EntityManager.System<StagedMapDeletionSystem>().QueueSpaceStagingMap(uid);
+    }
+
+    private void Track(EntityUid uid, TransformComponent? xform = null)
+    {
+        // Read membership on every move, including transitions into and out of a
+        // sector. A move event already supplies the current transform.
+        if (!Enabled || !_travelTransforms.Resolve(uid, ref xform, false) ||
+            xform.MapUid is not { } map || !World(map))
         { RemoveResidentRoot(uid); _moving.Remove(uid); return; }
-        if (!HasComp<MapGridComponent>(uid) && !HasComp<PhysicsComponent>(uid) && !HasComp<Content.Shared.Item.ItemComponent>(uid))
+
+        if (_trackedShots.HasComp(uid)) { _moving[uid] = null; return; }
+        if (xform.ParentUid != map || TerminatingOrDeleted(uid) || _retiring.Contains(uid) ||
+            _trackedMaps.HasComp(uid) || _trackedAudio.HasComp(uid) || _trackedChunks.HasComp(uid))
+        { RemoveResidentRoot(uid); _moving.Remove(uid); return; }
+
+        var grid = _trackedGrids.HasComp(uid);
+        var physical = _travelBodies.TryComp(uid, out var physics);
+        if (!grid && !physical && !HasComp<Content.Shared.Item.ItemComponent>(uid))
         { RemoveResidentRoot(uid); _moving.Remove(uid); return; }
         var cell = WorldGen.WorldToChunkCoords(xform.LocalPosition).Floored();
         if (_roots.TryGetValue(uid, out var root))
@@ -226,8 +276,8 @@ public sealed partial class SpaceChunkSystem : EntitySystem
             _roots.Add(uid, added);
             AddCellMember(uid, added);
         }
-        if (_travelBodies.TryComp(uid, out var physics) && physics.LinearVelocity.LengthSquared() > .0001f)
-            _moving[uid] = HasComp<MapGridComponent>(uid) ? null : physics;
+        if (physics != null && physics.LinearVelocity.LengthSquared() > .0001f)
+            _moving[uid] = grid ? null : physics;
         else
             _moving.Remove(uid);
     }
@@ -281,6 +331,8 @@ public sealed partial class SpaceChunkSystem : EntitySystem
 
     public override void Update(float frameTime)
     {
+        if (_retainedRetirementMaps.Count != 0)
+            RetryRetiredMap();
         if (_deletedWorlds.Count != 0)
             ReleaseDeletedWorlds();
         if (_clock.RealTime >= _nextObservers)
@@ -383,6 +435,7 @@ public sealed partial class SpaceChunkSystem : EntitySystem
         _requested.Clear(); _requestQueue.Clear();
         _urgentRequestQueue.Clear(); _waitingForRetirement = false;
         _retiringBatches.Clear(); _retiringEntities = 0; _staging.Clear();
+        _retainedRetirementMaps.Clear();
         _demand.Clear(); _retiring.Clear(); _held.Clear(); _moving.Clear(); _deferredWorldgen.Clear(); _deferredWorldgenQueue.Clear();
         foreach (var garbage in _garbage) garbage.Dispose(); _garbage.Clear();
     }

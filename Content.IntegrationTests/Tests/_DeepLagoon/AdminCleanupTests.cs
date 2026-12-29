@@ -218,6 +218,11 @@ public sealed class AdminCleanupTests
             Assert.That(job.Targets.Any(t => t.Uid == item), Is.True, cleanup.Status(job));
             cleanup.Apply(job); Drive(cleanup, job, e);
             Assert.That(body.Awake, Is.False); Assert.That(e.EntityExists(item), Is.True);
+            for (var i = 0; i < 1000 && job.ReleaseIndex < job.Targets.Count; i++)
+                cleanup.Update(0);
+            var asleep = job.Targets.Single(target => target.Uid == item);
+            Assert.That(asleep.Meta, Is.Null);
+            Assert.That(asleep.Body, Is.Null);
             var unrelatedGrid = maps.CreateGridEntity(id).Owner;
             cleanup.Execute(null, ["keep", e.GetNetEntity(unrelatedGrid).ToString()]);
             cleanup.Execute(null, ["undo", job.Id]); Drive(cleanup, job, e);

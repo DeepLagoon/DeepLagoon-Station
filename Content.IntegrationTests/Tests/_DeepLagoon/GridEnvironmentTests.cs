@@ -5,15 +5,19 @@ using System.Numerics;
 using System.Reflection;
 using Content.Server._DeepLagoon.Apartments;
 using Content.Server._DeepLagoon.Mapping;
+using Content.Server._DeepLagoon.SpaceEnvironment;
 using Content.Server._NF.PacifiedZone;
 using Content.Server.Administration.Managers;
 using Content.Server.Atmos.EntitySystems;
+using Content.Server.IgnitionSource;
 using Content.Server.Power.Components;
+using Content.Server.Power.EntitySystems;
 using Content.Shared._DeepLagoon.Apartments;
 using Content.Shared._DeepLagoon.Mapping;
 using Content.Shared.Atmos;
 using Content.Shared.Damage;
 using Content.Shared.Gravity;
+using Content.Shared.IgnitionSource;
 using Content.Shared.Tiles;
 using Robust.Shared.Configuration;
 using Robust.Shared.EntitySerialization.Systems;
@@ -42,6 +46,172 @@ public sealed class GridEnvironmentTests
         nodeGroupID: HVPower
   - type: PowerConsumer
 ";
+
+    [Test]
+    public async Task NestedPowerFollowsParentsAndRestoresEachDeviceIndependently()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var entities = pair.Server.EntMan;
+            var environment = entities.System<GridEnvironmentSystem>();
+            var power = entities.System<PowerReceiverSystem>();
+            var transform = entities.System<SharedTransformSystem>();
+            var maps = entities.System<SharedMapSystem>();
+            var box = entities.SpawnAttachedTo(null, map.GridCoords);
+            var device = entities.SpawnAttachedTo(null, new EntityCoordinates(box, Vector2.Zero));
+            var receiver = entities.EnsureComponent<ApcPowerReceiverComponent>(device);
+            var consumer = entities.EnsureComponent<PowerConsumerComponent>(device);
+            power.SetPowerDisabled(device, true);
+            entities.EnsureComponent<GridEnvironmentComponent>(map.Grid).AlwaysPowered = true;
+
+            maps.SetPaused(map.MapId, true);
+            environment.RefreshPower();
+            Assert.That(receiver.NeedsPower || receiver.PowerDisabled, Is.False);
+            Assert.That(consumer.PowerBypass, Is.True);
+            Assert.That(consumer.NetworkLoad.Enabled, Is.False);
+            maps.SetPaused(map.MapId, false);
+
+            // Regular power switches cannot change the captured defaults.
+            power.SetPowerDisabled(device, true);
+            power.SetNeedsPower(device, true);
+            environment.RefreshPower();
+            Assert.That(receiver.NeedsPower || receiver.PowerDisabled, Is.False);
+
+            transform.SetCoordinates(box, new EntityCoordinates(map.MapUid, new Vector2(10, 10)));
+            environment.RefreshPower();
+            Assert.That(receiver.NeedsPower && receiver.PowerDisabled, Is.True);
+            Assert.That(consumer.PowerBypass, Is.False);
+            Assert.That(consumer.NetworkLoad.Enabled, Is.True);
+
+            transform.SetCoordinates(box, map.GridCoords);
+            environment.RefreshPower();
+            Assert.That(entities.HasComponent<GridPowerOverrideComponent>(device), Is.True);
+            Assert.That(entities.HasComponent<GridConsumerOverrideComponent>(device), Is.True);
+            entities.RemoveComponent<ApcPowerReceiverComponent>(device);
+            Assert.That(entities.HasComponent<GridPowerOverrideComponent>(device), Is.False);
+            Assert.That(entities.HasComponent<GridConsumerOverrideComponent>(device), Is.True);
+            entities.RemoveComponent<PowerConsumerComponent>(device);
+            Assert.That(entities.HasComponent<GridConsumerOverrideComponent>(device), Is.False);
+
+            // A replacement on the same entity must not inherit either snapshot.
+            receiver = entities.EnsureComponent<ApcPowerReceiverComponent>(device);
+            consumer = entities.EnsureComponent<PowerConsumerComponent>(device);
+            consumer.NetworkLoad.Enabled = false;
+            environment.RefreshPower();
+            Assert.That(receiver.NeedsPower, Is.False);
+            Assert.That(consumer.PowerBypass, Is.True);
+            entities.RemoveComponent<GridEnvironmentComponent>(map.Grid);
+            environment.RefreshPower();
+            Assert.That(receiver.NeedsPower, Is.True);
+            Assert.That(receiver.PowerDisabled, Is.False);
+            Assert.That(consumer.PowerBypass, Is.False);
+            Assert.That(consumer.NetworkLoad.Enabled, Is.False);
+            Assert.That(entities.HasComponent<GridPowerOverrideComponent>(device), Is.False);
+            Assert.That(entities.HasComponent<GridConsumerOverrideComponent>(device), Is.False);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task PowerRefreshHandlesNestedRequestFromSnapshotCallback()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var entities = pair.Server.EntMan;
+            var environment = entities.System<GridEnvironmentSystem>();
+            var first = entities.SpawnAttachedTo(null, map.GridCoords);
+            var second = entities.SpawnAttachedTo(null, new EntityCoordinates(map.MapUid, new Vector2(10, 10)));
+            var firstReceiver = entities.EnsureComponent<ApcPowerReceiverComponent>(first);
+            var secondReceiver = entities.EnsureComponent<ApcPowerReceiverComponent>(second);
+            var settings = entities.EnsureComponent<GridEnvironmentComponent>(map.Grid);
+            var snapshots = 0;
+            void OnAdded(AddedComponentEventArgs args)
+            {
+                if (args.BaseArgs.Component is not GridPowerOverrideComponent)
+                    return;
+                snapshots++;
+                if (args.BaseArgs.Owner != first)
+                    return;
+                entities.System<SharedTransformSystem>().SetCoordinates(second, map.GridCoords);
+                environment.RefreshPower();
+            }
+
+            entities.ComponentAdded += OnAdded;
+            try
+            {
+                settings.AlwaysPowered = true;
+                environment.RefreshPower();
+            }
+            finally
+            {
+                entities.ComponentAdded -= OnAdded;
+            }
+
+            Assert.That(snapshots, Is.EqualTo(2));
+            Assert.That(firstReceiver.NeedsPower || secondReceiver.NeedsPower, Is.False);
+            settings.AlwaysPowered = false;
+            environment.RefreshPower();
+            Assert.That(firstReceiver.NeedsPower && secondReceiver.NeedsPower, Is.True);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task IgnitionRespectsPauseFuelAndProtectedZones()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var entities = pair.Server.EntMan;
+            var ignition = entities.System<IgnitionSourceSystem>();
+            var atmosphere = entities.System<AtmosphereSystem>();
+            var maps = entities.System<SharedMapSystem>();
+            var source = entities.SpawnAttachedTo(null, map.GridCoords);
+            entities.EnsureComponent<IgnitionSourceComponent>(source);
+            var grid = map.Grid.Owner;
+            var tile = map.Tile.GridIndices;
+            // A bare test grid otherwise falls back to the immutable space mixture.
+            atmosphere.SetInitialTileAtmosphere(grid, [tile], new GasMixture(Atmospherics.CellVolume)
+            {
+                Temperature = Atmospherics.T20C,
+            });
+            var air = atmosphere.GetTileMixture(grid, map.MapUid, tile);
+            Assert.That(air, Is.Not.Null);
+            Assert.That(air!.Immutable, Is.False);
+            air.SetMoles(Gas.Oxygen, 20f);
+            air.SetMoles(Gas.Plasma, 10f);
+            bool Ignites()
+            {
+                ignition.Update(1f / 30f);
+                return atmosphere.IsHotspotActive(grid, tile);
+            }
+
+            Assert.That(Ignites(), Is.False);
+            ignition.SetIgnited(source);
+            maps.SetPaused(map.MapId, true);
+            Assert.That(Ignites(), Is.False);
+            maps.SetPaused(map.MapId, false);
+            entities.EnsureComponent<GreenZoneComponent>(grid);
+            Assert.That(Ignites(), Is.False);
+            entities.RemoveComponent<GreenZoneComponent>(grid);
+            air.SetMoles(Gas.Plasma, 0.5f);
+            Assert.That(Ignites(), Is.False);
+            air.SetMoles(Gas.Oxygen, 0.49f);
+            air.SetMoles(Gas.Tritium, 1f);
+            Assert.That(Ignites(), Is.False);
+            air.SetMoles(Gas.Oxygen, 0.5f);
+            Assert.That(Ignites(), Is.True);
+            atmosphere.HotspotExtinguish(grid, tile);
+            ignition.SetIgnited(source, false);
+            Assert.That(Ignites(), Is.False);
+        });
+        await pair.CleanReturnAsync();
+    }
 
     [Test]
     public async Task BasicApartmentHasImmutableAirPowerGravityAndProtectionWithoutInfrastructure()

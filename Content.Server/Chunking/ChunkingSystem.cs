@@ -43,7 +43,8 @@ public sealed partial class ChunkingSystem : EntitySystem
         int chunkSize,
         ObjectPool<HashSet<Vector2i>> indexPool,
         ObjectPool<Dictionary<NetEntity, HashSet<Vector2i>>> viewerPool,
-        float? viewEnlargement = null)
+        float? viewEnlargement = null,
+        Func<EntityUid, Box2, HashSet<Vector2i>, bool>? tryCollect = null)
     {
         var chunks = viewerPool.Get();
         DebugTools.Assert(chunks.Count == 0);
@@ -52,10 +53,10 @@ public sealed partial class ChunkingSystem : EntitySystem
             return chunks;
 
         var enlargement = viewEnlargement ?? chunkSize;
-        AddViewerChunks(player, chunks, indexPool, chunkSize, enlargement);
+        AddViewerChunks(player, chunks, indexPool, chunkSize, enlargement, tryCollect);
         foreach (var uid in session.ViewSubscriptions)
         {
-            AddViewerChunks(uid, chunks, indexPool, chunkSize, enlargement);
+            AddViewerChunks(uid, chunks, indexPool, chunkSize, enlargement, tryCollect);
         }
 
         return chunks;
@@ -65,7 +66,8 @@ public sealed partial class ChunkingSystem : EntitySystem
         Dictionary<NetEntity, HashSet<Vector2i>> chunks,
         ObjectPool<HashSet<Vector2i>> indexPool,
         int chunkSize,
-        float viewEnlargement)
+        float viewEnlargement,
+        Func<EntityUid, Box2, HashSet<Vector2i>, bool>? tryCollect)
     {
         if (!_xformQuery.TryGetComponent(viewer, out var xform))
             return;
@@ -73,7 +75,7 @@ public sealed partial class ChunkingSystem : EntitySystem
         var pos = _transform.GetWorldPosition(xform);
         var bounds = _baseViewBounds.Translated(pos).Enlarged(viewEnlargement);
 
-        var state = new QueryState(chunks, indexPool, chunkSize, bounds, _transform, EntityManager);
+        var state = new QueryState(chunks, indexPool, chunkSize, bounds, _transform, EntityManager, tryCollect);
         _mapManager.FindGridsIntersecting(xform.MapID, bounds, ref state, AddGridChunks, true);
     }
 
@@ -88,6 +90,11 @@ public sealed partial class ChunkingSystem : EntitySystem
             state.Chunks[netGrid] = set = state.Pool.Get();
             DebugTools.Assert(set.Count == 0);
         }
+
+        // A sparse source can add its own visible indices to the same set used
+        // by all of the session's cameras. False uses the regular rectangle.
+        if (state.TryCollect?.Invoke(uid, state.Bounds, set) == true)
+            return true;
 
         var aabb = state.Transform.GetInvWorldMatrix(uid).TransformBox(state.Bounds);
         var enumerator = new ChunkIndicesEnumerator(aabb, state.ChunkSize);
@@ -107,6 +114,7 @@ public sealed partial class ChunkingSystem : EntitySystem
         public readonly Box2 Bounds;
         public readonly SharedTransformSystem Transform;
         public readonly EntityManager EntityManager;
+        public readonly Func<EntityUid, Box2, HashSet<Vector2i>, bool>? TryCollect;
 
         public QueryState(
             Dictionary<NetEntity, HashSet<Vector2i>> chunks,
@@ -114,7 +122,8 @@ public sealed partial class ChunkingSystem : EntitySystem
             int chunkSize,
             Box2 bounds,
             SharedTransformSystem transform,
-            EntityManager entityManager)
+            EntityManager entityManager,
+            Func<EntityUid, Box2, HashSet<Vector2i>, bool>? tryCollect)
         {
             Chunks = chunks;
             Pool = pool;
@@ -122,6 +131,7 @@ public sealed partial class ChunkingSystem : EntitySystem
             Bounds = bounds;
             Transform = transform;
             EntityManager = entityManager;
+            TryCollect = tryCollect;
         }
     }
 }

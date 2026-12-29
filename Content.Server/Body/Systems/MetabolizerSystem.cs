@@ -105,17 +105,21 @@ namespace Content.Server.Body.Systems
         {
             base.Update(frameTime);
 
-            // Effects can mutate the component registry or re-enter this system. Keep a
-            // complete snapshot, renting the reusable buffer only to the outer update.
+            // Only due organs need a stable snapshot. Effects can change the registry
+            // or run a nested pass, so recheck the deadline before applying the effect.
             var reuse = !_metabolizerSnapshotInUse;
             var metabolizers = reuse ? _metabolizerSnapshot : default;
             if (reuse) _metabolizerSnapshotInUse = true;
             try
             {
-                metabolizers.EnsureCapacity(Count<MetabolizerComponent>());
-                var query = EntityQueryEnumerator<MetabolizerComponent>();
+                var now = _gameTiming.CurTime;
+                var metadata = GetEntityQuery<MetaDataComponent>();
+                var query = AllEntityQuery<MetabolizerComponent>();
                 while (query.MoveNext(out var uid, out var comp))
-                    metabolizers.Add((uid, comp));
+                {
+                    if (comp.NextUpdate <= now && metadata.TryGetComponent(uid, out var meta) && !meta.EntityPaused)
+                        metabolizers.Add((uid, comp));
+                }
 
                 foreach (var (uid, metab) in metabolizers)
                 {

@@ -304,6 +304,14 @@ public sealed partial class StagedMapDeletionSystem
         return _retirementProtection.Overlaps(roots);
     }
 
+    // Admission only. Evaluate all candidates in one scan without exposing the
+    // mutable index or exempting an owned ship. Deletion still rechecks live state.
+    internal void ExcludeProtectedRetirementRoots(HashSet<EntityUid> candidates)
+    {
+        RefreshRetirementProtection(EntityUid.Invalid);
+        candidates.RemoveWhere(_retirementProtection.Contains);
+    }
+
     private void RefreshRetirementProtection(EntityUid root)
     {
         ProtectionScans++;
@@ -354,29 +362,37 @@ public sealed partial class StagedMapDeletionSystem
                 ProtectRetirementAncestry(grid);
         }
 
-        _retirementLinks.Clear();
-        var links = AllEntityQuery<LinkedLifecycleGridParentComponent>();
-        while (links.MoveNext(out var uid, out var component))
-            if (!TerminatingOrDeleted(uid)) _retirementLinks.Add((uid, component));
-        // Deleting a master can synchronously delete a grid outside its transform
-        // subtree. Propagate protection backwards through the complete cascade,
-        // including linked cycles and a master nested under another branch.
-        bool changed;
-        do
+        try
         {
-            changed = false;
-            foreach (var (uid, component) in _retirementLinks)
+            var links = AllEntityQuery<LinkedLifecycleGridParentComponent>();
+            while (links.MoveNext(out var uid, out var component))
+                if (!TerminatingOrDeleted(uid)) _retirementLinks.Add((uid, component));
+            // Deleting a master can synchronously delete a grid outside its transform
+            // subtree. Propagate protection backwards through the complete cascade,
+            // including linked cycles and a master nested under another branch.
+            bool changed;
+            do
             {
-                if (_retirementProtection.Contains(uid)) continue;
-                foreach (var linked in component.LinkedEntities)
+                changed = false;
+                foreach (var (uid, component) in _retirementLinks)
                 {
-                    if (!_retirementProtection.Contains(linked)) continue;
-                    ProtectRetirementAncestry(uid);
-                    changed = true;
-                    break;
+                    if (_retirementProtection.Contains(uid)) continue;
+                    foreach (var linked in component.LinkedEntities)
+                    {
+                        if (!_retirementProtection.Contains(linked)) continue;
+                        ProtectRetirementAncestry(uid);
+                        changed = true;
+                        break;
+                    }
                 }
-            }
-        } while (changed);
+            } while (changed);
+        }
+        finally
+        {
+            // This scratch list contains component references. A one-off
+            // preview may be the last protection scan for the whole round.
+            _retirementLinks.Clear();
+        }
     }
 
     private bool IsRetirementDescendant(EntityUid entity, EntityUid root, bool uncertain = false)
@@ -414,7 +430,7 @@ public sealed partial class StagedMapDeletionSystem
         // A real surface must wake for a returning crew. A private, pre-init map
         // cannot run: waking its devices creates sounds whose timers remain paused.
         if (TryComp<MapComponent>(removal.Root, out var map) && map.MapInitialized)
-            _maps.SetPaused(map.MapId, false);
+            _maps.SetPaused((removal.Root, map), false);
         if (TryComp<FTLDestinationComponent>(removal.Root, out var destination) && destination.Enabled)
         {
             destination.Enabled = false;
@@ -427,6 +443,7 @@ public sealed partial class StagedMapDeletionSystem
         if (_deferredRoots.Add(removal.Root))
         {
             lane.Deferred++;
+            removal.Source.Deferred++;
             Log.Warning($"Deferred map retirement: root={removal.Root} reason={reason} removed_branches={removal.Branches} pending={PendingCount} deferred={DeferredCount}");
         }
     }

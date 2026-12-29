@@ -2,7 +2,9 @@ using System;
 using System.Numerics;
 using Content.Server._DeepLagoon.Performance;
 using Content.Server.Mind;
+using Content.Server.Salvage;
 using Content.Server.Salvage.Expeditions;
+using Content.Server.Shuttles.Events;
 using Content.Server.Shuttles.Components;
 using Content.Server.Shuttles.Systems;
 using Content.Shared.Salvage;
@@ -21,6 +23,88 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class ExpeditionRetirementAdmissionTests
 {
+    [Test]
+    public async Task InterruptedFirstFlightsRetirePausedMapsOneAtATime()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false, Destructive = true });
+        var home = await pair.CreateTestMap();
+        var targets = new EntityUid[12];
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var timing = pair.Server.ResolveDependency<IGameTiming>();
+            var maps = em.System<SharedMapSystem>();
+            var salvage = em.System<SalvageSystem>();
+            var deletion = em.System<StagedMapDeletionSystem>();
+            for (var i = 0; i < targets.Length; i++)
+            {
+                var target = targets[i] = maps.CreateMap(out var id, runMapInit: true);
+                em.EnsureComponent<MapGridComponent>(target);
+                var mission = em.AddComponent<SalvageExpeditionComponent>(target);
+                mission.MissionParams = new SalvageMissionParams { Index = (ushort) i, MissionType = SalvageMissionType.Elimination };
+                maps.SetPaused(id, true);
+                mission.AwaitFirstLanding(timing.CurTime);
+                Assert.That(mission.DispatchExpiresAt, Is.EqualTo(timing.CurTime + TimeSpan.FromMinutes(10)));
+                em.SpawnEntity(null, new EntityCoordinates(target, Vector2.Zero));
+            }
+
+            salvage.Update(0);
+            Assert.That(deletion.PendingCount, Is.Zero);
+            foreach (var target in targets)
+                em.GetComponent<SalvageExpeditionComponent>(target).DispatchExpiresAt = timing.CurTime;
+
+            salvage.Update(0);
+            Assert.That(deletion.PendingCount, Is.EqualTo(1));
+        });
+
+        await pair.Server.WaitRunTicks(90);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            foreach (var target in targets)
+                Assert.That(em.EntityExists(target), Is.False);
+            Assert.That(em.EntityExists(home.Grid), Is.True);
+            Assert.That(em.System<StagedMapDeletionSystem>().PendingCount, Is.Zero);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task AnIncomingOrLandedCrewKeepsItsDirectExpedition()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false, Destructive = true });
+        var home = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var now = pair.Server.ResolveDependency<IGameTiming>().CurTime;
+            var target = em.System<SharedMapSystem>().CreateMap(out _, runMapInit: true);
+            em.EnsureComponent<MapGridComponent>(target);
+            var mission = em.AddComponent<SalvageExpeditionComponent>(target);
+            mission.MissionParams = new SalvageMissionParams { Index = 1, MissionType = SalvageMissionType.Elimination };
+            mission.EndTime = now + TimeSpan.FromMinutes(37);
+            mission.AwaitFirstLanding(now - TimeSpan.FromMinutes(11));
+            var deletion = em.System<StagedMapDeletionSystem>();
+            em.EnsureComponent<ShuttleComponent>(home.Grid);
+            var flight = em.AddComponent<FTLComponent>(home.Grid);
+            flight.State = FTLState.Travelling;
+            flight.TargetCoordinates = new EntityCoordinates(target, Vector2.Zero);
+            em.System<SalvageSystem>().Update(0);
+            Assert.That(deletion.IsPending(target), Is.False);
+            Assert.That(mission.DispatchExpiresAt, Is.GreaterThan(now));
+            Assert.That(em.GetComponent<MetaDataComponent>(target).EntityPaused, Is.False);
+            em.RemoveComponent<FTLComponent>(home.Grid);
+            var landed = new FTLCompletedEvent(home.Grid, target);
+            em.EventBus.RaiseLocalEvent(home.Grid.Owner, ref landed, true);
+            Assert.That(mission.DispatchExpiresAt, Is.Null);
+            Assert.That(mission.EndTime, Is.EqualTo(now + TimeSpan.FromMinutes(37)));
+            Assert.That(mission.Stage, Is.EqualTo(ExpeditionStage.Running));
+            em.System<SalvageSystem>().Update(0);
+            Assert.That(deletion.IsPending(target), Is.False);
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task CachedDestinationCannotStartFlightToRetiringMap(bool dock)

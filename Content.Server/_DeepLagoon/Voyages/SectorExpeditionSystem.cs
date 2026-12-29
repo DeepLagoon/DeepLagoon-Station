@@ -78,6 +78,9 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
         public Phase Phase;
         public int Planet = -1, CompletedWork;
         public EntityUid? PlanetMap;
+        // Only a newly generated surface has an outstanding request. Keep its identity
+        // through FTL startup so loss of the very first flight can be distinguished from a revisit.
+        public SalvageMissionParams? PendingGeneration, FirstLanding;
         public Guid Service, Hire;
         public bool Combat;
         public string OrbitKey => Combat ? Id.ToString("N") : Sector;
@@ -109,6 +112,7 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
         SubscribeLocalEvent<FTLStartedEvent>(OnSectorFtlStarted);
         SubscribeLocalEvent<SectorExpeditionShipComponent, Content.Server.Shuttles.Events.FTLRequestEvent>(OnSectorFtlRequest);
         SubscribeLocalEvent<SectorExpeditionShipComponent, SectorPlanetGeneratedEvent>(OnPlanetGenerated);
+        EntityManager.AfterEntityFlush += ClearPlanetRetirementState;
         SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => {
             StopPlanetPersistence();
 #if DEBUG
@@ -118,6 +122,9 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
             _retiringSectors.Clear(); _departures.Clear(); _pendingSettlements.Clear(); _processingSettlements.Clear();
             _nextFrontier = TimeSpan.Zero;
             _createdPlanets.Clear(); _finishedPlanets.Clear(); _planetPauseChecks.Clear();
+            _planetReleases.Clear();
+            _deferredLandings.Clear();
+            _deferredByMap.Clear();
         });
     }
     private bool CanUse(ICommonSession session, EntityUid console) => Enabled && Exists(console) &&
@@ -187,6 +194,7 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
         _next = _timing.RealTime + TimeSpan.FromSeconds(1);
         WakeOccupiedPlanets();
         QueueIdlePlanetSnapshots();
+        RetryDeferredLanding();
         foreach (var trip in _trips.Values.ToArray())
         {
             if (!Exists(trip.Ship)) { RescueDestroyedShip(trip); continue; }

@@ -94,7 +94,9 @@ public sealed partial class AdminCleanupSystem
         var lines = new List<string>();
         var loose = EntityManager.System<LooseItemCleanupSystem>();
         lines.Add($"Космос {loose.SpaceScheduled} · полных {loose.LoadedScheduled} · без тяги {_age.StrandedDroneCount}");
-        lines.Add($"Материалы в покое {EntityManager.System<MaterialSleepSystem>().RestingCount} · бюджет {_deletion.GrantedBudgetMs:F2} мс");
+        lines.Add($"Материалы в покое {EntityManager.System<MaterialSleepSystem>().RestingCount}");
+        lines.Add($"Удаление карт · лимит {AdaptiveWorkBudget.MapDeletionSeconds * 1000:F1} мс/тик" +
+            $" · всего выделено {_deletion.GrantedBudgetMs / 1000:F2} с · отказов {_deletion.DeniedSlices}");
         lines.Add($"Груз в обработке {_deletion.CargoInTransit} · возвращено {_deletion.CargoReturned} · под защитой после неудачного возврата {_cargoProtection.FailedReturnCount}");
         foreach (var uid in _cargoProtection.FailedReturns().Take(5))
         {
@@ -116,6 +118,25 @@ public sealed partial class AdminCleanupSystem
             lines.Add($"{name} · {queue.Pending} · макс. {queue.OldestSeconds:F0} с · p95 {queue.WaitP95Seconds:F0} с" +
                 (queue.Deferred > 0 ? $" · отложено {queue.Deferred}" : "") +
                 (queue.Pending > 0 && blocker.Value > 0 ? $" · частая причина: {blocker.Key}" : ""));
+        }
+        foreach (var source in _deletion.GetSourceMetrics())
+        {
+            if (source.Pending == 0 && source.Completed == 0 && source.Cancelled == 0) continue;
+            var name = source.Source switch
+            {
+                RetirementSource.SalvageExpedition => "Экспедиции",
+                RetirementSource.SectorPlanet => "Планеты секторов",
+                RetirementSource.SectorOrbit => "Орбиты секторов",
+                RetirementSource.AsteroidMagnet => "Магнит астероидов",
+                RetirementSource.Bitrunning => "Битран",
+                RetirementSource.SpaceStaging => "Временные карты SpaceChunks",
+                RetirementSource.SpaceOriginal => "Оригиналы SpaceChunks",
+                RetirementSource.UnknownMap => "Карты без метки",
+                RetirementSource.UnknownGrid => "Гриды без метки",
+                _ => "Прочие объекты",
+            };
+            lines.Add($"{name} · ждут {source.Pending} · отложено {source.Deferred} · макс. {source.OldestSeconds:F0} с" +
+                $" · завершено {source.Completed} · удалено сущностей {source.DeletedEntities} · отменено {source.Cancelled}");
         }
         return lines.ToArray();
     }

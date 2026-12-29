@@ -1,5 +1,6 @@
 using System.Linq;
 using Content.Server._DeepLagoon.Mapping;
+using Content.Server._DeepLagoon.Performance;
 using Content.Server.GameTicking;
 using Content.Server.Mind;
 using Content.Server.Power.EntitySystems;
@@ -36,6 +37,7 @@ public sealed partial class BitrunSystem : EntitySystem
     private static readonly TimeSpan ResultGrace = TimeSpan.FromSeconds(60);
 
     [Dependency] private GameTicker _ticker = default!;
+    [Dependency] private StagedMapDeletionSystem _retirement = default!;
     [Dependency] private SharedMapSystem _maps = default!;
     [Dependency] private MapLoaderSystem _loader = default!;
     [Dependency] private GridEnvironmentSystem _environment = default!;
@@ -234,7 +236,10 @@ public sealed partial class BitrunSystem : EntitySystem
 
         _domains.Remove(run.Map);
         if (!TerminatingOrDeleted(run.Map))
-            EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(run.Map);
+        {
+            _retirement.QueueFrom(run.Map, RetirementSource.Bitrunning);
+            ReleaseDomainGuests(run);
+        }
 
         if (!TerminatingOrDeleted(run.Server))
             _appearance.SetData(run.Server, BitrunMachineVisuals.Active, false);

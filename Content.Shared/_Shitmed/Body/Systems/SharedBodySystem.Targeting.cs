@@ -287,6 +287,35 @@ public partial class SharedBodySystem
     // target must still resolve the current tree in GetBodyPartChildren traversal order.
     private readonly Dictionary<string, string> _damageSlotNames = new();
 
+    // No ECS events are raised in this read-only pain snapshot. Never retain
+    // body parts between damage events: the previous hit may have detached one.
+    internal void GetPainParts(EntityUid body, List<(EntityUid, BodyPartComponent)> parts)
+    {
+        if (TryComp<BodyComponent>(body, out var bc) && bc.RootContainer?.ContainedEntity is { } root)
+            Visit(root);
+
+        void Visit(EntityUid uid)
+        {
+            if (!TryComp<BodyPartComponent>(uid, out var part))
+                return;
+            parts.Add((uid, part));
+            foreach (var slot in part.Children.Keys)
+            {
+                if (!_damageSlotNames.TryGetValue(slot, out var name))
+                {
+                    name = GetPartSlotContainerId(slot);
+                    if (_damageSlotNames.Count < 256)
+                        _damageSlotNames.Add(slot, name);
+                }
+                if (!Containers.TryGetContainer(uid, name, out var container))
+                    continue;
+                var children = container.ContainedEntities;
+                for (var i = 0; i < children.Count; i++)
+                    Visit(children[i]);
+            }
+        }
+    }
+
     private bool TryFindDamagePart(EntityUid entity, BodyPartType type, BodyPartSymmetry? symmetry,
         out EntityUid result)
     {

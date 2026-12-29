@@ -170,6 +170,7 @@ public sealed partial class BitrunSystem
             QueueDel(target);
         }
 
+        EnsureComp<BitrunVirtualEntityComponent>(uid).Domain = map;
         Spawn(GlitchBurst, xform.Coordinates);
         run.Threats.Add(uid);
         MakeDomainNpcFriendly(uid);

@@ -17,7 +17,8 @@ public abstract partial class BaseCleanupSystem<TComp> : EntitySystem
     protected bool _doLog;
 
     private readonly LinkedList<EntityUid> _candidates = new();
-    private readonly Dictionary<EntityUid, LinkedListNode<EntityUid>> _candidateNodes = new();
+    private Dictionary<EntityUid, LinkedListNode<EntityUid>> _candidateNodes = new();
+    internal int CandidateCapacity => _candidateNodes.EnsureCapacity(0);
     private LinkedListNode<EntityUid>? _nextCandidate;
     private LinkedListNode<EntityUid>? _lastCandidate;
 
@@ -36,13 +37,31 @@ public abstract partial class BaseCleanupSystem<TComp> : EntitySystem
         Subs.CVar(_cfg, MonoCVars.CleanupLog, val => _doLog = val, true);
         EntityManager.ComponentAdded += OnCandidateAdded;
         EntityManager.ComponentRemoved += OnCandidateRemoved;
+        EntityManager.AfterEntityFlush += AfterFlush;
     }
 
     public override void Shutdown()
     {
         EntityManager.ComponentAdded -= OnCandidateAdded;
         EntityManager.ComponentRemoved -= OnCandidateRemoved;
+        EntityManager.AfterEntityFlush -= AfterFlush;
         base.Shutdown();
+    }
+
+    private void AfterFlush()
+    {
+        // Removing the final body does not shrink the dictionary. A long
+        // round can leave an index sized for millions of physics components.
+        // Keep registrations made by any earlier after-flush callback.
+        if (_candidateNodes.Count == 0)
+            _candidateNodes = new();
+        else
+            _candidateNodes.TrimExcess();
+
+        _nextCandidate = _lastCandidate = null;
+        _cleanupAccumulator = _cleanupDeferDuration = TimeSpan.Zero;
+        _nextCleanup = _nextSummary = TimeSpan.Zero;
+        _queuedCount = 0;
     }
 
     private void OnCandidateAdded(AddedComponentEventArgs args)

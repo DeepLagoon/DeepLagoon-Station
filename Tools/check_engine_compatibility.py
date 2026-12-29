@@ -31,6 +31,16 @@ PREVIOUS_SOURCE_SHA256 = {
 }
 
 REVIEWED_SOURCE_SHA256 = {
+    # Server tests for delayed full-state acknowledgements and history retention.
+    "Robust.Server.IntegrationTests/GameStates/PvsFullHistoryTest.cs":
+        "d474892d0379136f56d73f0ee34c0d696720110cdd5a6152ae3409c4173280a3",
+    # Private entity index storage and its page lifecycle tests. No wire or public API changes.
+    "Robust.Shared/GameObjects/EntityManager.Archetypes.cs":
+        "dbc9af493e54e5ff3f41570bb27d36d297e6edb127e8917856b94d9bc1aed33d",
+    "Robust.Shared/GameObjects/EntityManager.ArchetypeIndex.cs":
+        "c80e7b5ce7ed662baf88ec60a171b9a7b96f676c35e933b6dc9d818bad405a97",
+    "Robust.Server.IntegrationTests/GameObjects/EntityIndexPageTests.cs":
+        "7ca8928895558c87019967c805af9f16157fbcc50e1348c2c03660797c36a348",
     # Server defaults, transfer lifetime and transactional prototype uploads. No wire changes.
     "Robust.Server/Network/Transfer/ServerTransferManager.cs":
         "d4a856c198bae46cd60f08f060bedf4416ce2460657134e8d5e7f32d0b8d0add",
@@ -194,6 +204,7 @@ REVIEWED_ENGINE_PATHS = frozenset({
     "Robust.Server.IntegrationTests/GameStates/InitialStateBacklogTest.cs",
     # Server-only tick/PVS timing; no client, wire format or scheduling changes.
     "Robust.Server/BaseServer.cs",
+    "Robust.Server/IBaseServer.cs",
     "Robust.Server/GameStates/PvsSystem.cs",
     "Robust.Server/GameStates/ServerGameStateManager.cs",
     "Robust.Server/ServerIoC.cs",
@@ -213,6 +224,7 @@ REVIEWED_ENGINE_PATHS = frozenset({
     # Deduplicate grid deletions in the existing delta format.
     "Robust.Shared/GameObjects/Systems/SharedMapSystem.Grid.cs",
     "Robust.Shared.IntegrationTests/Map/GridSplit_Tests.cs",
+    "Robust.Shared.IntegrationTests/Map/MapGridMap_Tests.cs",
     # Complete grid-split bookkeeping even when a server-side listener throws.
     "Robust.Server/Physics/GridFixtureSystem.cs",
     # Ordered ECS dispatch and prototype component copying keep their public contracts.

@@ -389,16 +389,25 @@ public sealed partial class WoundSystem
         return result;
     }
 
-    public Dictionary<TargetBodyPart, WoundableSeverity> GetWoundableStatesOnBodyPainFeels(EntityUid body)
-    {
-        var result = new Dictionary<TargetBodyPart, WoundableSeverity>();
+    private List<(EntityUid, BodyPartComponent)>? _painScratch;
+    private static readonly TargetBodyPart[] PainParts = SharedTargetingSystem.GetValidParts();
 
-        foreach (var part in SharedTargetingSystem.GetValidParts())
+    public Dictionary<TargetBodyPart, WoundableSeverity> GetWoundableStatesOnBodyPainFeels(EntityUid body)
+        => GetPainStates(body, new Dictionary<TargetBodyPart, WoundableSeverity>(PainParts.Length));
+
+    internal Dictionary<TargetBodyPart, WoundableSeverity> GetPainStates(EntityUid body,
+        Dictionary<TargetBodyPart, WoundableSeverity> result)
+    {
+        result.Clear();
+        foreach (var part in PainParts)
         {
             result[part] = WoundableSeverity.Severed;
         }
 
-        foreach (var (id, bodyPart) in _body.GetBodyChildren(body))
+        var parts = _painScratch ?? new List<(EntityUid, BodyPartComponent)>(12);
+        _painScratch = null;
+        _body.GetPainParts(body, parts);
+        foreach (var (id, bodyPart) in parts)
         {
             if (_body.GetTargetBodyPart(bodyPart) is not { } target)
                 continue;
@@ -434,6 +443,9 @@ public sealed partial class WoundSystem
             result[target] = nearestSeverity;
         }
 
+        parts.Clear();
+        if (parts.Capacity <= 64)
+            _painScratch = parts;
         return result;
     }
 
@@ -807,8 +819,8 @@ public sealed partial class WoundSystem
         WoundableComponent? woundable = null)
     {
         woundContinued = null;
-        if (!IsWoundPrototypeValid(id)
-            || !Resolve(uid, ref woundable))
+        if (!Resolve(uid, ref woundable) || woundable.Wounds == null || woundable.Wounds.Count == 0
+            || !IsWoundPrototypeValid(id))
             return false;
 
         var proto = _prototype.Index(GetWoundPrototypeId(id));

@@ -56,9 +56,11 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
         public bool Aged;
         public bool WaitRecorded;
         public bool SmallGrid;
+        public SourceCounters Source = default!;
+        public LinkedListNode<TimeSpan> SourceAdmission = default!;
     }
     private const int BranchQuantum = 64;
-    internal const int MaxEmptyStagesPerUpdate = 4;
+    internal const int MaxEmptyStagesPerUpdate = RetirementPolicy.MaxEmptyStagesPerUpdate;
     private readonly Dictionary<EntityUid, LinkedListNode<Removal>> _roots = new();
     private readonly Queue<LinkedListNode<Removal>> _promotions = new();
     // Ordinary retries all have the same delay, so insertion order is deadline
@@ -73,6 +75,7 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
     public long CompletedCount { get; private set; }
     public long DeletedBranches { get; private set; }
     public bool IsPending(EntityUid root) => _roots.ContainsKey(root);
+    internal bool IsDeferred(EntityUid root) => _deferredRoots.Contains(root);
 
     // Admission may cover thousands of roots. One read-only preview can share a
     // conservative snapshot. Destructive operations always read live references.
@@ -91,8 +94,11 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
         base.Initialize();
         InitializeQueues();
         EntityManager.ComponentAdded += OnProtectionAdded;
+        EntityManager.AfterEntityFlush += AfterRetirementFlush;
         SubscribeLocalEvent<Content.Shared.GameTicking.RoundRestartCleanupEvent>(_ =>
         {
+            // Other round-end handlers may still queue cancelled loads or need
+            // live cargo protection. The engine flush is the final boundary.
             ClearRetirementIndex();
             CargoReturned = CargoNotReturned = CargoNodesInspected = 0;
         });
@@ -159,6 +165,12 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
         {
             _mixedSteps = 0;
             return PriorityQueue.First?.Value ?? NextBackground();
+        }
+
+        if (_policy.MapBacklog)
+        {
+            _mixedSteps = 0;
+            return _policy.ChooseArrival() ? PriorityQueue.First.Value : NextBackground();
         }
 
         // Three priority quanta for one ordinary quantum under sustained
@@ -237,6 +249,14 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
 
     public void Queue(EntityUid root) => Queue(root, false);
 
+    /// <summary>Tag an explicit retirement at the call site for diagnostics only.</summary>
+    public void QueueFrom(EntityUid root, RetirementSource source)
+    {
+        if (!Enum.IsDefined(source))
+            throw new ArgumentOutOfRangeException(nameof(source));
+        Queue(root, false, source: source);
+    }
+
     // Only successful SpaceChunks publication or retirement can opt in.
     // Cancelled loads and ordinary maps keep the single-finalization limit.
     internal void QueueSpaceStagingMap(EntityUid root) => Queue(root, false, spaceStagingMap: true);
@@ -247,7 +267,8 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
         !HasComp<MapGridComponent>(removal.Root) &&
         TryComp<TransformComponent>(removal.Root, out var transform) && transform.ChildCount == 0;
 
-    private void Queue(EntityUid root, bool automaticGrid, bool spaceStagingMap = false)
+    private void Queue(EntityUid root, bool automaticGrid, bool spaceStagingMap = false,
+        RetirementSource? source = null)
     {
         if (!Exists(root) || EntityManager.IsQueuedForDeletion(root) || HasPendingAncestor(root)) return;
         var unclaimed = TryComp<SalvageExpeditionComponent>(root, out var expedition) && expedition.DispatchExpiresAt != null;
@@ -263,6 +284,12 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
             removal.WorldDebris = EntityManager.System<WorldDebrisCleanupSystem>().Kind(root, debris);
         var node = new LinkedListNode<Removal>(removal);
         if (!_roots.TryAdd(root, node)) return;
+        removal.SmallGrid = IsSmallGrid(root);
+        var kind = Classify(removal);
+        removal.Source = _sources[(int)(source ?? IdentifySource(removal, kind))];
+        removal.SourceAdmission = removal.Source.Admissions.AddLast(_timing.RealTime);
+        EnterLane(removal, kind);
+        MakeReady(node);
         if (removal.DefeatedDrone || removal.WorldDebris != null)
         {
             removal.CleanupCategory = removal.WorldDebris?.ToString() ??
@@ -278,12 +305,60 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
             destination.Enabled = false;
             Dirty(root, destination);
         }
-        if (TryComp<MapComponent>(root, out var map)) _maps.SetPaused(map.MapId, true);
-        removal.SmallGrid = IsSmallGrid(root);
-        EnterLane(removal, Classify(removal));
-        MakeReady(node);
+        // An allocated map can be cancelled before it has a MapId. Register
+        // it in the runnable queue before any pause callback can run.
+        if (TryComp<MapComponent>(root, out var map)) _maps.SetPaused((root, map), true);
         if (expedition != null)
             Log.Info($"Queued expedition retirement: root={root} stage={expedition.Stage} unclaimed={removal.UnclaimedExpedition} pending={PendingCount}");
+    }
+
+    // The transform's children are backed by a HashSet. Starting a new walk
+    // after each deletion repeatedly scans all its former first entries.
+    // The cursor is local to this update, never retained by a waiting job.
+    private struct RetirementCursor
+    {
+        private TransformChildrenEnumerator _children;
+        private EntityUid _parent;
+        private int _expectedCount;
+
+        public bool MoveNext(EntityUid parent, TransformComponent transform, out EntityUid child)
+        {
+            if (transform.ChildCount == 0)
+            {
+                child = default;
+                _parent = EntityUid.Invalid;
+                return false;
+            }
+
+            // Only reuse a walk following exactly one removal. A callback
+            // could also have added and removed children, even before init.
+            // In that case the enumerator invalidates: use the fresh live set.
+            if (_parent == parent && transform.ChildCount == _expectedCount && TryContinue(out child))
+            {
+                _expectedCount--;
+                return true;
+            }
+
+            _parent = parent;
+            _expectedCount = transform.ChildCount - 1;
+            _children = transform.ChildEnumerator;
+            return _children.MoveNext(out child);
+        }
+
+        private bool TryContinue(out EntityUid child)
+        {
+            // Only the existing HashSet enumerator can report an invalidated
+            // walk here. Never catch callbacks or a failure of a fresh walk.
+            try
+            {
+                return _children.MoveNext(out child);
+            }
+            catch (InvalidOperationException)
+            {
+                child = default;
+                return false;
+            }
+        }
     }
 
     public override void Update(float frameTime)
@@ -294,33 +369,25 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
             (_waiting.First == null || _waiting.First.Value.RetryAt > _timing.CurTime) &&
             (!_priorityRetries.TryPeek(out _, out var due) || due > _timing.CurTime)) return;
         _checkedThisUpdate.Clear();
-        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var cursor = new RetirementCursor();
         var steps = 0;
         var emptyStages = 0;
         var smallFinalizations = 0;
         var adaptive = EntityManager.System<AdaptiveLoadSystem>();
-        var catchUp = _policy.BoostMaps && RetirementPolicy.CanAccelerate(adaptive.Tps, adaptive.RecoveryTps, adaptive.TickWorkMs);
-        using var slice = adaptive.BackgroundWork.AcquireRetirement(.004 * adaptive.BackgroundFactor, catchUp);
+        using var slice = adaptive.BackgroundWork.Acquire(AdaptiveWorkKind.MapDeletion, AdaptiveWorkBudget.MapDeletionSeconds);
         if (!slice.Granted)
         {
             DeniedSlices++;
             return;
         }
-        var budget = 4 * adaptive.BackgroundFactor;
-        if (adaptive.Enabled && double.IsFinite(adaptive.TickWorkMs) && adaptive.TickWorkMs > 0)
-        {
-            // Share the remaining tick headroom instead of spending the full cleanup
-            // allowance on top of a tick that is already at its limit. Keep a small
-            // floor so retired maps cannot remain forever during a busy round.
-            budget = Math.Min(budget, Math.Max(.25, 1000.0 / 30 - adaptive.TickWorkMs - 2));
-        }
-        if (adaptive.Enabled)
-            budget = adaptive.BackgroundWork.LimitRetirementMilliseconds(budget);
-        var deadline = Math.Min(slice.Deadline, started + (long)(budget * System.Diagnostics.Stopwatch.Frequency / 1000));
-        GrantedBudgetMs += Math.Min(slice.Seconds * 1000, budget);
-        // A granted progress slice may expire during setup or a scheduler/GC
-        // pause. Always perform one bounded step; otherwise even the adaptive
-        // starvation allowance can repeatedly finish without retiring anything.
+        var deadline = slice.Deadline;
+        // Once per active slice. A GC pause anywhere in the slice is an upper
+        // bound, not an attribution of the entire pause to the last branch.
+        var gcAtStart = GC.GetTotalPauseDuration();
+        _policy.BeginUpdate();
+        GrantedBudgetMs += slice.Seconds * 1000;
+        // A slice may expire during setup or a scheduler/GC pause.
+        // Perform one bounded step so that even a late tick makes progress.
         while (steps < 128 &&
                (steps == 0 || System.Diagnostics.Stopwatch.GetTimestamp() < deadline) &&
                NextRemoval() is { } removal)
@@ -352,10 +419,8 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
             var emptyStage = IsEmptyStage(removal);
             if (emptyStages != 0 && !emptyStage || smallFinalizations != 0 && (!removal.SmallGrid || removal.Priority))
                 break;
-            if (removal.Kind == RetirementClass.EmptyStage)
-                _stageSteps = Math.Min(MaxEmptyStagesPerUpdate * 3, _stageSteps + 1);
-            else if (removal.Kind != RetirementClass.Arrival)
-                _stageSteps = 0;
+            if (SplitQueuesEnabled && removal.Kind == RetirementClass.EmptyStage)
+                _policy.AttemptStage();
 
             bool cancel;
             bool protect;
@@ -406,14 +471,20 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
             if (removal.Parents.Count == 0) removal.Parents.Push(removal.Root);
             var parent = removal.Parents.Peek();
             if (!IsRetirementDescendant(parent, removal.Root)) { removal.Parents.Pop(); continue; }
-            if (!TryComp<TransformComponent>(parent, out var transform)) { removal.Parents.Pop(); continue; }
-            var children = transform.ChildEnumerator;
+            if (!TryComp<TransformComponent>(parent, out var transform))
+            {
+                if (parent == removal.Root)
+                    DeferOrCancelCargo(removal, "missing_root_transform");
+                else
+                    removal.Parents.Pop();
+                continue;
+            }
             EntityUid child;
             // Cancelled loads can also retire individual entities. Preserve
             // normal atomic mob/container teardown instead of peeling their
             // internal organs, actions or inventory off as independent roots.
             if (!HasComp<MapComponent>(parent) && !HasComp<MapGridComponent>(parent)) child = parent;
-            else if (!children.MoveNext(out child)) child = parent;
+            else if (!cursor.MoveNext(parent, transform, out child)) child = parent;
 
             if (child != parent)
             {
@@ -472,7 +543,10 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
             // A retry can still be blocked by a linked grid. Keep its original
             // deferred state until a branch actually passes all the guards.
             if (_deferredRoots.Remove(removal.Root))
+            {
                 metrics.Deferred--;
+                removal.Source.Deferred--;
+            }
             var finalizingGrid = child == parent && (HasComp<MapGridComponent>(child) || HasComp<MapComponent>(child));
             var before = System.Diagnostics.Stopwatch.GetTimestamp();
             // Only this hull was appraised. A split fragment has its own
@@ -488,6 +562,7 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
             }
             var deletedBefore = metrics.DeletedEntities;
             _deleting = metrics;
+            _deletingSource = removal.Source;
             if (removal.DefeatedDrone) DeletingDroneBranch = child;
             try { DeleteBranch(child); }
             catch (Exception ex) when (removal.Cargo is { Pending.Count: > 0 })
@@ -500,11 +575,13 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
                 CancelAutomaticRemoval(removal);
                 continue;
             }
-            finally { _deleting = null; DeletingDroneBranch = null; }
-            if (removal.Cargo is { Pending.Count: > 0 } && !TerminatingOrDeleted(child))
+            finally { _deleting = null; _deletingSource = null; DeletingDroneBranch = null; }
+            if (!TerminatingOrDeleted(child))
             {
+                // A failed teardown must not spin on the same live branch,
+                // or count it as completed. Keep separated cargo recoverable.
                 if (metrics.DeletedEntities > deletedBefore) removal.Branches++;
-                CancelAutomaticRemoval(removal);
+                DeferOrCancelCargo(removal, "branch_still_alive");
                 continue;
             }
             if (child == parent && removal.Parents.Count > 0 && removal.Parents.Peek() == parent)
@@ -524,7 +601,14 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
                 lane.Remove(node);
                 MakeReady(node);
             }
-            if (elapsed >= 33.33) Log.Warning($"Slow map deletion branch: root={removal.Root} entity={child} elapsed_ms={elapsed:F2}");
+            if (elapsed >= 33.33)
+            {
+                var gcMs = (GC.GetTotalPauseDuration() - gcAtStart).TotalMilliseconds;
+                var source = (RetirementSource) Array.IndexOf(_sources, removal.Source);
+                Log.Warning($"Slow map deletion branch: root={removal.Root} entity={child} elapsed_ms={elapsed:F2} " +
+                    $"tick={_timing.CurTick} source={source} queue={removal.Kind} finalizing={finalizingGrid} " +
+                    $"branch_deleted={metrics.DeletedEntities - deletedBefore} slice_gc_ms={gcMs:F2}");
+            }
             // Only verified small, non-urgent roots can share a finalization
             // slice. Normal maps, nested grids and overload retain the old cap.
             if (!finalizingGrid) continue;
@@ -554,15 +638,27 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
         _roots.Remove(removal.Root);
         var metrics = _lanes[(int)removal.Kind];
         LeaveLane(removal, metrics);
-        if (_deferredRoots.Remove(removal.Root)) metrics.Deferred--;
-        if (completed) metrics.Completed++;
-        else metrics.Cancelled++;
+        removal.Source.Admissions.Remove(removal.SourceAdmission);
+        if (_deferredRoots.Remove(removal.Root))
+        {
+            metrics.Deferred--;
+            removal.Source.Deferred--;
+        }
+        if (completed)
+        {
+            metrics.Completed++;
+            removal.Source.Completed++;
+        }
+        else
+        {
+            metrics.Cancelled++;
+            removal.Source.Cancelled++;
+        }
         if (_indexedRoot == removal.Root || _roots.Count == 0) ClearRetirementIndex();
         if (_roots.Count == 0)
         {
             _promotions.Clear();
             _mixedSteps = 0;
-            _stageSteps = 0;
             _policy.Reset();
         }
     }
@@ -625,7 +721,7 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
         _lanes[(int)removal.Kind].Block(claimed ? "claimed_dispatch" : "inbound_flight");
         RemoveHead(removal);
         if (claimed && TryComp<MapComponent>(removal.Root, out var map))
-            _maps.SetPaused(map.MapId, false);
+            _maps.SetPaused((removal.Root, map), false);
         if (claimed && removal.DestinationWasEnabled && TryComp<FTLDestinationComponent>(removal.Root, out var destination))
         {
             destination.Enabled = true;
@@ -635,22 +731,66 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
         return true;
     }
 
-    public override void Shutdown()
+    // AfterEntityFlush runs synchronously once all entities are gone, including
+    // entities created during cleanup callbacks. Never drop a live cargo journal
+    // at RoundRestartCleanupEvent, which precedes the actual engine flush.
+    private void AfterRetirementFlush()
     {
-        EntityManager.ComponentAdded -= OnProtectionAdded;
-        EntityManager.EntityDeleted -= CountRetiredEntity;
-        ClearRetirementIndex();
-        // Shutdown has no tick budget; normal recursive deletion completes any outstanding requests.
-        foreach (var root in _roots.Keys.ToArray()) DeleteBranch(root);
+        foreach (var node in _roots.Values)
+            if (node.Value.CleanupCategory is { } category)
+                CleanupCounters(category).Cancelled++;
+
         foreach (var lane in _lanes)
         {
+            // A flush is external to this scheduler. Do not credit its work
+            // to a queue, but keep the cumulative admissions balanced.
+            lane.Cancelled += lane.Pending.Count;
             lane.Ready.Clear();
             lane.Pending.Clear();
             lane.Reserved.Clear();
             lane.Aging = null;
+            lane.Deferred = 0;
+            lane.NextWarning = TimeSpan.Zero;
         }
+        _waiting.Clear();
+        _priorityRetries.Clear();
+        _priorityRetries.TrimExcess();
         _promotions.Clear();
-        _waiting.Clear(); _priorityRetries.Clear(); _roots.Clear(); _deferredRoots.Clear();
+        _promotions.TrimExcess();
+        _roots.Clear();
+        _roots.TrimExcess();
+        _deferredRoots.Clear();
+        _deferredRoots.TrimExcess();
+        _checkedThisUpdate.Clear();
+        _nextOrder = 0;
+        _mixedSteps = 0;
+        _policy.Reset();
+        _deleting = null;
+        _deletingSource = null;
+        foreach (var source in _sources)
+        {
+            source.Admissions.Clear();
+            source.Deferred = 0;
+            source.Completed = source.Cancelled = source.DeletedEntities = 0;
+        }
+        DeletingDroneBranch = null;
+        CargoInTransit = 0;
+        ClearRetirementIndex();
+        _localMindSlots.TrimExcess();
+        _retirementProtection.TrimExcess();
+        _retirementLinks.TrimExcess();
+        _itemBranch.TrimExcess();
+        _itemWalk.TrimExcess();
+    }
+
+    public override void Shutdown()
+    {
+        EntityManager.ComponentAdded -= OnProtectionAdded;
+        EntityManager.EntityDeleted -= CountRetiredEntity;
+        EntityManager.AfterEntityFlush -= AfterRetirementFlush;
+        // Shutdown has no tick budget; normal recursive deletion completes any outstanding requests.
+        foreach (var root in _roots.Keys.ToArray()) DeleteBranch(root);
+        AfterRetirementFlush();
         base.Shutdown();
     }
 }

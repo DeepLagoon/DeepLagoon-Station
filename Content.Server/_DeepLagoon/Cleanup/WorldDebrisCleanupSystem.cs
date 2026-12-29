@@ -37,6 +37,10 @@ public sealed partial class WorldDebrisCleanupComponent : Component
     [DataField] public bool Mined;
     [DataField] public bool Populated;
     [DataField] public bool Fragment;
+    // Persist the restriction only. A reload loses the original map and generation proof.
+    [DataField] public bool OrbitalFragment;
+    internal EntityUid? OrbitalMap;
+    internal GameTick OrbitalRevision;
     [DataField] public int OriginalRocks;
     [DataField] public int RemainingRocks;
     // Same-round game clock. A cold snapshot does not restart the lifetime.
@@ -45,6 +49,8 @@ public sealed partial class WorldDebrisCleanupComponent : Component
     [DataField] public TimeSpan ActivityUntil;
     public TimeSpan Scheduled;
     public string? Blocked;
+    internal TimeSpan CargoRetryAt;
+    internal int BlockedChildCount;
 }
 
 [RegisterComponent]
@@ -69,6 +75,7 @@ public sealed partial class WorldDebrisCleanupSystem : EntitySystem
     private static readonly TimeSpan Grace = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(1);
     public long CargoSeparated { get; private set; }
+    public long CargoRetriesSkipped { get; private set; }
 
     public override void Initialize()
     {
@@ -80,6 +87,8 @@ public sealed partial class WorldDebrisCleanupSystem : EntitySystem
             _managerTraffic.Remove(uid);
         });
         SubscribeLocalEvent<WorldDebrisCleanupComponent, PostGridSplitEvent>(OnSplit);
+        SubscribeLocalEvent<PostGridSplitEvent>(OnOrbitalSplit);
+        SubscribeLocalEvent<WorldDebrisCleanupComponent, TileChangedEvent>(OnDebrisTilesChanged);
         SubscribeLocalEvent<WorldDebrisStockComponent, GatheredEvent>((uid, _, _) => MinedRock(uid));
         SubscribeLocalEvent<WorldDebrisStockComponent, DestructionEventArgs>((uid, _, _) => MinedRock(uid));
         SubscribeLocalEvent<WorldDebrisStockComponent, GotEquippedHandEvent>(OnPickup);
@@ -96,6 +105,7 @@ public sealed partial class WorldDebrisCleanupSystem : EntitySystem
             _managerTraffic.Clear();
             _trafficTick = null;
             CargoSeparated = 0;
+            CargoRetriesSkipped = 0;
         });
     }
 
@@ -154,7 +164,7 @@ public sealed partial class WorldDebrisCleanupSystem : EntitySystem
 
     private void OnSplit(Entity<WorldDebrisCleanupComponent> source, ref PostGridSplitEvent args)
     {
-        if (source.Owner != args.OldGrid || source.Comp.Origin == Guid.Empty ||
+        if (source.Owner != args.OldGrid || source.Comp.OrbitalFragment || source.Comp.Origin == Guid.Empty ||
             HasComp<WorldDebrisCleanupComponent>(args.Grid) || HasComp<NpcDroneCleanupComponent>(args.Grid)) return;
         var state = AddComp<WorldDebrisCleanupComponent>(args.Grid);
         state.Origin = source.Comp.Origin;
@@ -274,6 +284,22 @@ public sealed partial class WorldDebrisCleanupSystem : EntitySystem
         _schedule.Add((when, uid));
     }
 
+    // A protected deposit can block a wreck indefinitely. Avoid repeatedly queuing
+    // the same scan, but notice additions/removals on the very next traffic poll.
+    // Changes inside containers are picked up after at most one grace period.
+    internal void RecordBlockedCargo(EntityUid grid, WorldDebrisCleanupComponent state, bool automatic)
+    {
+        state.Blocked = "protected_cargo";
+        if (!automatic || !TryComp<TransformComponent>(grid, out var transform))
+            return;
+
+        state.BlockedChildCount = transform.ChildCount;
+        state.CargoRetryAt = _clock.CurTime + Grace;
+    }
+
+    internal bool CargoRetryDue(EntityUid grid, WorldDebrisCleanupComponent state) =>
+        _clock.CurTime >= state.CargoRetryAt || Transform(grid).ChildCount != state.BlockedChildCount;
+
     // Shares the appraisal deadline and never scans the world for expired grids.
     internal void ProcessDue(long deadline)
     {
@@ -286,6 +312,14 @@ public sealed partial class WorldDebrisCleanupSystem : EntitySystem
             _schedule.Remove(next);
             var uid = next.Uid;
             if (!TryComp<WorldDebrisCleanupComponent>(uid, out var state) || TerminatingOrDeleted(uid)) continue;
+            // A rebuilt or reloaded orbital fragment can never regain its
+            // original proof. Retain the component to block generic cleanup.
+            if (state.OrbitalFragment && state.OrbitalMap == null)
+            {
+                state.Scheduled = default;
+                continue;
+            }
+
             if (MetaData(uid).EntityPaused || _chunks.IsRetiring(uid) || _retirement.IsPending(uid))
             {
                 Schedule(uid, state, now + CheckInterval);
@@ -301,7 +335,18 @@ public sealed partial class WorldDebrisCleanupSystem : EntitySystem
                 state.Blocked = "nearby";
                 continue;
             }
-            if (now >= due && CanContinue(uid, false))
+            if (now < due)
+                continue;
+
+            // This is an admission delay only. F7 and all destructive rechecks
+            // remain independent of it, and Nearby still observes every flyby.
+            if (!CargoRetryDue(uid, state))
+            {
+                CargoRetriesSkipped++;
+                continue;
+            }
+
+            if (CanContinue(uid, false))
                 _retirement.QueueGridCleanup(uid);
         }
     }

@@ -34,10 +34,13 @@ public sealed partial class AgeCleanupSystem : EntitySystem
     [Dependency] private SharedContainerSystem _containers = default!;
     [Dependency] private IPrototypeManager _prototypes = default!;
     private readonly HashSet<EntityUid> _tracked = new();
-    private readonly Queue<EntityUid> _checks = new();
-    private readonly HashSet<EntityUid> _scheduled = new();
+    // Keep a removable FIFO. An entire expedition can disappear between
+    // passes; its old IDs must not consume later ticks' 128 check slots.
+    private readonly LinkedList<EntityUid> _checks = new();
+    private readonly Dictionary<EntityUid, LinkedListNode<EntityUid>> _scheduled = new();
     private TimeSpan _nextPass;
-    private int _remaining;
+    private LinkedListNode<EntityUid>? _lastCheck;
+    internal int ScheduledCount => _scheduled.Count;
     private readonly Stack<EntityUid> _playerCheckStack = new();
     private static readonly TimeSpan DebrisLifetime = TimeSpan.FromMinutes(15);
     public int TrackedCount => _tracked.Count;
@@ -56,16 +59,13 @@ public sealed partial class AgeCleanupSystem : EntitySystem
         });
         SubscribeLocalEvent<PhysicsComponent, EntParentChangedMessage>(OnPhysicsParent);
         EntityManager.ComponentAdded += OnPhysicsAdded;
+        EntityManager.EntityDeleted += OnScheduledDeleted;
+        EntityManager.AfterEntityFlush += ClearSchedule;
         SubscribeLocalEvent<Content.Shared.GameTicking.RoundRestartCleanupEvent>(_ =>
         {
-            _checks.Clear();
-            _scheduled.Clear();
-            _tracked.Clear();
-            _remaining = 0;
+            ClearSchedule();
             DroneCargoSeparated = DroneCargoBlocked = DroneActivityExtensions = 0;
-            _stranded.Clear();
             DroneThrustLosses = DroneThrustRecoveries = DroneCombatHits = DroneCombatExtensions = 0;
-            _nextPass = TimeSpan.Zero;
         });
         SubscribeLocalEvent<AgeCleanupComponent, ComponentRemove>((uid, _, _) =>
         {
@@ -95,7 +95,37 @@ public sealed partial class AgeCleanupSystem : EntitySystem
     public override void Shutdown()
     {
         EntityManager.ComponentAdded -= OnPhysicsAdded;
+        EntityManager.EntityDeleted -= OnScheduledDeleted;
+        EntityManager.AfterEntityFlush -= ClearSchedule;
+        ClearSchedule();
         base.Shutdown();
+    }
+
+    private void ClearSchedule()
+    {
+        _lastCheck = null;
+        _checks.Clear();
+        _scheduled.Clear();
+        _scheduled.TrimExcess();
+        _tracked.Clear();
+        _tracked.TrimExcess();
+        _stranded.Clear();
+        _recovered.Clear();
+        _playerCheckStack.Clear();
+        _droneCheck.Clear();
+        _organObservers.Clear();
+        _organObserverTick = null;
+        _nextPass = TimeSpan.Zero;
+    }
+
+    private void OnScheduledDeleted(Entity<MetaDataComponent> entity)
+    {
+        if (!_scheduled.Remove(entity.Owner, out var node) || node.List == null)
+            return;
+
+        if (node == _lastCheck)
+            _lastCheck = node.Previous;
+        _checks.Remove(node);
     }
 
     private void OnPhysicsAdded(AddedComponentEventArgs args)
@@ -112,18 +142,28 @@ public sealed partial class AgeCleanupSystem : EntitySystem
     public override void Update(float frameTime)
     {
         CheckThrustRecovery();
-        if (_remaining == 0)
+        if (_lastCheck == null)
         {
             if (_clock.CurTime < _nextPass) return;
             _nextPass = _clock.CurTime + TimeSpan.FromSeconds(10);
-            _remaining = _checks.Count;
+            // Bound this pass to its original tail, including when a map is
+            // deleted halfway through or an event queues work during a check.
+            _lastCheck = _checks.Last;
         }
         var start = Stopwatch.GetTimestamp();
-        for (var i = 0; i < 128 && _remaining > 0 && _checks.TryDequeue(out var uid); i++)
+        for (var i = 0; i < 128 && _lastCheck != null && _checks.First is { } node; i++)
         {
-            _remaining--;
-            _scheduled.Remove(uid);
-            CheckCandidate(uid);
+            if (node == _lastCheck) _lastCheck = null;
+            _checks.RemoveFirst();
+            try
+            {
+                CheckCandidate(node.Value);
+            }
+            finally
+            {
+                // A still-active timer reuses the detached node in Schedule.
+                if (node.List == null) _scheduled.Remove(node.Value);
+            }
             if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 1) break;
         }
     }
@@ -140,7 +180,10 @@ public sealed partial class AgeCleanupSystem : EntitySystem
 
     private void Schedule(EntityUid uid)
     {
-        if (_scheduled.Add(uid)) _checks.Enqueue(uid);
+        if (!_scheduled.TryGetValue(uid, out var node))
+            _scheduled.Add(uid, _checks.AddLast(uid));
+        else if (node.List == null)
+            _checks.AddLast(node);
     }
 
     private void CheckCandidate(EntityUid uid)

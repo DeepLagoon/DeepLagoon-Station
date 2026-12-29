@@ -423,7 +423,7 @@ public sealed partial class SectorExpeditionSystem
                     _sleepingPlanets.Add(work.Key, snapshot);
                     _unloadingPlanets.Add(work.Map);
                     ForgetRetainedPlanet(work.Map);
-                    EntityManager.System<StagedMapDeletionSystem>().Queue(work.Map);
+                    EntityManager.System<StagedMapDeletionSystem>().QueueFrom(work.Map, RetirementSource.SectorPlanet);
                     FinishPlanetCapture(keepSnapshot: true);
                     Log.Info($"Sector planet unloaded: sector={work.Key.Sector}, planet={work.Key.Planet}, entities={snapshot.Count}, sha256={snapshot.Hash}.");
                     return;
@@ -456,7 +456,21 @@ public sealed partial class SectorExpeditionSystem
         try
         {
             // Staged removal must finish before the same state can be restored.
-            if (Exists(work.Snapshot.RetiringMap)) return;
+            if (Exists(work.Snapshot.RetiringMap))
+            {
+                var retirement = EntityManager.System<StagedMapDeletionSystem>();
+                // A protected visitor or cargo can postpone removal indefinitely.
+                // Keep both copies intact and free the one loader for other planets.
+                // Normal large retirements still have priority and no time limit.
+                if (retirement.IsPending(work.Snapshot.RetiringMap) &&
+                    !retirement.IsDeferred(work.Snapshot.RetiringMap))
+                    return;
+
+                _planetRestore = null;
+                work.Completion.TrySetException(new InvalidOperationException(
+                    "Предыдущая выгрузка планеты приостановлена. Повторите посадку позже."));
+                return;
+            }
             work.Load ??= _loader.BeginIncrementalMapLoad(() =>
                 RuntimeSnapshotFiles.Open(work.Snapshot.File, work.Snapshot.Hash));
             if (work.Load.IsReading) return;
@@ -591,11 +605,20 @@ public sealed partial class SectorExpeditionSystem
         _sleepingPlanets.Clear(); _planetIdleSince.Clear();
     }
 
+    // A restart notification alone does not guarantee that the old entities
+    // are gone. Only discard partial loads after a successful entity flush.
+    private void ClearPlanetRetirementState()
+    {
+        while (_planetGarbage.TryDequeue(out var garbage))
+            garbage.Dispose();
+        _unloadingPlanets.Clear();
+    }
+
     public override void Shutdown()
     {
+        EntityManager.AfterEntityFlush -= ClearPlanetRetirementState;
         StopPlanetPersistence();
-        foreach (var garbage in _planetGarbage) garbage.Dispose();
-        _planetGarbage.Clear();
+        ClearPlanetRetirementState();
         base.Shutdown();
     }
 }

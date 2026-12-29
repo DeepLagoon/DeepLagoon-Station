@@ -62,10 +62,13 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
     public readonly EntityUid? CoordinatesDisk;
     private readonly EntityUid _dispatchConsole;
     private readonly SalvageMissionParams _missionParams;
+    private readonly bool _sectorDeparture;
 
     // Frontier: Used for saving state between async job
 #pragma warning disable IDE1006 // suppressing _ prefix complaints to reduce merge conflict area
     private EntityUid mapUid = EntityUid.Invalid;
+
+    internal bool OwnsMap(EntityUid uid) => uid.IsValid() && mapUid == uid;
 #pragma warning restore IDE1006
     // End Frontier
 
@@ -115,6 +118,8 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
         _dispatchConsole = dispatchConsole;
         CoordinatesDisk = coordinatesDisk;
         _missionParams = missionParams;
+        _sectorDeparture = !coordinatesDisk.HasValue &&
+            entManager.HasComponent<Content.Server._DeepLagoon.Voyages.SectorExpeditionShipComponent>(station);
     }
 
     protected override async Task<bool> Process()
@@ -138,23 +143,33 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
         }
         finally
         {
-            ExpeditionSpawnCompleteEvent ev = new(Station, success, _missionParams.Index);
-            if (_entManager.EntityExists(Station))
-                _entManager.EventBus.RaiseLocalEvent(Station, ev);
-            if (generationError != null)
-                Logger.GetSawmill("salvage").Error(
-                    $"Expedition generation failed: type={_missionParams.MissionType} seed={_missionParams.Seed} difficulty={_missionParams.Difficulty} map={mapUid}: {generationError}");
-            if (!success)
+            try
             {
-                if (CoordinatesDisk is { } disk && _entManager.EntityExists(disk))
-                    _entManager.QueueDeleteEntity(disk);
+                ExpeditionSpawnCompleteEvent ev = new(Station, success, _missionParams.Index)
+                {
+                    Generation = _missionParams,
+                };
+                if (_entManager.EntityExists(Station))
+                    _entManager.EventBus.RaiseLocalEvent(Station, ev);
+                if (generationError != null)
+                    Logger.GetSawmill("salvage").Error(
+                        $"Expedition generation failed: type={_missionParams.MissionType} seed={_missionParams.Seed} difficulty={_missionParams.Difficulty} map={mapUid}: {generationError}");
+            }
+            finally
+            {
+                // A failed console or trip notification cannot strand the private map.
+                if (!success)
+                {
+                    if (CoordinatesDisk is { } disk && _entManager.EntityExists(disk))
+                        _entManager.QueueDeleteEntity(disk);
 
-                // Invalidate station, expedition cancellation will be handled by task handler
-                if (_entManager.TryGetComponent<SalvageExpeditionComponent>(mapUid, out var salvage))
-                    salvage.Station = EntityUid.Invalid;
+                    // Invalidate station, expedition cancellation will be handled by task handler
+                    if (_entManager.TryGetComponent<SalvageExpeditionComponent>(mapUid, out var salvage))
+                        salvage.Station = EntityUid.Invalid;
 
-                if (mapUid.IsValid() && _entManager.EntityExists(mapUid))
-                    _entManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(mapUid);
+                    if (mapUid.IsValid() && _entManager.EntityExists(mapUid))
+                        _entManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(mapUid);
+                }
             }
         }
         return success;
@@ -387,20 +402,41 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
                 throw new InvalidOperationException("Expedition shuttle is unavailable, anchored or docked.");
 
             MassAdjustFTLExpedStartup(ship, out var massStartupTime);
-            if (_entManager.HasComponent<Content.Server._DeepLagoon.Voyages.SectorExpeditionShipComponent>(ship))
-                _entManager.EventBus.RaiseLocalEvent(ship, new Content.Server._DeepLagoon.Voyages.SectorPlanetGeneratedEvent(ship, mapUid, _missionParams.Index));
             var landing = new EntityCoordinates(mapUid, coords);
+            var sectors = _entManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>();
+            // A ship can leave, or start a different trip, while the job yields.
             var sectorLanding = _entManager.HasComponent<Content.Server._DeepLagoon.Voyages.SectorExpeditionShipComponent>(ship);
-            if (sectorLanding) landing = _entManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().PrepareSectorLanding(ship, mapUid, coords);
+            if (_sectorDeparture != sectorLanding)
+                return false;
+
+            if (sectorLanding)
+            {
+                if (!sectors.OwnsPlanetGeneration(ship, _missionParams))
+                    return false;
+
+                _entManager.EventBus.RaiseLocalEvent(ship, new Content.Server._DeepLagoon.Voyages.SectorPlanetGeneratedEvent(ship, mapUid, _missionParams.Index));
+                landing = sectors.PrepareSectorLanding(ship, mapUid, coords);
+            }
+
             _salvage.ClearPlanetLandingCooldown(ship);
             _shuttle.FTLToCoordinates(ship, shuttle, landing, 0f, massStartupTime, HyperSpaceTime, safeExpeditionReturn: sectorLanding);
-            _entManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().ConfigurePlanetFlight(ship);
+            // FTLToCoordinates can refuse a departure without throwing. In
+            // particular, a sector visit is already reserved at this point.
+            // Only publish success once the flight to this surface exists.
+            if (!_entManager.TryGetComponent<FTLComponent>(ship, out var flight) ||
+                flight.TargetCoordinates.EntityId != landing.EntityId)
+                return false;
+
+            if (!sectorLanding)
+                expedition.AwaitFirstLanding(_timing.CurTime);
+
+            sectors.ConfigurePlanetFlight(ship);
         }
 
         if (CoordinatesDisk is { } dispatchDisk)
         {
             // Publish the destination only after the map is ready to receive the crew.
-            expedition.DispatchExpiresAt = _timing.CurTime + TimeSpan.FromMinutes(10);
+            expedition.AwaitFirstLanding(_timing.CurTime);
             var landing = coords - dungeonRotation.RotateVec(new Vector2(0f, 96f));
             var beacon = _entManager.SpawnEntity("FTLPoint", new EntityCoordinates(mapUid, landing.Rounded()));
             _metaData.SetEntityName(beacon, missionName);

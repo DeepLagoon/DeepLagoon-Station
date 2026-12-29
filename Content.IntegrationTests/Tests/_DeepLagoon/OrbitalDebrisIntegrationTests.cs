@@ -1,4 +1,7 @@
 using System;
+using Content.Server._DeepLagoon.Cleanup;
+using Content.Shared._NF.Shipyard.Components;
+using Robust.Server.Physics;
 using System.Linq;
 using System.Collections.Generic;
 using System.Numerics;
@@ -22,6 +25,100 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class OrbitalDebrisIntegrationTests
 {
+    [Test]
+    public async Task UnverifiableOrbitalFragmentKeepsProtectionWithoutPolling()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = false });
+        var world = await pair.CreateTestMap();
+        var e = pair.Server.EntMan;
+        var grid = world.Grid.Owner;
+        await pair.Server.WaitAssertion(() =>
+        {
+            // A reloaded fragment retains the marker but has no proof of origin.
+            var debris = e.AddComponent<WorldDebrisCleanupComponent>(grid);
+            debris.OrbitalFragment = true;
+            Assert.That(debris.OrbitalMap, Is.Null);
+            Assert.That(debris.Scheduled, Is.GreaterThan(TimeSpan.Zero));
+        });
+
+        await pair.Server.WaitRunTicks(90);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var cleanup = e.System<WorldDebrisCleanupSystem>();
+            cleanup.ProcessDue(long.MaxValue);
+            var debris = e.GetComponent<WorldDebrisCleanupComponent>(grid);
+            Assert.That(debris.Scheduled, Is.EqualTo(TimeSpan.Zero));
+            Assert.That(cleanup.ReservedFromGenericCleanup(grid), Is.True);
+            Assert.That(cleanup.CanContinue(grid), Is.False);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task OnlyAnEmptyGeneratedOrbitalFragmentCanExpire()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = false });
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var maps = em.System<SharedMapSystem>();
+            var transform = em.System<SharedTransformSystem>();
+            var map = maps.CreateMap(out var id, runMapInit: true);
+            em.EnsureComponent<SpaceEnvironmentComponent>(map).Definition = new SectorDefinition
+            {
+                Regions = new() { new SpaceRegion { Radius = 20000, Kind = SpaceRegionKind.Debris } }
+            };
+            var debris = em.System<OrbitalDebrisSystem>();
+            var cleanup = em.System<WorldDebrisCleanupSystem>();
+            var source = debris.SpawnPile(map, new Vector2(100, 50), Vector2.Zero, 1)!.Value;
+            var grid = em.GetComponent<MapGridComponent>(source);
+            var cells = maps.GetAllTiles(source, grid);
+            Assert.That(cells.MoveNext(), Is.True);
+            var tile = cells.Current;
+            EntityUid Split(EntityUid original, Vector2 offset, bool loaded = false)
+            {
+                var part = maps.CreateGridEntity(id);
+                transform.SetWorldPosition(part, transform.GetWorldPosition(source) + (Vector2) tile.GridIndices + offset);
+                maps.SetTile(part, Vector2i.Zero, tile.Tile);
+                if (loaded)
+                    em.SpawnAttachedTo("Crowbar", new EntityCoordinates(part, .5f, .5f));
+                var split = new PostGridSplitEvent(original, part.Owner);
+                em.EventBus.RaiseLocalEvent(original, ref split, true);
+                return part.Owner;
+            }
+
+            var piece = Split(source, Vector2.Zero);
+            var state = em.GetComponent<WorldDebrisCleanupComponent>(piece);
+            Assert.That(state.OrbitalFragment, Is.True);
+            Assert.That(cleanup.CanContinue(piece), Is.False);
+            Assert.That(em.HasComponent<WorldDebrisCleanupComponent>(source), Is.False);
+            Assert.That(em.HasComponent<WorldDebrisCleanupComponent>(Split(source, new Vector2(150, 0))), Is.False);
+            Assert.That(em.HasComponent<WorldDebrisCleanupComponent>(Split(source, Vector2.Zero, true)), Is.False);
+            Assert.That(em.HasComponent<WorldDebrisCleanupComponent>(Split(piece, Vector2.Zero)), Is.False);
+            state.LastActivity -= TimeSpan.FromMinutes(6);
+            Assert.That(cleanup.CanContinue(piece), Is.True);
+            // After a real split the old tiles are removed. Move this synthetic
+            // fragment clear of the overlapping original before placing cargo.
+            transform.SetWorldPosition(piece, new Vector2(700, 100));
+            var item = em.SpawnAttachedTo("Crowbar", new EntityCoordinates(piece, .5f, .5f));
+            Assert.That(em.GetComponent<TransformComponent>(item).ParentUid, Is.EqualTo(piece));
+            Assert.That(cleanup.CanContinue(piece), Is.False);
+            Assert.That(cleanup.SafeBranch(piece, item, []), Is.False);
+            em.DeleteEntity(item);
+            Assert.That(cleanup.CanContinue(piece), Is.True);
+            state.OrbitalMap = null;
+            Assert.That(cleanup.CanContinue(piece), Is.False);
+            state.OrbitalMap = map;
+            var built = Split(source, Vector2.Zero);
+            maps.SetTile((built, em.GetComponent<MapGridComponent>(built)), new Vector2i(1, 0), tile.Tile);
+            Assert.That(em.GetComponent<WorldDebrisCleanupComponent>(built).OrbitalMap, Is.Null);
+            em.EnsureComponent<ShipOwnershipComponent>(piece);
+            Assert.That(cleanup.CanContinue(piece), Is.False);
+            maps.DeleteMap(id);
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task FieldPilesMoveRespectLimitsAndPreservePlayerChanges()
     {

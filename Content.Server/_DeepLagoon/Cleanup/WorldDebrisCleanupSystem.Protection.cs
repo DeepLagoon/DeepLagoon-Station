@@ -86,6 +86,7 @@ public sealed partial class WorldDebrisCleanupSystem
     {
         if (!Enabled || !TryComp<WorldDebrisCleanupComponent>(uid, out var state) ||
             state.Origin == Guid.Empty || MetaData(uid).EntityPaused || _chunks.IsRetiring(uid) ||
+            state.OrbitalFragment && !EmptyOriginalFragment(uid, state) ||
             _chunks.IsStagingMap(Transform(uid).MapUid) ||
             (managerTimer == null ? _clock.CurTime < Due(uid, state) :
                 !ReferenceEquals(state, managerTimer) || _clock.CurTime < state.ActivityUntil)) return false;
@@ -121,7 +122,7 @@ public sealed partial class WorldDebrisCleanupSystem
     // generated locker must not get deleted with the locker or split from their bag.
     internal bool SafeBranch(EntityUid grid, EntityUid top, List<EntityUid>? transfers = null)
     {
-        if (!TryComp<WorldDebrisCleanupComponent>(grid, out var state)) return false;
+        if (!TryComp<WorldDebrisCleanupComponent>(grid, out var state) || state.OrbitalFragment) return false;
         var foreign = false;
         var todo = _inspection;
         todo.Clear();

@@ -104,6 +104,7 @@ public sealed partial class ShuttleSystem
     {
         SubscribeLocalEvent<StationPostInitEvent>(OnStationPostInit);
         SubscribeLocalEvent<FTLComponent, ComponentShutdown>(OnFtlShutdown);
+        SubscribeLocalEvent<FtlVisualizerComponent, ComponentShutdown>(OnFtlVisualizerShutdown);
 
         _bodyQuery = GetEntityQuery<BodyComponent>();
         _immuneQuery = GetEntityQuery<FTLSmashImmuneComponent>();
@@ -122,6 +123,19 @@ public sealed partial class ShuttleSystem
     {
         QueueDel(ent.Comp.VisualizerEntity);
         ent.Comp.VisualizerEntity = null;
+    }
+
+    private void OnFtlVisualizerShutdown(Entity<FtlVisualizerComponent> ent, ref ComponentShutdown args)
+    {
+        // TimedDespawn can expire the five-second marker before a busy tick
+        // admits this shuttle's arrival. PVS must not serialize a dead UID.
+        var ship = ent.Comp.Grid;
+        if (!ship.IsValid() || TerminatingOrDeleted(ship) ||
+            !TryComp<FTLComponent>(ship, out var ftl) || ftl.VisualizerEntity != ent.Owner)
+            return;
+
+        ftl.VisualizerEntity = null;
+        Dirty(ship, ftl);
     }
 
     private void OnStationPostInit(ref StationPostInitEvent ev)

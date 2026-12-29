@@ -20,6 +20,36 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 public sealed partial class SpaceChunkPersistenceTests
 {
     [Test]
+    public async Task WorldDebrisCargoRetryOnlyDelaysUnchangedAutomaticScans()
+    {
+        await using var pair = await StartHarness();
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var cleanup = em.System<WorldDebrisCleanupSystem>();
+            var timing = pair.Server.ResolveDependency<IGameTiming>();
+            em.AddComponent<WorldgenWreckComponent>(map.Grid);
+            cleanup.Register(map.Grid);
+            var state = em.GetComponent<WorldDebrisCleanupComponent>(map.Grid);
+            var item = em.SpawnAttachedTo("Crowbar", map.GridCoords);
+            state.LastActivity -= TimeSpan.FromMinutes(16);
+            cleanup.RecordBlockedCargo(map.Grid, state, false);
+            Assert.That(cleanup.CargoRetryDue(map.Grid, state), Is.True);
+            cleanup.RecordBlockedCargo(map.Grid, state, true);
+            Assert.That(cleanup.CargoRetryDue(map.Grid, state), Is.False);
+            Assert.That(state.CargoRetryAt, Is.EqualTo(timing.CurTime + TimeSpan.FromSeconds(30)));
+            Assert.That(cleanup.CanContinue(map.Grid), Is.True);
+            Assert.That(cleanup.SafeBranch(map.Grid, item), Is.False);
+            state.CargoRetryAt = timing.CurTime;
+            Assert.That(cleanup.CargoRetryDue(map.Grid, state), Is.True);
+            cleanup.RecordBlockedCargo(map.Grid, state, true);
+            em.DeleteEntity(item);
+            Assert.That(cleanup.CargoRetryDue(map.Grid, state), Is.True);
+        });
+    }
+
+    [Test]
     public async Task WorldDebrisCountsOnlyGeneratedRockAndAcceleratesAtTenPercent()
     {
         await using var pair = await StartHarness();

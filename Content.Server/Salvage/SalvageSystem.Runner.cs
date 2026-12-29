@@ -210,7 +210,8 @@ public sealed partial class SalvageSystem
         if (component.DispatchExpiresAt != null)
         {
             component.DispatchExpiresAt = null;
-            component.EndTime = _timing.CurTime + component.MissionDuration;
+            if (component.DispatchedFromOutpost)
+                component.EndTime = _timing.CurTime + component.MissionDuration;
             if (TryComp<FTLDestinationComponent>(args.MapUid, out var destination))
             {
                 destination.Enabled = false;
@@ -291,13 +292,26 @@ public sealed partial class SalvageSystem
         // Generic missions
         var query = AllEntityQuery<SalvageExpeditionComponent, MetaDataComponent>();
 
+        var retirement = EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>();
+        // A wave of expired launches must not cause a full protection scan per
+        // map in one frame. No claimed or active expedition uses this deadline.
+        var checkedExpiry = false;
+
         // Run the basic mission timers (e.g. announcements, auto-FTL, completion, etc)
         while (query.MoveNext(out var uid, out var comp, out var metadata))
         {
             if (comp.DispatchExpiresAt is { } dispatchExpiry)
             {
-                if (_timing.CurTime >= dispatchExpiry)
-                    EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(uid);
+                if (checkedExpiry || _timing.CurTime < dispatchExpiry || retirement.IsPending(uid))
+                    continue;
+
+                checkedExpiry = true;
+                // Keep a currently occupied map usable. The staged remover also
+                // checks for a late arrival before its first destructive step.
+                if (retirement.IsRetirementProtected(uid))
+                    comp.DispatchExpiresAt = _timing.CurTime + TimeSpan.FromSeconds(30);
+                else
+                    retirement.Queue(uid);
                 continue;
             }
 

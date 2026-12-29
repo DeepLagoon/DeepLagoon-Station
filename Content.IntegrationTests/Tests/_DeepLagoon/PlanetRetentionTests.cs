@@ -170,6 +170,56 @@ public sealed class PlanetRetentionTests : InteractionTest
         });
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task BlockedRetirementReleasesPlanetLoaderWithoutOpeningOrDroppingSnapshot(bool queued)
+    {
+        await Server.WaitAssertion(() =>
+        {
+            var map = MapSystem.CreateMap(out _, runMapInit: true);
+            var retirement = SEntMan.System<StagedMapDeletionSystem>();
+            var visitor = SEntMan.SpawnEntity(null, new EntityCoordinates(map, Vector2.Zero));
+            SEntMan.AddComponent<Content.Server._NF.Bank.BankCharacterComponent>(visitor).User = Guid.NewGuid();
+            var snapshots = (IDictionary)Field("_sleepingPlanets");
+            var key = ("blocked-planet", 1);
+            // The nonexistent file must never be opened while the original is live.
+            var type = typeof(SectorExpeditionSystem).GetNestedType("SleepingPlanet", Flags)!;
+            var snapshot = Activator.CreateInstance(type, new object?[]
+            {
+                "not-written", "", 0, Vector2.Zero, null, null, Array.Empty<Guid>(), false, map, Array.Empty<EntityUid>(),
+            })!;
+            snapshots.Add(key, snapshot);
+            try
+            {
+                if (queued)
+                    retirement.Queue(map);
+
+                var task = (Task)Call("RestoreSleepingPlanet", key);
+                var work = Field("_planetRestore");
+                if (queued)
+                {
+                    Call("UpdatePlanetRestore", work);
+                    Assert.That(task.IsCompleted, Is.False, "Normal retirement must continue to wait");
+                    retirement.Update(0);
+                    Assert.That(retirement.DeferredCount, Is.Positive);
+                }
+                Call("UpdatePlanetRestore", work);
+                Assert.That(Field("_planetRestore"), Is.Null);
+                Assert.That(task.IsFaulted, Is.True);
+                Assert.That(task.Exception!.GetBaseException().Message, Does.Contain("приостановлена"));
+                Assert.That(snapshots[key], Is.SameAs(snapshot));
+                Assert.That(SEntMan.EntityExists(visitor), Is.True);
+                Assert.That(SEntMan.EntityExists(map), Is.True);
+                Assert.That(retirement.IsPending(map), Is.EqualTo(queued));
+            }
+            finally
+            {
+                snapshots.Remove(key);
+                SEntMan.DeleteEntity(map);
+            }
+        });
+    }
+
     [Test]
     public async Task RepeatedFailedVisitsDoNotFillTheCrewLimitAndMissingMapsCannotRegenerateLoot()
     {

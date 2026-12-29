@@ -260,7 +260,7 @@ namespace Content.Shared.Damage
             var projectile = !explosion && tool is { } shot && HasComp<Content.Shared.Projectiles.ProjectileComponent>(shot);
             var affectedParts = _netMan.IsServer && (explosion || projectile)
                 && HasComp<Content.Shared.Body.Components.BodyComponent>(uid.Value)
-                ? new Dictionary<EntityUid, DamageSpecifier>() : null;
+                ? new Dictionary<EntityUid, DamageSpecifier>(explosion ? 10 : 1) : null;
             var partDamage = new TryChangePartDamageEvent(damage, origin, targetPart, ignoreResistances, canSever ?? true, canEvade ?? false, partMultiplier ?? 1.00f, OriginFlag: originFlag,
                 Tool: tool, ArmorPenetration: armorPenetration, AffectedParts: affectedParts, TreatmentPart: treatmentPart);
             if (originFlag is not (DamageOriginFlag.BloodFeeding or DamageOriginFlag.SurgicalTissueRepair))

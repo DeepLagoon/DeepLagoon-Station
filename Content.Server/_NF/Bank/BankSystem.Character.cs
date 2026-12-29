@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Content.Server.Preferences.Managers;
+using Content.Server._DeepLagoon.Bitrunning;
 using Content.Server._DeepLagoon.CrashRecovery;
 using Content.Shared._NF.Bank.Components;
 using Content.Shared.GameTicking;
@@ -21,7 +22,7 @@ public sealed partial class BankSystem
 
     public void PreparePlayerSpawn(EntityUid body, ICommonSession? session, ICharacterProfile? profile)
     {
-        if (session == null || profile == null || HasComp<BankCharacterComponent>(body) || HasComp<GhostComponent>(body) ||
+        if (session == null || profile == null || HasComp<BankCharacterComponent>(body) || IsObserverOrTemporaryRole(body) ||
             !_prefsManager.TryGetCachedPreferences(session.UserId, out var prefs)) return;
         var slot = prefs.IndexOfCharacter(profile);
         if (slot < 0) return;
@@ -33,6 +34,11 @@ public sealed partial class BankSystem
         if (TryComp<MindContainerComponent>(body, out var container) && container.Mind is { } mind) CopyCharacter(owner, mind);
     }
 
+    // A bitrun guest uses a fresh mind. Binding it to the lobby slot on PlayerAttached
+    // would register a second recovery body and expose the real character's account.
+    private bool IsObserverOrTemporaryRole(EntityUid body) =>
+        HasComp<GhostComponent>(body) || HasComp<BitrunTemporaryRoleComponent>(body);
+
     private void CopyCharacter(BankCharacterComponent source, EntityUid target)
     {
         var owner = EnsureComp<BankCharacterComponent>(target);
@@ -42,7 +48,7 @@ public sealed partial class BankSystem
     // Called before PlayerAttachedEvent, so cloning and mind transfers cannot bind a new body to lobby selection.
     public void MindBodyChanged(EntityUid mind, EntityUid body)
     {
-        if (HasComp<GhostComponent>(body)) return;
+        if (IsObserverOrTemporaryRole(body)) return;
         if (!HasComp<BankCharacterComponent>(body) && TryComp<RecoveryBodyComponent>(body, out var recovered) && recovered.Slot >= 0)
         {
             var restored = EnsureComp<BankCharacterComponent>(body);
@@ -60,7 +66,7 @@ public sealed partial class BankSystem
         slot = prefs.SelectedCharacterIndex;
         if (session.AttachedEntity is { } body)
         {
-            if (HasComp<GhostComponent>(body)) return false;
+            if (IsObserverOrTemporaryRole(body)) return false;
             if (!TryComp<BankCharacterComponent>(body, out var owner))
             {
                 // Bodies restored after a crash already carry their original immutable identity.

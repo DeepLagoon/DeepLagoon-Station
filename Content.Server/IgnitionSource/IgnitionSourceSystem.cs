@@ -11,10 +11,15 @@ public sealed partial class IgnitionSourceSystem : SharedIgnitionSourceSystem
     {
         base.Update(frameTime);
 
-        var query = EntityQueryEnumerator<IgnitionSourceComponent, TransformComponent>();
-        while (query.MoveNext(out var uid, out var comp, out var xform))
+        // Most sources are unlit. Only resolve pause state and position for
+        // burning ones, preserving the original per-tick order and frequency.
+        var metadata = GetEntityQuery<MetaDataComponent>();
+        var transforms = GetEntityQuery<TransformComponent>();
+        var query = AllEntityQuery<IgnitionSourceComponent>();
+        while (query.MoveNext(out var uid, out var comp))
         {
-            if (!comp.Ignited)
+            if (!comp.Ignited || !metadata.TryComp(uid, out var meta) || meta.EntityPaused ||
+                !transforms.TryComp(uid, out var xform))
                 continue;
 
             if (xform.GridUid is { } gridUid)

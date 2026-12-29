@@ -8,6 +8,10 @@ public sealed class ExpeditionSpawnCompleteEvent : EntityEventArgs
     public EntityUid Station;
     public bool Success;
     public ushort MissionIndex;
+
+    // Local reference distinguishes retries of the same numbered planet.
+    public Content.Shared.Salvage.Expeditions.SalvageMissionParams? Generation { get; init; }
+
     public ExpeditionSpawnCompleteEvent(EntityUid station, bool success, ushort missionIndex)
     {
         Station = station;

@@ -42,10 +42,10 @@ public sealed partial class BitrunSystem
             return false;
 
         var map = _maps.CreateMap(out var mapId, runMapInit: false);
-        _maps.SetPaused(mapId, true);
-        _maps.SetAmbientLight(mapId, Color.Black);
         try
         {
+            _maps.SetPaused(mapId, true);
+            _maps.SetAmbientLight(mapId, Color.Black);
             var load = _loader.BeginIncrementalGridLoad(mapId, domain.Map, allowPostMapInit: true);
             var work = new DomainLoad(lobby, map, mapId, load);
             work.Steps = PrepareDomain(work).GetEnumerator();
@@ -56,7 +56,7 @@ public sealed partial class BitrunSystem
         }
         catch (Exception error)
         {
-            EntityManager.System<StagedMapDeletionSystem>().Queue(map);
+            _retirement.QueueFrom(map, RetirementSource.Bitrunning);
             Log.Error($"Could not prepare bitrun domain {domain.ID}: {error}");
             return false;
         }
@@ -208,7 +208,7 @@ public sealed partial class BitrunSystem
         work.Steps.Dispose(); work.Load.Dispose();
         _domains.Remove(work.Map);
         _runLoadGarbage.Enqueue((work.Map, work.Load.Entities.GetEnumerator()));
-        EntityManager.System<StagedMapDeletionSystem>().Queue(work.Map);
+        _retirement.QueueFrom(work.Map, RetirementSource.Bitrunning);
     }
 
     public override void Shutdown()

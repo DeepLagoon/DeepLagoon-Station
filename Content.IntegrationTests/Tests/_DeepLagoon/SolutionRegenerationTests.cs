@@ -26,6 +26,8 @@ public sealed class SolutionRegenerationTests
             var beaker = em.SpawnAttachedTo("Beaker", map.GridCoords);
             var missing = em.SpawnAttachedTo(null, map.GridCoords);
 #pragma warning disable RA0002 // Configure and inspect the timers without waiting for wall time.
+            // Establish the empty-world bound before adding a due timer.
+            system.Update(0);
             var dormant = em.AddComponent<SolutionRegenerationComponent>(missing);
             var regen = em.AddComponent<SolutionRegenerationComponent>(beaker);
             regen.SolutionName = "beaker";
@@ -44,6 +46,22 @@ public sealed class SolutionRegenerationTests
 #pragma warning restore RA0002
             Assert.That(em.System<SharedSolutionContainerSystem>().TryGetSolution(beaker, "beaker", out _, out var solution), Is.True);
             Assert.That(solution!.GetTotalPrototypeQuantity("Water"), Is.EqualTo(FixedPoint2.New(3)));
+
+            // Once all timers are in the future, a newly started timer must
+            // still be processed in this very tick. Zero duration remains due.
+            em.DeleteEntity(missing);
+            system.Update(0);
+            var other = em.SpawnAttachedTo("Beaker", map.GridCoords);
+#pragma warning disable RA0002
+            var added = em.AddComponent<SolutionRegenerationComponent>(other);
+            added.SolutionName = "beaker";
+            added.Generated = new Solution("Water", FixedPoint2.New(2));
+            added.Duration = TimeSpan.Zero;
+#pragma warning restore RA0002
+            system.Update(0);
+            system.Update(0);
+            Assert.That(em.System<SharedSolutionContainerSystem>().TryGetSolution(other, "beaker", out _, out var second), Is.True);
+            Assert.That(second!.GetTotalPrototypeQuantity("Water"), Is.EqualTo(FixedPoint2.New(4)));
         });
         await pair.CleanReturnAsync();
     }

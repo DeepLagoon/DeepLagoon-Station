@@ -210,14 +210,31 @@ public sealed partial class SectorExpeditionSystem
         var jumps = AllEntityQuery<Content.Shared.Shuttles.Components.FTLComponent>();
         while (jumps.MoveNext(out var jump))
             if (Exists(jump.TargetCoordinates.EntityId) && _transform.GetMap(jump.TargetCoordinates) is { } map) protectedMaps.Add(map);
-        foreach (var (key, orbit) in _orbits.ToArray())
+        var orbits = _orbits.ToArray();
+        var candidates = new HashSet<EntityUid>();
+        foreach (var (key, orbit) in orbits)
         {
             if (protectedMaps.Contains(orbit.Map) ||
                 _trips.Values.Any(t => !t.LocalPlanet && t.OrbitKey == key &&
                     t.Phase is Phase.Departing or Phase.Orbit or Phase.GeneratingPlanet or Phase.Planet or Phase.LeavingPlanet)) continue;
-            // Surfaces are independent map roots and survive idle orbit cleanup for this round.
-            var deletion = EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>();
-            deletion.Queue(orbit.Map); _orbits.Remove(key);
+            candidates.Add(orbit.Map);
+        }
+
+        if (candidates.Count == 0) return;
+        // QueueFrom pauses the map and withdraws its FTL destination immediately.
+        // Leave protected orbits reachable and retry on the next one-second pass.
+        var deletion = EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>();
+        deletion.ExcludeProtectedRetirementRoots(candidates);
+        foreach (var (key, orbit) in orbits)
+        {
+            if (!candidates.Contains(orbit.Map) || !_orbits.TryGetValue(key, out var current) || current != orbit)
+                continue;
+
+            // Surfaces are independent map roots. A pause callback may replace an orbit.
+            deletion.QueueFrom(orbit.Map, Content.Server._DeepLagoon.Performance.RetirementSource.SectorOrbit);
+            if ((deletion.IsPending(orbit.Map) || TerminatingOrDeleted(orbit.Map) || EntityManager.IsQueuedForDeletion(orbit.Map)) &&
+                _orbits.TryGetValue(key, out current) && current == orbit)
+                _orbits.Remove(key);
         }
     }
 }

@@ -8,78 +8,104 @@ namespace Content.Tests.Server;
 [TestFixture]
 public sealed class AdaptiveWorkBudgetTests
 {
-    [Test]
-    public void RetirementCapTracksThisTickWithoutEnlargingTheGrantedSlice()
+    [TestCase(1, 5)]
+    [TestCase(.85, 32)]
+    [TestCase(.65, 36)]
+    [TestCase(.45, 50)]
+    [TestCase(.25, 70)]
+    [TestCase(.125, 1000)]
+    public void CleanupAlwaysReceivesNormalTimeAndOnlySpendsPerformedWork(double factor, double measured)
     {
         long clock = 0;
         var budget = new AdaptiveWorkBudget(() => clock);
-        Assert.That(budget.LimitRetirementMilliseconds(4), Is.EqualTo(4));
-        budget.Begin(false, 1, 5);
-        Assert.That(budget.LimitRetirementMilliseconds(4), Is.EqualTo(4));
-        clock = Stopwatch.Frequency * 30 / 1000;
-        Assert.That(budget.LimitRetirementMilliseconds(4), Is.EqualTo(1.33333).Within(.001));
-        clock = Stopwatch.Frequency * 35 / 1000;
-        Assert.That(budget.LimitRetirementMilliseconds(4), Is.EqualTo(.25));
-        Assert.That(budget.LimitRetirementMilliseconds(.1), Is.EqualTo(.1));
-        budget.Begin(true, 1, 5);
-        Assert.That(budget.LimitRetirementMilliseconds(4), Is.EqualTo(4));
+        var lanes = new[]
+        {
+            AdaptiveWorkKind.MapDeletion, AdaptiveWorkKind.Appraisal,
+            AdaptiveWorkKind.CleanupManager, AdaptiveWorkKind.LostFound,
+        };
+
+        for (var tick = 0; tick < 16; tick++)
+        {
+            budget.Begin(true, factor, measured);
+            clock += Stopwatch.Frequency; // The simulation already missed the deadline.
+            Assert.That(budget.HasBatchHeadroom, Is.False);
+            foreach (var kind in lanes)
+            {
+                var seconds = kind == AdaptiveWorkKind.MapDeletion ? .004 : .001;
+                using (var first = budget.Acquire(kind, .01))
+                {
+                    Assert.That(first.Seconds, Is.EqualTo(seconds).Within(1.0 / Stopwatch.Frequency));
+                    clock += Stopwatch.Frequency / 2000;
+                }
+
+                using (var rest = budget.Acquire(kind, .01))
+                {
+                    Assert.That(rest.Seconds, Is.EqualTo(seconds - .0005).Within(2.0 / Stopwatch.Frequency));
+                    clock = rest.Deadline;
+                }
+
+                using var exhausted = budget.Acquire(kind, .01);
+                Assert.That(exhausted.Granted, Is.False);
+            }
+
+            Assert.That(budget.UsedMilliseconds, Is.EqualTo(7).Within(.001));
+        }
     }
 
     [Test]
-    public void LateMapRetirementBacksOffAfterAnExpensiveCallbackAndKeepsNormalTurns()
+    public void ExpensiveMapBranchCannotBorrowFromMaintenanceOrAccumulateDebt()
     {
         long clock = 0;
         var budget = new AdaptiveWorkBudget(() => clock);
-        bool Tick(bool boost, int costMs)
+        budget.Begin(true, .125, 80);
+        using (var slice = budget.Acquire(AdaptiveWorkKind.MapDeletion, .004))
         {
-            budget.Begin(true, .25, 48);
-            clock += Stopwatch.Frequency / 20;
-            using var slice = budget.AcquireRetirement(.001, boost);
-            if (slice.Granted) clock += Stopwatch.Frequency * costMs / 1000;
-            return slice.Granted;
+            Assert.That(slice.Granted, Is.True);
+            clock += Stopwatch.Frequency / 10;
         }
-        for (var tick = 1; tick <= 8; tick++)
-            Assert.That(Tick(tick > 4, 1), Is.EqualTo(tick is 2 or 6 or 8));
-        Assert.That(budget.ExtraRetirementSlices, Is.EqualTo(1));
-        for (var tick = 9; tick <= 20; tick++)
-            Assert.That(Tick(true, tick == 12 ? 6 : 1), Is.EqualTo(tick % 4 == 2 || tick == 12));
-        Assert.That(budget.ExtraRetirementSlices, Is.EqualTo(2));
-        clock += 5 * Stopwatch.Frequency;
-        for (var tick = 21; tick <= 24; tick++)
-            Assert.That(Tick(true, 1), Is.EqualTo(tick % 2 == 0));
-        Assert.That(budget.ExtraRetirementSlices, Is.EqualTo(3));
+
+        Assert.That(budget.UsedMilliseconds, Is.EqualTo(100).Within(.001));
+        using (var exhausted = budget.Acquire(AdaptiveWorkKind.MapDeletion, .004))
+            Assert.That(exhausted.Granted, Is.False);
+        using (var appraisal = budget.Acquire(AdaptiveWorkKind.Appraisal, .001))
+            Assert.That(appraisal.Seconds, Is.EqualTo(.001).Within(1.0 / Stopwatch.Frequency));
+
+        budget.Begin(true, .125, 80);
+        Assert.That(budget.PreviousMilliseconds, Is.EqualTo(100).Within(.001));
+        using var next = budget.Acquire(AdaptiveWorkKind.MapDeletion, .004);
+        Assert.That(next.Seconds, Is.EqualTo(.004).Within(1.0 / Stopwatch.Frequency));
     }
 
     [Test]
-    public void NoExtraRetirementDuringAStallOrAfterSlowNormalWork()
+    public void ContinuousCleanupAndMissedDeadlinesCannotStarveNpcPlanningOrGeneration()
     {
         long clock = 0;
         var budget = new AdaptiveWorkBudget(() => clock);
-        for (var tick = 1; tick <= 10; tick++)
+        for (var cycle = 0; cycle < 30; cycle++)
         {
-            budget.Begin(true, .25, 48);
-            clock += tick == 4 ? Stopwatch.Frequency : Stopwatch.Frequency / 20;
-            using var slice = budget.AcquireRetirement(.001, true);
-            Assert.That(slice.Granted, Is.EqualTo(tick % 4 == 2));
-            if (tick == 6) clock += Stopwatch.Frequency / 200;
-        }
-        Assert.That(budget.ExtraRetirementSlices, Is.Zero);
-    }
+            var generations = 0;
+            var plans = 0;
+            for (var tick = 0; tick < 4; tick++)
+            {
+                budget.Begin(true, .125, 70);
+                clock += Stopwatch.Frequency / 30;
+                using (var cleanup = budget.Acquire(AdaptiveWorkKind.MapDeletion, .004))
+                    clock = cleanup.Deadline;
+                using (var generation = budget.Acquire(AdaptiveWorkKind.Generation, .002))
+                {
+                    if (generation.Granted) generations++;
+                    clock += (long)(generation.Seconds * Stopwatch.Frequency);
+                }
+                using (var planning = budget.Acquire(AdaptiveWorkKind.NpcPlanning, .004))
+                {
+                    if (planning.Granted) plans++;
+                    clock += (long)(planning.Seconds * Stopwatch.Frequency);
+                }
+            }
 
-    [Test]
-    public void ExtraRetirementCountsRealWorkAgainstOneSecondLimit()
-    {
-        long clock = 0;
-        var budget = new AdaptiveWorkBudget(() => clock);
-        for (var tick = 1; tick <= 20; tick++)
-        {
-            budget.Begin(true, .25, 48);
-            clock += Stopwatch.Frequency / 25;
-            using var slice = budget.AcquireRetirement(.001, true);
-            if (slice.Granted) clock += Stopwatch.Frequency / 500;
-            Assert.That(slice.Granted, Is.EqualTo(tick % 4 == 2 || tick % 4 == 0 && tick <= 16));
+            Assert.That(generations, Is.EqualTo(1));
+            Assert.That(plans, Is.EqualTo(1));
         }
-        Assert.That(budget.ExtraRetirementSlices, Is.EqualTo(4));
     }
 
     [Test]
@@ -131,13 +157,13 @@ public sealed class AdaptiveWorkBudgetTests
             }
         }
         Assert.That(turns, Is.All.Positive);
-        Assert.That(turns[(int)AdaptiveWorkKind.MapDeletion], Is.EqualTo(2));
+        Assert.That(turns[(int)AdaptiveWorkKind.MapDeletion], Is.EqualTo(8));
         Assert.That(turns[(int)AdaptiveWorkKind.Generation], Is.EqualTo(2));
     }
 
     [TestCase(1.0, 20)]
     [TestCase(.125, 70)]
-    public void MaintenanceFitsInOriginalTotalAndLeavesRoomForGridDeletion(double factor, double tick)
+    public void MaintenanceAndAdaptiveJobsRemainWithinTheirCombinedLimits(double factor, double tick)
     {
         long clock = 0;
         var budget = new AdaptiveWorkBudget(() => clock);
@@ -147,11 +173,11 @@ public sealed class AdaptiveWorkBudgetTests
             using var slice = budget.Acquire(kind, .01);
             Assert.That(slice.Granted, Is.True);
             if (kind == AdaptiveWorkKind.MapDeletion)
-                Assert.That(slice.Seconds, Is.EqualTo(.001 * factor).Within(1.0 / Stopwatch.Frequency));
+                Assert.That(slice.Seconds, Is.EqualTo(.004).Within(1.0 / Stopwatch.Frequency));
             clock = slice.Deadline;
         }
         Assert.That(budget.UsedMilliseconds, Is.LessThanOrEqualTo(budget.BudgetMilliseconds));
-        Assert.That(budget.BudgetMilliseconds, Is.EqualTo(4 * factor).Within(1e-3));
+        Assert.That(budget.BudgetMilliseconds, Is.EqualTo(7 + 1.75 * factor).Within(1e-3));
     }
 
     [Test]

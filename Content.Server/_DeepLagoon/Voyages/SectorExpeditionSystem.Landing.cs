@@ -32,6 +32,7 @@ public sealed partial class SectorExpeditionSystem
     public bool RetainSectorPlanet(EntityUid map)
     {
         if (TerminatingOrDeleted(map) || !_visits.ContainsKey(map)) return false;
+        ForgetDeferredLanding(map);
         _retainedPlanets.Add(map); return true;
     }
 
@@ -79,6 +80,7 @@ public sealed partial class SectorExpeditionSystem
 
     public void ForgetRetainedPlanet(EntityUid map)
     {
+        ForgetDeferredLanding(map);
         _planetIdleSince.Remove(map);
         _retainedPlanets.Remove(map); _visits.Remove(map); _landingOrigins.Remove(map); _landingReservations.Remove(map);
         _finishedPlanets.Remove(map); _planetPauseChecks.Remove(map);

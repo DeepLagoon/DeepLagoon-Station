@@ -335,6 +335,38 @@ public sealed partial class OrbitalDebrisSystem : EntitySystem
         return grid;
     }
 
+    internal bool IsOriginalFragment(EntityUid source, EntityUid fragment, MapGridComponent grid, out EntityUid map)
+    {
+        map = default;
+        if (!_piles.TryGetValue(source, out var pile) || pile.SiteId != null ||
+            HasComp<SpaceDerelictComponent>(source) ||
+            !(HasComp<SpaceScrapPileComponent>(source) || HasComp<SpaceBlueWreckComponent>(source) ||
+              HasComp<SpaceChromiteAsteroidComponent>(source)))
+            return false;
+
+        // GridFixtureSystem rebases indices before raising the split event.
+        var toSource = _transform.GetWorldMatrix(Transform(fragment)) * _transform.GetInvWorldMatrix(Transform(source));
+        var count = 0;
+        var tiles = _maps.GetAllTiles(fragment, grid);
+        while (tiles.MoveNext())
+        {
+            var tile = tiles.Current;
+            var center = Vector2.Transform((Vector2) tile.GridIndices + new Vector2(0.5f), toSource);
+            if (++count > 10 || !pile.Tiles.TryGetValue(new Vector2i((int) MathF.Floor(center.X),
+                    (int) MathF.Floor(center.Y)), out var original) || !tile.Tile.Equals(original))
+                return false;
+        }
+        map = pile.Map;
+        return count != 0;
+    }
+
+    internal bool FragmentInView(EntityUid map, Vector2 position)
+    {
+        CollectObservers();
+        return SeenByAnyone(map, position, 16f);
+    }
+
+
     private static Vector2 Normal(Vector2 offset) => offset.LengthSquared() > 0.0001f ? Vector2.Normalize(offset) : Vector2.UnitX;
     private void Snapshot() { _snapshot.Clear(); _snapshot.AddRange(_piles.Keys); }
     private void DeletePile(EntityUid uid) { _piles.Remove(uid); QueueDel(uid); }

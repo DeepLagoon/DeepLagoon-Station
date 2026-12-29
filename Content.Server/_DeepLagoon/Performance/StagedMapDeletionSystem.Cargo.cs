@@ -72,7 +72,8 @@ public sealed partial class StagedMapDeletionSystem
                 result == CargoScanResult.Ready && removal.ApprovedCargo is { } approved && !approved.SameCargo(scan))
             {
                 if (drone) age.RecordBlockedDrone(grid, removal.ManagerTimer == null);
-                else if (TryComp<WorldDebrisCleanupComponent>(grid, out var state)) state.Blocked = "protected_cargo";
+                else if (TryComp<WorldDebrisCleanupComponent>(grid, out var state))
+                    debris.RecordBlockedCargo(grid, state, removal.ManagerTimer == null);
                 return false;
             }
             if (result == CargoScanResult.Pending || Stopwatch.GetTimestamp() >= deadline)

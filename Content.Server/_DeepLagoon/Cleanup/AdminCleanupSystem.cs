@@ -42,7 +42,7 @@ public sealed partial class AdminCleanupSystem : EntitySystem
     internal sealed class Target
     {
         public required EntityUid Uid;
-        public required MetaDataComponent Meta;
+        public required MetaDataComponent? Meta;
         public required string Label;
         public required string Prototype;
         public string State = "READY";
@@ -104,6 +104,7 @@ public sealed partial class AdminCleanupSystem : EntitySystem
         public readonly Dictionary<string, EntityUid> DestinationStations = [];
         public bool GridCatalogLoaded;
         public readonly Queue<EntityUid> Passengers = [];
+        public int ReleaseIndex;
         public int ScanIndex, ApplyIndex, Deleted, Skipped, Slept, Restored, Parked, Moved;
         public TimeSpan PreparedAt, NextSlice, GridStarted;
         public Target? CurrentGrid;
@@ -141,6 +142,12 @@ public sealed partial class AdminCleanupSystem : EntitySystem
         ResetManager();
         _operations.Clear(); _manualKeep.Clear(); _destinationOverrides.Clear();
         _initialGrids.Clear(); _initialSources.Clear(); _configurationVersion++;
+        _managerProtected.Clear();
+        _playerReferences.Clear();
+        _bodyMinds.Clear();
+        _playerFactions.Clear();
+        _observedMaps.Clear();
+        _observers.Clear();
     }
 
     internal bool CanUse(ICommonSession? player) => player == null || _admins.HasAdminFlag(player, AdminFlags.Server);
@@ -251,7 +258,7 @@ public sealed partial class AdminCleanupSystem : EntitySystem
     internal void Apply(Operation job)
     {
         EnsureIdle(); Validate(job);
-        if (job.Phase != Phase.Ready || _clock.RealTime - job.PreparedAt > SnapshotLifetime) throw new InvalidOperationException("Нужен готовый preview не старше 5 минут.");
+        if (job.Phase != Phase.Ready || job.ReleaseIndex != 0 || _clock.RealTime - job.PreparedAt > SnapshotLifetime) throw new InvalidOperationException("Нужен готовый preview не старше 5 минут.");
         BeginMeasurement(job);
         job.Phase = Phase.Applying; job.ApplyIndex = 0; _running = job;
         Audit(job, "apply");
@@ -262,6 +269,7 @@ public sealed partial class AdminCleanupSystem : EntitySystem
         EnsureIdle(); Validate(job, false);
         if (job.Mode != Mode.SleepPaused || job.Sleeping.Count == 0) throw new InvalidOperationException("undo доступен только для неизменившихся объектов sleep-paused.");
         BeginMeasurement(job);
+        job.ReleaseIndex = 0;
         job.Targets.Clear(); job.Targets.AddRange(job.Sleeping.Values); job.ApplyIndex = 0; job.Phase = Phase.Undoing; _running = job;
         Audit(job, "undo");
     }
@@ -275,14 +283,56 @@ public sealed partial class AdminCleanupSystem : EntitySystem
         Audit(job, "stop");
     }
 
+    private sealed record SleepIdentity(WeakReference<MetaDataComponent> Meta, WeakReference<PhysicsComponent> Body);
+
+    // F7 keeps up to sixteen lists for history. Once a list cannot be applied
+    // again, its labels and results are sufficient. Detach ECS references and
+    // cargo proofs incrementally, without borrowing time from a live preview.
+    private void ReleaseInactiveTargets()
+    {
+        foreach (var job in _operations.Values)
+        {
+            if (job.ReleaseIndex >= job.Targets.Count ||
+                job.Phase is Phase.Scanning or Phase.Applying or Phase.Undoing ||
+                job.Phase == Phase.Ready && _clock.RealTime - job.PreparedAt <= SnapshotLifetime)
+                continue;
+
+            using var slice = _adaptive.BackgroundWork.Acquire(AdaptiveWorkKind.CleanupManager, AdaptiveWorkBudget.MaintenanceSeconds);
+            if (!slice.Granted) return;
+            for (var i = 0; i < 256 && job.ReleaseIndex < job.Targets.Count &&
+                 (i == 0 || Stopwatch.GetTimestamp() < slice.Deadline); i++)
+            {
+                var target = job.Targets[job.ReleaseIndex++];
+                if (job.Sleeping.ContainsKey(target.Uid))
+                {
+                    // Undo must still reject a removed and re-added component.
+                    // Live components are strongly owned by the entity manager.
+                    if (target.Meta is { } meta && target.Body is { } body)
+                        target.Evidence = new SleepIdentity(new(meta), new(body));
+                }
+                else
+                    target.Evidence = null;
+
+                target.Meta = null;
+                target.Body = null;
+                target.Evacuation = null;
+            }
+            return;
+        }
+    }
+
     public override void Update(float frameTime)
     {
         UpdateManager();
-        if (_running is not { } job || _clock.RealTime < job.NextSlice) return;
+        if (_running is not { } job || _clock.RealTime < job.NextSlice)
+        {
+            ReleaseInactiveTargets();
+            return;
+        }
         try
         {
             Validate(job, job.Phase != Phase.Undoing);
-            using var slice = _adaptive.BackgroundWork.Acquire(AdaptiveWorkKind.CleanupManager, .001);
+            using var slice = _adaptive.BackgroundWork.Acquire(AdaptiveWorkKind.CleanupManager, AdaptiveWorkBudget.MaintenanceSeconds);
             if (!slice.Granted) return;
             if (job.Phase == Phase.Scanning && !job.Prepared)
             {

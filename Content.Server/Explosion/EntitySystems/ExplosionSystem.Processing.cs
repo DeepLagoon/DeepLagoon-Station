@@ -3,6 +3,7 @@ using System.Numerics;
 using Content.Server.Atmos.EntitySystems;
 using Content.Server._DeepLagoon.Reconstruction;
 using Content.Server.Explosion.Components;
+using Content.Shared.Body.Components;
 using Content.Shared.CCVar;
 using Content.Shared.Damage;
 using Content.Shared.Database;
@@ -15,6 +16,7 @@ using Content.Shared.Physics;
 using Content.Shared.Projectiles;
 using Content.Shared.Tag;
 using Content.Shared.Tiles;
+using Robust.Server;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Physics;
@@ -32,6 +34,7 @@ namespace Content.Server.Explosion.EntitySystems;
 public sealed partial class ExplosionSystem
 {
     [Dependency] private TurfSystem _turf = default!;
+    [Dependency] private IBaseServer _baseServer = default!;
 
     /// <summary>
     ///     Used to limit explosion processing time. See <see cref="MaxProcessingTime"/>.
@@ -88,6 +91,11 @@ public sealed partial class ExplosionSystem
     private int _targetsRemaining;
     private long _overBudgetUpdates;
     private long _slowUpdates;
+    private long _deferredBodies;
+    private GameTick? _lastExplosionTick;
+    private double _lastExplosionEndMs;
+    private double _remainingSystemsMs;
+    private double _tickBudgetMs;
     private bool _normalFirst;
 
     public void CollectMemoryDiagnostics(Action<string, long> add)
@@ -99,6 +107,7 @@ public sealed partial class ExplosionSystem
         add("explosion.retained_targets", (_activeExplosion?.RetainedTargets ?? 0) + _microWork.Targets.Count);
         add("explosion.tracked_entities", (_activeExplosion?.ProcessedEntities.Count ?? 0) + _microProcessed.Count);
         add("explosion.paused_tiles_total", PausedTiles);
+        add("explosion.deferred_bodies_total", _deferredBodies);
         add("explosion.over_budget_total", _overBudgetUpdates);
         add("explosion.over_33ms_total", _slowUpdates);
     }
@@ -180,13 +189,41 @@ public sealed partial class ExplosionSystem
             // nothing to do
             return;
 
+        // The current tick has not reached post-engine work and PVS yet. Reserve
+        // what they and the remaining systems used after our last update. Never
+        // reuse a sample from an earlier blast after an idle tick.
+        var tick = _gameTiming.CurTick;
+        _tickBudgetMs = _gameTiming.TickPeriod.TotalMilliseconds;
+        _remainingSystemsMs = EstimateRemainingSystems(tick, _lastExplosionTick,
+            _baseServer.PreviousTickDuration.TotalMilliseconds, _lastExplosionEndMs);
         Stopwatch.Restart();
         ProcessQueue();
         var elapsed = Stopwatch.Elapsed.TotalMilliseconds;
+        _lastExplosionTick = tick;
+        _lastExplosionEndMs = _baseServer.CurrentTickElapsed.TotalMilliseconds;
         if (elapsed > SliceMilliseconds)
             _overBudgetUpdates++;
         if (elapsed > 1000d / 30)
             _slowUpdates++;
+    }
+
+    internal static double EstimateRemainingSystems(GameTick tick, GameTick? lastTick,
+        double previousDurationMs, double lastEndMs)
+        => lastTick is { } last && last + 1u == tick && lastEndMs > 0
+            ? Math.Max(0, previousDurationMs - lastEndMs)
+            : 0;
+
+    internal static bool ShouldDeferBody(double previousCostMs, double sliceElapsedMs,
+        double sliceMs, double tickElapsedMs, double remainingSystemsMs, double tickBudgetMs)
+    {
+        // Before the first measured body, and for inexpensive work, use the
+        // ordinary queue limits. PauseTile handles slices that are already up.
+        if (previousCostMs < 0.6 || sliceElapsedMs >= sliceMs || sliceElapsedMs + previousCostMs <= sliceMs)
+            return false;
+
+        return sliceMs <= 1 ||
+               tickBudgetMs > 0 && tickElapsedMs > 0 &&
+               tickElapsedMs + previousCostMs + remainingSystemsMs > tickBudgetMs;
     }
 
     private double PreparationDeadline => Math.Max(SliceMilliseconds - 1, 0.1);
@@ -498,12 +535,27 @@ public sealed partial class ExplosionSystem
         float throwForce, string id, float? fireStacks, EntityUid? cause, in CombatTraceSystem.Blast trace,
         ref int remainingItemThrows)
     {
+        double lastBodyCost = 0;
         while (work.Next < work.Targets.Count)
         {
+            var uid = work.Targets[work.Next];
+            var body = damage != null && HasComp<BodyComponent>(uid);
+            var start = body ? Stopwatch.Elapsed.TotalMilliseconds : 0;
+            // Leave this target and its quota untouched. Reset the estimate
+            // on resumption so even an overloaded tick can make progress.
+            if (body && lastBodyCost > 0 && _targetsRemaining > 0 &&
+                ShouldDeferBody(lastBodyCost, start, deadline, _baseServer.CurrentTickElapsed.TotalMilliseconds,
+                    _remainingSystemsMs, _tickBudgetMs))
+            {
+                _deferredBodies++;
+                PausedTiles++;
+                return false;
+            }
+
             if (PauseTile(deadline, target: true))
                 return false;
 
-            var uid = work.Targets[work.Next++];
+            work.Next++;
             if (!EntityManager.TransformQuery.TryGetComponent(uid, out var transform) ||
                 transform.MapID != epicenter.MapId || TerminatingOrDeleted(uid) ||
                 transform.GridUid is { } grid && TryComp<ProtectedGridComponent>(grid, out var protection) &&
@@ -513,6 +565,8 @@ public sealed partial class ExplosionSystem
             // Finish one target and its contents atomically. Do not retain the
             // nested damage worklist or a live ECS enumerator across ticks.
             ProcessEntity(uid, epicenter, damage, throwForce, id, transform, fireStacks, cause, trace, ref remainingItemThrows);
+            if (body)
+                lastBodyCost = Stopwatch.Elapsed.TotalMilliseconds - start;
         }
         work.Targets.Clear();
         return true;

@@ -17,11 +17,68 @@ public readonly record struct RetirementQueueSnapshot(
     long Cancelled, long DeletedEntities, long Branches, double OldestSeconds, double WaitP50Seconds,
     double WaitP95Seconds, double WorkMs, double BudgetMs, IReadOnlyDictionary<string, long> BlockReasons);
 
+/// <summary>Origin of a retirement request. This label never grants permission to delete.</summary>
+public enum RetirementSource : byte
+{
+    SalvageExpedition,
+    SectorPlanet,
+    SectorOrbit,
+    AsteroidMagnet,
+    Bitrunning,
+    SpaceStaging,
+    SpaceOriginal,
+    UnknownMap,
+    UnknownGrid,
+    Other,
+}
+
+/// <summary>Per-world counters. Moving to Arrival does not change the original source or its age.</summary>
+public readonly record struct RetirementSourceSnapshot(RetirementSource Source,
+    int Pending, int Deferred, double OldestSeconds, long Completed, long DeletedEntities, long Cancelled);
+
 public sealed partial class StagedMapDeletionSystem
 {
     [Dependency] private IConfigurationManager _retirementConfig = default!;
     private readonly RetirementPolicy _policy = new();
     private readonly Dictionary<string, Lane> _cleanupMetrics = new();
+    private readonly SourceCounters[] _sources = Enum.GetValues<RetirementSource>()
+        .Select(_ => new SourceCounters()).ToArray();
+    private SourceCounters? _deletingSource;
+
+    private sealed class SourceCounters
+    {
+        public readonly LinkedList<TimeSpan> Admissions = new();
+        public int Deferred;
+        public long Completed, Cancelled, DeletedEntities;
+    }
+
+    private RetirementSource IdentifySource(Removal removal, RetirementClass kind)
+    {
+        if (removal.SpaceStagingMap) return RetirementSource.SpaceStaging;
+        if (kind == RetirementClass.SpaceOriginal) return RetirementSource.SpaceOriginal;
+        if (HasComp<Content.Server.Salvage.Expeditions.SalvageExpeditionComponent>(removal.Root) ||
+            HasComp<Content.Shared._DeepLagoon.Salvage.ExpeditionGroundComponent>(removal.Root))
+            return RetirementSource.SalvageExpedition;
+        if (HasComp<MapComponent>(removal.Root)) return RetirementSource.UnknownMap;
+        if (HasComp<MapGridComponent>(removal.Root)) return RetirementSource.UnknownGrid;
+        return RetirementSource.Other;
+    }
+
+    // One timestamp per pending root. No entity scans, component references,
+    // map names or dynamic metric keys, even when thousands of maps are waiting.
+    public RetirementSourceSnapshot[] GetSourceMetrics()
+    {
+        var result = new RetirementSourceSnapshot[_sources.Length];
+        var now = _timing.RealTime;
+        for (var i = 0; i < _sources.Length; i++)
+        {
+            var source = _sources[i];
+            var age = source.Admissions.First is { } first ? Math.Max(0, (now - first.Value).TotalSeconds) : 0;
+            result[i] = new((RetirementSource)i, source.Admissions.Count, source.Deferred,
+                age, source.Completed, source.DeletedEntities, source.Cancelled);
+        }
+        return result;
+    }
 
     private Lane CleanupCounters(string category)
     {
@@ -46,7 +103,6 @@ public sealed partial class StagedMapDeletionSystem
     private readonly Lane[] _lanes = Enumerable.Range(0, RetirementPolicy.ClassCount).Select(_ => new Lane()).ToArray();
     private LinkedList<Removal> PriorityQueue => _lanes[(int)RetirementClass.Arrival].Ready;
     private long _nextOrder;
-    private int _stageSteps;
     private Lane? _deleting;
     private TimeSpan _nextQueueReport;
     private bool _logSummaries;
@@ -96,7 +152,6 @@ public sealed partial class StagedMapDeletionSystem
         {
             SplitQueuesEnabled = enabled;
             _policy.Reset();
-            _stageSteps = 0;
         }, true);
         Subs.CVar(_retirementConfig, MonoCVars.CleanupLog, value => _logSummaries = value, true);
         _nextQueueReport = _timing.RealTime + TimeSpan.FromMinutes(1);
@@ -109,6 +164,8 @@ public sealed partial class StagedMapDeletionSystem
     {
         if (_deleting != null)
             _deleting.DeletedEntities++;
+        if (_deletingSource != null)
+            _deletingSource.DeletedEntities++;
     }
 
     // Reading the fixed set of lanes avoids a world scan and the percentile
@@ -284,9 +341,9 @@ public sealed partial class StagedMapDeletionSystem
         }
         // Technical maps never consume a weighted class, but a continuous
         // stream of them must still yield to other ready roots.
-        if (_lanes[(int)RetirementClass.EmptyStage].Ready.First is { } stage &&
-            (ready == 0 || _stageSteps < MaxEmptyStagesPerUpdate * 3))
-            return stage.Value;
+        var stage = _lanes[(int)RetirementClass.EmptyStage].Ready.First;
+        if (_policy.PreferStage(stage != null, ready != 0))
+            return stage!.Value;
         var selected = _policy.Select(ready, promoted | overdue, overdue);
         if (selected < 0) return null;
         var queue = _lanes[selected];
@@ -326,8 +383,9 @@ public sealed partial class StagedMapDeletionSystem
             var chunks = EntityManager.System<SpaceChunkSystem>();
             _policy.ObservePressure(chunks.RetiringRoots, chunks.RetiringEntities);
             var maps = _lanes[(int)RetirementClass.LargeMap];
-            _policy.BoostMaps = maps.Ready.Count >= 4 ||
-                maps.Ready.First is { } head && _timing.RealTime - head.Value.Entered >= TimeSpan.FromMinutes(1);
+            _policy.ObserveMaps(maps.Ready.Count, maps.Ready.First is { } head
+                ? _timing.RealTime - head.Value.Entered
+                : TimeSpan.Zero);
         }
         var now = _timing.RealTime;
         if (now < _nextQueueReport) return;
@@ -345,8 +403,16 @@ public sealed partial class StagedMapDeletionSystem
             lane.NextWarning = now + TimeSpan.FromMinutes(5);
             Log.Warning($"Retirement backlog: class={(RetirementClass)i} oldest={lane.Pending.First!.Value.Root} oldest_s={lane.Oldest(now):F0} pending={lane.Pending.Count} deferred={lane.Deferred} completed={lane.Completed} entities={lane.DeletedEntities}");
         }
-        if (_logSummaries && (_roots.Count > 0 || admitted != _lastAdmitted || CompletedCount != _lastCompleted || cancelled != _lastCancelled))
-            Log.Info($"Retirement summary: admitted={admitted - _lastAdmitted} completed={CompletedCount - _lastCompleted} cancelled={cancelled - _lastCancelled} deleted_entities={deleted - _lastDeleted} pending={PendingCount} deferred={DeferredCount} work_ms={work - _lastWork:F2} granted_ms={GrantedBudgetMs - _lastBudget:F2} throttle={ThrottleSpaceCaptures} boost_maps={_policy.BoostMaps} extra_slices_total={EntityManager.System<AdaptiveLoadSystem>().BackgroundWork.ExtraRetirementSlices}");
+        if (_logSummaries && (_roots.Count > 0 || admitted != _lastAdmitted ||
+            CompletedCount != _lastCompleted || cancelled != _lastCancelled))
+        {
+            Log.Info($"Retirement summary: admitted={admitted - _lastAdmitted} completed={CompletedCount - _lastCompleted} cancelled={cancelled - _lastCancelled} deleted_entities={deleted - _lastDeleted} pending={PendingCount} deferred={DeferredCount} work_ms={work - _lastWork:F2} granted_ms={GrantedBudgetMs - _lastBudget:F2} throttle={ThrottleSpaceCaptures} boost_maps={_policy.BoostMaps} map_backlog={_policy.MapBacklog} denied_slices_total={DeniedSlices}");
+            foreach (var source in GetSourceMetrics())
+            {
+                if (source.Pending == 0 && source.Completed == 0 && source.Cancelled == 0) continue;
+                Log.Info($"Retirement source={source.Source} pending={source.Pending} deferred={source.Deferred} oldest_s={source.OldestSeconds:F0} completed={source.Completed} deleted_entities={source.DeletedEntities} cancelled={source.Cancelled}");
+            }
+        }
         _lastCompleted = CompletedCount;
         _lastDeleted = deleted;
         _lastAdmitted = admitted;
@@ -366,6 +432,8 @@ public sealed partial class StagedMapDeletionSystem
             lane.BudgetMs += Stopwatch.GetElapsedTime(start, Math.Max(start, Math.Min(end, deadline))).TotalMilliseconds;
             if (system.SplitQueuesEnabled && (int)kind < RetirementPolicy.WeightedCount)
                 system._policy.Charge(elapsed);
+            else if (system._policy.MapBacklog && kind == RetirementClass.Arrival)
+                system._policy.ChargeArrival(elapsed);
         }
     }
 }

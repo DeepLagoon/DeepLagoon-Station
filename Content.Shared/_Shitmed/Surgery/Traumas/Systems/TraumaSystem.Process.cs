@@ -212,7 +212,7 @@ public partial class TraumaSystem
         if (!_dlNerveEffects.IsOrganicPart(args.Component.HoldingWoundable, woundableComp))
             return;
 
-        var traumasToInduce = RandomTraumaChance(args.Component.HoldingWoundable, woundEnt, delta);
+        var traumasToInduce = RandomTraumaChance(args.Component.HoldingWoundable, woundEnt, delta, woundableComp);
         if (traumasToInduce.Count <= 0)
             return;
 
@@ -419,13 +419,14 @@ public partial class TraumaSystem
         var partType = CompOrNull<BodyPartComponent>(target)?.PartType ?? BodyPartType.Other;
 
         foreach (var entry in _anyDamageWoundCauses)
-            TryRollWoundTrauma(entry, target, woundable, woundInflicter, severity, partType, traumaList);
+            TryRollWoundTrauma(entry, target, woundable, woundInflicter, wound, severity, partType, traumaList);
 
         if (_woundSeverityCauses.TryGetValue(wound.DamageType, out var eligible))
             foreach (var entry in eligible)
-                TryRollWoundTrauma(entry, target, woundable, woundInflicter, severity, partType, traumaList);
+                TryRollWoundTrauma(entry, target, woundable, woundInflicter, wound, severity, partType, traumaList);
 
-        traumaList.RemoveAll(trauma => trauma == NerveDamage);
+        if (traumaList.Count != 0)
+            traumaList.RemoveAll(trauma => trauma == NerveDamage);
         return traumaList;
     }
 
@@ -434,6 +435,7 @@ public partial class TraumaSystem
         EntityUid target,
         WoundableComponent woundable,
         Entity<TraumaInflicterComponent> woundInflicter,
+        WoundComponent wound,
         FixedPoint2 severity,
         BodyPartType partType,
         List<ProtoId<TraumaTypePrototype>> traumaList)
@@ -441,7 +443,7 @@ public partial class TraumaSystem
         if (!entry.Cause.PartAllowed(partType))
             return;
 
-        var damageType = Comp<WoundComponent>(woundInflicter).DamageType;
+        var damageType = wound.DamageType;
         // Poison and radiation have dedicated, low-dose organ exposure effects.
         // Do not additionally roll a large random organ injury from the same wound.
         if (entry.Id == OrganDamage && (damageType == "Poison" || damageType == "Radiation"))
@@ -469,7 +471,7 @@ public partial class TraumaSystem
                 return;
 
             var deduction = GetTraumaChanceDeduction(woundInflicter, cutBody,
-                (target, woundable), Comp<WoundComponent>(woundInflicter).WoundSeverityPoint,
+                (target, woundable), wound.WoundSeverityPoint,
                 entry.Id, partType);
             var cutChance = Math.Clamp(0.0005f + (float) severity * 0.0001f, 0f, 0.005f)
                 * (1f - Math.Clamp((float) deduction, 0f, 0.95f));
@@ -493,7 +495,7 @@ public partial class TraumaSystem
                 ? Math.Clamp(0.22f + amount * 0.025f, 0f, 0.85f)
                 : Math.Clamp(0.15f + amount * 0.025f, 0f, 0.90f);
             var deduction = GetTraumaChanceDeduction(woundInflicter, boneBody,
-                (target, woundable), Comp<WoundComponent>(woundInflicter).WoundSeverityPoint,
+                (target, woundable), wound.WoundSeverityPoint,
                 entry.Id, partType);
             var protection = 1f - Math.Clamp((float) deduction, 0f, 0.95f);
             var boneChance = baseBoneChance * protection;
@@ -526,7 +528,7 @@ public partial class TraumaSystem
                     ? Math.Clamp(0.08f + amount * 0.009f, 0.08f, 0.30f)
                     : Math.Clamp(0.27f + amount * 0.022f, 0.27f, 0.75f);
             var deduction = GetTraumaChanceDeduction(woundInflicter, body, (target, woundable),
-                Comp<WoundComponent>(woundInflicter).WoundSeverityPoint, entry.Id, partType);
+                wound.WoundSeverityPoint, entry.Id, partType);
             // Armor lowers risk for actual penetrating damage but does not make organs
             // immune. The normal wound and Godmode checks still apply.
             var organChance = FixedPoint2.New(Math.Clamp(baseChance *

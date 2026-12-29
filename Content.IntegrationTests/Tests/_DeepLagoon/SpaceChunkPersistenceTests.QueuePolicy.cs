@@ -7,6 +7,7 @@ using Content.Server._DeepLagoon.Performance;
 using Content.Server._NF.Bank;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Map.Components;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
 using Robust.Shared.Timing;
@@ -238,6 +239,103 @@ public sealed partial class SpaceChunkPersistenceTests
     }
 
     [Test]
+    public async Task CancelledMapBeforeIdAssignmentCannotBecomeAnUnreachablePendingRoot()
+    {
+        await using var pair = await StartHarness();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var deletion = em.System<StagedMapDeletionSystem>();
+            var root = em.CreateEntityUninitialized(null);
+            var map = em.AddComponent<MapComponent>(root);
+            Assert.That(map.MapId, Is.EqualTo(MapId.Nullspace));
+            deletion.Queue(root);
+            Assert.That(deletion.IsPending(root), Is.True);
+            Assert.That(deletion.GetQueueMetrics()[(int)RetirementClass.LargeMap].Pending, Is.EqualTo(1));
+            DrainPriorityTestQueue(deletion);
+            Assert.That(em.EntityExists(root), Is.False);
+            Assert.That(deletion.GetSourceMetrics()[(int)RetirementSource.UnknownMap].Completed, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task EmptyStageTrafficStillAllowsABurstOfMapChildren()
+    {
+        await using var pair = await StartHarness();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var maps = em.System<SharedMapSystem>();
+            var deletion = em.System<StagedMapDeletionSystem>();
+            var root = maps.CreateMap(out _);
+            for (var i = 0; i < 256; i++)
+                em.SpawnAttachedTo(null, new EntityCoordinates(root, Vector2.Zero));
+            deletion.Queue(root);
+            for (var i = 0; i < 48; i++)
+                deletion.QueueSpaceStagingMap(maps.CreateMap(out _, runMapInit: false));
+
+            var old = deletion.GetSourceMetrics()[(int)RetirementSource.SpaceStaging].Completed;
+            for (var i = 0; i < 256 &&
+                 deletion.GetSourceMetrics()[(int)RetirementSource.SpaceStaging].Completed < old + 24; i++)
+                deletion.Update(0);
+            Assert.That(deletion.GetSourceMetrics()[(int)RetirementSource.SpaceStaging].Completed,
+                Is.GreaterThanOrEqualTo(old + 24));
+            Assert.That(em.GetComponent<TransformComponent>(root).ChildCount, Is.LessThanOrEqualTo(240),
+                "A technical queue must not reduce the large map to one branch per twelve stages.");
+            DrainPriorityTestQueue(deletion);
+        });
+    }
+
+    [Test]
+    public async Task SourceDiagnosticsDistinguishCancelledAndCompletedRootsAndResetOnFlush()
+    {
+        await using var pair = await StartHarness();
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var maps = em.System<SharedMapSystem>();
+            var deletion = em.System<StagedMapDeletionSystem>();
+            var unmarked = maps.CreateMap(out _);
+            // A name is not a trusted source or a reason to admit a root.
+            em.System<MetaDataSystem>().SetEntityName(unmarked, "Bitrunning");
+            deletion.Update(0);
+            Assert.That(deletion.IsPending(unmarked), Is.False);
+            var salvage = maps.CreateMap(out _);
+            var mission = em.AddComponent<Content.Server.Salvage.Expeditions.SalvageExpeditionComponent>(salvage);
+            mission.DispatchExpiresAt = TimeSpan.Zero;
+            deletion.Queue(salvage);
+            mission.DispatchExpiresAt = null;
+            deletion.Queue(unmarked);
+            deletion.Queue(map.Grid);
+            var tagged = maps.CreateMap(out _);
+            em.SpawnAttachedTo(null, new EntityCoordinates(tagged, Vector2.Zero));
+            deletion.QueueFrom(tagged, RetirementSource.AsteroidMagnet);
+            deletion.Queue(tagged); // Duplicate intent must not change attribution.
+            var pending = deletion.GetSourceMetrics();
+            Assert.That(pending[(int)RetirementSource.UnknownMap].Pending, Is.EqualTo(1));
+            Assert.That(pending[(int)RetirementSource.UnknownGrid].Pending, Is.EqualTo(1));
+            Assert.That(pending[(int)RetirementSource.SalvageExpedition].Pending, Is.EqualTo(1));
+            Assert.That(pending[(int)RetirementSource.Bitrunning].Pending, Is.Zero);
+            Assert.That(pending[(int)RetirementSource.AsteroidMagnet].Pending, Is.EqualTo(1));
+
+            DrainPriorityTestQueue(deletion);
+            var after = deletion.GetSourceMetrics();
+            Assert.That(after[(int)RetirementSource.SalvageExpedition].Cancelled, Is.EqualTo(1));
+            Assert.That(after[(int)RetirementSource.SalvageExpedition].DeletedEntities, Is.Zero);
+            Assert.That(em.EntityExists(salvage), Is.True);
+            Assert.That(after[(int)RetirementSource.AsteroidMagnet].Completed, Is.EqualTo(1));
+            Assert.That(after[(int)RetirementSource.AsteroidMagnet].DeletedEntities, Is.EqualTo(2));
+            Assert.That(after.All(s => s.Pending == 0 && s.Deferred == 0 && s.OldestSeconds == 0), Is.True);
+
+            deletion.QueueFrom(map.MapUid, RetirementSource.SectorOrbit);
+            em.FlushEntities();
+            Assert.That(deletion.GetSourceMetrics().All(s => s.Pending == 0 && s.Deferred == 0 &&
+                s.OldestSeconds == 0 && s.Completed == 0 && s.Cancelled == 0 && s.DeletedEntities == 0), Is.True);
+        });
+    }
+
+    [Test]
     public async Task RetirementDeferredPromotionPreservesProtectionAndMetrics()
     {
         await using var pair = await StartHarness();
@@ -253,7 +351,7 @@ public sealed partial class SpaceChunkPersistenceTests
                 var root = em.System<SharedMapSystem>().CreateMap(out _);
                 var player = em.SpawnAttachedTo(null, new EntityCoordinates(root, Vector2.Zero));
                 em.AddComponent<BankCharacterComponent>(player).User = Guid.NewGuid();
-                deletion.Queue(root);
+                deletion.QueueFrom(root, RetirementSource.Bitrunning);
                 deletion.Update(0);
                 var deferred = deletion.GetQueueMetrics()[(int)RetirementClass.LargeMap];
                 Assert.That(deferred.Deferred, Is.EqualTo(1));
@@ -261,6 +359,9 @@ public sealed partial class SpaceChunkPersistenceTests
                 deletion.Prioritize(root);
                 deletion.Update(0);
                 var promoted = deletion.GetQueueMetrics();
+                var source = deletion.GetSourceMetrics()[(int)RetirementSource.Bitrunning];
+                Assert.That(source.Pending, Is.EqualTo(1));
+                Assert.That(source.Deferred, Is.EqualTo(1));
                 Assert.That(promoted[(int)RetirementClass.Arrival].Deferred, Is.EqualTo(1));
                 Assert.That(promoted[(int)RetirementClass.LargeMap].Deferred, Is.Zero);
                 Assert.That(em.EntityExists(player), Is.True);
@@ -268,6 +369,11 @@ public sealed partial class SpaceChunkPersistenceTests
                 clock.TimeBase = (original.Item1 + TimeSpan.FromSeconds(2), original.Item2);
                 DrainPriorityTestQueue(deletion);
                 Assert.That(deletion.GetQueueMetrics().Sum(q => q.Deferred), Is.Zero);
+                source = deletion.GetSourceMetrics()[(int)RetirementSource.Bitrunning];
+                Assert.That(source.Pending, Is.Zero);
+                Assert.That(source.Deferred, Is.Zero);
+                Assert.That(source.Completed, Is.EqualTo(1));
+                Assert.That(source.DeletedEntities, Is.EqualTo(1));
                 Assert.That(em.EntityExists(root), Is.False);
             }
             finally

@@ -633,8 +633,10 @@ public partial class PainSystem
         if (!TryComp<TargetingComponent>(bodyPart.Body.Value, out var targeting))
             return;
 
-        var woundStates =
-            _wound.GetWoundableStatesOnBodyPainFeels(bodyPart.Body.Value);
+        // Never keep a borrowed dictionary across a recursive update.
+        var states = _painParts ?? new Dictionary<TargetBodyPart, WoundableSeverity>(12);
+        _painParts = null;
+        var woundStates = _wound.GetPainStates(bodyPart.Body.Value, states);
 
         foreach (var (part, severity) in woundStates)
         {
@@ -650,11 +652,14 @@ public partial class PainSystem
                 _ => TargetIntegrity.Healthy
             };
         }
+        _painParts = states;
         Dirty(bodyPart.Body.Value, targeting);
 
         if (_net.IsServer)
             RaiseNetworkEvent(new TargetIntegrityChangeEvent(GetNetEntity(bodyPart.Body.Value)), bodyPart.Body.Value);
     }
+
+    private Dictionary<TargetBodyPart, WoundableSeverity>? _painParts;
 
     private void UpdateDamage(EntityUid nerveSysEnt, NerveSystemComponent nerveSys)
     {

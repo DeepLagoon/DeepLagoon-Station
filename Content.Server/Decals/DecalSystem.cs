@@ -7,9 +7,11 @@ using Content.Shared.Administration;
 using Content.Shared.Chunking;
 using Content.Shared.Database;
 using Content.Shared.Decals;
+using Content.Shared.GameTicking;
 using Content.Shared.Maps;
 using Microsoft.Extensions.ObjectPool;
 using Robust.Server.GameObjects;
+using Robust.Server.GameStates;
 using Robust.Server.Player;
 using Robust.Shared;
 using Robust.Shared.Configuration;
@@ -28,6 +30,7 @@ namespace Content.Server.Decals
     public sealed partial class DecalSystem : SharedDecalSystem
     {
         [Dependency] private IPlayerManager _playerManager = default!;
+        [Dependency] private IServerGameStateManager _gameStates = default!;
         [Dependency] private IAdminManager _adminManager = default!;
         [Dependency] private IParallelManager _parMan = default!;
         [Dependency] private ChunkingSystem _chunking = default!;
@@ -39,6 +42,8 @@ namespace Content.Server.Decals
         [Dependency] private TurfSystem _turf = default!;
 
         private readonly Dictionary<NetEntity, HashSet<Vector2i>> _dirtyChunks = new();
+        private readonly HashSet<EntityUid> _gridsWithRemovals = new();
+        private Func<EntityUid, Box2, HashSet<Vector2i>, bool> _tryCollectSparse = default!;
         private readonly Dictionary<ICommonSession, Dictionary<NetEntity, HashSet<Vector2i>>> _previousSentChunks = new();
         private static readonly Vector2 _boundsMinExpansion = new(0.01f, 0.01f);
         private static readonly Vector2 _boundsMaxExpansion = new(1.01f, 1.01f);
@@ -51,6 +56,10 @@ namespace Content.Server.Decals
         private readonly Dictionary<ICommonSession, (TimeSpan Next, TimeSpan Phase)> _visibilityUpdates = new();
         private int _nextVisibilityBucket;
         private readonly Dictionary<ICommonSession, TimeSpan> _resyncRequests = new();
+        private readonly Dictionary<ICommonSession, (GameTick Requested, TimeSpan Next)> _fullRequests = new();
+        private readonly HashSet<ICommonSession> _restoreVisible = new();
+        private const int MaxDirtyAreas = 8;
+        private readonly List<(NetEntity Grid, MapId Map, Matrix3x2 Inverse, Box2 Bounds)> _dirtyAreas = new(MaxDirtyAreas);
 
         // If this ever gets parallelised then you'll want to increase the pooled count.
         private ObjectPool<HashSet<Vector2i>> _chunkIndexPool =
@@ -74,16 +83,39 @@ namespace Content.Server.Decals
             };
 
             _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
+            _gameStates.ClientRequestFull += OnFullStateRequest;
+            _gameStates.ClientAck += OnStateAck;
+            SubscribeLocalEvent<DecalGridComponent, ComponentRemove>(OnDecalDataRemoved);
             SubscribeLocalEvent<TileChangedEvent>(OnTileChanged);
 
             SubscribeNetworkEvent<RequestDecalPlacementEvent>(OnDecalPlacementRequest);
             SubscribeNetworkEvent<RequestDecalRemovalEvent>(OnDecalRemovalRequest);
             SubscribeNetworkEvent<RequestDecalChunkResyncEvent>(OnChunkResyncRequest);
             SubscribeLocalEvent<PostGridSplitEvent>(OnGridSplit);
+            SubscribeLocalEvent<GridRemovalEvent>(args => _gridsWithRemovals.Remove(args.EntityUid));
+            _tryCollectSparse = TryCollectSparse;
 
+            SubscribeLocalEvent<RoundRestartCleanupEvent>(OnRoundCleanup);
             Subs.CVar(_conf, CVars.NetPVS, OnPvsToggle, true);
+            Subs.CVar(_conf, CVars.NetMaxUpdateRange, _ => _visibilityUpdates.Clear());
 
             _decalGridQuery = GetEntityQuery<DecalGridComponent>(); // Mono
+        }
+
+        private void OnRoundCleanup(RoundRestartCleanupEvent ev)
+        {
+            foreach (var sent in _previousSentChunks.Values)
+                ReturnToPoolContents(sent);
+            _previousSentChunks.Clear();
+            _visibilityUpdates.Clear();
+            _resyncRequests.Clear();
+            _fullRequests.Clear();
+            _restoreVisible.Clear();
+            _dirtyChunks.Clear();
+            _gridsWithRemovals.Clear();
+            _dirtyAreas.Clear();
+            _sessions.Clear();
+            _nextVisibilityBucket = 0;
         }
 
         private void OnPvsToggle(bool value)
@@ -92,6 +124,10 @@ namespace Content.Server.Decals
                 return;
 
             PvsEnabled = value;
+            _fullRequests.Clear();
+            _restoreVisible.Clear();
+            _sessions.Clear();
+            _visibilityUpdates.Clear();
 
             if (value)
                 return;
@@ -107,6 +143,19 @@ namespace Content.Server.Decals
                 grid.ForceTick = _timing.CurTick;
                 Dirty(uid, grid, meta);
             }
+        }
+
+        private void OnDecalDataRemoved(EntityUid uid, DecalGridComponent component, ComponentRemove args)
+        {
+            // Tooling can replace a grid's entire component without a tile change.
+            // A replacement in the same tick must clear the old indices as well.
+            if (TerminatingOrDeleted(uid) || !HasComp<MapGridComponent>(uid) ||
+                component.ChunkCollection.ChunkCollection.Count == 0)
+                return;
+
+            _gridsWithRemovals.Add(uid);
+            foreach (var (index, chunk) in component.ChunkCollection.ChunkCollection)
+                DirtyChunk(uid, index, chunk);
         }
 
         private void OnGridSplit(ref PostGridSplitEvent ev)
@@ -167,8 +216,12 @@ namespace Content.Server.Decals
             base.Shutdown();
 
             _playerManager.PlayerStatusChanged -= OnPlayerStatusChanged;
+            _gameStates.ClientRequestFull -= OnFullStateRequest;
+            _gameStates.ClientAck -= OnStateAck;
             _visibilityUpdates.Clear();
             _resyncRequests.Clear();
+            _fullRequests.Clear();
+            _restoreVisible.Clear();
         }
 
         private void OnTileChanged(ref TileChangedEvent args)
@@ -229,6 +282,8 @@ namespace Content.Server.Decals
                         ReturnToPoolContents(sent);
                     _visibilityUpdates.Remove(e.Session);
                     _resyncRequests.Remove(e.Session);
+                    _fullRequests.Remove(e.Session);
+                    _restoreVisible.Remove(e.Session);
                     break;
             }
         }
@@ -334,9 +389,14 @@ namespace Content.Server.Decals
         {
             var id = GetNetEntity(uid);
             chunk.LastModified = _timing.CurTick;
-            if(!_dirtyChunks.ContainsKey(id))
-                _dirtyChunks[id] = new HashSet<Vector2i>();
-            _dirtyChunks[id].Add(chunkIndices);
+            // Keep explicit clears on re-entry even after the last decal, a grid
+            // split or a tile deletion. At most one marker per affected live grid.
+            if (chunk.Decals.Count == 0 && !TerminatingOrDeleted(uid))
+                _gridsWithRemovals.Add(uid);
+            // Never exhaust the viewer pool or retain a large map edit in it.
+            if (!_dirtyChunks.TryGetValue(id, out var dirty))
+                _dirtyChunks[id] = dirty = new();
+            dirty.Add(chunkIndices);
         }
 
         public bool TryAddDecal(string id, EntityCoordinates coordinates, out uint decalId, Color? color = null, Angle? rotation = null, int zIndex = 0, bool cleanable = false)
@@ -484,13 +544,25 @@ namespace Content.Server.Decals
             base.Update(frameTime);
 
             var changed = _dirtyChunks.Count > 0;
-
-            foreach (var ent in _dirtyChunks.Keys)
+            _dirtyAreas.Clear();
+            foreach (var (ent, indices) in _dirtyChunks)
             {
                 if (TryGetEntity(ent, out var uid) &&
                     _decalGridQuery.TryComp(uid, out var decals))
                 {
                     Dirty(uid.Value, decals);
+                    if (PvsEnabled && _dirtyChunks.Count <= MaxDirtyAreas && indices.Count <= MaxDirtyAreas &&
+                        TryComp<TransformComponent>(uid, out var grid))
+                    {
+                        var bounds = Box2.Empty;
+                        foreach (var index in indices)
+                        {
+                            var min = (Vector2)index * ChunkSize;
+                            var chunk = new Box2(min, min + new Vector2(ChunkSize));
+                            bounds = bounds.IsEmpty() ? chunk : bounds.Union(chunk);
+                        }
+                        _dirtyAreas.Add((ent, grid.MapID, _transform.GetInvWorldMatrix(grid), bounds));
+                    }
                 }
             }
 
@@ -500,6 +572,9 @@ namespace Content.Server.Decals
                 var nowTicks = _timing.CurTime.Ticks;
                 var intervalTicks = VisibilityUpdateInterval.Ticks;
                 var intervalStart = nowTicks / intervalTicks * intervalTicks;
+                var view = _dirtyAreas.Count > 0
+                    ? Box2.UnitCentered.Scale(_conf.GetCVar(CVars.NetMaxUpdateRange)).Enlarged(ChunkSize)
+                    : default;
 
                 foreach (var session in _playerManager.Sessions)
                 {
@@ -507,9 +582,15 @@ namespace Content.Server.Decals
                         continue;
 
                     if (!_visibilityUpdates.TryGetValue(session, out var schedule))
+                    {
+                        // A session can survive a round restart without rejoining.
+                        if (!_previousSentChunks.ContainsKey(session))
+                            _previousSentChunks.Add(session, new());
                         schedule = NewVisibilitySchedule();
+                    }
 
-                    if (!changed && nowTicks < schedule.Next.Ticks)
+                    if (nowTicks < schedule.Next.Ticks && (!changed ||
+                        _dirtyAreas.Count == _dirtyChunks.Count && !MaySeeChanges(session, view)))
                         continue;
 
                     _sessions.Add(session);
@@ -521,9 +602,43 @@ namespace Content.Server.Decals
 
                 if (_sessions.Count > 0)
                     _parMan.ProcessNow(_updateJob, _sessions.Count);
+                _restoreVisible.Clear();
             }
 
             _dirtyChunks.Clear();
+        }
+
+        // A dirty chunk must reach both previous observers and viewers that
+        // just entered range. Use the same bounds and inverse transform as
+        // ChunkingSystem, including remote views. The normal periodic check
+        // still handles all movement. Large edits use the full update path.
+        private bool MaySeeChanges(ICommonSession session, Box2 view)
+        {
+            var previous = _previousSentChunks[session];
+            foreach (var area in _dirtyAreas)
+                if (previous.ContainsKey(area.Grid))
+                    return true;
+
+            if (session.AttachedEntity is not { } player)
+                return false;
+            if (SeesDirtyArea(player, view))
+                return true;
+            foreach (var eye in session.ViewSubscriptions)
+                if (SeesDirtyArea(eye, view))
+                    return true;
+            return false;
+        }
+
+        private bool SeesDirtyArea(EntityUid viewer, Box2 view)
+        {
+            if (!TryComp<TransformComponent>(viewer, out var transform))
+                return false;
+
+            var worldView = view.Translated(_transform.GetWorldPosition(transform));
+            foreach (var area in _dirtyAreas)
+                if (area.Map == transform.MapID && area.Inverse.TransformBox(worldView).Intersects(area.Bounds))
+                    return true;
+            return false;
         }
 
         private (TimeSpan Next, TimeSpan Phase) NewVisibilitySchedule()
@@ -531,6 +646,34 @@ namespace Content.Server.Decals
             var bucket = _nextVisibilityBucket;
             _nextVisibilityBucket = (bucket + 1) % VisibilityUpdateBuckets;
             return (TimeSpan.Zero, TimeSpan.FromTicks(VisibilityUpdateInterval.Ticks * bucket / VisibilityUpdateBuckets));
+        }
+
+        // A full game state can omit nearby grids until a later page. The client
+        // deletes them on reset, including decals that are normally sent only once.
+        private void OnFullStateRequest(ICommonSession session, GameTick tick, NetEntity? missing)
+        {
+            if (!PvsEnabled || session.Status != SessionStatus.InGame)
+                return;
+
+            var now = _timing.RealTime;
+            if (_fullRequests.TryGetValue(session, out var request) &&
+                (request.Requested != GameTick.Zero || now < request.Next))
+                return;
+
+            _fullRequests[session] = (_timing.CurTick, now + TimeSpan.FromSeconds(1));
+        }
+
+        private void OnStateAck(ICommonSession session, GameTick tick)
+        {
+            if (_fullRequests.Count == 0 || !_fullRequests.TryGetValue(session, out var request) ||
+                request.Requested == GameTick.Zero || tick < request.Requested || tick >= _timing.CurTick)
+                return;
+
+            // Entity events are applied in source tick order. Send only after
+            // this recipient has received a state at or after their reset.
+            _fullRequests[session] = (GameTick.Zero, request.Next);
+            _restoreVisible.Add(session);
+            _visibilityUpdates.Remove(session);
         }
 
         private void OnChunkResyncRequest(RequestDecalChunkResyncEvent ev, EntitySessionEventArgs args)
@@ -556,11 +699,36 @@ namespace Content.Server.Decals
             chunks.Clear();
         }
 
+        private bool TryCollectSparse(EntityUid uid, Box2 worldBounds, HashSet<Vector2i> indices)
+        {
+            if (_gridsWithRemovals.Contains(uid) || !_decalGridQuery.TryComp(uid, out var grid))
+                return false;
+
+            var chunks = grid.ChunkCollection.ChunkCollection;
+            if (chunks.Count == 0)
+                return true;
+            if (chunks.Count > 8)
+                return false;
+
+            // Match ChunkIndicesEnumerator exactly, including its inclusive upper bound.
+            var bounds = _transform.GetInvWorldMatrix(uid).TransformBox(worldBounds);
+            var min = GetChunkIndices(bounds.BottomLeft);
+            var max = GetChunkIndices(bounds.TopRight);
+            foreach (var index in chunks.Keys)
+                if (index.X >= min.X && index.X <= max.X && index.Y >= min.Y && index.Y <= max.Y)
+                    indices.Add(index);
+            return true;
+        }
+
         public void UpdatePlayer(ICommonSession player)
         {
-            var chunksInRange = _chunking.GetChunksForSession(player, ChunkSize, _chunkIndexPool, _chunkViewerPool);
-            var staleChunks = _chunkViewerPool.Get();
             var previouslySent = _previousSentChunks[player];
+            var restore = _restoreVisible.Contains(player);
+            // Reconnection, resync, a new round and PVS toggling all require a
+            // complete snapshot, including explicit clears for unknown client data.
+            var chunksInRange = _chunking.GetChunksForSession(player, ChunkSize, _chunkIndexPool, _chunkViewerPool,
+                tryCollect: previouslySent.Count == 0 ? null : _tryCollectSparse);
+            var staleChunks = _chunkViewerPool.Get();
 
             // Get any chunks not in range anymore
             // Then, remove them from previousSentChunks (for stuff like grids out of range)
@@ -574,7 +742,7 @@ namespace Content.Server.Decals
                     previouslySent.Remove(netGrid);
 
                     // Was the grid deleted?
-                    if (TryGetEntity(netGrid, out var gridId) && HasComp<MapGridComponent>(gridId.Value))
+                    if (oldIndices.Count != 0 && TryGetEntity(netGrid, out var gridId) && HasComp<MapGridComponent>(gridId.Value))
                     {
                         // no -> add it to the list of stale chunks
                         staleChunks[netGrid] = oldIndices;
@@ -588,6 +756,9 @@ namespace Content.Server.Decals
 
                     continue;
                 }
+
+                if (oldIndices.Count == 0)
+                    continue;
 
                 var elmo = _chunkIndexPool.Get();
 
@@ -612,6 +783,17 @@ namespace Content.Server.Decals
             var updatedChunks = _chunkViewerPool.Get();
             foreach (var (netGrid, gridChunks) in chunksInRange)
             {
+                if (gridChunks.Count == 0)
+                {
+                    if (previouslySent.TryGetValue(netGrid, out var old))
+                    {
+                        old.Clear();
+                        _chunkIndexPool.Return(old);
+                    }
+                    previouslySent[netGrid] = gridChunks;
+                    continue;
+                }
+
                 var newChunks = _chunkIndexPool.Get();
                 _dirtyChunks.TryGetValue(netGrid, out var dirtyChunks);
 
@@ -619,9 +801,13 @@ namespace Content.Server.Decals
                     newChunks.UnionWith(gridChunks);
                 else
                 {
+                    var restoreChunks = restore && _decalGridQuery.TryComp(GetEntity(netGrid), out var component)
+                        ? component.ChunkCollection.ChunkCollection
+                        : null;
                     foreach (var index in gridChunks)
                     {
-                        if (!previousChunks.Contains(index) || dirtyChunks != null && dirtyChunks.Contains(index))
+                        if (!previousChunks.Contains(index) || dirtyChunks != null && dirtyChunks.Contains(index) ||
+                            restoreChunks != null && restoreChunks.TryGetValue(index, out var chunk) && chunk.Decals.Count > 0)
                             newChunks.Add(index);
                     }
 
@@ -662,7 +848,7 @@ namespace Content.Server.Decals
                 return;
             }
 
-            var updatedDecals = new Dictionary<NetEntity, Dictionary<Vector2i, DecalChunk>>();
+            var message = new DecalChunkUpdateEvent { RemovedChunks = staleChunks };
             foreach (var (netGrid, chunks) in updatedChunks)
             {
                 var gridId = GetEntity(netGrid);
@@ -671,19 +857,27 @@ namespace Content.Server.Decals
                 if (collection == null)
                     continue;
 
-                var gridChunks = new Dictionary<Vector2i, DecalChunk>();
+                Dictionary<Vector2i, DecalChunk>? gridChunks = null;
+                staleChunks.TryGetValue(netGrid, out var removed);
                 foreach (var indices in chunks)
                 {
-                    gridChunks.Add(indices,
-                        collection.TryGetValue(indices, out var chunk)
-                            ? chunk
-                            : new());
+                    if (collection.TryGetValue(indices, out var chunk) && chunk.Decals.Count > 0)
+                    {
+                        (gridChunks ??= new()).Add(indices, chunk);
+                        continue;
+                    }
+
+                    // Explicit removal clears both cached and pending decals,
+                    // including the last decal removed during resynchronization.
+                    removed ??= staleChunks[netGrid] = _chunkIndexPool.Get();
+                    removed.Add(indices);
                 }
-                updatedDecals[netGrid] = gridChunks;
+                if (gridChunks != null)
+                    message.Data[netGrid] = gridChunks;
             }
 
-            if (updatedDecals.Count != 0 || staleChunks.Count != 0)
-                RaiseNetworkEvent(new DecalChunkUpdateEvent{Data = updatedDecals, RemovedChunks = staleChunks}, session);
+            if (message.Data.Count != 0 || staleChunks.Count != 0)
+                RaiseNetworkEvent(message, session);
 
             ReturnToPool(updatedChunks);
             ReturnToPool(staleChunks);
