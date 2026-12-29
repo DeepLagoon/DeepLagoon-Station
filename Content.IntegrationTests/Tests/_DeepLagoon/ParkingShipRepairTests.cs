@@ -17,6 +17,7 @@ using Content.Shared.Tag;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Input;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
 
@@ -165,13 +166,75 @@ public sealed class ParkingShipRepairTests : InteractionTest
                 panel.Measure(new Vector2(width, 720));
                 panel.Arrange(UIBox2.FromDimensions(Vector2.Zero, new Vector2(width, 720)));
                 Assert.That(panel.Size.X, Is.EqualTo(width));
+                var map = Descendants(panel).OfType<Content.Client.UserInterface.Controls.MapGridControl>().Single();
+                Assert.That(map.Size.X, Is.GreaterThan(200), "The map must have drawable space.");
+                Assert.That(Descendants(panel).OfType<CheckBox>().All(c => c.Label.Size.X > 50), Is.True,
+                    "Clippable labels must expand to show the damage captions.");
             }
             var controls = Descendants(panel).ToArray();
             Assert.That(controls.OfType<CheckBox>().Any(c => c.Text.Contains("Палуба")), Is.True);
-            Assert.That(controls.OfType<Button>().Any(c => c.Text == "Рассчитать выбранный ремонт"), Is.True);
+            Assert.That(controls.OfType<Button>().Single(c => c.Text == "Рассчитать").Disabled, Is.True);
             Assert.That(controls.OfType<Button>().Any(c => c.Text == "Починить всё"), Is.True);
             Assert.That(controls.OfType<Content.Client.UserInterface.Controls.MapGridControl>().Any(), Is.True,
                 "Repair uses the status map's native pan/zoom control rather than a sprite collage.");
+        });
+    }
+
+    private static void Toggle(CheckBox box)
+    {
+        Assert.That(box.Disabled, Is.False);
+        box.Pressed = !box.Pressed;
+        var handler = typeof(BaseButton).GetField("OnToggled", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(box);
+        ((Action<BaseButton.ButtonToggledEventArgs>)handler!)(new BaseButton.ButtonToggledEventArgs(box.Pressed, box, null!));
+    }
+
+    [Test]
+    public async Task RepairMapPicksLayersAndReleasesOnlyAutomaticFloors()
+    {
+        const BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Instance;
+        await Client.WaitAssertion(() =>
+        {
+            var panel = new NativeInterfacePanel((_, _) => Assert.Fail("Selecting must stay local."), () => { });
+            typeof(NativeInterfacePanel).GetField("_parkingTab", hidden)!.SetValue(panel, 3);
+            panel.UpdateState("ShuttleParking", """
+                {"id":true,"repairEnabled":true,"repair":{"ship":"s","parked":true,"parts":[
+                  {"id":"a","kind":"tiles","name":"Палуба","x":-1.5,"y":0.5},
+                  {"id":"b","kind":"equipment","name":"Шлюз","x":-1.5,"y":0.5,"floorId":"a"},
+                  {"id":"c","kind":"equipment","name":"Кабель","x":-1.25,"y":0.4,"floorId":"a"},
+                  {"id":"d","kind":"structures","name":"Окно","x":2.5,"y":1.5}
+                ]}}
+                """);
+            panel.Measure(new Vector2(720, 720));
+            panel.Arrange(UIBox2.FromDimensions(Vector2.Zero, new Vector2(720, 720)));
+            var map = Descendants(panel).OfType<Content.Client.UserInterface.Controls.MapGridControl>().Single();
+            var calculate = Descendants(panel).OfType<Button>().Single(b => b.Text == "Рассчитать");
+            CheckBox Item(string name) => Descendants(panel).OfType<CheckBox>().Single(b => b.Text.StartsWith(name + " · -2"));
+            void Pick(Vector2 center)
+            {
+                var pixel = (Vector2)map.GetType().GetMethod("Screen", hidden)!.Invoke(map, new object[] { center })!;
+                var ev = new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Down, default, true, pixel, pixel);
+                map.GetType().GetMethod("KeyBindDown", hidden)!.Invoke(map, new object[] { ev });
+            }
+            Pick(new Vector2(2.5f, 1.5f));
+            Assert.That(calculate.Disabled, Is.False);
+            Pick(new Vector2(2.5f, 1.5f));
+            Assert.That(calculate.Disabled, Is.True);
+            Pick(new Vector2(-1.5f, .5f));
+            Assert.That(Descendants(panel).OfType<Button>().Single(b => b.Text == "Выбрать все").Visible, Is.True);
+            Assert.That(Descendants(panel).OfType<CheckBox>().Any(b => b.Text.Contains("Окно")), Is.False);
+            Toggle(Item("Шлюз"));
+            Assert.That(calculate.Disabled, Is.False);
+            Assert.That(Item("Палуба").Pressed && Item("Палуба").Disabled, Is.True);
+            Toggle(Item("Кабель"));
+            Toggle(Item("Шлюз"));
+            Assert.That(Item("Палуба").Pressed, Is.True);
+            Toggle(Item("Кабель"));
+            Assert.That(calculate.Disabled, Is.True);
+            Toggle(Item("Палуба"));
+            Toggle(Item("Шлюз"));
+            Toggle(Item("Шлюз"));
+            Assert.That(Item("Палуба").Pressed, Is.True);
+            panel.Dispose();
         });
     }
 
@@ -203,14 +266,21 @@ public sealed class ParkingShipRepairTests : InteractionTest
             Assert.That(sent[0].Action, Is.EqualTo("repairQuote"));
             Assert.That(sent[0].Payload, Does.Contain("\"ranges\":\"0-1\""));
             Assert.That(sent[0].Payload, Does.Contain("\"selectionVersion\":\"v1\""));
-            panel.UpdateState("ShuttleParking", State("\"selectionVersion\":\"v2\",\"token\":\"quote-all\",\"selected\":\"t:0:0|e:0:0\",\"materials\":\"100\",\"credits\":\"125\",\"coins\":\"2\",\"seconds\":3600"));
+            panel.UpdateState("ShuttleParking", State("\"selectionVersion\":\"v2\",\"token\":\"quote-all\",\"selected\":\"t:0:0|e:0:0\",\"materials\":\"1000\",\"credits\":\"3750\",\"coins\":\"2\",\"seconds\":3600"));
             var window = (Content.Client.UserInterface.Controls.FancyWindow)typeof(NativeInterfacePanel).GetField("_parkingRepairConfirmation", hidden)!.GetValue(panel)!;
             Assert.That(window, Is.Not.Null);
             Assert.That(window.Parent, Is.EqualTo(ui.WindowRoot), "Confirmation is a floating window outside the repair tab's scroll area.");
             Assert.That(sent, Has.Count.EqualTo(1), "A server quote must never automatically debit either balance.");
             var buttons = Descendants(window).OfType<Button>().ToArray();
-            Assert.That(buttons.Any(b => b.Text == "Мгновенно за 2 LC"), Is.True);
-            Click(buttons.Single(b => b.Text == "Оплатить 125 кр."));
+            var pay = buttons.Single(b => b.Text == "Подтвердить ремонт");
+            Assert.That(pay.Disabled, Is.True);
+            var currencies = Descendants(window).OfType<CheckBox>().ToArray();
+            Assert.That(currencies.Any(b => b.Text.Contains("2 LC")), Is.True);
+            Toggle(currencies.Single(b => b.Text.Contains("3750 кр.")));
+            Assert.That(pay.Disabled, Is.False);
+            Assert.That(sent, Has.Count.EqualTo(1));
+            Click(pay);
+            Click(pay);
         });
         await Client.WaitRunTicks(1);
         await Client.WaitAssertion(() =>

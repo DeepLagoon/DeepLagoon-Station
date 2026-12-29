@@ -30,18 +30,30 @@ public sealed partial class NativeInterfacePanel
         Text(_body, "Пользователь: " + data.String("user"));
         Button(_body, data.Bool("id") ? "Извлечь ID-карту" : "Вставить ID-карту", () => Act("id"), !data.Bool("busy"));
         Text(_body, "Кредиты: " + data.String("credits") + " кр. · Lagoon Coin: " + data.String("coins") + " LC");
-        // Separate rows keep every Russian caption visible at large UI scales.
-        Button(_body, "Парковка", () => { _parkingTab = 0; Rebuild(); });
-        Button(_body, "Долгосрочное хранение", () => { _parkingTab = 1; Rebuild(); });
-        Button(_body, "Купить места", () => { _parkingTab = 2; Rebuild(); });
+        var tabs = new WrapContainer { SeparationOverride = 4, CrossSeparationOverride = 4 };
+        _body.AddChild(tabs);
+        void Tab(int index, string title)
+        {
+            var tab = Button(tabs, title, () => { _parkingTab = index; Rebuild(); });
+            tab.ToggleMode = true;
+            tab.Pressed = _parkingTab == index;
+        }
         if (!data.Bool("repairEnabled"))
         {
             if (_parkingTab == 3) _parkingTab = 0;
-            CloseParkingRepairConfirmation();
-            _parkingRepairSelected.Clear();
+            ResetParkingRepair();
         }
+        if (_parkingTab != 3)
+        {
+            CloseParkingRepairConfirmation();
+            _parkingRepairQuoteVersion = null;
+            if (_parkingRepairShip != data.Object("repair").String("ship")) ResetParkingRepair();
+        }
+        Tab(0, "Парковка");
+        Tab(1, "Долгосрочное хранение");
+        Tab(2, "Купить места");
         if (data.Bool("repairEnabled"))
-            Button(_body, "Ремонт шаттла", () => { _parkingTab = 3; Rebuild(); });
+            Tab(3, "Ремонт шаттла");
         if (_parkingTab == 0)
         {
             Text(_body, "Шаттл: " + data.String("shipName"));

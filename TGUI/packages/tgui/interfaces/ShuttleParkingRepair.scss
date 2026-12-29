@@ -1,37 +1,90 @@
-.ParkingRepair {
-  &__layout { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(180px, 250px); gap: 12px; }
-  &__parking { text-align: center; margin-bottom: 16px; p { margin: 0 0 10px; } }
-  &__map { min-width: 0; }
-  &__legend { margin-top: 8px; font-size: 11px; }
-  &__selection { max-height: 260px; overflow-y: auto; overflow-x: hidden; }
-  &__viewport { height: 380px; overflow: hidden; background: #10171b; border: 1px solid #516b7c;
-    svg { width: 100%; height: 100%; touch-action: none; cursor: grab; }
+$lost: #ff867d;
+$partial: #ffd177;
+$chosen: #65e4bc;
+
+.ShuttleParking .ParkingRepair {
+  margin: 8px 0;
+  padding: 10px;
+  min-width: 0;
+  button { min-height: 28px; padding: 4px 7px; }
+  button:enabled:hover { border-color: #9dcff1; background: #355877; }
+  input[type=checkbox] { accent-color: $chosen; margin: 0 3px; flex-shrink: 0; cursor: pointer; }
+  &__heading, &__cell, &__summary, &__legend { display: flex; align-items: center; justify-content: space-between; gap: 5px; flex-wrap: wrap; }
+  &__heading { margin-bottom: 8px; h3 { margin: 0; } strong { color: $chosen; font-variant-numeric: tabular-nums; } }
+  &__parking { text-align: center; margin-bottom: 10px; p { margin: 0 0 5px; color: $partial; } }
+  &__working { color: $chosen; margin: 6px 0 10px; }
+  &__layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(254px, 37%, 340px); gap: 10px; }
+  &__map { min-width: 0; display: flex; flex-direction: column; &:only-child { grid-column: 1 / -1; } }
+  &__legend { font-size: 12px; padding-top: 6px; color: $partial;
+    span:first-child { color: $lost; }
+    span:last-child { color: $chosen; }
+  }
+  &__viewport {
+    position: relative; flex: 1; min-height: 310px; overflow: hidden;
+    background-color: #101923; border: 1px solid #405872; border-radius: 3px;
+    background-image: linear-gradient(#1b2b38 1px, transparent 1px), linear-gradient(90deg, #1b2b38 1px, transparent 1px);
+    background-size: 24px 24px;
+    svg { position: absolute; inset: 0 0 26px; width: 100%; height: calc(100% - 26px); touch-action: none; user-select: none; cursor: grab; }
     svg:active { cursor: grabbing; }
-  }
-  &__part { pointer-events: none;
-    &.equipment rect { fill: #869395; stroke: none; }
-    rect, path { vector-effect: non-scaling-stroke; }
-    &.floor rect { fill: #435257; stroke: none; }
-    &.wall rect, &.wall path, &.door rect, &.door path { fill: none; stroke: #869395; stroke-width: 1px; }
-    &.ghost { cursor: pointer; pointer-events: all;
-      rect, path { stroke: #cc4442; }
-      &.floor rect, &.equipment rect { fill: #cc444233; }
+    path, rect { vector-effect: non-scaling-stroke; }
+    .floor { fill: #394d5c; }
+    .equipment { fill: #8398a4; }
+    .wall, .door { fill: #1c2c39; stroke: #8ca4b4; stroke-width: 1px; }
+    .door { stroke: #bdd2e0; }
+    .ghost {
+      cursor: pointer; color: $lost;
+      &.selected { color: $chosen; }
+      &.partial { color: $partial; }
+      rect { stroke: currentColor; fill: currentColor; fill-opacity: .27; stroke-width: 1px; }
+      path { fill: none; stroke: currentColor; stroke-width: .115; stroke-linecap: round; pointer-events: none; vector-effect: none; }
+      circle { fill: #fff; pointer-events: none; }
     }
-    &.selected { rect, path { stroke: #65e5a0; } &.floor rect, &.equipment rect { fill: #65e5a044; } }
-    .ParkingRepair__ghostOutline { fill: #cc444211; stroke: #cc4442; stroke-width: 1px; }
-    &.selected .ParkingRepair__ghostOutline { fill: #65e5a022; stroke: #65e5a0; stroke-width: 2px; }
   }
-  aside { min-width: 0; .ShuttleParking__actions { flex-direction: column; } label { display: flex; align-items: center; gap: 5px; overflow-wrap: anywhere; } }
-  details { margin-bottom: 8px; }
-  @media (max-width: 580px) { &__layout { grid-template-columns: 1fr; } &__viewport { height: 280px; } &__selection { max-height: 240px; } }
+  &__highlight { stroke: #fff; stroke-width: 2px; fill: #ffffff29; pointer-events: none; }
+  &__readout { position: absolute; bottom: 0; width: 100%; padding: 5px 7px; background: #182534; font-size: 12px; overflow-wrap: anywhere; pointer-events: none; }
+  button.ParkingRepair__fit { position: absolute; top: 5px; right: 5px; font-size: 12px; background: #14202ee0; min-height: 24px; }
+  aside { min-width: 0; display: flex; flex-direction: column; gap: 6px; height: clamp(340px, 53vh, 550px); }
+  &__search { width: 100%; border: 1px solid #52647b; border-radius: 3px; font: inherit; background: #121e2c; padding: 7px; color: white; }
+  &__search::placeholder { color: #a4b7c8; }
+  &__cell { font-size: 13px; button:last-child { width: 100%; } }
+  &__selection { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; background: #182430; }
+  &__category, &__item { display: flex; align-items: center; gap: 4px; padding: 3px 4px; line-height: 1.3; font-size: 13px; }
+  &__category { background: #31455b; position: sticky; top: 0;
+    button { display: flex; align-items: center; gap: 3px; flex: 1; justify-content: space-between; text-align: left; font-weight: bold; }
+    span { color: $chosen; font-weight: normal; white-space: nowrap; }
+  }
+  &__item { min-height: 28px; cursor: pointer; border-bottom: 1px solid #293848;
+    small { margin-left: auto; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    em { color: $partial; margin-left: 4px; font-size: 12px; }
+  }
+  .active { background: #375d77; box-shadow: inset 2px 0 #b5dfff; }
+  &__summary { font-size: 13px; color: #b7cfe1; }
+  &__summary button, &__category button, button.ParkingRepair__more { color: inherit; background: transparent; padding: 1px 3px; border: 0; min-height: 24px; }
+  .ShuttleParking__actions { flex-wrap: nowrap; margin: 0; gap: 5px;
+    button { min-width: 0; padding: 6px 2px; min-height: 36px; font-size: 13px; }
+  }
+  @media (max-width: 610px) {
+    &__layout { grid-template-columns: 1fr; }
+    &__viewport { min-height: 245px; }
+    aside { height: 300px; }
+  }
 }
-.ParkingRepair__modalBackdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: #000a; }
-.ParkingRepair__modal { width: min(460px, 100%); max-height: calc(100vh - 32px); overflow: auto; box-sizing: border-box; background: #1b2c36; border: 1px solid #6f899a; border-radius: 7px; padding: 18px; color: #d9e7ee; box-shadow: 0 18px 60px #0009;
-  header, footer { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.ParkingRepair__modalBackdrop {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center;
+  padding: 12px; background: #050a11bc; font: 14px/1.5 Arial, sans-serif;
+}
+.ParkingRepair__modal {
+  width: min(430px, 100%); max-height: calc(100vh - 24px); min-width: 0; overflow: auto; box-sizing: border-box;
+  background: #1e2d3e; border: 1px solid #6f899a; border-radius: 6px; padding: 16px; color: #e4edf7;
+  header, footer, label { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
   h2 { margin: 0; font-size: 18px; }
-  p { line-height: 1.5; }
-  label { display: flex; align-items: center; gap: 12px; margin: 12px 0; padding: 12px; border: 1px solid #456373; border-radius: 4px; cursor: pointer; line-height: 1.6; }
-  button { padding: 9px 12px; border: 1px solid #6b8493; border-radius: 4px; background: #36505f; color: #e4f0f5; cursor: pointer; }
-  button:disabled { opacity: .45; cursor: default; }
-  footer { margin-top: 18px; flex-wrap: wrap; }
+  details { color: $partial; cursor: pointer; div { max-height: 84px; overflow: auto; } }
+  label { margin: 9px 0; padding: 10px; border: 1px solid #4b657e; border-radius: 4px; cursor: pointer; flex-wrap: wrap;
+    &:has(:checked) { border-color: $chosen; background: #193d40; }
+    input { accent-color: $chosen; margin: 0; }
+    span:last-child { margin-left: auto; color: $chosen; }
+  }
+  button { padding: 8px; font: inherit; border: 1px solid #638099; border-radius: 4px; background: #32485f; color: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  footer { margin-top: 14px; flex-wrap: wrap; button:first-child { background: #286c98; flex: 1; } }
 }

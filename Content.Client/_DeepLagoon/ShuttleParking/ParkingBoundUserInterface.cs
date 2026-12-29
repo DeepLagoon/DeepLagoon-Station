@@ -5,7 +5,6 @@ using Content.Client._DeepLagoon.WebUI;
 using Content.Client.UserInterface.Controls;
 using Content.Shared._DeepLagoon.ShuttleParking;
 using Content.Shared.Containers.ItemSlots;
-using Content.Shared.Maps;
 using Content.Shared.Tag;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Map;
@@ -77,7 +76,7 @@ public sealed class ParkingBoundUserInterface(EntityUid owner, Enum uiKey) : Bou
         {
             _repairPartIds = repair.Parts.Select(p => p.Id).ToArray();
             _repairSelectionVersion = Guid.NewGuid().ToString();
-            data.Object("repair", BuildRepairData(repair));
+            data.Object("repair", BuildRepairData(repair, receivedAtMs));
         }
         _window.Panel.SetState("ShuttleParking", data.ToString(), "Парковка шаттлов");
         CancelReturnRefresh();
@@ -196,45 +195,48 @@ public sealed class ParkingBoundUserInterface(EntityUid owner, Enum uiKey) : Bou
             SendMessage(new ParkingAction(action, slot, category, token, dock, data.String("preserveUpgrades") == "true"));
     }
 
-    private TguiData BuildRepairData(ParkingRepairView repair)
+    // Both interfaces use the same local tile coordinates, including west/south of the origin.
+    // A changed but non-empty floor is an optional replacement, not a prerequisite.
+    internal static Dictionary<Vector2i, string> MissingFloors(ParkingRepairView repair)
     {
-        var images = TguiSpriteImages.Shared;
-        var tiles = IoCManager.Resolve<ITileDefinitionManager>();
+        var floors = repair.Parts.Where(p => p.Kind == "tiles")
+            .ToDictionary(p => p.Position.Floored(), p => p.Id);
+        foreach (var part in repair.Current)
+            if (part.Tile != 0)
+                floors.Remove(part.Position.Floored());
+        return floors;
+    }
+
+    private TguiData BuildRepairData(ParkingRepairView repair, long receivedAtMs)
+    {
+        var floors = MissingFloors(repair);
         var prototypes = IoCManager.Resolve<IPrototypeManager>();
         var tags = EntMan.System<TagSystem>();
-        var assets = new Dictionary<string, TguiData>();
-        TguiData Visual(string id, string proto, Vector2 position, Angle angle, int tile, byte variant = 0)
+        var geometries = new Dictionary<string, string>();
+        TguiData Visual(string proto, Vector2 position, Angle angle)
         {
-            var key = proto.Length > 0 ? proto : $"tile:{tile}:{variant}";
-            var result = new TguiData().String("id", id).String("prototype", proto).String("visual", key).Number("x", position.X).Number("y", position.Y)
-                .Number("rotation", (float)angle.Theta).Bool("tile", proto.Length == 0);
-            // Match the status/crew navigation map's wall and door classification. Department
-            // regions and beacons are intentionally absent from the remote repair snapshot.
-            var geometry = proto.Length == 0 ? "floor" : "equipment";
-            if (proto.Length > 0 && prototypes.TryIndex<EntityPrototype>(proto, out var entityDefinition))
+            if (!geometries.TryGetValue(proto, out var geometry))
             {
-                if (entityDefinition.TryGetComponent<Content.Shared.Pinpointer.NavMapDoorComponent>(out _)) geometry = "door";
-                else if (entityDefinition.TryGetComponent<TagComponent>(out var tag) && (tags.HasTag(tag, "Wall") || tags.HasTag(tag, "Window"))) geometry = "wall";
+                geometry = proto.Length == 0 ? "floor" : "equipment";
+                if (proto.Length > 0 && prototypes.TryIndex<EntityPrototype>(proto, out var entityDefinition))
+                {
+                    if (entityDefinition.TryGetComponent<Content.Shared.Pinpointer.NavMapDoorComponent>(out _)) geometry = "door";
+                    else if (entityDefinition.TryGetComponent<TagComponent>(out var tag) && (tags.HasTag(tag, "Wall") || tags.HasTag(tag, "Window"))) geometry = "wall";
+                }
+                geometries[proto] = geometry;
             }
-            result.String("geometry", geometry);
-            if (!assets.ContainsKey(key))
-            {
-                var asset = new TguiData().String("id", key);
-                if (proto.Length > 0) asset.Array("images", images.MapItem(proto));
-                else if (tiles.TryGetDefinition((ushort)tile, out var definition) && definition is ContentTileDefinition { Sprite: { } sprite })
-                    asset.Array("images", new[] { new TguiData().String("url", images.TileFrame(sprite, variant)).String("color", "#ffffff") });
-                assets[key] = asset;
-            }
-            return result;
+            return new TguiData().Number("x", position.X).Number("y", position.Y)
+                .Number("rotation", (float)angle.Theta).String("geometry", geometry);
         }
         return new TguiData().String("ship", repair.Ship).Bool("parked", repair.Parked).Bool("working", repair.Working)
+            .Number("finishAtMs", receivedAtMs + repair.Remaining * 1000L)
             .String("selectionVersion", _repairSelectionVersion)
             .Number("remaining", repair.Remaining).String("token", repair.Token == Guid.Empty ? "" : repair.Token.ToString())
             .String("credits", repair.Credits.ToString()).String("coins", repair.Coins.ToString()).String("materials", repair.Materials.ToString())
             .Number("seconds", repair.Seconds).String("selected", string.Join('|', repair.Selected))
-            .Array("parts", repair.Parts.Select(part => Visual(part.Id, part.Prototype, part.Position, part.Rotation, part.Tile)
-                .String("name", part.Name).String("kind", part.Kind)))
-            .Array("current", repair.Current.Select(part => Visual("", part.Prototype, part.Position, part.Rotation, part.Tile, part.Variant)))
-            .Array("visuals", assets.Values);
+            .Array("parts", repair.Parts.Select(part => Visual(part.Prototype, part.Position, part.Rotation)
+                .String("id", part.Id).String("name", part.Name).String("kind", part.Kind)
+                .String("floorId", part.Kind == "tiles" ? "" : floors.GetValueOrDefault(part.Position.Floored()))))
+            .Array("current", repair.Current.Select(part => Visual(part.Prototype, part.Position, part.Rotation)));
     }
 }

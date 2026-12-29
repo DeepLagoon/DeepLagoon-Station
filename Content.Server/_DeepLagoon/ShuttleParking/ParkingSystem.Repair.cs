@@ -149,11 +149,10 @@ public sealed partial class ParkingSystem
                     throw new InvalidOperationException("Доступ к шаттлу изменился.");
                 var materials = selected.Sum(part => RepairMaterialCost(part, account.MaterialFactors));
                 var materialPrice = checked((long)Math.Ceiling(materials));
-                var credits = checked((long)Math.Ceiling(materials * (1 + Math.Clamp(_configuration.GetCVar(ShuttleParkingCVars.RepairCommission), 0, 10))));
-                credits = Math.Max(1, credits);
-                var coins = Math.Max(1, (credits + Math.Max(1, _configuration.GetCVar(ShuttleParkingCVars.RepairCreditsPerCoin)) - 1) /
-                    Math.Max(1, _configuration.GetCVar(ShuttleParkingCVars.RepairCreditsPerCoin)));
-                var seconds = (int)Math.Clamp(Math.Ceiling(selected.Sum(p => Math.Max(.5, p.Seconds)) * 8), 1, 7200);
+                var (credits, coins) = RepairPrices(materials,
+                    _configuration.GetCVar(ShuttleParkingCVars.RepairCommission),
+                    _configuration.GetCVar(ShuttleParkingCVars.RepairCreditsPerCoin));
+                var seconds = (int)Math.Clamp(Math.Ceiling(selected.Sum(p => Math.Max(.5, p.Seconds)) * 4), 1, 3600);
                 _repairQuotes[user] = new(Guid.NewGuid(), grid, Comp<ParkingShuttleComponent>(grid).Identity,
                     version, fingerprint, selected, materialPrice,
                     credits, coins, seconds, _timing.RealTime + TimeSpan.FromMinutes(2), account.Profile);
@@ -228,6 +227,14 @@ public sealed partial class ParkingSystem
             if (_map.GetTileRef(grid, map, tile).Tile.IsEmpty && !floors.Contains(tile))
                 throw new InvalidOperationException("Выберите также отсутствующую палубу под оборудованием.");
         }
+    }
+
+    internal static (long Credits, long Coins) RepairPrices(double materials, float commission, int creditsPerCoin)
+    {
+        // Instant repairs use the original rounded bill. Only the credit payment carries the multiplier.
+        var basePrice = Math.Max(1, checked((long)Math.Ceiling(materials * (1 + Math.Clamp(commission, 0, 10)))));
+        var coins = 1 + (basePrice - 1) / Math.Max(1, creditsPerCoin);
+        return (checked(basePrice * 3), coins);
     }
 
     private double RepairMaterialCost(ParkingRepairPart part, Dictionary<string, double> factors)

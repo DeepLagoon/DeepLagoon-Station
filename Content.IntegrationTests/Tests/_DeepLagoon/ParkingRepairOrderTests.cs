@@ -45,6 +45,15 @@ public sealed class ParkingRepairOrderTests
     private static ParkingRepairView View(ParkingSystem system, EntityUid grid, Guid user) =>
         (ParkingRepairView)typeof(ParkingSystem).GetMethod("BuildRepairView", Private)!.Invoke(system, [grid, user])!;
 
+    [TestCase(0, 3, 1)]
+    [TestCase(800, 3000, 1)]
+    [TestCase(800.1, 3003, 2)]
+    [TestCase(4960, 18600, 7)]
+    public void OnlyTheRoundedCreditBillIsTripled(double materials, long credits, long coins)
+    {
+        Assert.That(ParkingSystem.RepairPrices(materials, .25f, 1000), Is.EqualTo((credits, coins)));
+    }
+
     [Test]
     public async Task RealConsoleQuotesChargesOnceDelaysCreditsAndRepairsInstantlyForAuthoritativeLC()
     {
@@ -116,8 +125,10 @@ public sealed class ParkingRepairOrderTests
             quote = View(parking, ship, player.UserId.UserId);
             Assert.That(quote.Token, Is.Not.EqualTo(Guid.Empty));
             Assert.That(quote.Selected, Is.EqualTo(new[] { "t:1:0" }));
-            Assert.That(quote.Credits, Is.GreaterThanOrEqualTo(quote.Materials));
-            Assert.That(quote.Seconds, Is.EqualTo(4), "A floor tile takes four seconds with the doubled shipyard duration.");
+            Assert.That(quote.Credits, Is.GreaterThanOrEqualTo(3 * quote.Materials));
+            Assert.That(quote.Credits % 3, Is.Zero);
+            Assert.That(quote.Coins, Is.EqualTo((quote.Credits / 3 + 999) / 1000));
+            Assert.That(quote.Seconds, Is.EqualTo(2), "A single deck tile takes two seconds.");
         });
         await SettleRequest(new("confirm", token: quote.Token));
         await server.WaitAssertion(() =>
@@ -155,7 +166,7 @@ public sealed class ParkingRepairOrderTests
         await server.WaitAssertion(() =>
         {
             quote = View(parking, ship, player.UserId.UserId);
-            Assert.That(quote.Seconds, Is.EqualTo(7200), "Even a pathological repair time must be capped at two hours.");
+            Assert.That(quote.Seconds, Is.EqualTo(3600), "The shipyard must cap even the longest order at one hour.");
             repairs.GenerateRepairData(ship);
         });
         var bankBeforeChangedQuote = (await db.ReadEconomyAccountAsync(player.UserId.UserId, before.Slot)).Bank;
