@@ -27,6 +27,10 @@
   - type: InteractionPopup
     interactSuccessString: petting-success-generic-cyborg
     interactFailureString: petting-failure-generic-cyborg
+  # Authoritative IsMoving state for client-side SpriteMovementComponent setup in BorgSwitchableTypeSystem.
+  - type: SpriteMovement
+  # Keep body and LED/overlay layers on the same animation clock.
+  - type: SyncSprite
   - type: BorgSwitchableType
     inherentRadioChannels:
     - Common

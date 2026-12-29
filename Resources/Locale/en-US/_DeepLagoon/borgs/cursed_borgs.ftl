@@ -25,3 +25,6 @@ ent-DLCursedBorgMedicalRaptor = Raptor medical cyborg
 
 ent-DLCursedBorgServiceDrake = Drake security cyborg
     .desc = A draconic security chassis with incendiary capabilities, a personal shield, and built-in ranged weaponry.
+
+ghost-role-information-cursed-borg-name = Cursed Cyborg
+ghost-role-information-cursed-borg-description = An unusual cyborg chassis with a positronic brain installed, waiting for a mind to take control.

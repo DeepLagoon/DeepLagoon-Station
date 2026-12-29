@@ -30,3 +30,6 @@ ent-DLCursedBorgMedicalRaptor = Медицинский борг Raptor
 
 ent-DLCursedBorgServiceDrake = Борг Drake (охрана)
     .desc = { ent-BorgChassisService.desc }
+
+ghost-role-information-cursed-borg-name = Проклятый борг
+ghost-role-information-cursed-borg-description = Необычный корпус борга с установленным позитронным мозгом, ожидающий разума, который им завладеет.
