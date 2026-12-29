@@ -43,9 +43,9 @@ REVIEWED_SOURCE_SHA256 = {
     "Robust.Shared/CVarDefaultOverrides.cs":
         "0277b18ef86e706dded94c63b60370c5942ca4b16d5ef3b3db696690c3c05d4f",
     "Robust.Shared/Network/Transfer/BaseTransferImpl.cs":
-        "e56c2deb1f6d82c26c6bdf0ed8927b7a6b0ce30c31086f546cbc31d8d85daa11",
+        "04571c8a776dfe93263be18878e3731d9f917c198a2d3c027ed4070bd02ab625",
     "Robust.Shared/Network/Transfer/TransferImplWebSocket.cs":
-        "40d454d45510172b1c6e3734b18394701ae85e6ad699b8db2055fd01f190e55d",
+        "0b03cb1f43d2e70b38a94ea2e18731e417dd778f1a3fce841408a80a5fcc383d",
     "Robust.Shared/Prototypes/IPrototypeManager.cs":
         "c8dffb0f62579fac53ee03cb4324b931dc361aee64660f1ec8e42d11d36a06bb",
     "Robust.Shared/Prototypes/MultiRootInheritanceGraph.cs":

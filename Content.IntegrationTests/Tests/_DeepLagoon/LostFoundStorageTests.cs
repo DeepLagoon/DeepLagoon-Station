@@ -2,6 +2,7 @@ using System.Linq;
 using System.Numerics;
 using Content.Server._DeepLagoon.Cleanup;
 using Content.Server._DeepLagoon.LostFound;
+using Content.Server._NF.Shipyard.Systems;
 using Content.Server.CartridgeLoader;
 using Content.Server.Mind;
 using Content.Server.CartridgeLoader.Cartridges;
@@ -26,6 +27,9 @@ using Content.Shared.Weapons.Ranged.Events;
 using Robust.Shared.Containers;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
+using Robust.Shared.Serialization.Manager;
+using Robust.Shared.Serialization.Markdown.Mapping;
+using Robust.Shared.Serialization.Markdown.Value;
 using Robust.Shared.Timing;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
@@ -150,7 +154,8 @@ public sealed class LostFoundStorageTests
             var active = em.SpawnAttachedTo("PowerCellSmall", map.GridCoords);
             em.GetComponent<Content.Server.Power.Components.RiggableComponent>(active).IsRigged = true;
             var deed = em.SpawnAttachedTo("PassengerIDCard", map.GridCoords);
-            em.EnsureComponent<ShuttleDeedComponent>(deed).ShuttleUid = map.Grid;
+            em.System<ShipyardSystem>().BindParkingDeed(map.Grid, deed, "Тестовый шаттл", "Пилот");
+            Assert.That(em.GetComponent<ShuttleDeedComponent>(deed).ShuttleUid, Is.EqualTo(map.Grid.Owner));
             foreach (var item in new[] { bag, money, gun, magazine, odd, nested, active, deed, terminal, em.SpawnAttachedTo("MobHuman", map.GridCoords) })
             {
                 Assert.That(office.CanStore(item), Is.False, $"unexpected eligibility of {item}");
@@ -197,7 +202,12 @@ public sealed class LostFoundStorageTests
             if (prototype == "PassengerIDCard")
             {
                 em.GetComponent<IdCardComponent>(item).FullName = "Пилот";
-                em.EnsureComponent<ShuttleDeedComponent>(item).ShuttleName = "Документ";
+                // A named deed without a live shuttle is safe to store.
+                var serialization = pair.Server.ResolveDependency<ISerializationManager>();
+                em.AddComponent(item, serialization.Read<ShuttleDeedComponent>(new MappingDataNode
+                {
+                    { "shuttleName", new ValueDataNode("Документ") },
+                }));
             }
             if (prototype == "PassengerPDA")
             {
@@ -264,7 +274,8 @@ public sealed class LostFoundStorageTests
         var em = pair.Server.EntMan;
         var clock = pair.Server.ResolveDependency<IGameTiming>();
         var office = em.System<LostFoundStorageSystem>();
-        EntityUid terminal = default, user = default;
+        EntityUid terminal = default, user = default, fruit = default;
+        var remaining = TimeSpan.Zero;
         var id = Guid.Empty;
         await pair.Server.WaitAssertion(() =>
         {
@@ -274,13 +285,24 @@ public sealed class LostFoundStorageTests
             em.System<PlantSystem>().AdjustPotency(plant, 37f);
             em.System<BotanySystem>().SpawnGrownProduct(plant, "ApplePlants", "FoodApple", map.GridCoords, Vector2.Zero);
             var query = em.EntityQueryEnumerator<ProduceComponent, TransformComponent>();
-            var fruit = EntityUid.Invalid;
+            fruit = EntityUid.Invalid;
             while (query.MoveNext(out var uid, out _, out var x))
                 if (x.GridUid == map.Grid.Owner) fruit = uid;
             Assert.That(fruit.IsValid(), Is.True);
-            var rot = em.EnsureComponent<PerishableComponent>(fruit);
-            rot.RotAccumulator = TimeSpan.FromMinutes(4);
-            rot.RotNextUpdate = clock.CurTime + TimeSpan.FromSeconds(12);
+            var serialization = pair.Server.ResolveDependency<ISerializationManager>();
+            em.AddComponent(fruit, serialization.Read<PerishableComponent>(new MappingDataNode
+            {
+                { "rotAccumulator", new ValueDataNode("240") },
+                { "perishUpdateRate", new ValueDataNode("12") },
+            }));
+        });
+        // Store partway through the interval so resetting the timer on pickup also fails.
+        await pair.RunTicksSync(16);
+        await pair.Server.WaitAssertion(() =>
+        {
+            var rot = em.GetComponent<PerishableComponent>(fruit);
+            remaining = rot.RotNextUpdate - clock.CurTime;
+            Assert.That(remaining, Is.GreaterThan(TimeSpan.Zero).And.LessThan(TimeSpan.FromSeconds(12)));
             Assert.That(office.CanStore(fruit), Is.True);
             var before = office.Available(terminal, user).Select(entry => entry.Id).ToHashSet();
             Assert.That(office.TryStore(terminal, fruit, null, "Сад"), Is.True);
@@ -296,7 +318,7 @@ public sealed class LostFoundStorageTests
             Assert.That(em.GetComponent<PlantComponent>(genetics).Potency, Is.EqualTo(47f));
             var rot = em.GetComponent<PerishableComponent>(item);
             Assert.That(rot.RotAccumulator, Is.EqualTo(TimeSpan.FromMinutes(4)));
-            Assert.That((rot.RotNextUpdate - clock.CurTime).TotalSeconds, Is.EqualTo(12).Within(.001));
+            Assert.That((rot.RotNextUpdate - clock.CurTime).TotalSeconds, Is.EqualTo(remaining.TotalSeconds).Within(.001));
         });
         await pair.CleanReturnAsync();
     }

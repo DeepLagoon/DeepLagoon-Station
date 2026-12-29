@@ -85,7 +85,7 @@ public sealed class AirtightGasTest
                     Assert.That(component.Tiles[pos].Air, Is.Null);
                     Vent();
                     Revalidate(false);
-                    Assert.That(component.SealedAir.ContainsKey(pos), Is.False);
+                    Assert.That(component.SealedAir, Does.Not.ContainKey(pos));
                     cell = component.Tiles[pos].Air!;
                     Assert.That(adjacent.GetMoles(Gas.Tritium) + cell.GetMoles(Gas.Tritium) + pipe.GetMoles(Gas.Tritium),
                         Is.EqualTo(100).Within(0.001), $"Tritium after cycle {i + 1}");
@@ -102,7 +102,8 @@ public sealed class AirtightGasTest
             }
 
             Revalidate(true);
-            Assert.That(component.SealedAir.ContainsKey(pos), Is.True);
+            Assert.That(component.SealedAir, Does.ContainKey(pos));
+            var sealedCell = component.SealedAir[pos];
             var maps = entities.System<SharedMapSystem>();
             var loader = entities.System<MapLoaderSystem>();
             using var saved = new StringWriter();
@@ -122,15 +123,16 @@ public sealed class AirtightGasTest
             airtight.SetAirblocked((loadedShutter, entities.GetComponent<AirtightComponent>(loadedShutter)), false);
             Assert.That(atmos.RunProcessingStage(loadedStage, AtmosphereProcessingState.Revalidate), Is.True);
             var restored = loaded.Tiles[pos].Air!;
-            Assert.That(restored.GetMoles(Gas.Nitrogen), Is.EqualTo(component.SealedAir[pos].GetMoles(Gas.Nitrogen)).Within(0.001));
-            Assert.That(restored.Temperature, Is.EqualTo(component.SealedAir[pos].Temperature).Within(0.001));
+            var restoredNeighbor = loaded.Tiles[neighbor].Air!;
+            Assert.That(restored.GetMoles(Gas.Nitrogen), Is.EqualTo(sealedCell.GetMoles(Gas.Nitrogen)).Within(0.001));
+            Assert.That(restored.Temperature, Is.EqualTo(sealedCell.Temperature).Within(0.001));
             Assert.That(restored.GetMoles(Gas.Tritium), Is.Zero);
-            Assert.That(loaded.Tiles[neighbor].Air!.GetMoles(Gas.Tritium), Is.EqualTo(100));
+            Assert.That(restoredNeighbor.GetMoles(Gas.Tritium), Is.EqualTo(100));
 
             maps.SetTile(map.Grid, pos, Tile.Empty);
             atmos.InvalidateTile(grid, pos);
             Assert.That(atmos.RunProcessingStage(stage, AtmosphereProcessingState.Revalidate), Is.True);
-            Assert.That(component.SealedAir.ContainsKey(pos), Is.False);
+            Assert.That(component.SealedAir, Does.Not.ContainKey(pos));
             maps.SetTile(map.Grid, pos, map.Tile.Tile);
             atmos.InvalidateTile(grid, pos);
             Assert.That(atmos.RunProcessingStage(stage, AtmosphereProcessingState.Revalidate), Is.True);

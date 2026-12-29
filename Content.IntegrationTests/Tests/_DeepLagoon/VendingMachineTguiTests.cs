@@ -168,9 +168,12 @@ public sealed class VendingMachineTguiTests
                 Assert.That(window.IsOpen, Is.True, entry.ID);
                 var body = window.Contents.Children.OfType<BoxContainer>().Single();
                 var preview = body.Children.OfType<TextureRect>().Single();
-                var path = entry.ID == "DLLustWishPortalBriefs"
-                    ? "_DeepLagoon/LustWish/LatexBriefs.rsi"
-                    : $"_DeepLagoon/LustWish/Studio/{studio.Kind}.rsi";
+                var path = entry.ID switch
+                {
+                    "DLLustWishPortalBriefs" => "_DeepLagoon/LustWish/LatexBriefs.rsi",
+                    "DLLustWishPillow" => "_DeepLagoon/LustWish/Pillow.rsi",
+                    _ => $"_DeepLagoon/LustWish/Studio/{studio.Kind}.rsi",
+                };
                 if (studio.IsCollar)
                 {
                     Assert.That(prototype.TryGetComponent<ClothingComponent>(out var clothing), Is.True);
