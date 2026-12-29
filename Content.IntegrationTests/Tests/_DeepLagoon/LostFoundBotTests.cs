@@ -33,12 +33,15 @@ public sealed class LostFoundBotTests
             var grid = grids!.Single();
             em.AddComponent(grid.Owner, config.Stations["Frontier"].gridComponents["LostFoundZone"], true);
             var zone = em.GetComponent<LostFoundZoneComponent>(grid);
-            Assert.That(zone.Tiles.Count, Is.EqualTo(1205));
+            Assert.That(zone.Tiles.Count, Is.EqualTo(1204));
             Assert.That(zone.Terminal, Is.EqualTo(new Vector2i(8, 17)));
             Assert.That(zone.Tiles.Values.Distinct().Count(name => name.StartsWith("dock-")), Is.EqualTo(6));
             Assert.That(zone.Tiles.ContainsKey(new Vector2i(-62, 23)), Is.False, "Freight");
             Assert.That(zone.Tiles.ContainsKey(new Vector2i(-16, -4)), Is.False, "Bridge");
             Assert.That(zone.Tiles.ContainsKey(new Vector2i(11, 11)), Is.False, "Cryopod");
+            Assert.That(zone.Tiles.ContainsKey(new Vector2i(-4, 10)), Is.False, "Wall beside the hotel gateway");
+            for (var y = 7; y <= 9; y++)
+                Assert.That(LostFoundBotSystem.PlanRoute(zone, zone.Home, new Vector2i(-4, y)), Is.True);
             var maps = em.System<SharedMapSystem>();
             foreach (var tile in zone.Tiles.Keys)
                 Assert.That(maps.GetTileRef(grid.Owner, grid.Comp, tile).Tile.IsEmpty, Is.False, tile.ToString());
@@ -50,6 +53,8 @@ public sealed class LostFoundBotTests
             }
             var bot = em.System<LostFoundBotSystem>();
             bot.Step(grid.Owner, zone, grid.Comp, pair.Server.ResolveDependency<IGameTiming>().RealTime);
+            Assert.That(em.EntityQuery<LostFoundTerminalComponent, TransformComponent>(true)
+                .Count(terminal => terminal.Item2.GridUid == grid.Owner), Is.EqualTo(1));
             Assert.That(em.System<LostFoundTerminalSystem>().IsOperational(zone.TerminalUid), Is.True);
             Assert.That(em.EntityExists(zone.Bot), Is.True);
         });
