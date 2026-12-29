@@ -6,14 +6,20 @@ using Content.Server._DeepLagoon.DigitalCamera;
 using Content.Server._DeepLagoon.Reserved;
 using Content.Server._DeepLagoon.SpaceEnvironment;
 using Content.Server._NF.GameRule;
+using Content.Server.Atmos.EntitySystems;
 using Content.Server.Cargo.Components;
 using Content.Server.GameTicking;
+using Content.Server.Power.Components;
 using Content.Server.Shuttles.Systems;
 using Content.Server.Spawners.Components;
 using Content.Server.Station.Systems;
+using Content.Shared.Atmos;
 using Content.Shared.Bed.Cryostorage;
 using Content.Shared.Cargo.Components;
 using Content.Shared.DeviceLinking;
+using Content.Shared.Doors;
+using Content.Shared.Doors.Components;
+using Content.Shared.Interaction;
 using Content.Shared.Maps;
 using Content.Shared.Preferences;
 using Content.Shared.Roles;
@@ -22,6 +28,7 @@ using Content.Shared.Station.Components;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
+using Robust.Shared.Maths;
 using Robust.Shared.Network;
 using Robust.Shared.Prototypes;
 
@@ -30,6 +37,99 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class ReservedStationTests
 {
+    [Test]
+    public async Task ReceptionControlsEachEntranceIndependentlyAndClinicHasPower()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings
+        {
+            Destructive = true,
+            Connected = false,
+            DummyTicker = true,
+        });
+        var em = pair.Server.EntMan;
+        EntityUid map = default, grid = default, operatorMob = default;
+        var switches = new Dictionary<int, EntityUid>();
+        var gates = new Dictionary<int, EntityUid>();
+        EntityUid staffShutter = default;
+        await pair.Server.WaitAssertion(() =>
+        {
+            var proto = pair.Server.ResolveDependency<IPrototypeManager>().Index<GameMapPrototype>(new ProtoId<GameMapPrototype>("DLReserved"));
+            map = em.System<SharedMapSystem>().CreateMap(out var id, runMapInit: true);
+            grid = em.System<GameTicker>().MergeGameMap(proto, id).Single();
+            operatorMob = em.SpawnAttachedTo("MobHuman", new EntityCoordinates(grid, 6.5f, -2.5f));
+            var clinic = new Dictionary<string, EntityUid>();
+            var query = em.EntityQueryEnumerator<TransformComponent, MetaDataComponent>();
+            while (query.MoveNext(out var uid, out var transform, out var meta))
+            {
+                if (transform.ParentUid != grid || meta.EntityPrototype == null)
+                    continue;
+
+                var p = transform.LocalPosition;
+                var cell = ((int) MathF.Floor(p.X), (int) MathF.Floor(p.Y));
+                switch (meta.EntityPrototype.ID)
+                {
+                    case "SignalSwitch" when cell is (7, -1) or (5, -6):
+                        switches.Add(cell.Item2, uid);
+                        break;
+                    case "N14BlastDoorExteriorIndestructible" when cell.Item1 == 9:
+                        gates.Add(cell.Item2, uid);
+                        break;
+                    case "ShuttersNormalOpen" when cell == (4, -13):
+                        staffShutter = uid;
+                        break;
+                    case "ComputerCloningConsole" or "MedicalScanner" or "CloningPod":
+                        clinic.Add(meta.EntityPrototype.ID, uid);
+                        break;
+                }
+            }
+
+            var links = em.System<SharedDeviceLinkSystem>();
+            foreach (var target in new[] { "MedicalScanner", "CloningPod" })
+                Assert.That(links.GetLinks(clinic["ComputerCloningConsole"], clinic[target])
+                    .Contains((target + "Sender", target + "Receiver")), Is.True, target);
+
+            var air = em.System<AtmosphereSystem>().GetTileMixture(grid, map, new Vector2i(-8, 2));
+            Assert.That(air?.Pressure, Is.EqualTo(Atmospherics.OneAtmosphere).Within(0.1));
+            Assert.That(gates.Keys, Is.EquivalentTo(new[] { 1, 2, 3, -8, -9, -10 }));
+        });
+
+        void CheckEntrances(bool north, bool south)
+        {
+            foreach (var (y, uid) in gates)
+            {
+                var open = y > 0 ? north : south;
+                Assert.That(em.GetComponent<DoorComponent>(uid).State, Is.EqualTo(open ? DoorState.Open : DoorState.Closed), $"Gate at Y={y}");
+            }
+            Assert.That(em.GetComponent<DoorComponent>(staffShutter).State, Is.EqualTo(DoorState.Open));
+        }
+
+        await pair.Server.WaitAssertion(() => CheckEntrances(false, false));
+        foreach (var (y, north, south) in new[] { (-1, true, false), (-6, true, true), (-1, false, true), (-6, false, false) })
+        {
+            await pair.Server.WaitAssertion(() =>
+            {
+                var button = switches[y];
+                em.EventBus.RaiseLocalEvent(button, new ActivateInWorldEvent(operatorMob, button, true));
+            });
+            await pair.RunTicksSync(60);
+            await pair.Server.WaitAssertion(() => CheckEntrances(north, south));
+        }
+
+        await pair.Server.WaitAssertion(() =>
+        {
+            var receivers = em.EntityQueryEnumerator<ApcPowerReceiverComponent, TransformComponent>();
+            while (receivers.MoveNext(out var uid, out var receiver, out var transform))
+            {
+                var p = transform.LocalPosition;
+                if (transform.ParentUid == grid && p.X is >= 49 and < 63 && p.Y is >= -9 and < 6)
+                    Assert.That(receiver.Powered, Is.True, $"{em.GetComponent<MetaDataComponent>(uid).EntityPrototype?.ID} at {p}");
+            }
+            em.DeleteEntity(em.GetComponent<StationMemberComponent>(grid).Station);
+            em.DeleteEntity(map);
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task HotelJobsUseTheirOwnCryosleepersAndRespectCapacity(bool inRound)

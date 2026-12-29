@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using Content.Server.GameTicking;
 using Content.Server.Station.Systems;
 using Content.Shared.Access.Components;
@@ -44,15 +45,21 @@ public sealed class ReservedAccessTests
             var spawning = em.System<StationSpawningSystem>();
             var boards = new Dictionary<(int, int), List<EntityUid>>();
             var firelocks = new List<EntityUid>();
-            var installedVendors = 0;
+            var installedVendors = new HashSet<Vector2>();
+            var gateways = new List<Vector2>();
             var query = em.EntityQueryEnumerator<TransformComponent, MetaDataComponent>();
             while (query.MoveNext(out var uid, out var transform, out var meta))
             {
                 if (transform.ParentUid != grid || meta.EntityPrototype == null)
                     continue;
+                if (meta.EntityPrototype.ID == "DLGatewayReservedHotel")
+                    gateways.Add(transform.LocalPosition);
                 if (meta.EntityPrototype.ID == "VendingMachineLustWish")
                 {
-                    installedVendors++;
+                    var position = transform.LocalPosition;
+                    Assert.That(position.X - MathF.Floor(position.X), Is.EqualTo(0.5f));
+                    Assert.That(position.Y - MathF.Floor(position.Y), Is.EqualTo(0.5f));
+                    Assert.That(installedVendors.Add(position), Is.True, $"Overlapping vendors at {position}");
                     Assert.That(transform.Anchored, Is.True);
 #pragma warning disable RA0002 // Map fixtures must stay fastened even though delivered stock is portable.
                     Assert.That(em.GetComponent<AnchorableComponent>(uid).Flags.HasFlag(AnchorableFlags.Unanchorable), Is.False);
@@ -75,29 +82,42 @@ public sealed class ReservedAccessTests
                 list.Add(uid);
             }
 
-            Assert.That(installedVendors, Is.EqualTo(15));
+            Assert.That(installedVendors, Has.Count.EqualTo(16));
+            Assert.That(gateways, Is.EqualTo(new[] { new Vector2(-7.5f, 2.5f) }));
             Assert.That(firelocks, Has.Count.EqualTo(22));
             var restricted = new Dictionary<(int, int), string>
             {
                 [(62, 33)] = "Management",
+                [(68, -2)] = "Management",
+                [(73, -2)] = "Management",
+                [(8, 6)] = "Management",
                 [(41, 37)] = "Security",
                 [(46, 34)] = "Security",
                 [(46, 4)] = "Security",
-                [(50, 7)] = "Security",
-                [(54, -7)] = "Medical",
-                [(54, -4)] = "Medical",
+                [(48, 8)] = "Security",
+                [(50, 10)] = "Security",
+                [(51, 0)] = "Medical",
+                [(51, 5)] = "Medical",
+                [(52, 3)] = "Medical",
+                [(50, -4)] = "Medical",
+                [(52, -4)] = "Medical",
+                [(56, -8)] = "Medical",
                 [(18, -4)] = "Service",
-                [(15, 10)] = "Service",
+                [(13, 10)] = "Service",
+                [(18, 8)] = "Service",
+                [(4, -3)] = "Service",
+                [(21, 5)] = "Service",
                 [(4, -13)] = "Service",
                 [(62, -40)] = "Service",
                 [(67, 3)] = "Service",
             };
             var publicDoors = new (int, int)[]
             {
-                (73, -1), (67, -2), (62, -2), (49, -2), (14, 1),
+                (-8, -1), (-5, 2), (62, -2), (49, -2), (14, 1),
                 (67, 26), (62, 17), (67, 19), (62, 26), (67, 33), (67, 11),
-                (62, -5), (67, -10), (62, -11), (67, -24), (67, -30), (67, -38), (62, -32),
+                (67, -10), (62, -11), (67, -24), (67, -30), (67, -38), (62, -32),
             };
+            Assert.That(boards[(18, 8)], Has.Count.EqualTo(1));
             void CheckDoors(EntityUid mob, string role, string[] allowed)
             {
                 foreach (var door in firelocks)

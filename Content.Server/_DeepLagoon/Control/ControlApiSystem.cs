@@ -44,7 +44,10 @@ public sealed partial class ControlApiSystem : EntitySystem
         if (context.RequestMethod != HttpMethod.Post)
         { await context.RespondErrorAsync(HttpStatusCode.MethodNotAllowed); return true; }
         if (path == prefix + "capabilities")
-        { await context.RespondJsonAsync(new { version = 1, parking_online = true, apartment_catalog = true, private_loadouts = true, lagoon_sites = true, parking_compensation_snapshot_version = 2 }); return true; }
+        {
+            await context.RespondJsonAsync(Capabilities());
+            return true;
+        }
         if (!await _gate.WaitAsync(0))
         { await context.RespondJsonAsync(new { error = "Control занят предыдущим запросом; повторите позже" }, HttpStatusCode.TooManyRequests); return true; }
         try
@@ -66,7 +69,6 @@ public sealed partial class ControlApiSystem : EntitySystem
                 {
                     object result = path[prefix.Length..] switch
                     {
-                        "capabilities" => new { version = 1, parking_online = true, apartment_catalog = true, private_loadouts = true, lagoon_sites = true, parking_compensation_snapshot_version = 2 },
                         "lagoon_sites" => await EntityManager.System<DigitalCamera.DigitalCameraSystem>().ControlSites(request),
                         "parking" => await EntityManager.System<ParkingSystem>().ControlMutation(request),
                         "private_loadouts" => await PrivateLoadouts(request),

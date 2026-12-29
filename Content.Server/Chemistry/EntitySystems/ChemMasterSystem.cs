@@ -422,7 +422,9 @@ namespace Content.Server.Chemistry.EntitySystems
                 }
             }
 
-            if (!TryComp(container, out StorageComponent? storage))
+            // A saved ChemMaster starts before its output canister initializes storage.
+            // BoundUIOpenedEvent rebuilds this state when the player opens the machine.
+            if (!TryComp(container, out StorageComponent? storage) || storage.Container == null)
                 return null;
 
             var pills = storage.Container.ContainedEntities.Select((Func<EntityUid, (string, FixedPoint2 quantity)>) (pill =>

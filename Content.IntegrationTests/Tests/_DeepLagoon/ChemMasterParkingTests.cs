@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -8,6 +9,9 @@ using Content.Server._DeepLagoon.ShuttleParking;
 using Content.Shared.Chemistry;
 using Content.Shared.Chemistry.Components;
 using Content.Shared.Chemistry.EntitySystems;
+using Content.Shared.Containers.ItemSlots;
+using Content.Shared.Storage;
+using Robust.Shared.EntitySerialization.Systems;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
@@ -18,6 +22,47 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class ChemMasterParkingTests
 {
+    [Test]
+    public async Task SavedGridRestoresOutputCanisterAndShowsPillsOnFirstOpen()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
+        var source = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var maps = em.System<SharedMapSystem>();
+            var loader = em.System<MapLoaderSystem>();
+            var slots = em.System<ItemSlotsSystem>();
+            var ui = em.System<SharedUserInterfaceSystem>();
+            var machine = em.SpawnEntity("ChemMasterFilled", source.GridCoords);
+            var canister = em.SpawnEntity("PillCanisterTricordrazine", source.GridCoords);
+            Assert.That(slots.TryInsert(machine, SharedChemMaster.OutputSlotName, canister, null), Is.True);
+            Assert.That(em.GetComponent<StorageComponent>(canister).Container.ContainedEntities, Has.Count.EqualTo(5));
+
+            using var saved = new StringWriter();
+            Assert.That(loader.TrySaveGrid(source.Grid, saved), Is.True);
+            em.DeleteEntity(source.MapUid);
+
+            // Admin uploads first start the grid on an uninitialized preview map.
+            var stage = maps.CreateMap(out var id, runMapInit: false);
+            using var reader = new StringReader(saved.ToString());
+            Assert.That(loader.TryLoadGrid(id, reader, "ChemMaster with output canister", out var grid), Is.True);
+            maps.InitializeMap(id);
+            var restored = maps.GetAnchoredEntities(grid.Value, Vector2i.Zero).Single();
+            var output = slots.GetItemOrNull(restored, SharedChemMaster.OutputSlotName);
+            Assert.That(output, Is.Not.Null);
+            Assert.That(em.GetComponent<StorageComponent>(output.Value).Container.ContainedEntities, Has.Count.EqualTo(5));
+
+            var actor = em.SpawnEntity("MobHuman", new EntityCoordinates(grid.Value.Owner, 0.5f, 0.5f));
+            Assert.That(ui.TryOpenUi(restored, ChemMasterUiKey.Key, actor), Is.True);
+            Assert.That(ui.TryGetUiState<ChemMasterBoundUserInterfaceState>(restored, ChemMasterUiKey.Key, out var state), Is.True);
+            Assert.That(state.OutputContainerInfo?.Entities, Has.Count.EqualTo(5));
+            Assert.That(state.OutputContainerInfo.Entities.Select(pill => pill.Quantity.Float()), Is.All.EqualTo(10f));
+            em.DeleteEntity(stage);
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task LegacyBufferSurvivesStagedParkingWithoutReactingOrChangingHull(bool preserveUpgrades)
