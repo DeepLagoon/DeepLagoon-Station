@@ -153,6 +153,58 @@ public sealed class ReconstructionArchiveTests
         var legacy = ItemLogReader.Read(Root, q, default)!;
         Assert.That(legacy.Rows.Length, Is.EqualTo(13));
         Assert.That(legacy.Status, Does.Contain("без прототипов"));
+        var old = new TraceReader(Root).Read(new TraceRequest(TraceAction.Follow) { Round = 77, Selected = 1 });
+        Assert.That(old.Prototypes, Is.Empty);
+    }
+
+    [Test]
+    public async Task PlaybackTracksOwnersAcrossMapsAndKeepsHistoricalSlotsSeparateFromSearch()
+    {
+        await using (var archive = Open())
+        {
+            Write(archive, 91,
+                new TraceFact(Epoch, 1, TraceKind.Spawn, Subject: 7, Map: 1, X: 2, Count: (int)TraceShape.Person, Detail: "Свидетель") { Prototype = "MobHuman" },
+                new TraceFact(Epoch, 1, TraceKind.Spawn, Subject: 8, Map: 1, Count: (int)TraceShape.Item, Detail: "Рюкзак") { Prototype = "ClothingBackpack" },
+                new TraceFact(Epoch, 1, TraceKind.Spawn, Subject: 9, Map: 1, Count: (int)TraceShape.Item, Detail: "Ручка") { Prototype = "Pen" },
+                new(Epoch, 1, TraceKind.Insert, Subject: 8, Target: 7, Detail: "back"),
+                new(Epoch, 1, TraceKind.Insert, Subject: 9, Target: 8, Detail: "bag"),
+                new(Epoch, 1, TraceKind.Insert, Subject: 10, Target: 7, Detail: "body_root_part"),
+                new(Epoch, 1, TraceKind.Checkpoint),
+                new(Epoch + 500, 2, TraceKind.Chat, Actor: 7, Map: 1, X: 2, Detail: "Речь · Свидетель · Проверка"),
+                new(Epoch + 1000, 3, TraceKind.Move, Subject: 7, Map: 2, X: 150, Y: 16),
+                new(Epoch + 1200, 4, TraceKind.Insert, Subject: 9, Target: 7, Detail: "body_part_slot_left hand"),
+                new(Epoch + 1600, 5, TraceKind.Remove, Subject: 9, Target: 7),
+                new(Epoch + 1600, 5, TraceKind.Drop, Actor: 7, Subject: 9, Map: 2, X: 150, Y: 16));
+        }
+        var reader = new TraceReader(Root);
+        var frame = reader.Read(new TraceRequest(TraceAction.Search) { Round = 91, At = Epoch + 500, Selected = 7, Query = "Рюкзак" });
+        Assert.That(frame.Events.Single().Subject, Is.EqualTo(8));
+        Assert.That(frame.Scene.Any(r => r.Kind == TraceKind.Chat), Is.True);
+        Assert.That(frame.Slots.Select(s => (s.Id, s.Parent, s.Slot)), Is.EqualTo(new[] { (8, 7, "back"), (9, 8, "bag") }));
+        Assert.That(frame.Prototypes[7], Is.EqualTo("MobHuman"));
+        Assert.That(frame.Prototypes[8], Is.EqualTo("ClothingBackpack"));
+        var request = new TraceRequest(TraceAction.Advance) { Round = 91, Selected = 9, Map = 1, At = Epoch + 1000 };
+        var moved = reader.Read(request);
+        Assert.That((moved.Focus, moved.Map, moved.X, moved.Y), Is.EqualTo((7, 2, 150f, 16f)));
+        request.Selected = 7;
+        request.At += 200;
+        var hand = reader.Read(request);
+        Assert.That(hand.Slots.Single(s => s.Id == 9).Parent, Is.EqualTo(7));
+        request.Map = 2;
+        request.Action = TraceAction.Pan;
+        request.Inspecting = true;
+        request.X = 130; request.Y = 16;
+        var away = reader.Read(request);
+        Assert.That(away.Inspecting, Is.True);
+        Assert.That(away.X, Is.EqualTo(130));
+        request.X = 149;
+        var back = reader.Read(request);
+        Assert.That(back.Inspecting, Is.False);
+        Assert.That(back.X, Is.EqualTo(150));
+        var end = reader.Read(new TraceRequest(TraceAction.Seek) { Round = 91, Selected = 7 });
+        Assert.That(end.At, Is.EqualTo(Epoch + 1600));
+        Assert.That(end.Slots.Select(s => s.Id), Is.EqualTo(new[] { 8 }));
+        Assert.That(end.Prototypes[9], Is.EqualTo("Pen"));
     }
 
     [Test]

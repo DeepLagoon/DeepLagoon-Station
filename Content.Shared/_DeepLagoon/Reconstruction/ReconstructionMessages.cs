@@ -3,7 +3,11 @@ using Robust.Shared.Serialization;
 
 namespace Content.Shared._DeepLagoon.Reconstruction;
 
-public enum TraceAction : byte { Seek, Follow, Search, History, Take, Pass, Preview, Share, Revoke, Return, Play, Pause, More, Chain, Area }
+public enum TraceAction : byte
+{
+    Seek, Follow, Search, History, Take, Pass, Preview, Share, Revoke, Return, Play, Pause, More, Chain, Area,
+    BeginPan, Pan, CancelPan, Zoom, Advance
+}
 
 [Serializable, NetSerializable]
 public sealed class TraceRequest(TraceAction action) : EuiMessageBase
@@ -12,6 +16,7 @@ public sealed class TraceRequest(TraceAction action) : EuiMessageBase
     public int Round, Map, Selected, Radius = 22, Hours = 24, Seconds = 30;
     public long At, Link;
     public float X, Y;
+    [NonSerialized] public bool Inspecting;
     public string Query = "";
 }
 
@@ -22,13 +27,19 @@ public sealed record TraceMarker(int Id, TraceShape Shape, float X, float Y, flo
 public sealed record TraceRow(long Time, uint Tick, TraceKind Kind, int Actor, int Subject, int Target, int Source,
     int Map, float X, float Y, float EndX, float EndY, string Text, long Link, long Related);
 
+// Private review payload only. Entity IDs are archive keys, never live NetEntities.
+public sealed record TraceSlot(int Id, int Parent, string Slot, string Label);
+
 [Serializable, NetSerializable]
 public sealed class TraceFrame : EuiStateBase
 {
     public int Round, Map, Selected, Radius;
     public long Start, End, At;
     public float X, Y;
-    public bool CanDrive, Playing, Preview, Truncated;
+    public bool CanDrive, Playing, Preview, Truncated, Inspecting, Paused;
+    public TraceAction Action;
+    public int Focus;
+    public TraceShape SelectedShape;
     public string Leader = "", Status = "", Notice = "", ShareUrl = "", Viewers = "", Selection = "";
     // The review worker packs the heavy part once, independently of the spectator count.
     // A metadata-only update reuses the previous payload on the same EUI.
@@ -37,5 +48,9 @@ public sealed class TraceFrame : EuiStateBase
     [NonSerialized] public TraceRow[] Events = [];
     [NonSerialized] public string[] Inventory = [];
     [NonSerialized] public int[] InventoryIds = [];
+    [NonSerialized] public TraceSlot[] Slots = [];
+    [NonSerialized] public Dictionary<int, string> Prototypes = new();
+    [NonSerialized] public TraceRow[]? MapEvents;
+    public TraceRow[] Scene => MapEvents ?? Events;
     public TraceFrame Copy() => (TraceFrame)MemberwiseClone();
 }

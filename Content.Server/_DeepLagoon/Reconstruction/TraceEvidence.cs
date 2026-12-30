@@ -42,7 +42,7 @@ public sealed partial class TraceReader
 
     // Do not export the leader's search results, global feed, history, raw log text or user IDs.
     // Preview and publication refer to the very same immutable selection.
-    public EvidenceClip Prepare(TraceRequest q, CancellationToken token = default)
+    public EvidenceClip Prepare(TraceRequest q, CancellationToken token = default, Dictionary<int, string>? previewIcons = null)
     {
         if (q.Map <= 0 || q.Radius is < 4 or > 24 || q.Seconds is < 1 or > 60)
             throw new InvalidDataException("Для фрагмента нужен радиус до 24 м и длительность 1–60 с.");
@@ -107,6 +107,9 @@ public sealed partial class TraceReader
             if (bytes > TraceEvidence.MaxBytes - 1024) throw new InvalidDataException("Больше 16 МиБ. Сократите интервал или область.");
             frames.Add(frame);
         }
+        // The private viewer can resolve item icons without adding fields to the published clip.
+        if (previewIcons != null)
+            ReadPrototypes(db, IconIds(frames.SelectMany(f => f.Events)), previewIcons);
         return new(q.Round, frames.ToArray());
     }
 }

@@ -22,6 +22,11 @@ public sealed partial class ReconstructionEui : BaseEui
     private readonly LineEdit _url = new() { Editable = false, HorizontalExpand = true, PlaceHolder = "Ссылка на фрагмент для участников Discord" };
     private readonly Label _clock = new(), _seat = new(), _title = new(), _hint = new(), _status = new();
     private readonly BoxContainer _feed = Column(2), _inventory = Column(2);
+    private readonly TraceInventory _equipment = new() { Visible = false };
+    private readonly ScrollContainer _contents;
+    private readonly Button _backToFeed;
+    private readonly Label _feedTitle = new() { Text = "События" };
+    private TraceAction _feedMode;
     private readonly List<Button> _drive = new();
     private readonly BoxContainer _links = Row();
     private readonly Button _take, _share, _play;
@@ -62,17 +67,31 @@ public sealed partial class ReconstructionEui : BaseEui
         left.VerticalExpand = true;
         left.AddChild(_map);
         left.AddChild(_time);
-        _play = Btn("▶", () => Send(_data.Playing ? TraceAction.Pause : TraceAction.Play));
+        _play = Btn("▶", () => Send(_data.Paused ? TraceAction.Play : TraceAction.Pause));
         left.AddChild(Row(Btn("−60", () => Step(-60)), Btn("−1", () => Step(-1)), _play, Btn("+1", () => Step(1)),
             Btn("+60", () => Step(60)), Btn("К концу", () => Seek(0)), _clock));
         var right = Column();
-        right.SetWidth = 360; right.HorizontalExpand = false; right.VerticalExpand = true;
-        right.AddChild(_title); right.AddChild(Scroll(_inventory));
-        right.AddChild(Row(new Label { Text = "События" }, Btn("◀", () => Page(-1), false), Btn("▶", () => Page(1), false),
-            Btn("В области", () => Send(TraceAction.Area))));
-        right.AddChild(Scroll(_feed));
+        right.SetWidth = TraceInventory.PanelWidth; right.HorizontalExpand = false; right.VerticalExpand = true;
+        _equipment.Follow += Select;
+        var contents = Column(0);
+        contents.AddChild(_inventory);
+        contents.AddChild(_equipment);
+        _contents = Scroll(contents);
+        right.AddChild(_title);
+        right.AddChild(_contents);
+        _backToFeed = Btn("К ленте", () => Seek(_data.At));
+        _backToFeed.Visible = false;
+        right.AddChild(Row(_feedTitle, Btn("◀", () => Page(-1), false), Btn("▶", () => Page(1), false),
+            Btn("В области", () => Send(TraceAction.Area)), _backToFeed));
+        var feed = Scroll(_feed);
+        feed.MinHeight = 60;
+        right.AddChild(feed);
         right.AddChild(_links);
-        var detail = Scroll(_detail); detail.MaxHeight = 120; right.AddChild(detail);
+        var detail = Scroll(_detail);
+        detail.ReturnMeasure = true;
+        detail.VerticalExpand = false;
+        detail.MaxHeight = 80;
+        right.AddChild(detail);
         var body = Row(left, right); body.VerticalExpand = true; root.AddChild(body);
         _share = Btn("Создать ссылку", () => Send(TraceAction.Share));
         root.AddChild(Row(new Label { Text = "Последние" }, _seconds, new Label { Text = "с · радиус до 24 м" },
@@ -80,8 +99,9 @@ public sealed partial class ReconstructionEui : BaseEui
             Btn("Отозвать по ссылке", () => Send(TraceAction.Revoke))));
         root.AddChild(_url); root.AddChild(_hint);
         _map.Selected += id => Select(id);
-        _map.Centered += (x, y) => { var q = Request(); q.X = x; q.Y = y; Put(q); };
-        _map.Zoom += radius => { var q = Request(); q.Radius = radius; Put(q); };
+        _map.PanState += Send;
+        _map.Centered += (x, y) => { var q = Request(TraceAction.Pan); q.X = x; q.Y = y; Put(q); };
+        _map.Zoom += radius => { var q = Request(TraceAction.Zoom); q.Radius = radius; Put(q); };
         _time.Seek += Seek;
         _window.OnClose += Closing;
     }
@@ -126,6 +146,9 @@ public sealed partial class ReconstructionEui : BaseEui
             frame.Events = _data.Events;
             frame.Inventory = _data.Inventory;
             frame.InventoryIds = _data.InventoryIds;
+            frame.Slots = _data.Slots;
+            frame.Prototypes = _data.Prototypes;
+            frame.MapEvents = _data.MapEvents;
             return;
         }
 
@@ -136,11 +159,8 @@ public sealed partial class ReconstructionEui : BaseEui
         for (var i = 0; i < frame.Markers.Length; i++)
             frame.Markers[i] = new(r.ReadInt32(), (TraceShape)r.ReadByte(), r.ReadSingle(), r.ReadSingle(),
                 r.ReadSingle(), r.ReadString(), r.ReadInt32(), r.ReadInt32());
-        frame.Events = new TraceRow[r.ReadInt32()];
-        for (var i = 0; i < frame.Events.Length; i++)
-            frame.Events[i] = new(r.ReadInt64(), r.ReadUInt32(), (TraceKind)r.ReadByte(), r.ReadInt32(),
-                r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadSingle(), r.ReadSingle(),
-                r.ReadSingle(), r.ReadSingle(), r.ReadString(), r.ReadInt64(), r.ReadInt64());
+        frame.Events = ReadRows(r);
+        frame.MapEvents = r.ReadBoolean() ? ReadRows(r) : null;
         frame.Inventory = new string[r.ReadInt32()];
         frame.InventoryIds = new int[frame.Inventory.Length];
         for (var i = 0; i < frame.Inventory.Length; i++)
@@ -148,6 +168,23 @@ public sealed partial class ReconstructionEui : BaseEui
             frame.Inventory[i] = r.ReadString();
             frame.InventoryIds[i] = r.ReadInt32();
         }
+        frame.Slots = new TraceSlot[r.ReadInt32()];
+        for (var i = 0; i < frame.Slots.Length; i++)
+            frame.Slots[i] = new(r.ReadInt32(), r.ReadInt32(), r.ReadString(), r.ReadString());
+        var count = r.ReadInt32();
+        frame.Prototypes = new();
+        for (var i = 0; i < count; i++)
+            frame.Prototypes[r.ReadInt32()] = r.ReadString();
+    }
+
+    private static TraceRow[] ReadRows(BinaryReader r)
+    {
+        var rows = new TraceRow[r.ReadInt32()];
+        for (var i = 0; i < rows.Length; i++)
+            rows[i] = new(r.ReadInt64(), r.ReadUInt32(), (TraceKind)r.ReadByte(), r.ReadInt32(),
+                r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadSingle(), r.ReadSingle(),
+                r.ReadSingle(), r.ReadSingle(), r.ReadString(), r.ReadInt64(), r.ReadInt64());
+        return rows;
     }
 
     public override void HandleState(EuiStateBase state)
@@ -158,13 +195,15 @@ public sealed partial class ReconstructionEui : BaseEui
         if (_data.Round != f.Round) _round.Text = f.Round.ToString();
         _data = f; _map.Frame = f; _time.Frame = f;
         _clock.Text = $"{Time(f.At)} МСК";
-        _status.Text = $"Карта {f.Map} · {f.Radius} м · {f.Status}";
+        _status.Text = f.Inspecting ? "Осмотр · верните цель в центр или нажмите «К объекту»" :
+            $"Карта {f.Map} · {f.Radius} м · {f.Status}";
         _seat.Text = f.CanDrive ? $"Вы ведущий · {Short(f.Viewers, 30)}" : f.Leader.Length == 0 ? "Управление свободно" : $"Ведущий {f.Leader} · просмотр";
         _seat.ToolTip = f.Viewers;
         _take.Visible = f.Leader.Length == 0;
         foreach (var b in _drive) b.Disabled = !f.CanDrive;
         _share.Disabled = !f.CanDrive || !f.Preview;
-        _play.Text = f.Playing ? "Ⅱ" : "▶";
+        _play.Text = f.Paused ? "▶" : "Ⅱ";
+        _play.ToolTip = f.Paused ? "Продолжить воспроизведение" : "Поставить воспроизведение на паузу";
         _url.Text = f.ShareUrl;
         _hint.Text = Short((f.Truncated ? "Часть данных скрыта. Приблизьте карту. " : "") + f.Notice, 116);
         _hint.ToolTip = f.Notice;
@@ -172,13 +211,27 @@ public sealed partial class ReconstructionEui : BaseEui
         _title.ToolTip = f.Selection;
         if (_data.Preview || !f.CanDrive) _links.RemoveAllChildren();
         if (reuse) return;
+        _equipment.Visible = f.SelectedShape is TraceShape.Person or TraceShape.Body;
+        _inventory.Visible = !_equipment.Visible;
+        // Fit all six equipment rows before sharing spare space with the event feed.
+        _contents.Visible = _equipment.Visible || f.Inventory.Length > 0;
+        _contents.ReturnMeasure = _equipment.Visible;
+        _contents.VerticalExpand = !_equipment.Visible;
+        _contents.MaxHeight = _equipment.Visible ? 310 : float.PositiveInfinity;
+        _equipment.UpdateFrame(f);
         _inventory.RemoveAllChildren();
-        for (var i = 0; i < f.Inventory.Length; i++)
+        for (var i = 0; _inventory.Visible && i < f.Inventory.Length; i++)
         {
             var id = i < f.InventoryIds.Length ? f.InventoryIds[i] : 0;
             var b = Btn(Short(f.Inventory[i]), () => Select(id), false);
             b.ToolTip = f.Inventory[i]; b.Disabled = id == 0 || !f.CanDrive; _inventory.AddChild(b);
         }
+        // Keep the query and its pagination usable while scene frames advance behind it.
+        if (_backToFeed.Visible && f.Action is TraceAction.Advance or TraceAction.Zoom or TraceAction.Pan)
+            return;
+        _feedMode = f.Action;
+        _backToFeed.Visible = f.MapEvents != null;
+        _feedTitle.Text = _feedMode == TraceAction.Search ? "Поиск" : _backToFeed.Visible ? "История" : "События";
         _rows = f.Events.Where(e => e.Kind != TraceKind.Move).ToArray();
         _page = 0; Page(0);
     }
@@ -218,6 +271,13 @@ public sealed partial class ReconstructionEui : BaseEui
                 Related(row);
                 if (!_data.CanDrive || _data.Preview) return;
                 var q = Request(); q.At = row.Time; q.Selected = row.Subject != 0 ? row.Subject : row.Actor;
+                if (_feedMode == TraceAction.Search)
+                {
+                    q.At = Math.Max(row.Time, _data.At);
+                    q.Action = TraceAction.Follow;
+                    Put(q);
+                    return;
+                }
                 if (row.Map != 0 && row.Kind is not (TraceKind.Spawn or TraceKind.Relocate or TraceKind.Grid))
                 { q.Map = row.Map; q.X = row.X; q.Y = row.Y; }
                 else q.Action = TraceAction.Follow;

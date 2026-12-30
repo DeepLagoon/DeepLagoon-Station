@@ -73,7 +73,8 @@ public sealed partial class ReconstructionSystem
     private string _evidence = "";
     private int _epoch, _jobEpoch;
     private TimeSpan _playAt, _pruneAt, _auditAt;
-    private bool _playing, _wasPaused;
+    private bool _manualPause, _dragging, _advancing, _wasPaused;
+    private bool Playing => _leader != null && !_manualPause && !_dragging && !_frame.Inspecting;
     private TimeSpan _nextPauseChat, _nextResumeChat;
     private string _storageFault = "";
     private TraceFrame[]? _previewFrames;
@@ -187,6 +188,7 @@ public sealed partial class ReconstructionSystem
         if (_room.Count == 1)
         {
             _leader = v;
+            _manualPause = _dragging = false;
             _frame = new() { Round = round, At = at, Radius = 20, Status = _archive == null ? "Запись не настроена" : "Загрузка…" };
             _pending = new(TraceAction.Seek) { Round = round, At = at, Selected = entity, Radius = 20 };
             _focus = initial;
@@ -196,7 +198,7 @@ public sealed partial class ReconstructionSystem
     private void Lead(ReconstructionEui? v)
     {
         _readStop?.Cancel();
-        _epoch++; _pending = null; _focus = default; _playing = false; _preview = null; _previewFrames = null;
+        _epoch++; _pending = null; _focus = default; _dragging = false; _preview = null; _previewFrames = null;
         if (_leader != null) _leader.Url = "";
         _leader = v;
         _frame.Preview = false;
@@ -217,7 +219,9 @@ public sealed partial class ReconstructionSystem
         if (ReferenceEquals(s.Payload, v.Sent)) s.Payload = [];
         else v.Sent = s.Payload;
         s.Leader = _leader?.Player.Name ?? "";
-        s.CanDrive = v == _leader; s.Playing = _playing;
+        s.CanDrive = v == _leader; s.Playing = Playing;
+        s.Inspecting |= _dragging;
+        s.Paused = _manualPause;
         s.Viewers = string.Join(", ", _room.Where(x => x != _leader).Select(x => x.Player.Name));
         s.Notice = v.Notice; s.ShareUrl = s.CanDrive ? v.Url : "";
         if (_archive is { Paused: true }) s.Status = "Запись приостановлена · " + PauseCause(_archive);
@@ -232,23 +236,37 @@ public sealed partial class ReconstructionSystem
         if (_clock.RealTime < v.Next && q.Action is TraceAction.Search or TraceAction.History or TraceAction.Chain or TraceAction.Area or TraceAction.More or TraceAction.Preview or TraceAction.Revoke) return;
         v.Next = _clock.RealTime + TimeSpan.FromMilliseconds(300);
         if (q.Action == TraceAction.Take && _leader == null) { Lead(v); Audit(v, "take"); return; }
-        if (v != _leader) return;
+        if (v != _leader || q.Action == TraceAction.Advance) return;
         if (q.Action == TraceAction.Pass)
         {
             var next = _room.FirstOrDefault(x => x != v && x.Player.Name == q.Query && Allowed(x.Player));
             if (next != null) { Audit(v, "pass " + next.Player.Name); Lead(next); }
             return;
         }
-        if (q.Action is TraceAction.Play or TraceAction.Pause)
+        if (q.Action is TraceAction.Play or TraceAction.Pause or TraceAction.BeginPan or TraceAction.CancelPan)
         {
-            _playing = q.Action == TraceAction.Play; _playAt = _clock.RealTime; DirtyRoom(); return;
+            if (q.Action is TraceAction.BeginPan or TraceAction.CancelPan)
+                _dragging = q.Action == TraceAction.BeginPan;
+            else
+                _manualPause = q.Action == TraceAction.Pause;
+            // An in-flight automatic read must not move the cursor after the user freezes it.
+            if (!Playing && _advancing && _readStop != null)
+            {
+                _readStop.Cancel();
+                _epoch++;
+            }
+            if (Playing) _playAt = _clock.RealTime;
+            DirtyRoom();
+            return;
         }
-        _playing = false;
+        if (q.Action == TraceAction.Pan)
+            _dragging = false;
         if (_previewFrames != null && q.Action == TraceAction.Seek && q.Round == _frame.Round &&
             q.Selected == _frame.Selected && q.X == _frame.X && q.Y == _frame.Y && q.Radius == _frame.Radius && q.Map == _frame.Map)
         {
             var at = q.At == 0 ? _frame.End : Math.Clamp(q.At, _frame.Start, _frame.End);
             _frame = _previewFrames.First(f => f.At >= at);
+            _playAt = _clock.RealTime + TimeSpan.FromSeconds(1);
             DirtyRoom();
             return;
         }
@@ -273,6 +291,8 @@ public sealed partial class ReconstructionSystem
             if (q.Round <= 0) q.Round = _ticker.RoundId;
             q.Radius = Math.Clamp(q.Radius, 4, 100);
             if (q.At < 0 || q.Map < 0 || q.Selected < 0) return;
+            q.Inspecting = q.Action == TraceAction.Pan ||
+                (_frame.Inspecting && q.Selected == _frame.Selected && q.Round == _frame.Round && q.Action != TraceAction.Follow);
         }
         if (_clock.RealTime >= _auditAt || q.Action != TraceAction.Seek)
         {
@@ -390,11 +410,13 @@ public sealed partial class ReconstructionSystem
                 }
                 else
                 {
-                    _playing = false;
                     owner.Notice = job.Exception?.GetBaseException() is InvalidDataException err ? err.Message :
                         "Интервал недоступен. Проверьте номер раунда и архив.";
                     Log.Warning($"Reconstruction read failed: {job.Exception?.GetBaseException().GetType().Name}");
                 }
+                if (!_advancing && _frame.Action is not (TraceAction.Search or TraceAction.History or
+                    TraceAction.Chain or TraceAction.More or TraceAction.Area or TraceAction.Zoom))
+                    _playAt = _clock.RealTime + TimeSpan.FromSeconds(1);
                 DirtyRoom();
             }
             else if (job.IsCompletedSuccessfully && job.GetAwaiter().GetResult().Link is { } orphan)
@@ -402,23 +424,22 @@ public sealed partial class ReconstructionSystem
             else _ = job.Exception;
         }
         if (_leader == null || _job != null || _archive == null) return;
-        if (_playing && _clock.RealTime >= _playAt)
+        if (_pending == null && Playing && _clock.RealTime >= _playAt)
         {
             _playAt = _clock.RealTime + TimeSpan.FromSeconds(1);
             if (_frame.At >= _frame.End)
             {
-                if (_preview == null && _frame.Round == _ticker.RoundId && Enabled)
-                {
-                    _playAt = _clock.RealTime + TimeSpan.FromSeconds(5);
-                    _pending = Current(TraceAction.Seek, 0);
-                }
-                else { _playing = false; DirtyRoom(); }
+                // Holding an archive's last frame is not a manual pause. A backwards seek
+                // must start it again. The active round follows newly committed pages.
+                if (_preview == null && _frame.Round == _ticker.RoundId && Enabled &&
+                    (_frame.End == 0 || _archive.LastCommitted > _frame.End))
+                    _pending = Current(TraceAction.Advance, _frame.End == 0 ? 0 : _frame.At + 1000);
             }
             else if (_preview != null)
             {
                 _frame = _previewFrames!.First(f => f.At > _frame.At); DirtyRoom();
             }
-            else _pending = Current(TraceAction.Seek, Math.Min(_frame.At + 1000, _frame.End));
+            else _pending = Current(TraceAction.Advance, Math.Min(_frame.At + 1000, _frame.End));
         }
         if (_pending is not { } q) return;
         _pending = null;
@@ -431,6 +452,7 @@ public sealed partial class ReconstructionSystem
         var reader = _reader ??= new TraceReader(archive);
         var focus = _focus; _focus = default;
         var clip = _preview;
+        _advancing = q.Action == TraceAction.Advance;
         _jobEpoch = _epoch;
         _readingRound = q.Round;
         if (q.Action is not (TraceAction.Share or TraceAction.Revoke)) _readStop = new();
@@ -439,8 +461,9 @@ public sealed partial class ReconstructionSystem
         {
             if (q.Action == TraceAction.Preview)
             {
-                var preview = reader.Prepare(q, token);
-                var frames = preview.Frames.Select(f => PackPreview(preview, f)).ToArray();
+                var icons = new Dictionary<int, string>();
+                var preview = reader.Prepare(q, token, icons);
+                var frames = preview.Frames.Select(f => PackPreview(preview, f, icons)).ToArray();
                 return new Result(Preview: preview, PreviewFrames: frames);
             }
             if (q.Action == TraceAction.Share && clip != null)
@@ -465,15 +488,18 @@ public sealed partial class ReconstructionSystem
             return new Result(frame);
         });
     }
-    private static TraceFrame PackPreview(EvidenceClip clip, EvidenceFrame f)
+    private static TraceFrame PackPreview(EvidenceClip clip, EvidenceFrame f, Dictionary<int, string> icons)
     {
         var items = f.Inventory.SelectMany(p => p.Value.Select(line => $"#{p.Key} · {line}")).ToArray();
         var frame = new TraceFrame
         {
-            Round = clip.Round, Preview = true, Start = clip.Frames[0].At, End = clip.Frames[^1].At, At = f.At,
+            Round = clip.Round, Preview = true, Action = TraceAction.Preview, Start = clip.Frames[0].At, End = clip.Frames[^1].At, At = f.At,
             Markers = f.Markers, Events = f.Events, Inventory = items, Map = f.Map, X = f.X, Y = f.Y, Radius = f.Radius,
             Selection = "Публикуемый фрагмент", Status = "Предпросмотр"
         };
+        foreach (var e in f.Events)
+            if (icons.TryGetValue(e.Subject, out var prototype))
+                frame.Prototypes[e.Subject] = prototype;
         frame.Payload = TracePacket.Pack(frame);
         if (frame.Payload.Length > 256 * 1024 || items.Length > 1000 || f.Events.Length > 2000)
             throw new InvalidDataException("Кадр слишком велик для предпросмотра. Уменьшите область.");

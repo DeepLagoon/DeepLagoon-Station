@@ -9,7 +9,7 @@ using Robust.Shared.Input;
 namespace Content.Client._DeepLagoon.Reconstruction;
 
 /// <summary>Renders only the review room's historical frame. Never queries the live client world.</summary>
-public sealed class TraceMap : Control
+public sealed partial class TraceMap : Control
 {
     private static readonly Color Sea = Color.FromHex("#0D1822");
     private static readonly Color Tile = Color.FromHex("#263B49");
@@ -30,6 +30,8 @@ public sealed class TraceMap : Control
     private readonly List<TraceMarker> _hits = new();
     private Vector2? _down;
     private Vector2 _drag;
+    private bool _panning;
+    private int _focusIndex = -1;
     private int _hover;
     private readonly TraceMotion _motion = new();
     private Vector2? _cursor;
@@ -38,13 +40,28 @@ public sealed class TraceMap : Control
     private float Scale => Math.Max(.01f, Math.Min(PixelWidth, PixelHeight - 38 * UIScale) /
         (2f * Math.Max(1, _frame?.Radius ?? 1) + 1));
     private Vector2 Origin => (Vector2)PixelSize / 2 + _drag;
+    private Vector2 Center => _focusIndex >= 0 && _motion.Moving && (_panning || _frame is { Inspecting: false })
+        ? _motion[_focusIndex].Position
+        : new Vector2(_frame!.X, _frame.Y);
 
     public TraceFrame? Frame
     {
         get => _frame;
         set
         {
-            _motion.SetFrame(_frame, value);
+            if (value == null || _frame == null || !ReferenceEquals(value.Markers, _frame.Markers))
+            {
+                _focusIndex = -1;
+                if (value is { Selected: > 0 })
+                {
+                    _focusIndex = Array.FindIndex(value.Markers, m => m.Id == value.Selected);
+                    if (_focusIndex < 0 && value.Focus > 0 && value.Focus != value.Selected)
+                        _focusIndex = Array.FindIndex(value.Markers, m => m.Id == value.Focus);
+                }
+            }
+            SetEffects(_frame, value);
+            if (!_panning || value == null || !ReferenceEquals(_frame?.Markers, value.Markers))
+                _motion.SetFrame(_frame, value);
             _frame = value;
             if (value != null && _cursor is { } cursor && _down == null) UpdateHover(cursor);
             _radius = value?.Radius ?? 0;
@@ -54,6 +71,7 @@ public sealed class TraceMap : Control
     }
 
     public event Action<int>? Selected;
+    public event Action<TraceAction>? PanState;
     public event Action<float, float>? Centered;
     public event Action<int>? Zoom;
 
@@ -68,7 +86,7 @@ public sealed class TraceMap : Control
     }
 
     private Vector2 World(Vector2 point) =>
-        new Vector2(_frame!.X, _frame.Y) + (point - Origin) * Flip / Scale;
+        Center + (point - Origin) * Flip / Scale;
 
     private static bool IsPerson(TraceShape shape) =>
         shape is TraceShape.Person or TraceShape.Body or TraceShape.Ghost or TraceShape.Npc;
@@ -142,7 +160,12 @@ public sealed class TraceMap : Control
         if (_down is { } start)
         {
             var delta = cursor - start;
-            if (_drag != Vector2.Zero || delta.LengthSquared() >= 16 * UIScale * UIScale)
+            if (!_panning && delta.LengthSquared() >= 16 * UIScale * UIScale)
+            {
+                _panning = true;
+                PanState?.Invoke(TraceAction.BeginPan);
+            }
+            if (_panning)
                 _drag = delta;
             _cursor = null;
             _hover = 0;
@@ -175,11 +198,11 @@ public sealed class TraceMap : Control
         base.KeyBindUp(args);
         if (args.Function != EngineKeyFunctions.UIClick || _down == null || _frame is not { CanDrive: true } frame)
             return;
-        var drag = _drag;
+        var drag = _panning;
         var center = World((Vector2)PixelSize / 2);
         ClearDrag();
         args.Handle();
-        if (drag != Vector2.Zero)
+        if (drag)
         {
             Centered?.Invoke(center.X, center.Y);
             return;
@@ -189,12 +212,20 @@ public sealed class TraceMap : Control
         HitTestMarkers(args.RelativePixelPosition);
         if (_hits.Count > 0)
         {
+            if (frame.Inspecting && _hits.Exists(m => m.Id == frame.Selected || m.Id == frame.Focus))
+            {
+                Selected?.Invoke(frame.Selected);
+                return;
+            }
             var current = _hits.FindIndex(m => m.Id == frame.Selected);
             Selected?.Invoke(_hits[(current + 1) % _hits.Count].Id);
             return;
         }
-        var p = World(args.RelativePixelPosition);
-        Centered?.Invoke(p.X, p.Y);
+        if (frame.Selected == 0)
+        {
+            var p = World(args.RelativePixelPosition);
+            Centered?.Invoke(p.X, p.Y);
+        }
     }
 
     protected override void MouseWheel(GUIMouseWheelEventArgs args)
@@ -214,12 +245,14 @@ public sealed class TraceMap : Control
     private void ClearDrag()
     {
         _down = null;
+        _panning = false;
         _drag = Vector2.Zero;
     }
 
     protected override void ControlFocusExited()
     {
         base.ControlFocusExited();
+        if (_panning) PanState?.Invoke(TraceAction.CancelPan);
         ClearDrag();
     }
 
@@ -233,6 +266,8 @@ public sealed class TraceMap : Control
     protected override void FrameUpdate(Robust.Shared.Timing.FrameEventArgs args)
     {
         base.FrameUpdate(args);
+        if (_panning || _frame is not { Playing: true } frame) return;
+        _effectTime = Math.Min(frame.At + (frame.At == frame.End ? 1500 : 0), _effectTime + args.DeltaSeconds * 1000);
         if (!_motion.Moving) return;
         _motion.Advance(args.DeltaSeconds);
         if (_cursor is { } cursor && _down == null) UpdateHover(cursor, stationary: true);
@@ -246,13 +281,13 @@ public sealed class TraceMap : Control
 
         var scale = Scale;
         var origin = Origin;
-        var center = new Vector2(f.X, f.Y);
+        var center = Center;
         Vector2 Screen(float x, float y) => origin + (new Vector2(x, y) - center) * Flip * scale;
         var half = f.Radius * scale;
         var step = scale >= 25 * UIScale ? 1 : scale >= 6 * UIScale ? 5 : 10;
         var tint = Muted.WithAlpha(.13f);
-        var dx = MathF.IEEERemainder(f.X, step);
-        var dy = MathF.IEEERemainder(f.Y, step);
+        var dx = MathF.IEEERemainder(center.X, step);
+        var dy = MathF.IEEERemainder(center.Y, step);
         for (var i = -f.Radius / step - 1; i <= f.Radius / step + 1; i++)
         {
             var delta = (i * step - dx) * scale;
@@ -264,13 +299,12 @@ public sealed class TraceMap : Control
         }
         h.DrawRect(UIBox2.FromDimensions(origin - new Vector2(half), new Vector2(2 * half)), Muted.WithAlpha(.35f), false);
         _labels.Clear();
-        var focus = -1;
+        var focus = _focusIndex;
         var hover = -1;
         Vector2 Marker(int i) => origin + (_motion[i].Position - center) * Flip * scale;
         for (var i = 0; i < f.Markers.Length; i++)
         {
             var m = f.Markers[i];
-            if (m.Id != 0 && m.Id == f.Selected) focus = i;
             if (m.Id != 0 && m.Id == _hover) hover = i;
             if (m.Shape != TraceShape.Floor)
                 continue;
@@ -291,7 +325,7 @@ public sealed class TraceMap : Control
                 continue;
             DrawObject(h, m, Marker(i), scale, _motion[i].Angle);
         }
-        foreach (var e in f.Events)
+        foreach (var e in f.Scene)
         {
             if (e.Map != f.Map || e.Map == 0 || e.Time > f.At || e.Time < f.At - 5000)
                 continue;
@@ -303,6 +337,7 @@ public sealed class TraceMap : Control
         for (var i = 0; i < f.Markers.Length; i++)
             if (IsPerson(f.Markers[i].Shape))
                 DrawPerson(h, f.Markers[i], Marker(i), scale, _motion[i].Angle);
+        DrawItems(h, origin, center, scale);
         if (focus >= 0)
         {
             var p = Marker(focus);
@@ -315,6 +350,7 @@ public sealed class TraceMap : Control
             h.DrawCircle(p, Math.Max(7 * UIScale, .5f * scale), Color.White, false);
             DrawLabel(h, p, f.Markers[hover], Color.White, false);
         }
+        DrawSpeech(h, origin, center, scale);
         for (var i = 0; i < f.Markers.Length; i++)
         {
             var m = f.Markers[i];

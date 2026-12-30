@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using Content.Client._DeepLagoon.Reconstruction;
 using Content.Shared._DeepLagoon.Reconstruction;
@@ -17,6 +18,56 @@ public sealed class TraceMotionTests
         At = at, Round = 10, Map = 1, Radius = 20, Playing = true, Markers = markers,
         Status = "Шаг маршрута ≈ 1 с"
     };
+
+    [Test]
+    public void TrackingUsesTheMovingTargetAsTheCameraWhileTheDeckSlidesPast()
+    {
+        var a = Frame(1000, Marker(1, 0), Marker(2, 4));
+        var b = Frame(2000, Marker(1, 2), Marker(2, 4));
+        a.Selected = a.Focus = b.Selected = b.Focus = 1;
+        b.Action = TraceAction.Advance;
+        b.X = 2;
+        var motion = new TraceMotion();
+        motion.SetFrame(a, b);
+        motion.Advance(.5f);
+        Assert.That(motion[0].Position.X, Is.EqualTo(1));
+        Assert.That(motion[1].Position.X - motion[0].Position.X, Is.EqualTo(3));
+        b.Inspecting = true;
+        motion.SetFrame(a, b);
+        Assert.That(motion.Moving, Is.False);
+    }
+
+    [TestCase("Речь · Игрок · Раз · два", "Раз · два")]
+    [TestCase("Радио · Инженеры · Игрок · Проверка", "[Инженеры] Проверка")]
+    [TestCase("Шёпот · Имя · Тише", "(шёпот) Тише")]
+    [TestCase("Эмоция · Имя · машет", "* машет *")]
+    [TestCase("OOC · Имя · Не показывать", null)]
+    [TestCase("КПК · Имя · Не показывать", null)]
+    [TestCase("Радио · Канал · Без текста", null)]
+    public void OnlyAudibleRoleplayGetsBubbles(string detail, string expected)
+    {
+        Assert.That(TraceMap.Speech(detail)?.Text, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ThrowUsesRecordedEndpointAndDoesNotAlsoPlayDrop()
+    {
+        var drop = new TraceRow(1010, 1, TraceKind.Drop, 7, 8, 0, 0, 2, 5, 6, 0, 0, "", 0, 0);
+        var start = drop with { Kind = TraceKind.Action, Text = "бросок" };
+        var end = start with { Time = 1400, Tick = 3, Text = "конец броска", X = 9, Y = 4 };
+        var hit = end with { Time = 1300, Text = "попадание при броске" };
+        var pickup = drop with { Time = 1700, Tick = 5, Kind = TraceKind.Pickup };
+        var cues = TraceMap.ItemCues([pickup, end, hit, start, drop]).ToArray();
+        Assert.That(cues.Select(c => c.Kind), Is.EqualTo(new[] { TraceKind.Action, TraceKind.Pickup }));
+        Assert.That(cues[0].Start, Is.EqualTo(new Vector2(5, 6)));
+        Assert.That(cues[0].End, Is.EqualTo(new Vector2(9, 4)));
+        Assert.That(TraceMap.ItemCues([drop]).Single().Kind, Is.EqualTo(TraceKind.Drop));
+        foreach (var other in new[] { end with { Map = 3 }, end with { Actor = 6 }, end with { Subject = 6 } })
+        {
+            var unknown = TraceMap.ItemCues([start, other]).Single();
+            Assert.That(unknown.End, Is.EqualTo(unknown.Start));
+        }
+    }
 
     [Test]
     public void InterpolatesByIdOnShortestArcWithoutChangingFacts()

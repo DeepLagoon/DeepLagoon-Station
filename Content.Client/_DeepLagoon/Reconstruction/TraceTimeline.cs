@@ -153,7 +153,7 @@ public sealed class TraceTimeline : Control
         }
 
         // Only the detailed strip has event glyphs, since the archive supplies a local slice.
-        foreach (var e in f.Events)
+        foreach (var e in f.Scene)
         {
             if (e.Time < start || e.Time > end || e.Kind is TraceKind.Move or TraceKind.Relocate or TraceKind.Spawn)
                 continue;

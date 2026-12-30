@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using Content.Server._DeepLagoon.Reconstruction;
 using Content.Server.Administration.Managers;
@@ -19,6 +20,8 @@ using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Enums;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Input;
+using Robust.Shared.Maths;
 using TraceMap = Content.Client._DeepLagoon.Reconstruction.TraceMap;
 using TraceTimeline = Content.Client._DeepLagoon.Reconstruction.TraceTimeline;
 
@@ -138,6 +141,145 @@ public sealed class ReconstructionReviewTests
                 if (journal != null && system.Journal == journal) system.StopRecording();
             });
             if (journal != null) await journal.Completion;
+            folder.Delete(true);
+        }
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task PlaybackPanAndReadOnlyInventoryUseTheRecordedFrame()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        var server = pair.Server;
+        var admins = server.ResolveDependency<IAdminManager>();
+        var ui = pair.Client.ResolveDependency<IUserInterfaceManager>();
+        var host = pair.Player!;
+        var system = server.EntMan.System<ReconstructionSystem>();
+        var folder = Directory.CreateTempSubdirectory("dl-playback-");
+        TraceArchive journal = null;
+        TraceMap Screen() => Descendants(ui.WindowRoot).OfType<TraceMap>().Single();
+        ReconstructionEui Room() => ((HashSet<ReconstructionEui>)typeof(ReconstructionSystem)
+            .GetField("_room", Private)!.GetValue(system)!).Single();
+        async Task WaitFor(Func<TraceFrame, bool> condition)
+        {
+            for (var i = 0; i < 80; i++)
+            {
+                await pair.RunTicksSync(3);
+                var done = false;
+                await pair.Client.WaitPost(() => done = Descendants(ui.WindowRoot).OfType<TraceMap>()
+                    .Any(m => m.Frame is { } f && condition(f)));
+                if (done) return;
+                await Task.Delay(10);
+            }
+            Assert.Fail("Timed out waiting for the review frame.");
+        }
+
+        try
+        {
+            await using (var seed = new TraceArchive(folder.FullName, reserveCheck: () => true))
+            {
+                void Add(TraceFact fact) => Assert.That(seed.TryWrite(Round, fact), Is.True);
+                Add(new TraceFact(Start, 1, TraceKind.Spawn, Subject: 7, Map: 1, X: 2, Count: (int)TraceShape.Person, Detail: "Свидетель") { Prototype = "MobHuman" });
+                Add(new TraceFact(Start, 1, TraceKind.Spawn, Subject: 8, Map: 1, Count: (int)TraceShape.Item, Detail: "Рюкзак") { Prototype = "ClothingBackpack" });
+                Add(new TraceFact(Start, 1, TraceKind.Spawn, Subject: 9, Map: 1, Count: (int)TraceShape.Item, Detail: "Маркер") { Prototype = "Pen" });
+                Add(new(Start, 1, TraceKind.Insert, Subject: 8, Target: 7, Detail: "back"));
+                Add(new(Start, 1, TraceKind.Insert, Subject: 9, Target: 7, Detail: "body_part_slot_left hand"));
+                Add(new(Start, 1, TraceKind.Checkpoint));
+                Add(new(Start + 1000, 2, TraceKind.Move, Subject: 7, Map: 1, X: 5));
+                Add(new(Start + 1100, 3, TraceKind.Chat, Actor: 7, Map: 1, X: 5, Detail: "Речь · Свидетель · Проверка"));
+                Add(new(Start + 1300, 3, TraceKind.Pickup, Actor: 7, Subject: 9, Map: 1, X: 5));
+                Add(new(Start + 1400, 3, TraceKind.Insert, Subject: 9, Target: 8, Detail: "bag"));
+                Add(new(Start + 2000, 4, TraceKind.Move, Subject: 7, Map: 1, X: 8));
+            }
+            await server.WaitAssertion(() =>
+            {
+                Assert.That(system.Journal, Is.Null);
+                system.StartRecording(folder.FullName, 0, () => true);
+                journal = system.Journal!;
+                admins.PromoteHost(host);
+                Assert.That(system.Open(host, Round), Is.True);
+            });
+            await WaitFor(f => f.At == Start + 2000);
+            await pair.Client.WaitPost(() => Press(ui.WindowRoot, "Найти"));
+            await WaitFor(f => f.Action == TraceAction.Search && f.Playing);
+            await pair.Client.WaitPost(() => Press(Descendants(ui.WindowRoot).OfType<Button>()
+                .Single(b => b.Text?.EndsWith("Объект Свидетель") == true)));
+            await WaitFor(f => f.Selected == 7 && f.At == Start + 2000);
+            await pair.Client.WaitAssertion(() =>
+            {
+                var frame = Screen().Frame!;
+                Assert.That(frame.Playing, Is.True);
+                Assert.That(frame.X, Is.EqualTo(8));
+                Assert.That(frame.Prototypes[9], Is.EqualTo("Pen"));
+                Assert.That(typeof(TraceMap).GetField("_bubbles", Private)!.GetValue(Screen()), Has.Count.EqualTo(1));
+                Assert.That(typeof(TraceMap).GetField("_items", Private)!.GetValue(Screen()), Has.Count.EqualTo(1));
+                var bag = Descendants(ui.WindowRoot).OfType<BaseButton>().Single(b => b.Name == "ReviewSlot_back");
+                Assert.That(bag.ToolTip, Does.Contain("Рюкзак"));
+                Assert.That(bag.SetWidth, Is.EqualTo(48));
+                Press(bag);
+                var icon = Descendants(ui.WindowRoot).OfType<BaseButton>().Single(b => b.Name == "ReviewItem_9");
+                Assert.That(icon.Parent, Is.TypeOf<GridContainer>());
+                Assert.That(icon.ToolTip, Is.EqualTo("Маркер #9"));
+                Assert.That(icon.SetWidth, Is.EqualTo(bag.SetWidth));
+                Assert.That(Descendants(ui.WindowRoot).OfType<Button>().Any(b => b.Text == "Маркер #9"), Is.False);
+                Assert.That(Screen().Frame!.Selected, Is.EqualTo(7));
+                Press(ui.WindowRoot, "−1");
+            });
+            await WaitFor(f => f.At == Start + 1000 && f.Selected == 7);
+            await pair.Client.WaitAssertion(() =>
+            {
+                var hand = Descendants(ui.WindowRoot).OfType<BaseButton>().Single(b => b.Name == "ReviewSlot_left hand");
+                Assert.That(hand.ToolTip, Does.Contain("Маркер"));
+                Assert.That(Descendants(ui.WindowRoot).OfType<Label>().Any(l => l.Text == "Нет вложений"), Is.True);
+                Press(ui.WindowRoot, "К концу");
+            });
+            await WaitFor(f => f.At == Start + 2000 && f.Selected == 7);
+            await pair.Client.WaitAssertion(() =>
+            {
+                Press(Descendants(ui.WindowRoot).OfType<BaseButton>().Single(b => b.Name == "ReviewItem_9"));
+                Press(ui.WindowRoot, "Следить");
+            });
+            await WaitFor(f => f.Selected == 9 && f.Focus == 7 && f.Playing);
+            await pair.Client.WaitPost(() => Press(ui.WindowRoot, "−1"));
+            await WaitFor(f => f.At == Start + 1000 && f.X == 5 && f.Playing);
+            TraceMap map = null;
+            await pair.Client.WaitPost(() =>
+            {
+                map = Screen();
+                var size = new Vector2(700, 450);
+                map.Measure(size);
+                map.Arrange(UIBox2.FromDimensions(Vector2.Zero, size));
+            });
+            var start = new Vector2(350, 220);
+            var end = new Vector2(200, 220);
+            await pair.Client.DoGuiEvent(map, new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick,
+                BoundKeyState.Down, default, false, start, start));
+            await pair.Client.WaitPost(() => typeof(TraceMap).GetMethod("MouseMove", Private)!.Invoke(map,
+                new object[] { new GUIMouseMoveEventArgs(end - start, map, end, default, end, end) }));
+            await WaitFor(f => f.Inspecting && !f.Playing && f.X == 5);
+            await pair.Client.DoGuiEvent(map, new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick,
+                BoundKeyState.Up, default, false, end, end));
+            await WaitFor(f => f.Inspecting && !f.Playing && f.X > 10);
+            await pair.Client.WaitPost(() => Press(ui.WindowRoot, "К объекту"));
+            await WaitFor(f => f.Playing && !f.Inspecting && f.X == 5);
+            await server.WaitPost(() => typeof(ReconstructionSystem).GetField("_playAt", Private)!.SetValue(system, TimeSpan.Zero));
+            await WaitFor(f => f.At == Start + 2000 && f.X == 8);
+            await pair.Client.WaitPost(() => Press(ui.WindowRoot, "Ⅱ"));
+            await WaitFor(f => f.Paused && !f.Playing);
+            await pair.Client.WaitPost(() => Press(ui.WindowRoot, "−1"));
+            await WaitFor(f => f.At == Start + 1000 && f.Paused);
+            await pair.Client.WaitPost(() => Press(ui.WindowRoot, "К концу"));
+            await WaitFor(f => f.At == Start + 2000 && !f.Playing);
+            await server.WaitPost(() => Room().Close());
+            await pair.RunTicksSync(8);
+        }
+        finally
+        {
+            if (journal != null)
+            {
+                await server.WaitPost(() => system.StopRecording());
+                await journal.Completion;
+            }
             folder.Delete(true);
         }
         await pair.CleanReturnAsync();
@@ -291,6 +433,11 @@ public sealed class ReconstructionReviewTests
     private static void Press(Control root, string caption)
     {
         var button = Descendants(root).OfType<Button>().Single(b => b.Text == caption);
+        Press(button);
+    }
+
+    private static void Press(BaseButton button)
+    {
         Assert.That(button.Disabled, Is.False);
         var pressed = (Action<BaseButton.ButtonEventArgs>) typeof(BaseButton).GetField("OnPressed", Private)!.GetValue(button)!;
         pressed(new BaseButton.ButtonEventArgs(button, null!));

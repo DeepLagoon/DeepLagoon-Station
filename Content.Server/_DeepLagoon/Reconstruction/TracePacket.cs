@@ -26,25 +26,10 @@ public static class TracePacket
                 writer.Write(m.Parent);
             }
 
-            writer.Write(frame.Events.Length);
-            foreach (var r in frame.Events)
-            {
-                writer.Write(r.Time);
-                writer.Write(r.Tick);
-                writer.Write((byte)r.Kind);
-                writer.Write(r.Actor);
-                writer.Write(r.Subject);
-                writer.Write(r.Target);
-                writer.Write(r.Source);
-                writer.Write(r.Map);
-                writer.Write(r.X);
-                writer.Write(r.Y);
-                writer.Write(r.EndX);
-                writer.Write(r.EndY);
-                writer.Write(r.Text);
-                writer.Write(r.Link);
-                writer.Write(r.Related);
-            }
+            WriteRows(writer, frame.Events);
+            writer.Write(frame.MapEvents != null);
+            if (frame.MapEvents != null)
+                WriteRows(writer, frame.MapEvents);
 
             writer.Write(frame.Inventory.Length);
             for (var i = 0; i < frame.Inventory.Length; i++)
@@ -52,8 +37,45 @@ public static class TracePacket
                 writer.Write(frame.Inventory[i]);
                 writer.Write(i < frame.InventoryIds.Length ? frame.InventoryIds[i] : 0);
             }
+            writer.Write(frame.Slots.Length);
+            foreach (var slot in frame.Slots)
+            {
+                writer.Write(slot.Id);
+                writer.Write(slot.Parent);
+                writer.Write(slot.Slot);
+                writer.Write(slot.Label);
+            }
+            writer.Write(frame.Prototypes.Count);
+            foreach (var (id, prototype) in frame.Prototypes)
+            {
+                writer.Write(id);
+                writer.Write(prototype);
+            }
         }
 
         return buffer.ToArray();
+    }
+
+    private static void WriteRows(BinaryWriter writer, TraceRow[] rows)
+    {
+        writer.Write(rows.Length);
+        foreach (var r in rows)
+        {
+            writer.Write(r.Time);
+            writer.Write(r.Tick);
+            writer.Write((byte)r.Kind);
+            writer.Write(r.Actor);
+            writer.Write(r.Subject);
+            writer.Write(r.Target);
+            writer.Write(r.Source);
+            writer.Write(r.Map);
+            writer.Write(r.X);
+            writer.Write(r.Y);
+            writer.Write(r.EndX);
+            writer.Write(r.EndY);
+            writer.Write(r.Text);
+            writer.Write(r.Link);
+            writer.Write(r.Related);
+        }
     }
 }

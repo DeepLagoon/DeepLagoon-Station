@@ -49,11 +49,11 @@ internal sealed class TraceMotion
 
         if (before == null || frame is not { Playing: true } || frame.Round != before.Round ||
             frame.Map != before.Map || frame.Preview != before.Preview || frame.Radius != before.Radius ||
-            frame.X != before.X || frame.Y != before.Y || !Complete(frame) || !Complete(before) ||
+            !ContinuousCamera(before, frame) || !Complete(frame) || !Complete(before) ||
             frame.At - before.At is <= 0 or > 1000)
             return;
 
-        foreach (var e in frame.Events)
+        foreach (var e in frame.Scene)
         {
             if (e.Time <= before.At || e.Time > frame.At) continue;
             if (e.Kind is TraceKind.Gap or TraceKind.Resume) return;
@@ -116,6 +116,11 @@ internal sealed class TraceMotion
         }
         Advance(0);
     }
+
+    private static bool ContinuousCamera(TraceFrame before, TraceFrame frame) =>
+        frame.X == before.X && frame.Y == before.Y ||
+        !frame.Inspecting && !before.Inspecting && frame.Selected != 0 && frame.Selected == before.Selected &&
+        frame.Focus == before.Focus && frame.Action == TraceAction.Advance;
 
     private bool Match(TraceMarker current, out TraceMarker previous) =>
         _old.TryGetValue(current.Id, out previous!) && previous.Shape == current.Shape &&

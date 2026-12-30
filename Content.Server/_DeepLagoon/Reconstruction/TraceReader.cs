@@ -184,17 +184,22 @@ public sealed partial class TraceReader(string directory)
             id = Convert.ToInt32(who.ExecuteScalar());
         }
         var center = new Vector2(q.X, q.Y); var map = q.Map;
-        if (map == 0 || q.Action == TraceAction.Follow || initial != default)
+        var inspecting = q.Inspecting && id > 0;
+        if (id > 0 || map == 0 || q.Action == TraceAction.Follow || initial != default)
         {
             var focus = id != 0 ? id : _world.FirstPerson();
             if (focus == 0) focus = _world.FirstGrid();
             var pos = _world.Resolve(focus);
-            if (pos.Map != 0) { map = pos.Map; center = pos.Pos; }
+            if (inspecting && map == pos.Map && map != 0 &&
+                Vector2.Distance(center, pos.Pos) <= Math.Max(.75f, q.Radius * .1f))
+                inspecting = false;
+            if (!inspecting && pos.Map != 0 && !_world.Gap) { map = pos.Map; center = pos.Pos; }
         }
         var radius = Math.Clamp(q.Radius, 4, 100);
         var frame = new TraceFrame
         {
             Round = q.Round, Map = map, At = at, Start = start, End = end, Selected = id,
+            Action = q.Action, Inspecting = inspecting,
             Radius = radius, X = center.X, Y = center.Y, Status = _world.Gap ? "Пробел в записи" : !_world.Ready ? "Идёт сбор начального состояния" :
             _reduced ? "Часть маршрутов удалена при ротации" : "Шаг маршрута ≈ 1 с"
         };
@@ -207,21 +212,36 @@ public sealed partial class TraceReader(string directory)
             {
                 frame.Selection = _world.Has(id) ? $"{_world.Name(id)}  #{id}" : $"#{id} · нет на карте";
                 var root = _world.Root(id);
+                frame.SelectedShape = (TraceShape)_world.Get(id).Count;
+                frame.Focus = root;
+                if (frame.Truncated && !inspecting && !frame.Markers.Any(m => m.Id == id || m.Id == root))
+                {
+                    // Floors on a dense deck can fill the packet before the tracked entity.
+                    var target = _world.Area(map, center, .1f, floors: false)
+                        .FirstOrDefault(m => m.Id == id || m.Id == root);
+                    if (target != null) frame.Markers[0] = target;
+                }
                 if (root != id) frame.Selection += $"  →  {_world.Name(root)} #{root}";
-                var entries = Inventory(id).Take(301).ToArray();
+                var player = frame.SelectedShape is TraceShape.Person or TraceShape.Body;
+                var entries = Inventory(id, equipment: player).Take(301).ToArray();
                 frame.Inventory = entries.Take(300).Select(x => x.Text).ToArray();
                 frame.InventoryIds = entries.Take(300).Select(x => x.Id).ToArray();
+                if (player)
+                    frame.Slots = entries.Take(300).Where(x => x.Id != id).Select(x =>
+                        new TraceSlot(x.Id, _world.Owner(x.Id), _world.Slot(x.Id), x.Label)).ToArray();
                 frame.Truncated |= entries.Length > 300;
             }
         }
-        if (q.Action != TraceAction.More)
+        var refresh = q.Action is TraceAction.Advance or TraceAction.Zoom or TraceAction.Pan;
+        if (!refresh && q.Action != TraceAction.More)
         {
             _areaHistory = q.Action == TraceAction.Area;
             _historyId = 0;
             _historyBefore = long.MaxValue;
             _offset = 0;
         }
-        if (_areaHistory)
+        var scene = Scene(frame, center);
+        if (!refresh && _areaHistory)
             frame.Events = AreaHistory(db, frame, center);
         else if (q.Action == TraceAction.Search) frame.Events = Search(db, q.Query);
         else if (q.Action == TraceAction.Chain && q.Link > 0)
@@ -230,29 +250,57 @@ public sealed partial class TraceReader(string directory)
             frame.Events = History(db, _historyId, true);
         else if (q.Action is TraceAction.History or TraceAction.More && id > 0)
             frame.Events = History(db, id, q.Action == TraceAction.More);
-        else
-        {
-            // Keep meaningful events when movement samples are dense. Paths are displayed
-            // separately on the map and must not displace a shot or a purchase from the feed.
-            var actions = new List<TraceRow>();
-            var paths = new List<TraceRow>();
-            for (var i = _recent.Count - 1; i >= _firstRecent; i--)
-            {
-                var fact = _recent[i];
-                if (!Visible(fact,map,center,radius) && !(fact.Map==0 && fact.Kind is TraceKind.Chat or TraceKind.Announcement)
-                    && !(id>0 && Involves(fact,id)) && fact.Kind is not (TraceKind.Gap or TraceKind.Resume)) continue;
-                if (fact.Path)
-                {
-                    if (paths.Count < 500) paths.Add(Row(fact));
-                    else frame.Truncated = true;
-                }
-                else if (actions.Count < 500) actions.Add(Row(fact));
-                else { frame.Truncated = true; break; }
-            }
-            frame.Events = Limit(actions.Concat(paths));
-            frame.Truncated |= frame.Events.Length < actions.Count + paths.Count || _overflowAt >= at - 10000;
-        }
+        else frame.Events = scene;
+        if (!ReferenceEquals(frame.Events, scene))
+            frame.MapEvents = scene;
+        var ids = IconIds(scene).Concat(frame.Slots.Select(s => s.Id)).Append(id);
+        ReadPrototypes(db, ids, frame.Prototypes);
         return frame;
+    }
+
+    private TraceRow[] Scene(TraceFrame frame, Vector2 center)
+    {
+        var map = frame.Map;
+        var radius = frame.Radius;
+        var id = frame.Selected;
+        // Keep meaningful events when movement samples are dense. Paths are displayed
+        // separately on the map and must not displace a shot or a purchase from the feed.
+        var actions = new List<TraceRow>();
+        var paths = new List<TraceRow>();
+        for (var i = _recent.Count - 1; i >= _firstRecent; i--)
+        {
+            var fact = _recent[i];
+            if (!Visible(fact, map, center, radius) && !(fact.Map == 0 && fact.Kind is TraceKind.Chat or TraceKind.Announcement)
+                && !(id > 0 && Involves(fact, id)) && fact.Kind is not (TraceKind.Gap or TraceKind.Resume)) continue;
+            if (fact.Path)
+            {
+                if (paths.Count < 500) paths.Add(Row(fact));
+                else frame.Truncated = true;
+            }
+            else if (actions.Count < 500) actions.Add(Row(fact));
+            else { frame.Truncated = true; break; }
+        }
+        var rows = Limit(actions.Concat(paths));
+        frame.Truncated |= rows.Length < actions.Count + paths.Count || _overflowAt >= frame.At - 10000;
+        return rows;
+    }
+
+    private static IEnumerable<int> IconIds(IEnumerable<TraceRow> rows) =>
+        rows.Where(r => r.Kind is TraceKind.Pickup or TraceKind.Drop ||
+                        r.Kind == TraceKind.Action && r.Text is "бросок" or "конец броска" or "попадание при броске")
+            .Select(r => r.Subject);
+
+    private static void ReadPrototypes(SqliteConnection db, IEnumerable<int> ids, Dictionary<int, string> result)
+    {
+        var keys = ids.Where(i => i > 0).Distinct().ToArray();
+        if (keys.Length == 0) return;
+        using var cmd = db.CreateCommand();
+        // Old rounds predate the optional prototype index. Never consult the current ECS.
+        cmd.CommandText = "SELECT COUNT(*) FROM pragma_table_info('names') WHERE name='prototype'";
+        if (Convert.ToInt32(cmd.ExecuteScalar()) == 0) return;
+        cmd.CommandText = $"SELECT entity,prototype FROM names WHERE entity IN ({string.Join(',', keys)}) AND prototype IS NOT NULL";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read()) result[reader.GetInt32(0)] = reader.GetString(1);
     }
 
     private static TraceRow[] Limit(IEnumerable<TraceRow> rows)
@@ -283,7 +331,7 @@ public sealed partial class TraceReader(string directory)
         return new(r.Time, r.Tick, r.Kind, r.Actor, r.Subject, r.TargetEntity, r.SourceEntity, r.Map, r.X, r.Y, end ? r.EndX : r.X, end ? r.EndY : r.Y, text, r.Link, r.Related);
     }
 
-    private IEnumerable<(int Id, string Text)> Inventory(int id, bool publish = false)
+    private IEnumerable<(int Id, string Text, string Label)> Inventory(int id, bool publish = false, bool equipment = false)
     {
         var todo = new Stack<(int Id, int Depth)>();
         var seen = new HashSet<int>();
@@ -292,10 +340,14 @@ public sealed partial class TraceReader(string directory)
         {
             if (!seen.Add(entry.Id)) continue;
             if (publish && IsGhost(entry.Id)) continue;
+            if (equipment && entry.Depth == 1 && _world.Slot(entry.Id) == "body_root_part") continue;
             var amount = _world.Amount(entry.Id); var ammo = _world.Ammo(entry.Id);
             var contents = (amount >= 0 ? $" ×{amount}" : "") + (ammo >= 0 ? $" · боеприпасы {ammo}" : "");
             if (entry.Depth > 0 || contents.Length != 0)
-                yield return (entry.Id, new string(' ', Math.Min(32, entry.Depth * 2)) + $"{_world.Slot(entry.Id)} · {_world.Name(entry.Id)} #{entry.Id}{contents}");
+            {
+                var label = $"{_world.Name(entry.Id)} #{entry.Id}{contents}";
+                yield return (entry.Id, new string(' ', Math.Min(32, entry.Depth * 2)) + $"{_world.Slot(entry.Id)} · {label}", label);
+            }
             foreach (var child in _world.Children(entry.Id)) todo.Push((child, entry.Depth + 1));
         }
     }
