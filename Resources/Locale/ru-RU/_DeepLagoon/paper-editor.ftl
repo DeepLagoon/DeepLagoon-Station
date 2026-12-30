@@ -1,1 +1,12 @@
 dl-paper-already-editing = Этот лист уже редактируют.
+dl-paper-field-hint = Возьмите ручку и нажмите на строку. До 128 символов. Enter — вписать, Esc — отменить.
+dl-paper-field-save = Вписать в бланк (Enter)
+dl-paper-field-pen = Возьмите ручку в любую руку.
+dl-paper-field-changed = Лист изменился. Черновик не сохранён.
+dl-paper-field-invalid = Не удалось вписать ответ. Проверьте текст и разметку вокруг поля.
+dl-paper-field-full = На листе не хватает места для этого ответа.
+dl-paper-checkbox-check = Поставить галочку. Нужна ручка в любой руке.
+dl-paper-checkbox-uncheck = Снять галочку. Нужна ручка в любой руке.
+dl-paper-checkbox-permanent = Поставить галочку ручкой. На заверенном листе её нельзя будет снять.
+dl-paper-checkbox-certified = После подписи или печати снять галочку нельзя.
+dl-paper-checkbox-invalid = Квадрат на листе изменился. Проверьте отметку.

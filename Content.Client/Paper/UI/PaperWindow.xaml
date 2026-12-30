@@ -32,6 +32,7 @@
                 </PanelContainer>
             </ScrollContainer>
         </PanelContainer>
+        <Label Name="FieldNotice" Text="{Loc 'dl-paper-field-changed'}" Visible="False" ClipText="True"/>
         <!-- Bottom buttons for editing -->
         <BoxContainer Name="EditButtons" Visible="False" Orientation="Horizontal" HorizontalAlignment="Right" Margin="6">
             <Button Name="SaveButton" />

@@ -17,14 +17,29 @@ public sealed partial class PaperComponent : Component
     public bool ContentHidden;
     public bool HasContent => ContentHidden || Content.Length != 0;
 
+    // Field offsets only apply to the exact version the reader opened.
+    public int Revision;
+
     [DataField("content")]
-    public string Content { get; set; } = "";
+    public string Content
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+            field = value;
+            Revision++;
+        }
+    } = "";
 
     [DataField("contentSize")]
     public int ContentSize { get; set; } = 6000;
 
     [DataField("stampedBy")]
     public List<StampDisplayInfo> StampedBy { get; set; } = new();
+
+    public bool IsCertified => StampedBy.Count > 0 || !string.IsNullOrEmpty(StampState);
 
     /// <summary>
     ///     Stamp to be displayed on the paper, state from bureaucracy.rsi
@@ -56,6 +71,7 @@ public sealed partial class PaperComponent : Component
     public sealed class PaperComponentState(PaperComponent paper, bool reading, EntityUid? actor = null) : ComponentState
     {
         public readonly string? Text = paper.ContentHidden || !reading && paper.HasContent ? null : paper.Content;
+        public readonly int Revision = reading ? paper.Revision : 0;
         public readonly StampDisplayInfo[] StampedBy = paper.StampedBy.ToArray();
         public readonly string? StampState = paper.StampState;
         public readonly bool EditingDisabled = paper.EditingDisabled;
@@ -71,6 +87,22 @@ public sealed partial class PaperComponent : Component
         {
             Text = text;
         }
+    }
+
+    [Serializable, NetSerializable]
+    public sealed class PaperFillFieldMessage(int revision, int offset, string value) : BoundUserInterfaceMessage
+    {
+        public readonly int Revision = revision;
+        public readonly int Offset = offset;
+        public readonly string Value = value;
+    }
+
+    [Serializable, NetSerializable]
+    public sealed class PaperSetCheckboxMessage(int revision, int offset, bool check) : BoundUserInterfaceMessage
+    {
+        public readonly int Revision = revision;
+        public readonly int Offset = offset;
+        public readonly bool Check = check;
     }
 
     [Serializable, NetSerializable]

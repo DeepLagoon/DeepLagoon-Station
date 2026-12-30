@@ -1,1 +1,12 @@
 dl-paper-already-editing = Someone else is already writing on this sheet.
+dl-paper-field-hint = Hold a pen and click the line. Up to 128 characters. Enter to fill in, Esc to cancel.
+dl-paper-field-save = Fill in this field (Enter)
+dl-paper-field-pen = Hold a pen in either hand.
+dl-paper-field-changed = The sheet changed. Your draft was not saved.
+dl-paper-field-invalid = Could not fill in the field. Check the answer and the surrounding markup.
+dl-paper-field-full = There is not enough room on the sheet for this answer.
+dl-paper-checkbox-check = Check this box. Hold a pen in either hand.
+dl-paper-checkbox-uncheck = Uncheck this box. Hold a pen in either hand.
+dl-paper-checkbox-permanent = Check this box with a pen. The mark is permanent on a signed or stamped sheet.
+dl-paper-checkbox-certified = You cannot uncheck a box after the sheet has been signed or stamped.
+dl-paper-checkbox-invalid = This box has changed. Check the mark on the sheet.

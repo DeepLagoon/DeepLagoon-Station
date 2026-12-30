@@ -1,5 +1,7 @@
 using Content.Shared._DeepLagoon.Reconstruction;
 using System.Linq;
+using Content.Shared.ActionBlocker;
+using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Administration.Logs;
 using Content.Shared.UserInterface;
 using Content.Shared.Database;
@@ -27,6 +29,8 @@ public sealed partial class PaperSystem : EntitySystem
     [Dependency] private ISharedAdminLogManager _adminLogger = default!;
     [Dependency] private SharedAppearanceSystem _appearance = default!;
     [Dependency] private SharedInteractionSystem _interaction = default!;
+    [Dependency] private SharedHandsSystem _hands = default!;
+    [Dependency] private ActionBlockerSystem _blocker = default!;
     [Dependency] private SharedPopupSystem _popupSystem = default!;
     [Dependency] private TagSystem _tagSystem = default!;
     [Dependency] private SharedUserInterfaceSystem _uiSystem = default!;
@@ -54,6 +58,8 @@ public sealed partial class PaperSystem : EntitySystem
         SubscribeLocalEvent<PaperComponent, ExaminedEvent>(OnExamined);
         SubscribeLocalEvent<PaperComponent, InteractUsingEvent>(OnInteractUsing);
         SubscribeLocalEvent<PaperComponent, PaperInputTextMessage>(OnInputTextMessage);
+        SubscribeLocalEvent<PaperComponent, PaperFillFieldMessage>(OnFillField);
+        SubscribeLocalEvent<PaperComponent, PaperSetCheckboxMessage>(OnSetCheckbox);
 
         SubscribeLocalEvent<ActivateOnPaperOpenedComponent, PaperWriteEvent>(OnPaperWrite);
 
@@ -75,6 +81,7 @@ public sealed partial class PaperSystem : EntitySystem
         var paper = entity.Comp;
         paper.ContentHidden = state.Text == null;
         paper.Content = state.Text ?? "";
+        paper.Revision = state.Revision;
         paper.Mode = state.Mode;
         paper.StampedBy = new(state.StampedBy);
         paper.StampState = state.StampState;
@@ -301,28 +308,122 @@ public sealed partial class PaperSystem : EntitySystem
         }
 
         if (args.Text.Length <= entity.Comp.ContentSize)
-        {
-            SetContent(entity, args.Text);
-            _trace.Record(TraceKind.Document, args.Actor, entity.Owner, detail: args.Text);
-
-            if (TryComp<AppearanceComponent>(entity, out var appearance))
-                _appearance.SetData(entity, PaperVisuals.Status, PaperStatus.Written, appearance);
-
-            if (TryComp(entity, out MetaDataComponent? meta))
-                _metaSystem.SetEntityDescription(entity, "", meta);
-
-            _adminLogger.Add(LogType.Chat,
-                LogImpact.Low,
-                $"{ToPrettyString(args.Actor):player} has written on {ToPrettyString(entity):entity} the following text: {args.Text}");
-
-            _audio.PlayPvs(entity.Comp.Sound, entity);
-        }
+            WriteText(entity, args.Actor, args.Text);
         else
             _trace.Record(TraceKind.Refusal, args.Actor, entity.Owner, detail: "Превышен размер документа");
 
         entity.Comp.Writer = null;
         entity.Comp.Mode = PaperAction.Read;
         Dirty(entity);
+    }
+
+    private void OnFillField(Entity<PaperComponent> entity, ref PaperFillFieldMessage args)
+    {
+        if (!TryGetFormPen(entity, args, args.Revision, out var pen))
+            return;
+
+        if (!PaperFields.TryFill(entity.Comp.Content, args.Offset, args.Value, out var text))
+        {
+            _popupSystem.PopupEntity(Loc.GetString("dl-paper-field-invalid"), entity.Owner, args.Actor);
+            return;
+        }
+
+        SaveFormEntry(entity, args.Actor, pen, text);
+    }
+
+    private void OnSetCheckbox(Entity<PaperComponent> entity, ref PaperSetCheckboxMessage args)
+    {
+        if (!TryGetFormPen(entity, args, args.Revision, out var pen))
+            return;
+
+        // Stamping does not change the text revision. Recheck certification even
+        // when the reader still sees an editable checkbox.
+        if (!args.Check && entity.Comp.IsCertified)
+        {
+            _popupSystem.PopupEntity(Loc.GetString("dl-paper-checkbox-certified"), entity.Owner, args.Actor);
+            return;
+        }
+
+        if (!PaperFields.TrySetCheckbox(entity.Comp.Content, args.Offset, args.Check, out var text))
+        {
+            _popupSystem.PopupEntity(Loc.GetString("dl-paper-checkbox-invalid"), entity.Owner, args.Actor);
+            return;
+        }
+
+        SaveFormEntry(entity, args.Actor, pen, text);
+    }
+
+    private bool TryGetFormPen(Entity<PaperComponent> entity, BoundUserInterfaceMessage args, int revision, out EntityUid pen)
+    {
+        pen = default;
+        var actor = args.Actor;
+        var paper = entity.Comp;
+        if (args.UiKey is not PaperUiKey.Key || !_uiSystem.IsUiOpen(entity.Owner, PaperUiKey.Key, actor) ||
+            !HasComp<ActorComponent>(actor) || HasComp<GhostComponent>(actor) ||
+            !_blocker.CanInteract(actor, entity.Owner) || !_interaction.InRangeAndAccessible(actor, entity.Owner))
+            return false;
+
+        bool Refuse(string reason)
+        {
+            _popupSystem.PopupEntity(Loc.GetString(reason), entity.Owner, actor);
+            return false;
+        }
+
+        // A stamp certifies the template but leaves explicitly blank fields writable.
+        if (paper.EditingDisabled)
+            return Refuse("paper-tamper-proof-modified-message");
+
+        if (paper.Writer != null || paper.Mode != PaperAction.Read)
+            return Refuse("dl-paper-already-editing");
+
+        if (revision != paper.Revision)
+            return Refuse("dl-paper-field-changed");
+
+        var attempt = new PaperWriteAttemptEvent(entity.Owner);
+        RaiseLocalEvent(actor, ref attempt);
+        if (attempt.Cancelled)
+            return Refuse(attempt.FailReason ?? "paper-component-illiterate");
+
+        foreach (var item in _hands.EnumerateHeld(actor))
+        {
+            if (!_tagSystem.HasTag(item, WriteTag))
+                continue;
+            pen = item;
+            return true;
+        }
+
+        return Refuse("dl-paper-field-pen");
+    }
+
+    private void SaveFormEntry(Entity<PaperComponent> entity, EntityUid actor, EntityUid pen, string text)
+    {
+        if (text.Length > entity.Comp.ContentSize)
+        {
+            _popupSystem.PopupEntity(Loc.GetString("dl-paper-field-full"), entity.Owner, actor);
+            return;
+        }
+
+        var write = new PaperWriteEvent(actor, entity.Owner);
+        RaiseLocalEvent(pen, ref write);
+        WriteText(entity, actor, text);
+    }
+
+    private void WriteText(Entity<PaperComponent> entity, EntityUid actor, string text)
+    {
+        SetContent(entity, text);
+        _trace.Record(TraceKind.Document, actor, entity.Owner, detail: text);
+
+        if (TryComp<AppearanceComponent>(entity, out var appearance))
+            _appearance.SetData(entity, PaperVisuals.Status, PaperStatus.Written, appearance);
+
+        if (TryComp(entity, out MetaDataComponent? meta))
+            _metaSystem.SetEntityDescription(entity, "", meta);
+
+        _adminLogger.Add(LogType.Chat,
+            LogImpact.Low,
+            $"{ToPrettyString(actor):player} has written on {ToPrettyString(entity):entity} the following text: {text}");
+
+        _audio.PlayPvs(entity.Comp.Sound, entity);
     }
 
     private void OnPaperWrite(Entity<ActivateOnPaperOpenedComponent> entity, ref PaperWriteEvent args)

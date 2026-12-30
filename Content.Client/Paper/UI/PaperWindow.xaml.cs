@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Numerics;
 using System.Text;
 using Content.Shared.Paper;
@@ -45,6 +46,11 @@ namespace Content.Client.Paper.UI
         private bool _initialRead = true;
         private bool _isBlockArt;
         private int _lastCursor = -1;
+        private int _readRevision;
+        private string? _readContent;
+        private bool _locked;
+        private bool _stampSpace;
+        private PaperFieldControl? _submitted;
 
         private readonly Type[] _allowedTags = new Type[] {
             typeof(BoldItalicTag),
@@ -53,10 +59,15 @@ namespace Content.Client.Paper.UI
             typeof(ColorTag),
             typeof(HeadingTag),
             typeof(ItalicTag),
-            typeof(MonoTag)
+            typeof(MonoTag),
+            typeof(PaperFieldTag),
+            typeof(PaperCheckboxTag),
+            typeof(PaperCheckedTag)
         };
 
         public event Action<string>? OnSaved;
+        public event Action<int, int, string>? OnFieldSubmitted;
+        public event Action<int, int, bool>? OnCheckboxChanged;
 
         private int _MaxInputLength = -1;
         public int MaxInputLength
@@ -309,21 +320,73 @@ namespace Content.Client.Paper.UI
                 Input.InsertAtCursor(state.Content);
             }
 
-            if (!isEditing)
+            var stampSpace = state.IsCertified || state.Content.Contains(PaperFields.Marker, StringComparison.Ordinal);
+            if (isEditing || state.ContentHidden)
             {
-                var msg = new FormattedMessage();
-                msg.AddMarkupPermissive(state.Content);
+                _readContent = null;
+                _submitted = null;
+                FieldNotice.Visible = false;
+                WrittenTextLabel.Clear();
+            }
+            else if (_readContent != state.Content || _readRevision != state.Revision ||
+                     _locked != state.EditingDisabled || _stampSpace != stampSpace)
+            {
+                // A mark changes the source length. Keep drafts by field order only
+                // if the rest of the form stayed identical, then bind fresh offsets.
+                var drafts = WrittenTextLabel.Controls.OfType<PaperFieldControl>()
+                    .Select(field => (Draft: field.GetDraft(), Submitted: field == _submitted)).ToArray();
+                var restore = !state.EditingDisabled && _readContent != null && drafts.Any(d => d.Draft.HasValue) &&
+                    _readContent.Replace(PaperFields.Checked, PaperFields.Checkbox) ==
+                    state.Content.Replace(PaperFields.Checked, PaperFields.Checkbox);
 
-                // Frontier: signatures shouldn't walk off the page
-                if (state.StampedBy.Count > 0)
+                _readRevision = state.Revision;
+                _readContent = state.Content;
+                _locked = state.EditingDisabled;
+                _stampSpace = stampSpace;
+                _submitted = null;
+                var msg = PaperFields.Format(state.Content);
+
+                // Reserve signature space on forms so a stamp won't rebuild a live input.
+                if (stampSpace)
                 {
                     for (int i = 0; i < 6; i++)
                         msg.AddMarkupPermissive("\r\n");
                 }
 
                 WrittenTextLabel.SetMessage(msg, _allowedTags, DefaultTextColor);
+                restore = restore && drafts.Length == WrittenTextLabel.Controls.OfType<PaperFieldControl>().Count();
+                FieldNotice.Visible = !restore && drafts.Any(d => !d.Submitted && d.Draft.HasValue);
+                var revision = state.Revision;
+                var fieldNumber = 0;
+                foreach (var control in WrittenTextLabel.Controls)
+                {
+                    if (control is PaperCheckboxControl box)
+                    {
+                        box.OnPressed += _ => OnCheckboxChanged?.Invoke(revision, box.Offset, !box.Marked);
+                        continue;
+                    }
+
+                    if (control is not PaperFieldControl field)
+                        continue;
+                    if (state.EditingDisabled)
+                        field.Lock();
+                    else
+                        field.Submitted += value =>
+                        {
+                            _submitted = field;
+                            FieldNotice.Visible = false;
+                            OnFieldSubmitted?.Invoke(revision, field.Offset, value);
+                        };
+                    if (restore && drafts[fieldNumber].Draft is { } draft)
+                        field.RestoreDraft(draft);
+                    fieldNumber++;
+                }
                 _isBlockArt = KeepLines.Visible && IsBlockArt(msg);
             }
+
+            // A signature can arrive without a text revision or a layout change.
+            foreach (var box in WrittenTextLabel.Controls.OfType<PaperCheckboxControl>())
+                box.UpdateAccess(state.EditingDisabled, state.IsCertified);
 
             UpdateWrapping();
             WrittenTextLabel.Visible = !isEditing && state.Content.Length > 0;
