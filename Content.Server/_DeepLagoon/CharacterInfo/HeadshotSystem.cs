@@ -83,7 +83,11 @@ public sealed partial class HeadshotSystem : EntitySystem
     {
         var session = args.SenderSession;
         var maxBytes = Extended(session) ? HeadshotLimits.SponsorMaxBytes : HeadshotLimits.MaxBytes;
-        if (ev.Length < 1 || ev.Length > maxBytes || Profile(session, ev.Slot) == null || _imageBusy.Contains(session.UserId)) { Error(session, ev.Request, $"Недопустимый профиль или размер, либо обработка занята: максимум {maxBytes / (1024 * 1024)} МБ."); return; }
+        if (ev.Length < 1 || ev.Length > maxBytes || Profile(session, ev.Slot) == null || _imageBusy.Contains(session.UserId))
+        {
+            Error(session, ev.Request, $"Недопустимый профиль или размер, либо обработка занята: максимум {HeadshotLimits.FormatLimit(maxBytes)}.");
+            return;
+        }
         if (_requests.TryGetValue(session.UserId, out var until) && until > _timing.CurTime) { Error(session, ev.Request, "Подождите перед следующей загрузкой."); return; }
         foreach (var key in _uploads.Where(p=>p.Value.Expires < _timing.CurTime).Select(p=>p.Key).ToArray()) _uploads.Remove(key);
         if (_uploads.Count >= 16 && !_uploads.ContainsKey(session.UserId)) { Error(session, ev.Request, "Загрузка занята, попробуйте позже."); return; }
@@ -134,8 +138,8 @@ public sealed partial class HeadshotSystem : EntitySystem
             Send(session, ev.Request, primary.Bytes, primary.Mime, id);
         }
         catch (Exception) { Error(session, ev.Request, Extended(session)
-            ? "Не удалось сохранить изображение. Используйте PNG/JPEG/GIF до 5 МБ и 4096×4096 пикселей. GIF: до 300 кадров и 32 млн пикселей суммарно."
-            : "Не удалось сохранить изображение. Используйте PNG/JPEG до 1 МБ, без анимации, до 4096×4096 пикселей."); }
+            ? $"Не удалось сохранить изображение. Используйте PNG/JPEG/GIF до {HeadshotLimits.FormatLimit(HeadshotLimits.SponsorMaxBytes)} и 4096×4096 пикселей. GIF: до 300 кадров и 32 млн пикселей суммарно."
+            : $"Не удалось сохранить изображение. Используйте PNG/JPEG до {HeadshotLimits.FormatLimit(HeadshotLimits.MaxBytes)}, без анимации, до 4096×4096 пикселей."); }
         finally { _imageWork--; _imageBusy.Remove(session.UserId); }
     }
     private async void Read(HeadshotRequestEvent ev, EntitySessionEventArgs args)

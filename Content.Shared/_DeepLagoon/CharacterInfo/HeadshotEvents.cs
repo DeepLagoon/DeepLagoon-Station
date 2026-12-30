@@ -6,8 +6,9 @@ public static class HeadshotLimits
     public static int LibrarySlots(int tier, bool booster) => Database.LagoonEconomyRules.LibraryPortraits(Database.LagoonEconomyRules.ProductTier(tier, false, booster));
     // The engine sandbox explicitly permits this hashing API on the client.
     public static string ContentHash(byte[] bytes) => Convert.ToHexString(SpaceWizards.Sodium.CryptoGenericHashBlake2B.Hash(32, bytes, default));
-    public const int MaxBytes = 1024 * 1024;
+    public const int MaxBytes = 1536 * 1024;
     public const int SponsorMaxBytes = 5 * 1024 * 1024;
+    public static string FormatLimit(int bytes) => $"{bytes / (1024d * 1024):0.#} МБ";
     public const int MaxAnimationPixels = 32 * 1024 * 1024;
     public const int MaxFrames = 300;
     public const int ChunkBytes = 32768;

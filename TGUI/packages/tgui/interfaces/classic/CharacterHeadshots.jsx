@@ -11,7 +11,7 @@ export const CharacterHeadshots = ({ data, act }) => {
       <Button disabled={!images.length} onClick={() => act('headshot-download')}>Скачать изображение</Button>
       {(gallery.library || gallery.activeCapacity > 1) && <Button selected={data.libraryOpen} onClick={() => act('headshot-library')}>{gallery.library ? 'Моя библиотека' : 'Изображения профиля'}</Button>}
     </div>
-    <small>{data.extendedHeadshot ? 'PNG/JPEG/GIF до 5 МБ.' : 'PNG/JPEG до 1 МБ.'} Изображений в профиле: {count} / {gallery.activeCapacity || 1}.{gallery.library && <> Библиотека этого персонажа: {images.length} / {gallery.capacity}.</>}</small>
+    <small>{data.extendedHeadshot ? 'PNG/JPEG/GIF до 5 МБ.' : 'PNG/JPEG до 1,5 МБ.'} Изображений в профиле: {count} / {gallery.activeCapacity || 1}.{gallery.library && <> Библиотека этого персонажа: {images.length} / {gallery.capacity}.</>}</small>
     {gallery.error && <p>{gallery.error}</p>}{data.headshotStatus && <p>{data.headshotStatus}</p>}
   </Section>;
 };

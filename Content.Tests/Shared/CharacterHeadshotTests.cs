@@ -51,9 +51,8 @@ public sealed class CharacterHeadshotTests
         Assert.That(HeadshotSystem.Validate(jpeg.ToArray()),Is.EqualTo("image/jpeg"));
     }
     [Test]
-    public void RejectsOversizeCorruptAndSvgFiles()
+    public void RejectsEmptyCorruptAndSvgFiles()
     {
-        Assert.Throws<InvalidDataException>(()=>HeadshotSystem.Validate(new byte[1024*1024+1]));
         Assert.Throws<InvalidDataException>(()=>HeadshotSystem.Validate([]));
         Assert.Catch(()=>HeadshotSystem.Validate(System.Text.Encoding.UTF8.GetBytes("<svg onload='alert(1)'/>")));
         Assert.Catch(()=>HeadshotSystem.Validate([137,80,78,71,13,10,26,10]));
@@ -89,16 +88,18 @@ public sealed class CharacterHeadshotTests
         Assert.Throws<InvalidDataException>(() => HeadshotSystem.Validate(hugeGif.ToArray(), extended: true));
     }
 
-    [Test]
-    public void SponsorGetsFiveMegabyteFileLimit()
+    [TestCase(false, 1536 * 1024)]
+    [TestCase(true, 5 * 1024 * 1024)]
+    public void UploadLimitIsInclusive(bool extended, int limit)
     {
         using var image = new Image<Rgba32>(8, 8);
-        using var png = new MemoryStream(); image.SaveAsPng(png);
+        using var png = new MemoryStream();
+        image.SaveAsPng(png);
         // Trailing bytes are legal for the decoder; exercise the independent file-size policy.
-        var larger = new byte[1024 * 1024 + 1]; png.ToArray().CopyTo(larger, 0);
-        Assert.Throws<InvalidDataException>(() => HeadshotSystem.Validate(larger));
-        Assert.That(HeadshotSystem.Validate(larger, extended: true), Is.EqualTo("image/png"));
-        Assert.Throws<InvalidDataException>(() => HeadshotSystem.Validate(new byte[5 * 1024 * 1024 + 1], extended: true));
+        png.SetLength(limit);
+        Assert.That(HeadshotSystem.Validate(png.ToArray(), extended), Is.EqualTo("image/png"));
+        png.SetLength(limit + 1);
+        Assert.Throws<InvalidDataException>(() => HeadshotSystem.Validate(png.ToArray(), extended));
     }
 
     [TestCase(false, 0, 0)]

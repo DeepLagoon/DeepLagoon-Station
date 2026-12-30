@@ -190,9 +190,17 @@ public sealed partial class HeadshotSystem : EntitySystem
             var extended = Extended;
             await using var file=await _dialogs.OpenFile(new FileDialogFilters(new FileDialogFilters.Group(extended ? ["png","jpg","jpeg","gif"] : ["png","jpg","jpeg"])),FileAccess.Read);
             if (file==null) { callback([],"","",""); return; }
+            var maxBytes = extended ? HeadshotLimits.SponsorMaxBytes : HeadshotLimits.MaxBytes;
             using var buffer=new MemoryStream(); var chunk=new byte[HeadshotLimits.ChunkBytes]; int size;
             while ((size=await file.ReadAsync(chunk))>0)
-            { if (buffer.Length+size>(extended ? HeadshotLimits.SponsorMaxBytes : HeadshotLimits.MaxBytes)) { callback([],"","",$"Максимальный размер изображения — {(extended ? 5 : 1)} МБ."); return; } buffer.Write(chunk,0,size); }
+            {
+                if (buffer.Length + size > maxBytes)
+                {
+                    callback([], "", "", $"Максимальный размер изображения — {HeadshotLimits.FormatLimit(maxBytes)}.");
+                    return;
+                }
+                buffer.Write(chunk, 0, size);
+            }
             var bytes=buffer.ToArray(); if (bytes.Length==0) { callback([],"","","Пустой файл."); return; }
             if (_upload != null) { callback([], "", "", "Дождитесь завершения текущей загрузки."); return; }
             var request=PendingRequest((data,mime,id,error)=>
