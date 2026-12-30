@@ -81,7 +81,24 @@ public sealed partial class ServerDbManager
         }
     }
 
-    private async Task WriteModeration(Func<Task> write, NoteType type, int id, Guid? actor, string action)
+    private async Task<bool> WriteUnban(Func<Task> write, NoteType type, int id, Guid? actor, string? reason)
+    {
+        try
+        {
+            await WriteModeration(write, type, id, actor, "Снят", reason);
+            return true;
+        }
+        // Both providers enforce a unique ban_id. The first committed unban wins.
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (ex.InnerException is
+            Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } or
+            Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 2067 })
+        {
+            return false;
+        }
+    }
+
+    private async Task WriteModeration(Func<Task> write, NoteType type, int id, Guid? actor, string action,
+        string? unbanReason = null)
     {
         // Capture deleted/hidden rows before the write. Never prevent a write because notification lookup failed.
         var before = ModerationChanged == null ? null : await TryReadModeration(type, id);
@@ -94,7 +111,8 @@ public sealed partial class ServerDbManager
             {
                 Action = action, Actor = actor, Time = DateTimeOffset.UtcNow,
                 PreviousMessage = action == "Изменено" && before?.Message != after.Message ? before?.Message : null,
-                PreviousSecret = before?.Secret ?? true
+                PreviousSecret = before?.Secret ?? true,
+                UnbanReason = unbanReason
             });
     }
 }

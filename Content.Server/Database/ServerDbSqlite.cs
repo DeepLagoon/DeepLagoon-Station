@@ -189,7 +189,8 @@ namespace Content.Server.Database
             {
                 BanId = serverUnban.BanId,
                 UnbanningAdmin = serverUnban.UnbanningAdmin?.UserId,
-                UnbanTime = serverUnban.UnbanTime.UtcDateTime
+                UnbanTime = serverUnban.UnbanTime.UtcDateTime,
+                Reason = RequireUnbanReason(serverUnban.Reason)
             });
 
             await db.SqliteDbContext.SaveChangesAsync();
@@ -315,7 +316,8 @@ namespace Content.Server.Database
             {
                 BanId = serverUnban.BanId,
                 UnbanningAdmin = serverUnban.UnbanningAdmin?.UserId,
-                UnbanTime = serverUnban.UnbanTime.UtcDateTime
+                UnbanTime = serverUnban.UnbanTime.UtcDateTime,
+                Reason = RequireUnbanReason(serverUnban.Reason)
             });
 
             await db.SqliteDbContext.SaveChangesAsync();
@@ -374,10 +376,11 @@ namespace Content.Server.Database
             }
 
             return new ServerRoleUnbanDef(
-                unban.Id,
+                unban.BanId,
                 aUid,
                 // SQLite apparently always reads DateTime as unspecified, but we always write as UTC.
-                DateTime.SpecifyKind(unban.UnbanTime, DateTimeKind.Utc));
+                DateTime.SpecifyKind(unban.UnbanTime, DateTimeKind.Utc),
+                unban.Reason);
         }
         #endregion
 
@@ -433,10 +436,11 @@ namespace Content.Server.Database
             }
 
             return new ServerUnbanDef(
-                unban.Id,
+                unban.BanId,
                 aUid,
                 // SQLite apparently always reads DateTime as unspecified, but we always write as UTC.
-                DateTime.SpecifyKind(unban.UnbanTime, DateTimeKind.Utc));
+                DateTime.SpecifyKind(unban.UnbanTime, DateTimeKind.Utc),
+                unban.Reason);
         }
 
         public override async Task<int> AddConnectionLogAsync(

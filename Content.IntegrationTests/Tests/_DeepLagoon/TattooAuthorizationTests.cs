@@ -71,7 +71,7 @@ public sealed class TattooAuthorizationTests
         });
         var records = await pair.Server.ResolveDependency<Content.Server.Database.IServerDbManager>().GetServerRoleBansAsync(null, user, null, null);
         var id = records.Single(b => b.Role == TattooAccess.BanRole).Id!.Value;
-        await pair.Server.WaitPost(() => operation = pair.Server.ResolveDependency<Content.Server.Administration.Managers.IBanManager>().PardonRoleBan(id, null, DateTimeOffset.UtcNow));
+        await pair.Server.WaitPost(() => operation = pair.Server.ResolveDependency<Content.Server.Administration.Managers.IBanManager>().PardonRoleBan(id, null, DateTimeOffset.UtcNow, "appeal"));
         await pair.RunTicksSync(60); await operation; await pair.RunTicksSync(30);
         await pair.Client.WaitAssertion(() => Assert.That(pair.Client.ResolveDependency<Content.Client.Players.PlayTimeTracking.JobRequirementsManager>().TattoosBanned, Is.False));
         await pair.Server.WaitAssertion(() => Assert.That(pair.Server.EntMan.System<Content.Server._DeepLagoon.Tattoos.TattooArtworkSystem>().IsBanned(user), Is.False));

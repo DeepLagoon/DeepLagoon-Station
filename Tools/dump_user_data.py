@@ -286,7 +286,7 @@ SELECT
 FROM (
     SELECT
         *,
-        (SELECT to_jsonb(unban_sq) - 'ban_id' FROM (
+        (SELECT to_jsonb(unban_sq) - 'ban_id' - 'reason' FROM (
             SELECT * FROM server_unban WHERE server_unban.ban_id = server_ban.server_ban_id
         ) unban_sq)
         as unban
@@ -334,7 +334,7 @@ SELECT
 FROM (
     SELECT
         *,
-        (SELECT to_jsonb(role_unban_sq) - 'ban_id' FROM (
+        (SELECT to_jsonb(role_unban_sq) - 'ban_id' - 'reason' FROM (
             SELECT * FROM server_role_unban WHERE server_role_unban.ban_id = server_role_ban.server_role_ban_id
         ) role_unban_sq)
         as unban

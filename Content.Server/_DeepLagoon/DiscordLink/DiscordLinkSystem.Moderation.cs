@@ -201,8 +201,8 @@ public sealed partial class DiscordLinkSystem
             var bans = await _database.GetServerBansAsync(null, uid, null, null);
             var roles = await _database.GetServerRoleBansAsync(null, uid, null, null, true);
             return new ApiResult(HttpStatusCode.OK, new {
-                bans = bans.Select(b => new { id = b.Id, reason = b.Reason, expires = b.ExpirationTime, pardoned = b.Unban != null }),
-                job_bans = roles.Select(b => new { id = b.Id, job = b.Role, reason = b.Reason, expires = b.ExpirationTime, pardoned = b.Unban != null }) });
+                bans = bans.Select(b => new { id = b.Id, reason = b.Reason, expires = b.ExpirationTime, pardoned = b.Unban != null, unban_reason = b.Unban?.Reason }),
+                job_bans = roles.Select(b => new { id = b.Id, job = b.Role, reason = b.Reason, expires = b.ExpirationTime, pardoned = b.Unban != null, unban_reason = b.Unban?.Reason }) });
         }
         if (request.Operation == "notes")
             return new ApiResult(HttpStatusCode.OK, new { rows = (await _notes.GetAllAdminRemarks(uid.UserId))
@@ -221,6 +221,8 @@ public sealed partial class DiscordLinkSystem
         if (!Enum.TryParse<NoteSeverity>(severityName, true, out var severity) || !Enum.IsDefined(severity) ||
             request.Minutes > 5256000) return ModerationError("invalid_request");
         var message = request.Message?.Trim() ?? "";
+        if (request.Operation is "unban" or "job_unban" && !UnbanReason.IsValid(message))
+            return ModerationError("invalid_unban_reason");
         if (request.Operation is "ban" or "job_ban" or "note_add" or "note_edit" or "watchlist_add" &&
             (message.Length == 0 || message.Length > 2000)) return ModerationError("invalid_request");
         var expiry = request.Minutes > 0 ? DateTime.UtcNow.AddMinutes(request.Minutes) : (DateTime?) null;
@@ -248,13 +250,15 @@ public sealed partial class DiscordLinkSystem
             case "unban":
                 var ban = await _database.GetServerBanAsync(request.Id);
                 if (ban == null || ban.UserId != uid) return ModerationError("record_not_found");
-                if (ban.Unban == null)
-                    await _database.AddServerUnbanAsync(new ServerUnbanDef(request.Id, actor, DateTimeOffset.UtcNow));
+                if (ban.Unban != null ||
+                    !await _database.AddServerUnbanAsync(new ServerUnbanDef(request.Id, actor, DateTimeOffset.UtcNow, message)))
+                    return ModerationError("ban_not_active");
                 break;
             case "job_unban":
                 var roleBan = await _database.GetServerRoleBanAsync(request.Id);
                 if (roleBan == null || roleBan.UserId != uid) return ModerationError("record_not_found");
-                await _bans.PardonRoleBan(request.Id, actor, DateTimeOffset.UtcNow);
+                if (!(await _bans.PardonRoleBan(request.Id, actor, DateTimeOffset.UtcNow, message)).Success)
+                    return ModerationError("ban_not_active");
                 break;
             case "note_add":
                 await _notes.AddAdminRemark(actor, author.LastSeenUserName, uid.UserId, NoteType.Note, message, severity, request.Secret, expiry);

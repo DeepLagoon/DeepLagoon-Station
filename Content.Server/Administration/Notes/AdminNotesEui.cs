@@ -13,6 +13,7 @@ namespace Content.Server.Administration.Notes;
 
 public sealed partial class AdminNotesEui : BaseEui
 {
+    [Dependency] private IServerDbManager _db = default!;
     [Dependency] private IAdminManager _admins = default!;
     [Dependency] private IAdminNotesManager _notesMan = default!;
     [Dependency] private IPlayerLocator _locator = default!;
@@ -32,6 +33,7 @@ public sealed partial class AdminNotesEui : BaseEui
         base.Opened();
 
         _admins.OnPermsChanged += OnPermsChanged;
+        _db.ModerationChanged += OnModerationChanged;
         _notesMan.NoteAdded += NoteModified;
         _notesMan.NoteModified += NoteModified;
         _notesMan.NoteDeleted += NoteDeleted;
@@ -42,6 +44,7 @@ public sealed partial class AdminNotesEui : BaseEui
         base.Closed();
 
         _admins.OnPermsChanged -= OnPermsChanged;
+        _db.ModerationChanged -= OnModerationChanged;
         _notesMan.NoteAdded -= NoteModified;
         _notesMan.NoteModified -= NoteModified;
         _notesMan.NoteDeleted -= NoteDeleted;
@@ -118,6 +121,22 @@ public sealed partial class AdminNotesEui : BaseEui
         await LoadFromDb();
     }
 
+    private async void OnModerationChanged(ModerationEvent change)
+    {
+        if (change.Action != "Снят" || change.Player?.UserId != NotedPlayer || !_notesMan.CanView(Player))
+            return;
+
+        // A pardon can split an existing group of job bans into separate notes.
+        try
+        {
+            await LoadFromDb();
+        }
+        catch (Exception e)
+        {
+            Logger.GetSawmill(AdminNotesManager.SawmillId).Error($"Failed to refresh ban notes: {e.GetType().Name}");
+        }
+    }
+
     private void NoteModified(SharedAdminNote note)
     {
         if (note.Player != NotedPlayer)
@@ -142,9 +161,10 @@ public sealed partial class AdminNotesEui : BaseEui
         NotedPlayerName = locatedPlayer?.Username ?? string.Empty;
         HasConnectedBefore = locatedPlayer?.LastAddress is not null;
         Notes = (from note in await _notesMan.GetAllAdminRemarks(NotedPlayer)
-                 select note.ToShared())
+                 select note.ToShared(includeUnbanReason: true))
             .ToDictionary(sharedNote => (sharedNote.Id, sharedNote.NoteType));
-        StateDirty();
+        if (!IsShutDown)
+            StateDirty();
     }
 
     private void OnPermsChanged(AdminPermsChangedEventArgs args)

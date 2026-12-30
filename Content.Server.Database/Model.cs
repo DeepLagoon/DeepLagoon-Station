@@ -864,6 +864,7 @@ namespace Content.Server.Database
         int BanId { get; set; }
         Guid? UnbanningAdmin { get; set; }
         DateTime UnbanTime { get; set; }
+        string? Reason { get; set; }
     }
 
     /// <summary>
@@ -1033,6 +1034,9 @@ namespace Content.Server.Database
         /// The time the ban repealed.
         /// </summary>
         public DateTime UnbanTime { get; set; }
+
+        // Null for records created before mandatory unban reasons.
+        [Column("reason")] public string? Reason { get; set; }
     }
 
     /// <summary>
@@ -1165,6 +1169,9 @@ namespace Content.Server.Database
         public Guid? UnbanningAdmin { get; set; }
 
         public DateTime UnbanTime { get; set; }
+
+        // Null for records created before mandatory unban reasons.
+        [Column("reason")] public string? Reason { get; set; }
     }
 
     [Table("play_time")]

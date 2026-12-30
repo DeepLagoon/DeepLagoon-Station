@@ -12,7 +12,7 @@ public sealed record ModerationEvent(
     [property: JsonConverter(typeof(ModerationUserIdConverter))] NetUserId? Player, Guid? Actor,
     string Message, NoteSeverity? Severity, bool Secret, DateTimeOffset? Expires,
     int? Round, string[]? Roles, DateTimeOffset Time, string? PreviousMessage = null,
-    bool PreviousSecret = true);
+    bool PreviousSecret = true, string? UnbanReason = null);
 
 public sealed class ModerationUserIdConverter : JsonConverter<NetUserId>
 {

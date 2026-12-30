@@ -15,6 +15,7 @@ public sealed partial class BanListEui : BaseEui
     [Dependency] private IUserInterfaceManager _ui = default!;
 
     private BanListIdsPopup? _popup;
+    private UnbanReasonWindow? _unbanWindow;
 
     public BanListEui()
     {
@@ -26,6 +27,14 @@ public sealed partial class BanListEui : BaseEui
 
         RoleBanControl = BanWindow.RoleBanList;
         RoleBanControl.LineIdsClicked += OnLineIdsClicked;
+        RoleBanControl.LiftRequested += (id, channel) =>
+        {
+            _unbanWindow?.Close();
+            _unbanWindow = new UnbanReasonWindow(id, channel);
+            _unbanWindow.OnClose += () => _unbanWindow = null;
+            _unbanWindow.Submitted += reason => SendMessage(new LiftChatBanRequest(id, reason));
+            _unbanWindow.OpenCentered();
+        };
     }
 
     private BanListWindow BanWindow { get; }
@@ -35,6 +44,7 @@ public sealed partial class BanListEui : BaseEui
 
     private void OnClosed()
     {
+        _unbanWindow?.Close();
         if (_popup != null)
         {
             _popup.Close();
@@ -75,7 +85,7 @@ public sealed partial class BanListEui : BaseEui
 
     public static void SetData<T>(IBanListLine<T> line, SharedServerBan ban) where T : SharedServerBan
     {
-        line.Reason.Text = ban.Reason;
+        var reason = ban.Reason;
         line.BanTime.Text = FormatDate(ban.BanTime);
         line.Expires.Text = ban.ExpirationTime == null
             ? Loc.GetString("ban-list-permanent")
@@ -88,9 +98,12 @@ public sealed partial class BanListEui : BaseEui
                 ? string.Empty
                 : $"\n{Loc.GetString("ban-list-unbanned-by", ("unbanner", unban.UnbanningAdmin))}";
 
+            var explanation = unban.Reason ?? Loc.GetString("unban-unknown");
+            reason += "\n" + Loc.GetString("unban-history", ("reason", explanation));
             line.Expires.Text += $"\n{unbanned}{unbannedBy}";
         }
 
+        line.Reason.SetMessage(reason);
         line.BanningAdmin.Text = ban.BanningAdminName;
     }
 

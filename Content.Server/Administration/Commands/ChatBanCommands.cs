@@ -91,21 +91,26 @@ public sealed partial class ChatUnbanCommand : ChatBanCommandBase
 
     protected override async Task RunAsync(IConsoleShell shell, string[] args)
     {
-        if (args.Length == 1 && int.TryParse(args[0], out var id) && id > 0)
+        if (args.Length == 2 && int.TryParse(args[0], out var id) && id > 0)
         {
-            shell.WriteLine(await Bans.PardonChatBanAsync(id, shell.Player?.UserId));
+            shell.WriteLine((await Bans.PardonChatBanAsync(id, shell.Player?.UserId, args[1])).Message);
             return;
         }
 
-        if (args.Length != 2 || ChatBanRoles.FromChannel(args[1]) is not { } role)
+        if (args.Length != 3 || ChatBanRoles.FromChannel(args[1]) is not { } role)
         {
-            shell.WriteError(Help);
+            shell.WriteLine(Help);
             return;
         }
 
         if (await FindPlayer(shell, args[0]) is { } player)
-            shell.WriteLine(await Bans.PardonChatBanAsync(player.UserId, role, shell.Player?.UserId));
+            shell.WriteLine((await Bans.PardonChatBanAsync(player.UserId, role, shell.Player?.UserId, args[2])).Message);
     }
+
+    public override CompletionResult GetCompletion(IConsoleShell shell, string[] args) =>
+        args.Length == 3 || args.Length == 2 && int.TryParse(args[0], out _)
+            ? CompletionResult.FromHint(Loc.GetString("chat-ban-hint-reason"))
+            : base.GetCompletion(shell, args);
 }
 
 [AdminCommand(AdminFlags.Ban)]
@@ -132,7 +137,10 @@ public sealed partial class ChatBanListCommand : ChatBanCommandBase
             found = true;
             var status = ban.Unban != null ? "chat-ban-list-lifted"
                 : ban.ExpirationTime <= DateTimeOffset.UtcNow ? "chat-ban-list-expired" : "chat-ban-list-active";
-            shell.WriteLine(BanManager.Describe(status, ban));
+            var line = BanManager.Describe(status, ban);
+            if (ban.Unban is { } unban)
+                line += " · " + Loc.GetString("unban-history", ("reason", unban.Reason ?? Loc.GetString("unban-unknown")));
+            shell.WriteLine(line);
         }
         if (!found)
             shell.WriteLine(Loc.GetString("chat-ban-list-empty", ("target", player.Username)));

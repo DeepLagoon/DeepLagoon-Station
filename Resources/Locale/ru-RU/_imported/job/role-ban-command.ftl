@@ -22,7 +22,7 @@ cmd-roleban-hint-duration-6 = 1 месяц
 
 cmd-roleunban-desc = Возвращает пользователю возможность играть на роли
 
-cmd-roleunban-help = Использование: roleunban <role ban id>
+cmd-roleunban-help = Использование: roleunban <ID бана роли> "причина"
 
 cmd-rolebanlist-desc = Список запретов ролей игрока
 

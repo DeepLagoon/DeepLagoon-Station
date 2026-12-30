@@ -21,7 +21,7 @@ cmd-roleban-hint-duration-6 = 1 month
 ### Localization for role unban command
 
 cmd-roleunban-desc = Pardons a player's role ban
-cmd-roleunban-help = Usage: roleunban <role ban id>
+cmd-roleunban-help = Usage: roleunban <role ban id> "reason"
 
 ## Completion result hints
 cmd-roleunban-hint-1 = <role ban id>

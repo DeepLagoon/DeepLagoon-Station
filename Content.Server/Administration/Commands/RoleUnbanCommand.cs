@@ -13,7 +13,7 @@ public sealed class RoleUnbanCommand : IConsoleCommand
 
     public async void Execute(IConsoleShell shell, string argStr, string[] args)
     {
-        if (args.Length != 1)
+        if (args.Length != 2)
         {
             shell.WriteLine(Help);
             return;
@@ -26,8 +26,8 @@ public sealed class RoleUnbanCommand : IConsoleCommand
         }
 
         var banManager = IoCManager.Resolve<IBanManager>();
-        var response = await banManager.PardonRoleBan(banId, shell.Player?.UserId, DateTimeOffset.Now);
-        shell.WriteLine(response);
+        var response = await banManager.PardonRoleBan(banId, shell.Player?.UserId, DateTimeOffset.UtcNow, args[1]);
+        shell.WriteLine(response.Message);
     }
 
     public CompletionResult GetCompletion(IConsoleShell shell, string[] args)
@@ -36,6 +36,7 @@ public sealed class RoleUnbanCommand : IConsoleCommand
         return args.Length switch
         {
             1 => CompletionResult.FromHint(Loc.GetString("cmd-roleunban-hint-1")),
+            2 => CompletionResult.FromHint(Loc.GetString("chat-ban-hint-reason")),
             _ => CompletionResult.Empty
         };
     }

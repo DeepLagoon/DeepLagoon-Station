@@ -1,5 +1,6 @@
 using System.Text;
 using Content.Server.Database;
+using Content.Shared.Administration;
 using Content.Shared.Administration.Notes;
 using Content.Shared.Database;
 
@@ -18,13 +19,19 @@ public static class ModerationWebhookFormatter
         var type = change.Type switch
         {
             NoteType.ServerBan => "Бан сервера",
+            NoteType.RoleBan when change.Roles is [var role] && ChatBanRoles.Channel(role) is { } channel
+                => $"Бан чата {channel}",
             NoteType.RoleBan => "Бан роли / профессии",
             NoteType.Note => "Заметка",
             NoteType.Watchlist => "Watchlist",
             NoteType.Message => "Сообщение игроку",
             _ => change.Type.ToString()
         };
-        var text = new StringBuilder("**Причина / текст**\n").Append(change.Message);
+        var lifted = change.Action == "Снят";
+        var text = lifted
+            ? new StringBuilder("**Причина разбана**\n").Append(change.UnbanReason ?? "Причина не указана")
+                .Append("\n\n**Причина бана**\n").Append(change.Message)
+            : new StringBuilder("**Причина / текст**\n").Append(change.Message);
         if (change.PreviousMessage != null && !change.PreviousSecret)
             text.Append("\n\n**Предыдущий текст**\n").Append(change.PreviousMessage);
         var fields = new List<WebhookEmbedField>
@@ -34,7 +41,7 @@ public static class ModerationWebhookFormatter
             new() { Name = "Запись", Value = $"{change.Type} #{change.Id}", Inline = true },
             new() { Name = "Раунд", Value = change.Round?.ToString() ?? "—", Inline = true },
             new() { Name = "Тяжесть", Value = change.Severity?.ToString() ?? "—", Inline = true },
-            new() { Name = "Срок", Value = change.Expires?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'") ?? "Бессрочно" },
+            new() { Name = lifted ? "Первоначальный срок" : "Срок", Value = change.Expires?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'") ?? "Бессрочно" },
             new() { Name = "Скрытая заметка", Value = change.Secret ? "Да" : "Нет", Inline = true }
         };
         if (change.Roles is { Length: > 0 })
@@ -55,7 +62,7 @@ public static class ModerationWebhookFormatter
                     {
                         Title = $"{type}: {change.Action}",
                         Description = remaining[..length],
-                        Color = change.Action == "Снят" ? 0x57F287 : 0xED4245,
+                        Color = lifted ? 0x57F287 : 0xED4245,
                         Fields = fields,
                         Footer = new WebhookEmbedFooter { Text = $"{Limit(server, 160)} · {change.Time.ToUniversalTime():yyyy-MM-dd HH:mm:ss} UTC · часть {payloads.Count + 1}" }
                     }

@@ -67,7 +67,7 @@ namespace Content.IntegrationTests.Tests.Commands
             Assert.That(!netMan.IsConnected);
 
             // Try to pardon a ban that does not exist
-            await server.WaitPost(() => sConsole.ExecuteCommand("pardon 2"));
+            await server.WaitPost(() => sConsole.ExecuteCommand("pardon 2 appeal"));
 
             // The existing ban is unaffected
             Assert.That(await sDatabase.GetServerBanAsync(null, clientId, null, null), Is.Not.Null);
@@ -91,8 +91,11 @@ namespace Content.IntegrationTests.Tests.Commands
                 Assert.That(ban.Unban, Is.Null);
             });
 
-            // Pardon the actual ban
+            // Neither an omitted reason nor whitespace may lift the ban.
             await server.WaitPost(() => sConsole.ExecuteCommand("pardon 1"));
+            await server.WaitPost(() => sConsole.ExecuteCommand("pardon 1 \"   \""));
+            Assert.That((await sDatabase.GetServerBanAsync(1)).Unban, Is.Null);
+            await server.WaitPost(() => sConsole.ExecuteCommand("pardon 1 \"appeal approved\""));
 
             // No bans should be returned
             Assert.That(await sDatabase.GetServerBanAsync(null, clientId, null, null), Is.Null);
@@ -119,6 +122,7 @@ namespace Content.IntegrationTests.Tests.Commands
 
                 Assert.That(pardonedBan.Unban, Is.Not.Null);
                 Assert.That(pardonedBan.Unban.BanId, Is.EqualTo(1));
+                Assert.That(pardonedBan.Unban.Reason, Is.EqualTo("appeal approved"));
 
                 // Done through the console
                 Assert.That(pardonedBan.Unban.UnbanningAdmin, Is.Null);
@@ -127,7 +131,8 @@ namespace Content.IntegrationTests.Tests.Commands
             });
 
             // Try to pardon it again
-            await server.WaitPost(() => sConsole.ExecuteCommand("pardon 1"));
+            await server.WaitPost(() => sConsole.ExecuteCommand("pardon 1 retry"));
+            Assert.That((await sDatabase.GetServerBanAsync(1)).Unban.Reason, Is.EqualTo("appeal approved"));
 
             // Nothing changes
             await Assert.MultipleAsync(async () =>

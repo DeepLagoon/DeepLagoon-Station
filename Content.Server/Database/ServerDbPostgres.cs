@@ -273,9 +273,10 @@ namespace Content.Server.Database
             }
 
             return new ServerUnbanDef(
-                unban.Id,
+                unban.BanId,
                 aUid,
-                unban.UnbanTime);
+                unban.UnbanTime,
+                unban.Reason);
         }
 
         public override async Task<int> AddServerBanAsync(ServerBanDef serverBan)
@@ -311,7 +312,8 @@ namespace Content.Server.Database
             {
                 BanId = serverUnban.BanId,
                 UnbanningAdmin = serverUnban.UnbanningAdmin?.UserId,
-                UnbanTime = serverUnban.UnbanTime.UtcDateTime
+                UnbanTime = serverUnban.UnbanTime.UtcDateTime,
+                Reason = RequireUnbanReason(serverUnban.Reason)
             });
 
             await db.PgDbContext.SaveChangesAsync();
@@ -457,9 +459,10 @@ namespace Content.Server.Database
             }
 
             return new ServerRoleUnbanDef(
-                unban.Id,
+                unban.BanId,
                 aUid,
-                unban.UnbanTime);
+                unban.UnbanTime,
+                unban.Reason);
         }
 
         public override async Task<ServerRoleBanDef> AddServerRoleBanAsync(ServerRoleBanDef serverRoleBan)
@@ -494,7 +497,8 @@ namespace Content.Server.Database
             {
                 BanId = serverRoleUnban.BanId,
                 UnbanningAdmin = serverRoleUnban.UnbanningAdmin?.UserId,
-                UnbanTime = serverRoleUnban.UnbanTime.UtcDateTime
+                UnbanTime = serverRoleUnban.UnbanTime.UtcDateTime,
+                Reason = RequireUnbanReason(serverRoleUnban.Reason)
             });
 
             await db.PgDbContext.SaveChangesAsync();

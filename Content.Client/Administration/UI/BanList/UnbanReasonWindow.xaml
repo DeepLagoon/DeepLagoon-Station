@@ -1,0 +1,13 @@
+<controls:FancyWindow xmlns="https://spacestation14.io"
+                      xmlns:controls="clr-namespace:Content.Client.UserInterface.Controls"
+                      MinSize="440 215" SetSize="480 240">
+    <BoxContainer Orientation="Vertical" Margin="6" SeparationOverride="6">
+        <Label Text="{Loc unban-prompt}" />
+        <TextEdit Name="Reason" HorizontalExpand="True" VerticalExpand="True"/>
+        <BoxContainer Orientation="Horizontal" SeparationOverride="6">
+            <Label Name="Hint" Text="{Loc unban-hint}" HorizontalExpand="True"/>
+            <Button Name="Cancel" Text="{Loc unban-cancel}"/>
+            <Button Name="Submit" Text="{Loc chat-ban-lift}" Disabled="True"/>
+        </BoxContainer>
+    </BoxContainer>
+</controls:FancyWindow>

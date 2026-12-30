@@ -10,16 +10,22 @@ namespace Content.Server.Administration.Commands
     {
         public string Command => "pardon";
         public string Description => "Pardons somebody's ban";
-        public string Help => $"Usage: {Command} <ban id>";
+        public string Help => Loc.GetString("cmd-pardon-help");
 
         public async void Execute(IConsoleShell shell, string argStr, string[] args)
         {
             var player = shell.Player;
             var dbMan = IoCManager.Resolve<IServerDbManager>();
 
-            if (args.Length != 1)
+            if (args.Length != 2)
             {
                 shell.WriteLine(Help);
+                return;
+            }
+
+            if (!UnbanReason.IsValid(args[1]))
+            {
+                shell.WriteLine(Loc.GetString("unban-invalid-reason"));
                 return;
             }
 
@@ -52,7 +58,11 @@ namespace Content.Server.Administration.Commands
                 return;
             }
 
-            await dbMan.AddServerUnbanAsync(new ServerUnbanDef(banId, player?.UserId, DateTimeOffset.Now));
+            if (!await dbMan.AddServerUnbanAsync(new ServerUnbanDef(banId, player?.UserId, DateTimeOffset.UtcNow, args[1])))
+            {
+                shell.WriteLine(Loc.GetString("unban-already-lifted"));
+                return;
+            }
 
             shell.WriteLine($"Pardoned ban with id {banId}");
         }

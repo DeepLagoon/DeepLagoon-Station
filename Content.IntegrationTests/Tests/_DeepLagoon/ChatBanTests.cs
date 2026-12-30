@@ -104,9 +104,11 @@ public sealed class ChatBanTests
         Assert.That(ooc.ExpirationTime - ooc.BanTime, Is.EqualTo(TimeSpan.FromHours(1)));
         Assert.That(records.All(b => b.Address == null && b.HWId == null), Is.True);
         Assert.That(records.Single(b => b.Role == ChatBanRoles.Dead).ExpirationTime, Is.Null);
-        await Command($"chatunban {ooc.Id}", ChatBanRoles.Ooc, false);
+        await Command($"chatunban {ooc.Id}", ChatBanRoles.Ooc, true);
+        await Command($"chatunban {ooc.Id} appeal", ChatBanRoles.Ooc, false);
+        Assert.That((await db.GetServerRoleBanAsync(ooc.Id.Value)).Unban.Reason, Is.EqualTo("appeal"));
         await Send("ooc", "allowedglobal", ChatChannel.OOC, true);
-        await Command($"chatunban {user} LOOC", ChatBanRoles.Looc, false);
+        await Command($"chatunban {user} LOOC reviewed", ChatBanRoles.Looc, false);
 
         await server.WaitPost(() =>
         {
@@ -116,7 +118,7 @@ public sealed class ChatBanTests
         await pair.RunTicksSync(5);
         await Send("say", "blockedghost", ChatChannel.Dead, false);
         await Send("looc", "blockedredirect", ChatChannel.Dead, false);
-        await Command($"chatunban {session.Name} dead", ChatBanRoles.Dead, false);
+        await Command($"chatunban {session.Name} dead approved", ChatBanRoles.Dead, false);
         await Send("looc", "allowedredirect", ChatChannel.Dead, true);
         await Send("say", "allowedghost", ChatChannel.Dead, true);
         await pair.CleanReturnAsync();
@@ -156,7 +158,20 @@ public sealed class ChatBanTests
         });
         await PoolManager.WaitUntil(server, () => edit.IsCompleted);
         await edit;
+        var unchanged = await db.GetServerRoleBanAsync(record.Id.Value);
+        Assert.That(unchanged.ExpirationTime, Is.Null);
+        Assert.That(unchanged.Reason, Is.EqualTo("offline"));
+        await server.WaitAssertion(() => Assert.That(bans.CanSendChat(session, ChatBanRoles.Ooc), Is.False));
+
+        // A genuine future expiry still works without generating a manual pardon.
+        await server.WaitPost(() => edit = server.ResolveDependency<IAdminNotesManager>().ModifyAdminRemark(
+            record.Id.Value, NoteType.RoleBan, session, "shortened", NoteSeverity.Medium, false,
+            DateTime.UtcNow.AddSeconds(1)));
+        await PoolManager.WaitUntil(server, () => edit.IsCompleted);
+        await edit;
+        await Task.Delay(1100);
         await server.WaitAssertion(() => Assert.That(bans.CanSendChat(session, ChatBanRoles.Ooc), Is.True));
+        Assert.That((await db.GetServerRoleBanAsync(record.Id.Value)).Unban, Is.Null);
         await pair.CleanReturnAsync();
     }
 
@@ -218,10 +233,10 @@ public sealed class ChatBanTests
                 e.Msg.WrappedMessage.Contains("UTC") && !e.Msg.WrappedMessage.Contains("original")), Is.True,
                 "The skipped channel must report the existing ID and expiry");
         });
-        Task<string> invalidPardon = null;
-        await server.WaitPost(() => invalidPardon = bans.PardonChatBanAsync(job.Id.Value, user));
+        Task<UnbanResult> invalidPardon = null;
+        await server.WaitPost(() => invalidPardon = bans.PardonChatBanAsync(job.Id.Value, user, "not chat"));
         await PoolManager.WaitUntil(server, () => invalidPardon.IsCompleted);
-        await invalidPardon;
+        Assert.That((await invalidPardon).Success, Is.False);
         await server.WaitPost(() => console.ExecuteCommand(session, $"rolebanlist {user}"));
         await pair.RunTicksSync(40);
         await pair.Client.WaitAssertion(() =>
@@ -230,10 +245,22 @@ public sealed class ChatBanTests
             var lines = Descendants(list).OfType<RoleBanListLine>().ToArray();
             Assert.That(lines.Length, Is.EqualTo(4));
             var line = lines.Single(l => l.Ban.Role == ChatBanRoles.Looc);
-            var button = Descendants(line).OfType<ConfirmButton>().Single();
-            var confirmed = (Action<BaseButton.ButtonEventArgs>)typeof(ConfirmButton)
-                .GetField("OnPressed", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(button)!;
-            confirmed(new BaseButton.ButtonEventArgs(button, null));
+            var button = Descendants(line).OfType<Button>().Single(b => b.Name == "LiftChatBan");
+            Press(button);
+            var prompt = ui.WindowRoot.Children.OfType<UnbanReasonWindow>().Single();
+            var submit = Descendants(prompt).OfType<Button>().Single(b => b.Name == "Submit");
+            var input = Descendants(prompt).OfType<TextEdit>().Single();
+            Assert.That(submit.Disabled, Is.True);
+            input.InsertAtCursor("   ");
+            Assert.That(submit.Disabled, Is.True);
+            Press(Descendants(prompt).OfType<Button>().Single(b => b.Name == "Cancel"));
+            Assert.That(ui.WindowRoot.Children.OfType<UnbanReasonWindow>(), Is.Empty);
+            Press(button);
+            prompt = ui.WindowRoot.Children.OfType<UnbanReasonWindow>().Single();
+            submit = Descendants(prompt).OfType<Button>().Single(b => b.Name == "Submit");
+            Descendants(prompt).OfType<TextEdit>().Single().InsertAtCursor("appeal \"approved\"");
+            Assert.That(submit.Disabled, Is.False);
+            Press(submit);
         });
         await pair.RunTicksSync(60);
         await server.WaitAssertion(() => Assert.That(bans.GetRoleBans(user),
@@ -243,9 +270,26 @@ public sealed class ChatBanTests
             var list = ui.WindowRoot.Children.OfType<BanListWindow>().Single();
             var line = Descendants(list).OfType<RoleBanListLine>().Single(l => l.Ban.Role == ChatBanRoles.Looc);
             Assert.That(line.Ban.Unban, Is.Not.Null);
+            Assert.That(line.Ban.Unban.Reason, Is.EqualTo("appeal \"approved\""));
+            Assert.That(ui.GetUIController<ChatUIController>().History.Any(e =>
+                e.Msg.WrappedMessage.Contains("appeal")), Is.False, "Chat feedback must not expose internal reasons.");
             list.Close();
         });
+
+        await server.WaitPost(() => console.ExecuteCommand($"roleunban {job.Id}"));
+        await pair.RunTicksSync(5);
+        Assert.That((await db.GetServerRoleBanAsync(job.Id.Value)).Unban, Is.Null);
+        await server.WaitPost(() => console.ExecuteCommand($"roleunban {job.Id} correction"));
+        await PoolManager.WaitUntil(server, () => !bans.GetRoleBans(user).Contains("Job:Passenger"));
+        Assert.That((await db.GetServerRoleBanAsync(job.Id.Value)).Unban.Reason, Is.EqualTo("correction"));
         await pair.CleanReturnAsync();
+    }
+
+    private static void Press(Button button)
+    {
+        var pressed = (Action<BaseButton.ButtonEventArgs>)typeof(BaseButton)
+            .GetField("OnPressed", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(button)!;
+        pressed(new BaseButton.ButtonEventArgs(button, null));
     }
 
     private static IEnumerable<Control> Descendants(Control parent)

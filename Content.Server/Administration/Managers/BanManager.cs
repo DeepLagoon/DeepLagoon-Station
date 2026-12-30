@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Linq;
 using System.Net;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Content.Server.Chat.Managers;
@@ -297,38 +296,30 @@ public sealed partial class BanManager : IBanManager, IPostInjectInit
         return stored;
     }
 
-    public async Task<string> PardonRoleBan(int banId, NetUserId? unbanningAdmin, DateTimeOffset unbanTime)
+    public async Task<UnbanResult> PardonRoleBan(int banId, NetUserId? unbanningAdmin, DateTimeOffset unbanTime,
+        string reason)
     {
-        var ban = await _db.GetServerRoleBanAsync(banId);
+        if (!UnbanReason.IsValid(reason))
+            return new(false, Loc.GetString("unban-invalid-reason"));
 
+        var ban = await _db.GetServerRoleBanAsync(banId);
         if (ban == null)
-        {
-            return $"No ban found with id {banId}";
-        }
+            return new(false, $"No ban found with id {banId}");
 
         if (ChatBanRoles.Channel(ban.Role) != null)
-            return await PardonChatBanAsync(banId, unbanningAdmin);
+            return await PardonChatBanAsync(banId, unbanningAdmin, reason);
 
-        if (ban.Unban != null)
-        {
-            var response = new StringBuilder("This ban has already been pardoned");
+        if (ban.Unban != null || !await StoreRoleUnbanAsync(ban, unbanningAdmin, unbanTime, reason))
+            return new(false, Loc.GetString("unban-already-lifted"));
 
-            if (ban.Unban.UnbanningAdmin != null)
-            {
-                response.Append($" by {ban.Unban.UnbanningAdmin.Value}");
-            }
-
-            response.Append($" in {ban.Unban.UnbanTime}.");
-            return response.ToString();
-        }
-
-        await StoreRoleUnbanAsync(ban, unbanningAdmin, unbanTime);
-        return $"Pardoned ban with id {banId}";
+        return new(true, $"Pardoned ban with id {banId}");
     }
 
-    private async Task StoreRoleUnbanAsync(ServerRoleBanDef ban, NetUserId? unbanningAdmin, DateTimeOffset unbanTime)
+    private async Task<bool> StoreRoleUnbanAsync(ServerRoleBanDef ban, NetUserId? unbanningAdmin,
+        DateTimeOffset unbanTime, string reason)
     {
-        await _db.AddServerRoleUnbanAsync(new ServerRoleUnbanDef(ban.Id!.Value, unbanningAdmin, unbanTime));
+        if (!await _db.AddServerRoleUnbanAsync(new ServerRoleUnbanDef(ban.Id!.Value, unbanningAdmin, unbanTime, reason)))
+            return false;
 
         if (ban.UserId is { } player
             && _playerManager.TryGetSessionById(player, out var session)
@@ -337,6 +328,7 @@ public sealed partial class BanManager : IBanManager, IPostInjectInit
             roleBans.RemoveAll(roleBan => roleBan.Id == ban.Id);
             SendRoleBans(session);
         }
+        return true;
     }
 
     public HashSet<ProtoId<JobPrototype>>? GetJobBans(NetUserId playerUserId)

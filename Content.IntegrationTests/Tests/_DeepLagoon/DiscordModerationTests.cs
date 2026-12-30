@@ -4,7 +4,9 @@ using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Text.Json;
+using Content.Server.Administration.Notes;
 using Content.Server.Database;
+using Content.Shared.Database;
 using Content.Server._DeepLagoon.DiscordLink;
 using Content.Shared.Administration;
 using Robust.Shared.GameObjects;
@@ -74,7 +76,7 @@ public sealed class DiscordModerationTests
             Assert.That((await Call("ban", admin, "Test ban")).GetProperty("ok").GetBoolean(), Is.True);
             Assert.That((await Call("player_info", admin)).GetProperty("status").GetString(), Is.EqualTo("banned"));
             var ban = (await database.GetServerBansAsync(null, player, null, null)).Single();
-            await database.AddServerUnbanAsync(new ServerUnbanDef(ban.Id!.Value, admin, DateTimeOffset.UtcNow));
+            await database.AddServerUnbanAsync(new ServerUnbanDef(ban.Id!.Value, admin, DateTimeOffset.UtcNow, "appeal"));
             card = await Call("player_info", admin);
             Assert.That(card.GetProperty("status").GetString(), Is.EqualTo("offline"));
             Assert.That(card.GetProperty("bans")[0].GetProperty("reason").GetString(), Is.EqualTo("Test ban"));
@@ -158,14 +160,42 @@ public sealed class DiscordModerationTests
             var ban = (await database.GetServerBansAsync(null, uid, null, null)).Single();
             Assert.That(ban.BanningAdmin, Is.EqualTo(actor));
             Assert.That(ban.ExpirationTime, Is.Not.Null);
-            Assert.That((await Call("unban", new { Id = ban.Id }, other)).GetProperty("error").GetString(), Is.EqualTo("record_not_found"));
-            await Call("unban", new { Id = ban.Id });
+            Task edit = null!;
+            await server.WaitPost(() => edit = server.ResolveDependency<IAdminNotesManager>().ModifyAdminRemark(
+                ban.Id!.Value, NoteType.ServerBan, actor, "Admin", "zero duration", NoteSeverity.Medium,
+                false, DateTime.UtcNow));
+            await PoolManager.WaitUntil(server, () => edit.IsCompleted);
+            await edit;
+            var unchanged = await database.GetServerBanAsync(ban.Id!.Value);
+            Assert.That(unchanged!.ExpirationTime, Is.EqualTo(ban.ExpirationTime));
+            Assert.That(unchanged.Reason, Is.EqualTo("test ban"));
+            Assert.That((await Call("unban", new { Id = ban.Id, Message = "appeal" }, other)).GetProperty("error").GetString(), Is.EqualTo("record_not_found"));
+            foreach (var invalid in new[] { "", "   ", new string('x', 2001) })
+                Assert.That((await Call("unban", new { Id = ban.Id, Message = invalid })).GetProperty("error").GetString(),
+                    Is.EqualTo("invalid_unban_reason"));
+            Assert.That((await database.GetServerBanAsync(ban.Id!.Value))!.Unban, Is.Null);
+            Assert.That((await Call("unban", new { Id = ban.Id, Message = "  reviewed  " })).GetProperty("ok").GetBoolean(), Is.True);
+            Assert.That((await Call("unban", new { Id = ban.Id, Message = "retry" })).GetProperty("error").GetString(),
+                Is.EqualTo("ban_not_active"));
             Assert.That((await database.GetServerBanAsync(ban.Id!.Value))!.Unban!.UnbanningAdmin, Is.EqualTo(actor));
 
             await Call("job_ban", new { Message = "test job ban", Job = "Contractor", Minutes = 20 });
             var roleBan = (await database.GetServerRoleBansAsync(null, uid, null, null, true)).Single();
             Assert.That(roleBan.Role, Is.EqualTo("Job:Contractor"));
-            await Call("job_unban", new { Id = roleBan.Id });
+            Assert.That((await Call("job_unban", new { Id = roleBan.Id })).GetProperty("error").GetString(),
+                Is.EqualTo("invalid_unban_reason"));
+            var max = new string('a', 2000);
+            Assert.That((await Call("job_unban", new { Id = roleBan.Id, Message = max })).GetProperty("ok").GetBoolean(), Is.True);
+            var history = await Call("bans");
+            Assert.That(history.GetProperty("bans")[0].GetProperty("unban_reason").GetString(), Is.EqualTo("reviewed"));
+            Assert.That(history.GetProperty("bans")[0].GetProperty("reason").GetString(), Is.EqualTo("test ban"));
+            Assert.That(history.GetProperty("job_bans")[0].GetProperty("unban_reason").GetString(), Is.EqualTo(max));
+            var remarks = await database.GetAllAdminRemarks(uid.UserId);
+            Assert.That(remarks.OfType<ServerBanNoteRecord>().Single().UnbanReason, Is.EqualTo("reviewed"));
+            Assert.That(remarks.OfType<ServerRoleBanNoteRecord>().Single().UnbanReason, Is.EqualTo(max));
+            var personal = await database.GetVisibleAdminNotes(uid.UserId);
+            Assert.That(personal.OfType<ServerBanNoteRecord>().Single().UnbanReason, Is.Null);
+            Assert.That(personal.OfType<ServerRoleBanNoteRecord>().Single().UnbanReason, Is.Null);
             Assert.That((await database.GetServerRoleBanAsync(roleBan.Id!.Value))!.Unban, Is.Not.Null);
 
             await Call("note_add", new { Message = "first note", Secret = true, Minutes = 30 });

@@ -82,10 +82,19 @@ public sealed partial class AdminNotesLine : BoxContainer
             SecretLabel.Visible = true;
         }
 
+        ExpiresLabel.Visible = false;
+        ExtraLabel.Visible = false;
+        UnbanLabel.Visible = false;
         if (Note.UnbannedTime is not null)
         {
             ExtraLabel.Text = Loc.GetString("admin-notes-unbanned", ("admin", Note.UnbannedByName ?? "[error]"), ("date", Note.UnbannedTime));
             ExtraLabel.Visible = true;
+            if (Note.UnbanReason is { } reason)
+            {
+                UnbanLabel.SetMessage(Loc.GetString("unban-history",
+                    ("reason", reason.Length == 0 ? Loc.GetString("unban-unknown") : reason)));
+                UnbanLabel.Visible = true;
+            }
         }
         else if (Note.ExpiryTime is not null)
         {

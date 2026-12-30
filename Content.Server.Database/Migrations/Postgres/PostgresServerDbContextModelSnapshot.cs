@@ -1766,6 +1766,10 @@ namespace Content.Server.Database.Migrations.Postgres
                         .HasColumnType("integer")
                         .HasColumnName("ban_id");
 
+                    b.Property<string>("Reason")
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
                     b.Property<DateTime>("UnbanTime")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("unban_time");
@@ -1795,6 +1799,10 @@ namespace Content.Server.Database.Migrations.Postgres
                     b.Property<int>("BanId")
                         .HasColumnType("integer")
                         .HasColumnName("ban_id");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
 
                     b.Property<DateTime>("UnbanTime")
                         .HasColumnType("timestamp with time zone")

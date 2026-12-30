@@ -1,0 +1,10 @@
+cmd-pardon-help = Usage: pardon <ban ID> "reason"
+unban-invalid-reason = Enter an unban reason of 1–2000 characters.
+unban-already-lifted = This ban has already been lifted.
+unban-unknown = No reason recorded
+unban-history = Unban reason: { $reason }
+unban-use-command = You cannot lift a ban by editing its duration. Supply a reason using pardon, roleunban or chatunban.
+unban-window-title = Lift { $channel } ban #{ $id }
+unban-prompt = Unban reason for staff and the moderation channel
+unban-hint = 1–2000 characters
+unban-cancel = Cancel

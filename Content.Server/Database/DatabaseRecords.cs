@@ -46,7 +46,8 @@ public sealed record ServerRoleBanNoteRecord(
     bool Deleted,
     string[] Roles,
     PlayerRecord? UnbanningAdmin,
-    DateTime? UnbanTime) : IAdminRemarksRecord;
+    DateTime? UnbanTime,
+    string? UnbanReason) : IAdminRemarksRecord;
 
 public sealed record ServerBanNoteRecord(
     int Id,
@@ -62,7 +63,8 @@ public sealed record ServerBanNoteRecord(
     DateTimeOffset? ExpirationTime,
     bool Deleted,
     PlayerRecord? UnbanningAdmin,
-    DateTime? UnbanTime) : IAdminRemarksRecord;
+    DateTime? UnbanTime,
+    string? UnbanReason) : IAdminRemarksRecord;
 
 public sealed record AdminNoteRecord(
     int Id,

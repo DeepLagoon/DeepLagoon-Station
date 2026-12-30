@@ -59,6 +59,8 @@ public sealed partial class RoleBanListCommand : IConsoleCommand
             foreach (var ban in bans)
             {
                 var msg = $"ID: {ban.Id}: Role: {ban.Role} Reason: {ban.Reason}";
+                if (ban.Unban is { } unban)
+                    msg += " · " + Loc.GetString("unban-history", ("reason", unban.Reason ?? Loc.GetString("unban-unknown")));
                 shell.WriteLine(msg);
             }
             return;

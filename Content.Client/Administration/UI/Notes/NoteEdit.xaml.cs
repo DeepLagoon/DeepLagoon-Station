@@ -293,6 +293,7 @@ public sealed partial class NoteEdit : FancyWindow
     /// <returns>True if parsing was successful, false if not</returns>
     private bool ParseExpiryTime()
     {
+        UnbanWarning.Visible = false;
         // If the checkbox is pressed the note is permanent, so expiry is null
         if (PermanentCheckBox.Pressed)
         {
@@ -302,6 +303,14 @@ public sealed partial class NoteEdit : FancyWindow
 
         if (string.IsNullOrWhiteSpace(ExpiryLineEdit.Text) || !uint.TryParse(ExpiryLineEdit.Text, out var inputInt))
         {
+            ExpiryLineEdit.ModulateSelfOverride = Color.Red;
+            return false;
+        }
+
+        if (inputInt == 0 && NoteType is NoteType.ServerBan or NoteType.RoleBan)
+        {
+            UnbanWarning.SetMessage(Loc.GetString("unban-use-command"));
+            UnbanWarning.Visible = true;
             ExpiryLineEdit.ModulateSelfOverride = Color.Red;
             return false;
         }

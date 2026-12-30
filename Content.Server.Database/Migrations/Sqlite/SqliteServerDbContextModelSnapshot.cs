@@ -1688,6 +1688,10 @@ namespace Content.Server.Database.Migrations.Sqlite
                         .HasColumnType("INTEGER")
                         .HasColumnName("ban_id");
 
+                    b.Property<string>("Reason")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("reason");
+
                     b.Property<DateTime>("UnbanTime")
                         .HasColumnType("TEXT")
                         .HasColumnName("unban_time");
@@ -1715,6 +1719,10 @@ namespace Content.Server.Database.Migrations.Sqlite
                     b.Property<int>("BanId")
                         .HasColumnType("INTEGER")
                         .HasColumnName("ban_id");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("reason");
 
                     b.Property<DateTime>("UnbanTime")
                         .HasColumnType("TEXT")

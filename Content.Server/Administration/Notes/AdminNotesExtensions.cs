@@ -6,7 +6,7 @@ namespace Content.Server.Administration.Notes;
 
 public static class AdminNotesExtensions
 {
-    public static SharedAdminNote ToShared(this IAdminRemarksRecord note)
+    public static SharedAdminNote ToShared(this IAdminRemarksRecord note, bool includeUnbanReason = false)
     {
         NoteSeverity? severity = null;
         var secret = false;
@@ -14,6 +14,7 @@ public static class AdminNotesExtensions
         string[]? bannedRoles = null;
         string? unbannedByName = null;
         DateTime? unbannedTime = null;
+        string? unbanReason = null;
         bool? seen = null;
         switch (note)
         {
@@ -34,6 +35,7 @@ public static class AdminNotesExtensions
                 type = NoteType.ServerBan;
                 severity = ban.Severity;
                 unbannedTime = ban.UnbanTime;
+                unbanReason = ban.UnbanReason;
                 unbannedByName = ban.UnbanningAdmin?.LastSeenUserName ?? Loc.GetString("system-user");
                 break;
             case ServerRoleBanNoteRecord roleBan:
@@ -41,6 +43,7 @@ public static class AdminNotesExtensions
                 severity = roleBan.Severity;
                 bannedRoles = roleBan.Roles;
                 unbannedTime = roleBan.UnbanTime;
+                unbanReason = roleBan.UnbanReason;
                 unbannedByName = roleBan.UnbanningAdmin?.LastSeenUserName ?? Loc.GetString("system-user");
                 break;
             default:
@@ -69,7 +72,9 @@ public static class AdminNotesExtensions
             bannedRoles,
             unbannedTime,
             unbannedByName,
-            seen
+            seen,
+            // Empty denotes a historical pardon. Player-facing messages never carry this field.
+            includeUnbanReason && unbannedTime != null ? unbanReason ?? string.Empty : null
         );
     }
 }

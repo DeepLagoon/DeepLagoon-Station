@@ -80,22 +80,26 @@ public sealed partial class BanManager
         }
     }
 
-    public Task<string> PardonChatBanAsync(int banId, NetUserId? admin) =>
-        PardonChatBanAsync(() => _db.GetServerRoleBanAsync(banId), admin);
+    public Task<UnbanResult> PardonChatBanAsync(int banId, NetUserId? admin, string reason) =>
+        PardonChatBanAsync(() => _db.GetServerRoleBanAsync(banId), admin, reason);
 
-    public Task<string> PardonChatBanAsync(NetUserId target, string role, NetUserId? admin) =>
-        PardonChatBanAsync(() => FindChatBan(target, role), admin);
+    public Task<UnbanResult> PardonChatBanAsync(NetUserId target, string role, NetUserId? admin, string reason) =>
+        PardonChatBanAsync(() => FindChatBan(target, role), admin, reason);
 
-    private async Task<string> PardonChatBanAsync(Func<Task<ServerRoleBanDef?>> lookup, NetUserId? admin)
+    private async Task<UnbanResult> PardonChatBanAsync(Func<Task<ServerRoleBanDef?>> lookup, NetUserId? admin, string reason)
     {
+        if (!UnbanReason.IsValid(reason))
+            return new(false, Loc.GetString("unban-invalid-reason"));
+
         await _chatBanWrites.WaitAsync();
         try
         {
             var ban = await lookup();
             if (ban?.UserId is not { } target || ChatBanRoles.Channel(ban.Role) == null || !Active(ban))
-                return Loc.GetString("chat-ban-not-active");
+                return new(false, Loc.GetString("chat-ban-not-active"));
 
-            await StoreRoleUnbanAsync(ban, admin, DateTimeOffset.UtcNow);
+            if (!await StoreRoleUnbanAsync(ban, admin, DateTimeOffset.UtcNow, reason))
+                return new(false, Loc.GetString("unban-already-lifted"));
             _chatBanRevision++;
             var result = Describe("chat-ban-lifted", ban);
             if (_playerManager.TryGetSessionById(target, out var session))
@@ -103,7 +107,7 @@ public sealed partial class BanManager
 
             var response = Loc.GetString("chat-ban-admin", ("target", session?.Name ?? target.ToString()), ("details", result));
             _chat.SendAdminAlert(response);
-            return response;
+            return new(true, response);
         }
         finally
         {

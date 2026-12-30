@@ -1,6 +1,7 @@
 using System.Text;
 using System.Threading.Tasks;
 using Content.Server.Administration.Managers;
+using Content.Server.Chat.Managers;
 using Content.Server.Database;
 using Content.Server.EUI;
 using Content.Server.GameTicking;
@@ -17,7 +18,9 @@ namespace Content.Server.Administration.Notes;
 
 public sealed partial class AdminNotesManager : IAdminNotesManager, IPostInjectInit
 {
+    [Dependency] private Robust.Server.Player.IPlayerManager _players = default!;
     [Dependency] private IAdminManager _admins = default!;
+    [Dependency] private IChatManager _chat = default!;
     [Dependency] private IBanManager _bans = default!;
     [Dependency] private IServerDbManager _db = default!;
     [Dependency] private ILogManager _logManager = default!;
@@ -176,8 +179,8 @@ public sealed partial class AdminNotesManager : IAdminNotesManager, IPostInjectI
             NoteType.Note => (await _db.GetAdminNote(id))?.ToShared(),
             NoteType.Watchlist => (await _db.GetAdminWatchlist(id))?.ToShared(),
             NoteType.Message => (await _db.GetAdminMessage(id))?.ToShared(),
-            NoteType.ServerBan => (await _db.GetServerBanAsNoteAsync(id))?.ToShared(),
-            NoteType.RoleBan => (await _db.GetServerRoleBanAsNoteAsync(id))?.ToShared(),
+            NoteType.ServerBan => (await _db.GetServerBanAsNoteAsync(id))?.ToShared(includeUnbanReason: true),
+            NoteType.RoleBan => (await _db.GetServerRoleBanAsNoteAsync(id))?.ToShared(includeUnbanReason: true),
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown note type")
         };
     }
@@ -237,6 +240,14 @@ public sealed partial class AdminNotesManager : IAdminNotesManager, IPostInjectI
             note.Secret == secret &&
             note.ExpiryTime == expiryTime)
         {
+            return;
+        }
+
+        // Role ban edits can affect a whole batch, including still-active siblings.
+        if (type is NoteType.ServerBan or NoteType.RoleBan && expiryTime <= DateTime.UtcNow)
+        {
+            if (_players.TryGetSessionById(actorId, out var session))
+                _chat.DispatchServerMessage(session, Loc.GetString("unban-use-command"), suppressLog: true);
             return;
         }
 

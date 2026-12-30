@@ -142,12 +142,12 @@ public sealed class ModerationWebhookTests
                 var banId = await database.AddServerBanAsync(new ServerBanDef(null, player, null, null, now,
                     expires, null, TimeSpan.Zero, "server reason", NoteSeverity.High, actor, null));
                 await database.EditServerBan(banId, "edited ban", NoteSeverity.Minor, expires, actor.UserId, now);
-                await database.AddServerUnbanAsync(new ServerUnbanDef(banId, actor, now));
+                await database.AddServerUnbanAsync(new ServerUnbanDef(banId, actor, now, "server appeal"));
                 await database.HideServerBanFromNotes(banId, actor.UserId, now);
                 var role = await database.AddServerRoleBanAsync(new ServerRoleBanDef(null, player, null, null, now,
                     expires, null, TimeSpan.Zero, "role reason", NoteSeverity.Medium, actor, null, "Job:Contractor"));
                 await database.EditServerRoleBan(role.Id!.Value, "edited role", NoteSeverity.High, expires, actor.UserId, now);
-                await database.AddServerRoleUnbanAsync(new ServerRoleUnbanDef(role.Id.Value, actor, now));
+                await database.AddServerRoleUnbanAsync(new ServerRoleUnbanDef(role.Id.Value, actor, now, "role appeal"));
                 await database.HideServerRoleBanFromNotes(role.Id.Value, actor.UserId, now);
                 var note = await database.AddAdminNote(null, player.UserId, TimeSpan.Zero, "secret note", NoteSeverity.High, true, actor.UserId, now, expires);
                 await database.EditAdminNote(note, "edited note", NoteSeverity.Minor, false, actor.UserId, now, null);
@@ -161,6 +161,17 @@ public sealed class ModerationWebhookTests
                 return true;
             });
             Assert.That(events, Has.Count.EqualTo(17));
+            foreach (var lifted in events.Where(e => e.Action == "Снят"))
+            {
+                var reason = lifted.Type == NoteType.ServerBan ? "server appeal" : "role appeal";
+                Assert.That(lifted.UnbanReason, Is.EqualTo(reason));
+                var embed = ModerationWebhookFormatter.Format(lifted, "Main", "Player", "Admin").Single().Embeds!.Single();
+                Assert.That(embed.Description, Does.Contain("**Причина разбана**\n" + reason));
+                Assert.That(embed.Description, Does.Contain("**Причина бана**\n" + lifted.Message));
+                var legacy = ModerationWebhookFormatter.Format(lifted with { UnbanReason = null }, "Main", "P", "A");
+                Assert.That(legacy.Single().Embeds!.Single().Description, Does.Contain("Причина не указана"));
+            }
+            Assert.That(events.Count(e => e.Action == "Снят"), Is.EqualTo(2));
             Assert.That(events.All(e => e.Player == player && e.Actor == actor.UserId && e.Id > 0), Is.True);
             Assert.That(events.Where(e => e.Type == NoteType.RoleBan).All(e => e.Roles!.Contains("Job:Contractor")), Is.True);
             var edited = events.Single(e => e.Type == NoteType.Note && e.Action == "Изменено");

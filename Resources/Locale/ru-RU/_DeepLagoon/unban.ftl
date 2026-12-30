@@ -1,0 +1,10 @@
+cmd-pardon-help = Использование: pardon <ID бана> "причина"
+unban-invalid-reason = Укажите причину разбана от 1 до 2000 символов.
+unban-already-lifted = Этот бан уже снят.
+unban-unknown = Причина не указана
+unban-history = Причина разбана: { $reason }
+unban-use-command = Нельзя снять бан изменением срока. Укажите причину через pardon, roleunban или chatunban.
+unban-window-title = Снять запрет на { $channel } • №{ $id }
+unban-prompt = Причина разбана для администрации и канала наказаний
+unban-hint = От 1 до 2000 символов
+unban-cancel = Отмена

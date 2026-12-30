@@ -1,6 +1,6 @@
 ﻿using System.Threading.Tasks;
-using System.Linq;
 using Content.Server.Administration.Managers;
+using Content.Server.Chat.Managers;
 using Content.Server.Database;
 using Content.Server.EUI;
 using Content.Shared.Administration;
@@ -13,6 +13,8 @@ namespace Content.Server.Administration.BanList;
 
 public sealed partial class BanListEui : BaseEui
 {
+    [Dependency] private IChatManager _chat = default!;
+    [Dependency] private IBanManager _bans = default!;
     [Dependency] private IAdminManager _admins = default!;
     [Dependency] private IPlayerLocator _playerLocator = default!;
     [Dependency] private IServerDbManager _db = default!;
@@ -45,10 +47,44 @@ public sealed partial class BanListEui : BaseEui
         _db.ModerationChanged -= OnModerationChanged;
     }
 
+    public override async void HandleMessage(EuiMessageBase msg)
+    {
+        base.HandleMessage(msg);
+        if (msg is not LiftChatBanRequest request || !_admins.HasAdminFlag(Player, AdminFlags.Ban))
+            return;
+
+        try
+        {
+            if (!UnbanReason.IsValid(request.Reason))
+            {
+                _chat.DispatchServerMessage(Player, Loc.GetString("unban-invalid-reason"), suppressLog: true);
+                return;
+            }
+
+            var ban = await _db.GetServerRoleBanAsync(request.Id);
+            if (IsShutDown || !_admins.HasAdminFlag(Player, AdminFlags.Ban))
+                return;
+            if (ban?.UserId?.UserId != BanListPlayer || ChatBanRoles.Channel(ban.Role) == null)
+            {
+                _chat.DispatchServerMessage(Player, Loc.GetString("chat-ban-not-active"), suppressLog: true);
+                return;
+            }
+
+            var result = await _bans.PardonChatBanAsync(request.Id, Player.UserId, request.Reason);
+            if (!result.Success && !IsShutDown)
+                _chat.DispatchServerMessage(Player, result.Message, suppressLog: true);
+        }
+        catch (Exception e)
+        {
+            Logger.GetSawmill(BanManager.SawmillId).Error($"Failed to lift chat ban: {e.GetType().Name}");
+            if (!IsShutDown)
+                _chat.DispatchServerMessage(Player, Loc.GetString("chat-ban-error"), suppressLog: true);
+        }
+    }
+
     private async void OnModerationChanged(ModerationEvent change)
     {
-        if (change.Type != NoteType.RoleBan || change.Player?.UserId != BanListPlayer ||
-            change.Roles?.Any(role => ChatBanRoles.Channel(role) != null) != true)
+        if (change.Type is not (NoteType.ServerBan or NoteType.RoleBan) || change.Player?.UserId != BanListPlayer)
             return;
 
         try
@@ -57,7 +93,7 @@ public sealed partial class BanListEui : BaseEui
         }
         catch (Exception e)
         {
-            Logger.GetSawmill(BanManager.SawmillId).Error($"Failed to refresh chat ban history: {e}");
+            Logger.GetSawmill(BanManager.SawmillId).Error($"Failed to refresh ban history: {e}");
         }
     }
 
@@ -84,7 +120,7 @@ public sealed partial class BanListEui : BaseEui
                 var unbanningAdmin = unbanDef.UnbanningAdmin == null
                     ? null
                     : (await _playerLocator.LookupIdAsync(unbanDef.UnbanningAdmin.Value))?.Username;
-                unban = new SharedServerUnban(unbanningAdmin, ban.Unban.UnbanTime.UtcDateTime);
+                unban = new SharedServerUnban(unbanningAdmin, unbanDef.UnbanTime.UtcDateTime, unbanDef.Reason);
             }
 
             (string, int cidrMask)? ip = ("*Hidden*", 0);
@@ -125,7 +161,7 @@ public sealed partial class BanListEui : BaseEui
                 var unbanningAdmin = unbanDef.UnbanningAdmin == null
                     ? null
                     : (await _playerLocator.LookupIdAsync(unbanDef.UnbanningAdmin.Value))?.Username;
-                unban = new SharedServerUnban(unbanningAdmin, ban.Unban.UnbanTime.UtcDateTime);
+                unban = new SharedServerUnban(unbanningAdmin, unbanDef.UnbanTime.UtcDateTime, unbanDef.Reason);
             }
 
             (string, int cidrMask)? ip = ("*Hidden*", 0);

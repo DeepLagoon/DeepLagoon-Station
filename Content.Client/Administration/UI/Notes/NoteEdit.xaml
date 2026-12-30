@@ -4,6 +4,7 @@
                       MinSize="400 200">
     <BoxContainer Orientation="Vertical" Margin="4">
         <TextEdit Name="NoteTextEdit" HorizontalExpand="True" VerticalExpand="True" />
+        <RichTextLabel Name="UnbanWarning" Visible="False" Modulate="#FF7777" />
         <BoxContainer Orientation="Horizontal" HorizontalExpand="True">
             <Label Name="ExpiryLabel" Text="{Loc admin-note-editor-expiry-label}" Visible="False" />
             <HistoryLineEdit Name="ExpiryLineEdit" PlaceHolder="{Loc admin-note-editor-expiry-placeholder}"

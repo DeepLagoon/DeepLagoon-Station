@@ -10,6 +10,7 @@ namespace Content.Client.Administration.UI.BanList.RoleBans;
 public sealed partial class RoleBanListControl : Control
 {
     public event Action<RoleBanListLine>? LineIdsClicked;
+    public event Action<int, string>? LiftRequested;
 
     public RoleBanListControl()
     {
@@ -29,6 +30,7 @@ public sealed partial class RoleBanListControl : Control
 
             var line = new RoleBanListLine(ban);
             line.IdsClicked += LineIdsClicked;
+            line.LiftRequested += LiftRequested;
 
             RoleBans.AddChild(line);
         }

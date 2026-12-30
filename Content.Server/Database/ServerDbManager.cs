@@ -118,7 +118,7 @@ namespace Content.Server.Database
             bool includeUnbanned = true);
 
         Task<int> AddServerBanAsync(ServerBanDef serverBan);
-        Task AddServerUnbanAsync(ServerUnbanDef serverBan);
+        Task<bool> AddServerUnbanAsync(ServerUnbanDef serverBan);
 
         public Task EditServerBan(
             int id,
@@ -174,7 +174,7 @@ namespace Content.Server.Database
             bool includeUnbanned = true);
 
         Task<ServerRoleBanDef> AddServerRoleBanAsync(ServerRoleBanDef serverBan);
-        Task AddServerRoleUnbanAsync(ServerRoleUnbanDef serverBan);
+        Task<bool> AddServerRoleUnbanAsync(ServerRoleUnbanDef serverBan);
 
         public Task EditServerRoleBan(
             int id,
@@ -614,10 +614,10 @@ namespace Content.Server.Database
                     serverBan.Reason, serverBan.Severity, false, serverBan.ExpirationTime, serverBan.RoundId, null, serverBan.BanTime));
         }
 
-        public Task AddServerUnbanAsync(ServerUnbanDef serverUnban)
+        public Task<bool> AddServerUnbanAsync(ServerUnbanDef serverUnban)
         {
             DbWriteOpsMetric.Inc();
-            return WriteModeration(() => RunDbCommand(() => _db.AddServerUnbanAsync(serverUnban)), NoteType.ServerBan, serverUnban.BanId, serverUnban.UnbanningAdmin?.UserId, "Снят");
+            return WriteUnban(() => RunDbCommand(() => _db.AddServerUnbanAsync(serverUnban)), NoteType.ServerBan, serverUnban.BanId, serverUnban.UnbanningAdmin?.UserId, serverUnban.Reason);
         }
 
         public Task EditServerBan(int id, string reason, NoteSeverity severity, DateTimeOffset? expiration, Guid editedBy, DateTimeOffset editedAt)
@@ -666,10 +666,10 @@ namespace Content.Server.Database
             return ban;
         }
 
-        public Task AddServerRoleUnbanAsync(ServerRoleUnbanDef serverRoleUnban)
+        public Task<bool> AddServerRoleUnbanAsync(ServerRoleUnbanDef serverRoleUnban)
         {
             DbWriteOpsMetric.Inc();
-            return WriteModeration(() => RunDbCommand(() => _db.AddServerRoleUnbanAsync(serverRoleUnban)), NoteType.RoleBan, serverRoleUnban.BanId, serverRoleUnban.UnbanningAdmin?.UserId, "Снят");
+            return WriteUnban(() => RunDbCommand(() => _db.AddServerRoleUnbanAsync(serverRoleUnban)), NoteType.RoleBan, serverRoleUnban.BanId, serverRoleUnban.UnbanningAdmin?.UserId, serverRoleUnban.Reason);
         }
 
         public Task EditServerRoleBan(int id, string reason, NoteSeverity severity, DateTimeOffset? expiration, Guid editedBy, DateTimeOffset editedAt)

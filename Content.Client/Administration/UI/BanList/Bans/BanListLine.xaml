@@ -15,7 +15,7 @@
                 MouseFilter="Pass"/>
     </BoxContainer>
     <cc:VSeparator/>
-    <Label Name="Reason"
+    <RichTextLabel Name="Reason"
            Access="Public"
            SizeFlagsStretchRatio="6"
            HorizontalExpand="True"

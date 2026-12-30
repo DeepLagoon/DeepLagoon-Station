@@ -568,6 +568,14 @@ namespace Content.Server.Database
         public abstract Task<int> AddServerBanAsync(ServerBanDef serverBan);
         public abstract Task AddServerUnbanAsync(ServerUnbanDef serverUnban);
 
+        // Only old records read from the database may lack an unban reason.
+        protected static string RequireUnbanReason(string? reason)
+        {
+            if (!Content.Shared.Administration.UnbanReason.IsValid(reason))
+                throw new ArgumentException("Invalid unban reason.", nameof(reason));
+            return reason!;
+        }
+
         public async Task EditServerBan(int id, string reason, NoteSeverity severity, DateTimeOffset? expiration, Guid editedBy, DateTimeOffset editedAt)
         {
             await using var db = await GetDb();
@@ -1563,7 +1571,8 @@ INSERT INTO player_round (players_id, rounds_id) VALUES ({players[player]}, {id}
                     ? null
                     : await db.DbContext.Player.SingleOrDefaultAsync(p =>
                         p.UserId == ban.Unban.UnbanningAdmin.Value)),
-                ban.Unban?.UnbanTime);
+                ban.Unban?.UnbanTime,
+                ban.Unban?.Reason);
         }
 
         public async Task<ServerRoleBanNoteRecord?> GetServerRoleBanAsNoteAsync(int id)
@@ -1603,7 +1612,8 @@ INSERT INTO player_round (players_id, rounds_id) VALUES ({players[player]}, {id}
                 ban.Hidden,
                 new[] { ban.RoleId.Replace(BanManager.JobPrefix, null) },
                 MakePlayerRecord(unbanningAdmin),
-                ban.Unban?.UnbanTime);
+                ban.Unban?.UnbanTime,
+                ban.Unban?.Reason);
         }
 
         public async Task<List<IAdminRemarksRecord>> GetAllAdminRemarks(Guid player)
@@ -1751,8 +1761,10 @@ INSERT INTO player_round (players_id, rounds_id) VALUES ({players[player]}, {id}
                     .Include(note => note.Player)
                     .ToListAsync()).Select(MakeAdminNoteRecord));
             notesCol.AddRange(await GetMessagesImpl(db, player));
-            notesCol.AddRange(await GetServerBansAsNotesForUser(db, player));
-            notesCol.AddRange(await GetGroupedServerRoleBansAsNotesForUser(db, player));
+            notesCol.AddRange((await GetServerBansAsNotesForUser(db, player))
+                .Select(ban => ban with { UnbanReason = null }));
+            notesCol.AddRange((await GetGroupedServerRoleBansAsNotesForUser(db, player))
+                .Select(ban => ban with { UnbanReason = null }));
             return notesCol;
         }
 
@@ -1851,7 +1863,8 @@ INSERT INTO player_round (players_id, rounds_id) VALUES ({players[player]}, {id}
                         ? null
                         : await db.DbContext.Player.SingleOrDefaultAsync(
                             p => p.UserId == ban.Unban.UnbanningAdmin.Value)),
-                    NormalizeDatabaseTime(ban.Unban?.UnbanTime));
+                    NormalizeDatabaseTime(ban.Unban?.UnbanTime),
+                    ban.Unban?.Reason);
 
                 banNotes.Add(banNote);
             }
@@ -1874,7 +1887,11 @@ INSERT INTO player_round (players_id, rounds_id) VALUES ({players[player]}, {id}
 
             // Client side query, as EF can't do groups yet
             var bansEnumerable = bansQuery
-                    .GroupBy(ban => new { ban.BanTime, CreatedBy = (Player?)ban.CreatedBy, ban.Reason, Unbanned = ban.Unban == null })
+                    .GroupBy(ban => new
+                    {
+                        ban.BanTime, ban.CreatedBy, ban.Reason,
+                        UnbanTime = ban.Unban?.UnbanTime, UnbanningAdmin = ban.Unban?.UnbanningAdmin, UnbanReason = ban.Unban?.Reason
+                    })
                     .Select(banGroup => banGroup)
                     .ToArray();
 
@@ -1903,7 +1920,8 @@ INSERT INTO player_round (players_id, rounds_id) VALUES ({players[player]}, {id}
                     firstBan.Hidden,
                     banGroup.Select(ban => ban.RoleId.Replace(BanManager.JobPrefix, null)).ToArray(),
                     MakePlayerRecord(unbanningAdmin),
-                    NormalizeDatabaseTime(firstBan.Unban?.UnbanTime)));
+                    NormalizeDatabaseTime(firstBan.Unban?.UnbanTime),
+                    firstBan.Unban?.Reason));
             }
 
             return bans;

@@ -10,11 +10,14 @@ namespace Content.Server.Database
 
         public DateTimeOffset UnbanTime { get; }
 
-        public ServerUnbanDef(int banId, NetUserId? unbanningAdmin, DateTimeOffset unbanTime)
+        public string? Reason { get; }
+
+        public ServerUnbanDef(int banId, NetUserId? unbanningAdmin, DateTimeOffset unbanTime, string? reason)
         {
             BanId = banId;
             UnbanningAdmin = unbanningAdmin;
             UnbanTime = unbanTime;
+            Reason = reason?.Trim();
         }
     }
 }
