@@ -24,17 +24,22 @@ public sealed partial class RulesManager
 
     private async void OnConnected(object? sender, NetChannelArgs e)
     {
-         var isLocalhost = IPAddress.IsLoopback(e.Channel.RemoteEndPoint.Address) &&
-                               _cfg.GetCVar(CCVars.RulesExemptLocal);
+        var exemptLocal = IPAddress.IsLoopback(e.Channel.RemoteEndPoint.Address) &&
+                          _cfg.GetCVar(CCVars.RulesExemptLocal);
 
-        var lastRead = await _dbManager.GetLastReadRules(e.Channel.UserId);
-        var hasCooldown = lastRead > LastValidReadTime;
+        var shouldShowRules = false;
+        if (_cfg.GetCVar(CCVars.RulesEnabled) && !exemptLocal)
+        {
+            var lastRead = await _dbManager.GetLastReadRules(e.Channel.UserId);
+            shouldShowRules = lastRead == null || lastRead <= LastValidReadTime;
+        }
 
+        // The client still needs the configured ruleset for manual access.
         var showRulesMessage = new SendRulesInformationMessage
         {
             PopupTime = _cfg.GetCVar(CCVars.RulesWaitTime),
             CoreRules = _cfg.GetCVar(CCVars.RulesFile),
-            ShouldShowRules = !isLocalhost && !hasCooldown,
+            ShouldShowRules = shouldShowRules,
         };
         _netManager.ServerSendMessage(showRulesMessage, e.Channel);
     }
