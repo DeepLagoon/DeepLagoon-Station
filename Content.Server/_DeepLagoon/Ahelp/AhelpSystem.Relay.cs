@@ -359,7 +359,8 @@ public sealed partial class AhelpSystem
         }
         else if (request.Action == "send")
         {
-            if (ticket.Mentor && (request.Staff || uid != ticket.Player && !ticket.CanReplyAsMentor(uid, access)))
+            if (ticket.Mentor && (request.Staff || uid != ticket.Player &&
+                !ticket.CanReplyAsMentor(uid, access) && !(ticket.Forum && ticket.CanTakeByReply(access))))
                 return new { error = "forbidden" };
             var text = request.Text;
             if (request.Media is not ("" or "loading" or "ready" or "failed"))

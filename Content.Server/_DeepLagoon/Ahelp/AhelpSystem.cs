@@ -51,6 +51,7 @@ public sealed partial class AhelpSystem : EntitySystem
         public readonly TimeSpan Expires = expires;
         public int Count;
         public Task Reservation = Task.CompletedTask;
+        public bool DeferredReply;
     }
 
     private sealed record Download(long Id, byte[] Bytes, bool Admin, bool Preview = false)
@@ -259,7 +260,7 @@ public sealed partial class AhelpSystem : EntitySystem
             }
             var upload = new Upload(request, _timing.RealTime + TimeSpan.FromMinutes(2));
             _uploads[key] = upload;
-            upload.Reservation = Handle(session, request, reserve: true);
+            upload.Reservation = Handle(session, request, reservation: upload);
             await upload.Reservation;
             return;
         }
@@ -289,6 +290,15 @@ public sealed partial class AhelpSystem : EntitySystem
             await _uploadEncoders.WaitAsync();
             try { image = await Task.Run(() => AhelpImage.Read(upload.Request.File, upload.Bytes)); }
             finally { _uploadEncoders.Release(); }
+            if (upload.DeferredReply)
+            {
+                // A file-only first response is never reserved as a visible message. Recheck
+                // the sender and ticket under the normal send path once the file is valid.
+                if (_uploads.GetValueOrDefault(key) == upload && upload.Request.Round == _roundEpoch &&
+                    !_stopping && Enabled && args.SenderSession.Channel.IsConnected)
+                    await Handle(args.SenderSession, upload.Request, attachment: image);
+                return;
+            }
             Publish(await Task.Run(() => Store.CompleteAttachment($"game:{user.UserId}:{chunk.Operation}", image)), sound: false);
         }
         catch (Exception ex)
@@ -297,10 +307,14 @@ public sealed partial class AhelpSystem : EntitySystem
             Publish(await Task.Run(() => Store.CompleteAttachment($"game:{user.UserId}:{chunk.Operation}", null)), sound: false);
             Error(args.SenderSession, chunk.Operation, "invalid_image");
         }
-        finally { _uploads.Remove(key); }
+        finally
+        {
+            if (_uploads.GetValueOrDefault(key) == upload) _uploads.Remove(key);
+        }
     }
 
-    private async Task Handle(ICommonSession session, AhelpRequest request, byte[]? bytes = null, bool reserve = false)
+    private async Task Handle(ICommonSession session, AhelpRequest request, Upload? reservation = null,
+        AhelpStore.Attachment? attachment = null)
     {
         var key = (session.UserId, request.Operation);
         if (_working.Count(key => key.User == session.UserId) >= 12 || !_working.Add(key))
@@ -345,7 +359,7 @@ public sealed partial class AhelpSystem : EntitySystem
                     operation: request.Operation, history: request.Action == AhelpAction.History, search: request.Text.Trim(),
                     start: request.Start, end: request.End, historyBefore: request.HistoryBefore, mentor: request.Mentor, access: access));
                 var panel = await EligiblePanel(snapshot.Selected, snapshot.Panel, actor);
-                var senior = admin && snapshot.Selected is { Forum: true } && await IsHelpLead(actor);
+                var senior = admin && snapshot.Selected != null && await IsHelpLead(actor);
                 if (round == Volatile.Read(ref _roundGeneration) && StillAuthorized())
                 {
                     Reply(session, snapshot, panel, senior);
@@ -374,7 +388,13 @@ public sealed partial class AhelpSystem : EntitySystem
             AhelpStore.Result result;
             if (request.Action == AhelpAction.Send)
             {
-                if (text.Length == 0 && bytes == null && !reserve)
+                // Losing Adminhelp while an upload is in flight must not retarget it to the sender.
+                if (!request.Mentor && !admin && request.Player != Guid.Empty && request.Player != actor)
+                {
+                    Error(session, request.Operation, "forbidden");
+                    return;
+                }
+                if (text.Length == 0 && attachment == null && reservation == null)
                     return;
                 var targetName = target == actor ? name :
                     _players.TryGetSessionById(new NetUserId(target), out var player) ? player.Name :
@@ -384,8 +404,7 @@ public sealed partial class AhelpSystem : EntitySystem
                     Error(session, request.Operation, "missing");
                     return;
                 }
-                var file = reserve ? new AhelpStore.Attachment(request.File, AhelpLimits.Loading, []) :
-                    bytes == null ? null : await Task.Run(() => AhelpImage.Read(request.File, bytes));
+                var file = reservation == null ? attachment : new AhelpStore.Attachment(request.File, AhelpLimits.Loading, []);
                 await _roundCleanup;
                 if (_stopping)
                     return;
@@ -399,6 +418,11 @@ public sealed partial class AhelpSystem : EntitySystem
                 result = await Task.Run(() => Store.Send(request.Ticket, target, targetName, actor, name, admin,
                     request.Staff, text, origin, Now, file, currentRound: () => Volatile.Read(ref _roundGeneration) == round, roundNumber: roundNumber,
                     mentor: request.Mentor, access: access));
+                if (reservation != null && result.Error == "attachment_pending")
+                {
+                    reservation.DeferredReply = true;
+                    return;
+                }
             }
             else if (request.Mentor)
             {
@@ -415,6 +439,8 @@ public sealed partial class AhelpSystem : EntitySystem
                 if (request.Action is AhelpAction.Offer or AhelpAction.ConfirmTransfer or AhelpAction.DeclineTransfer or AhelpAction.Release
                     && await Task.Run(() => Store.Get(request.Ticket)) is { Mentor: false } transfer)
                     result = await TransferHelp(transfer, actor, name, request.Action, text, origin, lead);
+                else if (request.Action is AhelpAction.Resolve or AhelpAction.Reject or AhelpAction.Close)
+                    result = await DecideHelpInGame(request, actor, name, text, origin, lead);
                 else
                     result = await Task.Run(() => Store.Change(request.Ticket, actor, name, request.Action, text, origin, Now, lead));
             }
@@ -431,14 +457,13 @@ public sealed partial class AhelpSystem : EntitySystem
             var state = await Task.Run(() => Store.Read(actor, admin, selected, target, 0, result.Error, request.Operation,
                 mentor: request.Mentor, access: access));
             var details = await EligiblePanel(state.Selected, state.Panel, actor);
-            var mayDecide = admin && state.Selected is { Forum: true } && await IsHelpLead(actor);
+            var mayDecide = admin && state.Selected != null && await IsHelpLead(actor);
             if (round == Volatile.Read(ref _roundGeneration) && StillAuthorized()) Reply(session, state, details, mayDecide);
         }
         catch (Exception ex)
         {
-            if (bytes == null)
-                Log.Error($"Ahelp action failed: {Content.Server._DeepLagoon.Diagnostics.ExceptionDiagnostics.Describe(ex)}");
-            Error(session, request.Operation, bytes == null ? "unavailable" : "invalid_image");
+            Log.Error($"Ahelp action failed: {Content.Server._DeepLagoon.Diagnostics.ExceptionDiagnostics.Describe(ex)}");
+            Error(session, request.Operation, "unavailable");
         }
         finally { _working.Remove(key); }
     }
@@ -490,7 +515,7 @@ public sealed partial class AhelpSystem : EntitySystem
             return;
         NotifyRelay();
         var ticket = entry.Ticket;
-        if (ticket.Status >= AhelpStatus.Closing || entry.Kind is "claimed" or "released") ClearTicketTyping(ticket);
+        if (result.Claimed || ticket.Status >= AhelpStatus.Closing || entry.Kind is "claimed" or "released") ClearTicketTyping(ticket);
         else
         {
             _typingRequests.Remove(entry.Line.Author);
@@ -505,7 +530,7 @@ public sealed partial class AhelpSystem : EntitySystem
             {
                 if (access == MentorAccess.None || uid == ticket.Player ||
                     !_players.TryGetSessionById(new NetUserId(uid), out var recipient)) continue;
-                if (ticket.Forum || access.IsLead() || uid == ticket.Assignee || entry.Kind is "created" or "claimed" or "released")
+                if (ticket.Forum || result.Claimed || access.IsLead() || uid == ticket.Assignee || entry.Kind is "created" or "claimed" or "released")
                     Reply(recipient, new AhelpNotice(ticket.Id, entry.Id, adminSound ||
                         entry.Kind == "escalated" && access.IsLead(), false, false, mentor: true));
             }

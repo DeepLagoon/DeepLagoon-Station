@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using System.Text.Json;
 using Content.Client._DeepLagoon.Ahelp;
@@ -16,12 +17,331 @@ using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Asynchronous;
 using Robust.Shared.Configuration;
 using Robust.Shared.Console;
+using Robust.Shared.Maths;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
 
 [TestFixture, NonParallelizable]
 public sealed class MentorHelpTests
 {
+    [Test]
+    public async Task AdminCanContactPlayerFromF1WithoutAnOpenTicketOrPayment()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        var server = pair.Server;
+        var session = pair.Player!;
+        var admins = server.ResolveDependency<IAdminManager>();
+        var config = server.ResolveDependency<IConfigurationManager>();
+        var database = server.ResolveDependency<IServerDbManager>();
+        var player = new Robust.Shared.Network.NetUserId(Guid.NewGuid());
+        await database.UpdatePlayerRecordAsync(player, "ContactTarget", System.Net.IPAddress.Loopback, null);
+        var system = server.System<AhelpSystem>();
+        var client = pair.Client.System<BwoinkSystem>();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var store = (AhelpStore)typeof(AhelpSystem).GetProperty("Store", flags)!.GetValue(system)!;
+        var states = new List<AhelpSnapshot>();
+        await pair.Client.WaitPost(() => client.TicketSnapshot += states.Add);
+        await server.WaitPost(() =>
+        {
+            config.SetCVar(CCVars.ConsoleLoginLocal, false);
+            admins.ReloadAdmin(session);
+            typeof(AhelpSystem).GetField("_nextMaintenance", flags)!.SetValue(system, TimeSpan.MaxValue);
+            config.SetCVar(CCVars.AhelpTickets, true);
+        });
+        await PoolManager.WaitUntil(server, () => !admins.IsAdmin(session, true));
+        await database.AddAdminAsync(new Admin { UserId = session.UserId.UserId,
+            Flags = new() { new AdminFlag { Flag = "ADMINHELP" } } });
+        await server.WaitPost(() => admins.ReloadAdmin(session));
+        await PoolManager.WaitUntil(server, () => admins.IsAdmin(session));
+        store.SetForumModes(true, true);
+        async Task<AhelpSnapshot> Send(AhelpRequest request)
+        {
+            await pair.Client.WaitPost(() => client.SendTicket(request));
+            for (var n = 0; n < 150 && states.All(s => s.Operation != request.Operation); n++)
+                await pair.RunTicksSync(3);
+            return states.Single(s => s.Operation == request.Operation);
+        }
+        var empty = await Send(new AhelpRequest(AhelpAction.Read, default, player.UserId, Guid.NewGuid()));
+        Assert.That(empty.Selected, Is.Null);
+        var opened = await Send(new AhelpRequest(AhelpAction.Send, default, player.UserId, Guid.NewGuid(),
+            "Hello", round: empty.Round));
+        Assert.That(opened.Error, Is.Empty);
+        var t = opened.Selected!;
+        Assert.That(t.AdminStarted && t.Forum, Is.True);
+        Assert.That(t.Player, Is.EqualTo(player.UserId));
+        Assert.That(t.Assignee, Is.EqualTo(session.UserId.UserId));
+        Assert.That(t.Status, Is.EqualTo(AhelpStatus.Claimed));
+        Assert.That(opened.Lines.Single().Text, Is.EqualTo("Hello"));
+        Assert.That(store.Read(player.UserId, false, default, default, 0).Lines.Single().Text, Is.EqualTo("Hello"));
+        Assert.That(store.Reserve(t.Id), Is.True);
+        var balance = await database.GetLagoonCoinsAsync(session.UserId);
+        var result = await Send(new AhelpRequest(AhelpAction.Resolve, t.Id, player.UserId, Guid.NewGuid(),
+            round: opened.Round, assignment: t.Assignment, recipient: session.UserId.UserId));
+        Assert.That(result.Error, Is.Empty);
+        Assert.That(store.Complete(t.Id, DateTimeOffset.UtcNow.ToUnixTimeSeconds()).Applied, Is.True);
+        Assert.That(store.Rewards(), Is.Empty);
+        await server.WaitAssertion(() => typeof(AhelpSystem).GetMethod("Maintain", flags)!.Invoke(system, null));
+        await PoolManager.WaitUntil(server, () => !(bool)typeof(AhelpSystem).GetField("_maintaining", flags)!.GetValue(system)!);
+        Assert.That(await database.GetLagoonCoinsAsync(session.UserId), Is.EqualTo(balance));
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task ForumMentorFirstUploadTakesTicketOnlyWhenImageArrives()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        var server = pair.Server;
+        var session = pair.Player!;
+        var uid = session.UserId.UserId;
+        var admins = server.ResolveDependency<IAdminManager>();
+        var config = server.ResolveDependency<IConfigurationManager>();
+        var db = server.ResolveDependency<IServerDbManager>();
+        var system = server.System<AhelpSystem>();
+        var client = pair.Client.System<BwoinkSystem>();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var store = (AhelpStore)typeof(AhelpSystem).GetProperty("Store", flags)!.GetValue(system)!;
+        var states = new List<AhelpSnapshot>();
+        await pair.Client.WaitPost(() => client.TicketSnapshot += states.Add);
+        await server.WaitPost(() =>
+        {
+            config.SetCVar(CCVars.ConsoleLoginLocal, false);
+            admins.ReloadAdmin(session);
+            typeof(AhelpSystem).GetField("_nextMaintenance", flags)!.SetValue(system, TimeSpan.MaxValue);
+            config.SetCVar(CCVars.AhelpTickets, true);
+        });
+        await PoolManager.WaitUntil(server, () => !admins.IsAdmin(session, true));
+        var rank = new AdminRank { Name = "Ментор", ShortName = "M", Flags = new() };
+        await db.AddAdminRankAsync(rank);
+        await db.AddAdminAsync(new Admin { UserId = uid, AdminRankId = rank.Id, Flags = new() });
+        store.SetForumModes(true, true);
+        var player = Guid.NewGuid();
+        var id = store.Send(default, player, "Player", player, "Player", false, false,
+            "question", "open", 1, mentor: true).Event!.Ticket.Id;
+        async Task<AhelpSnapshot> Receive(Guid operation)
+        {
+            for (var n = 0; n < 150 && states.All(s => s.Operation != operation); n++)
+                await pair.RunTicksSync(3);
+            return states.Single(s => s.Operation == operation);
+        }
+        var read = Guid.NewGuid();
+        await pair.Client.WaitPost(() => client.SendTicket(new AhelpRequest(AhelpAction.Read, id,
+            operation: read, mentor: true)));
+        var snapshot = await Receive(read);
+        Assert.That(snapshot.Access, Is.EqualTo(MentorAccess.Mentor));
+        Assert.That(snapshot.Selected!.Player, Is.EqualTo(Guid.Empty));
+        async Task<AhelpSnapshot> Upload(byte[] data)
+        {
+            var op = Guid.NewGuid();
+            await pair.Client.WaitPost(() => client.SendTicket(new AhelpRequest(AhelpAction.Send, id,
+                operation: op, file: "reply.png", size: data.Length, round: snapshot.Round, mentor: true)));
+            await pair.RunTicksSync(10);
+            Assert.That(store.Get(id)!.Assignee, Is.Null);
+            Assert.That(states.Any(s => s.Operation == op), Is.False);
+            await pair.Client.WaitPost(() => client.SendTicketChunk(new AhelpUpload(op, 0, data)));
+            return await Receive(op);
+        }
+        Assert.That((await Upload([1, 2, 3])).Error, Is.EqualTo("invalid_image"));
+        Assert.That(store.Get(id)!.Assignee, Is.Null);
+        var sent = await Upload(Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
+        Assert.That(sent.Error, Is.Empty);
+        Assert.That(sent.Selected!.Assignee, Is.EqualTo(uid));
+        Assert.That(sent.Selected.Answered, Is.True);
+        Assert.That(store.Read(player, false, id, player, 0, mentor: true).Lines.Last().Mime, Is.EqualTo("image/png"));
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task HelpedOpensVisibleRecipientsAndSurvivesOnlySameAssignmentRefreshes()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
+        await pair.Client.WaitAssertion(() =>
+        {
+            var actor = Guid.NewGuid();
+            var helper = new MentorRecipient(Guid.NewGuid(), "Helper");
+            var ticket = new AhelpTicket(Guid.NewGuid(), 7, actor, "Player", helper.Id, helper.Name,
+                AhelpStatus.Claimed, 1, Mentor: true, Assignment: 3, Answered: true, Forum: true);
+            using var window = new AhelpWindow(new BwoinkSystem(), actor, false, true);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var type = typeof(AhelpWindow);
+            object Field(string name) => type.GetField(name, flags)!.GetValue(window)!;
+            var scroll = (ScrollContainer) Field("_mentorScroll");
+            var rows = (BoxContainer) Field("_mentorRows");
+            void Load(AhelpTicket current, params MentorRecipient[] recipients)
+            {
+                var read = Guid.NewGuid();
+                type.GetField("_readId", flags)!.SetValue(window, read);
+                type.GetMethod("OnState", flags)!.Invoke(window, [new AhelpSnapshot(true, [current], current,
+                    [], 0, operation: read, round: "round", mentor: true, panel: new MentorPanel(recipients, []))]);
+            }
+            void Toggle()
+            {
+                var button = ((BoxContainer) Field("_toolbar")).Children.OfType<Button>().Single(b => b.Text == "Помогло");
+                var press = (Action<BaseButton.ButtonEventArgs>)typeof(BaseButton).GetField("OnPressed", flags)!.GetValue(button)!;
+                press(new BaseButton.ButtonEventArgs(button, null!));
+            }
+            void CheckLayout(int count)
+            {
+                var size = new Vector2(600, 450);
+                var thread = (BoxContainer) Field("_thread");
+                // This detached window has no UI frame to process the queued layout of replaced rows.
+                foreach (var control in new Robust.Client.UserInterface.Control[] { rows, scroll, thread })
+                {
+                    control.InvalidateMeasure();
+                    control.InvalidateArrange();
+                }
+                thread.Measure(size);
+                thread.Arrange(UIBox2.FromDimensions(Vector2.Zero, size));
+                Assert.That(scroll.Visible, Is.True);
+                Assert.That(scroll.Height, Is.GreaterThan(0).And.LessThanOrEqualTo(145));
+                var buttons = rows.Children.OfType<Button>().ToArray();
+                Assert.That(buttons, Has.Length.EqualTo(count));
+                Assert.That(buttons[0].Text, Is.EqualTo("Подтвердить помощь · Helper · 1 LC"));
+                Assert.That(buttons[0].Height, Is.Positive,
+                    $"Count {count}, panel {scroll.Size}/{scroll.DesiredSize}, rows {rows.Size}/{rows.DesiredSize}, button {buttons[0].Size}/{buttons[0].DesiredSize}");
+                Assert.That(buttons[0].Disabled, Is.False);
+                Assert.That(Field("_operation"), Is.EqualTo(Guid.Empty), "Opening the list must not approve a payment");
+            }
+
+            Load(ticket, helper);
+            Assert.That(scroll.Visible, Is.False);
+            Toggle();
+            CheckLayout(1);
+            Load(ticket, helper);
+            CheckLayout(1);
+            Load(ticket, new[] { helper }.Concat(Enumerable.Range(1, 10)
+                .Select(i => new MentorRecipient(Guid.NewGuid(), $"Mentor{i}"))).ToArray());
+            CheckLayout(11);
+            Load(ticket with { Assignment = 4 }, helper);
+            Assert.That(scroll.Visible, Is.False);
+            Toggle();
+            Load(ticket with { Assignment = 4 });
+            Assert.That(scroll.Visible, Is.False);
+            Load(ticket with { Assignment = 4 }, helper);
+            Assert.That(scroll.Visible, Is.False);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task AdminTicketActionsStayBetweenSidePanelsAfterClaim()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
+        await pair.Client.WaitAssertion(() =>
+        {
+            var actor = Guid.NewGuid();
+            var ticket = new AhelpTicket(Guid.NewGuid(), 7, Guid.NewGuid(), "Player", null, null,
+                AhelpStatus.New, 1, Forum: true);
+            using var window = new AhelpWindow(new BwoinkSystem(), actor, true);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var type = typeof(AhelpWindow);
+            Container Field(string name) => (Container) type.GetField(name, flags)!.GetValue(window)!;
+            var body = Field("_body");
+            var thread = Field("_thread");
+            var toolbar = Field("_toolbar");
+            var navigation = Field("_navigation");
+            var filters = Field("_sidebar").Children.First();
+            window.FocusPlayer(ticket.Player);
+
+            void Load(AhelpTicket current)
+            {
+                var id = Guid.NewGuid();
+                type.GetField("_readId", flags)!.SetValue(window, id);
+                type.GetMethod("OnState", flags)!.Invoke(window, [new AhelpSnapshot(true, [current], current,
+                    [], 0, operation: id, round: "round")]);
+                // Give headless buttons realistic widths independent of the test font.
+                foreach (var button in toolbar.Children.OfType<Button>())
+                    button.MinWidth = 120;
+                foreach (var button in filters.Children.OfType<Button>())
+                    button.MinWidth = 75;
+            }
+
+            void Layout(int width)
+            {
+                var size = new Vector2(width, 535);
+                foreach (var control in new[] { filters, toolbar, thread, body })
+                {
+                    control.InvalidateMeasure();
+                    control.InvalidateArrange();
+                }
+                body.Measure(size);
+                body.Arrange(UIBox2.FromDimensions(Vector2.Zero, size));
+                var right = navigation.Parent!;
+                Assert.That(thread.Position.X + thread.Width, Is.LessThanOrEqualTo(right.Position.X));
+                Assert.That(right.Position.X + navigation.Position.X + navigation.Width, Is.LessThanOrEqualTo(size.X));
+                foreach (var row in new[] { toolbar, filters, Field("_playerActions") })
+                foreach (var button in row.Children.OfType<Button>())
+                {
+                    Assert.That(button.Position.X + button.Width, Is.LessThanOrEqualTo(row.Width), button.Text);
+                    Assert.That(button.Position.Y + button.Height, Is.LessThanOrEqualTo(row.Height), button.Text);
+                }
+            }
+
+            Load(ticket);
+            Layout(1120);
+            var threadWidth = thread.Width;
+            Load(ticket with { Assignee = actor, AssigneeName = "Helper", Status = AhelpStatus.Claimed });
+            Assert.That(toolbar.Children.OfType<Button>().Any(b => b.Text == "Передать"), Is.True);
+            Layout(1120);
+            Assert.That(thread.Width, Is.EqualTo(threadWidth));
+            Layout(950);
+            Assert.That(toolbar.Children.Last().Position.Y, Is.Positive);
+            Layout(1600);
+            Assert.That(toolbar.Children.Last().Position.Y, Is.Zero);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task LeadCanDecideAnotherAdminsAssignedTicketInBothModes()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
+        await pair.Client.WaitAssertion(() =>
+        {
+            var actor = Guid.NewGuid();
+            var ticket = new AhelpTicket(Guid.NewGuid(), 7, Guid.NewGuid(), "Player", Guid.NewGuid(), "Helper",
+                AhelpStatus.Claimed, 1, Assignment: 3);
+            using var window = new AhelpWindow(new BwoinkSystem(), actor, true);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var type = typeof(AhelpWindow);
+            object Field(string name) => type.GetField(name, flags)!.GetValue(window)!;
+            void Load(AhelpTicket current)
+            {
+                var id = Guid.NewGuid();
+                type.GetField("_readId", flags)!.SetValue(window, id);
+                type.GetMethod("OnState", flags)!.Invoke(window, [new AhelpSnapshot(true, [current], current,
+                    [], 0, operation: id, round: "round")]);
+            }
+            Button ActionButton(string name) =>
+                ((Container) Field("_toolbar")).Children.OfType<Button>().Single(b => b.Text == name);
+            window.FocusPlayer(ticket.Player);
+            foreach (var forum in new[] { false, true })
+            {
+                var current = ticket with { Forum = forum };
+                Load(current);
+                Assert.That(ActionButton("Закрыть").Disabled, Is.True);
+                Load(current with { Senior = true });
+                foreach (var name in new[] { "Закрыть", "Решить", "Отклонить" })
+                    Assert.That(ActionButton(name).Disabled, Is.False);
+                var button = ActionButton("Закрыть");
+                var press = (Action<BaseButton.ButtonEventArgs>)typeof(BaseButton).GetField("OnPressed", flags)!.GetValue(button)!;
+                press(new BaseButton.ButtonEventArgs(button, null!));
+                var reason = (LineEdit) Field("_reason");
+                Assert.That(reason.Visible, Is.True);
+                Assert.That(reason.PlaceHolder, Does.Contain("1 LC · Helper"));
+                Load(current with { Senior = true, Assignment = 4 });
+                Assert.That(reason.Visible, Is.False);
+                Load(current with { Senior = true, AdminStarted = true });
+                var close = ActionButton("Закрыть");
+                ((Action<BaseButton.ButtonEventArgs>)typeof(BaseButton).GetField("OnPressed", flags)!.GetValue(close)!)
+                    (new BaseButton.ButtonEventArgs(close, null!));
+                Assert.That(reason.PlaceHolder, Does.Contain("без LC"));
+                Load(current with { Senior = true, Assignment = 5 });
+            }
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task MentorPanelHidesAdminControlsAndShowsOnlyRelevantActions()
     {
@@ -60,25 +380,39 @@ public sealed class MentorHelpTests
             Load(ticket with { Player = actor, Assignee = author, Answered = false }, MentorAccess.None);
             Assert.That(Actions(), Does.Not.Contain("Помогло · +1 LC ментору"));
             Load(ticket with { ReviewReply = 4 }, MentorAccess.Lead);
-            Assert.That(Actions(), Does.Not.Contain("Выплатить 1 LC…"));
+            Assert.That(Actions(), Does.Not.Contain("Закрыть · 1 LC · Helper"));
             var other = ticket with { Assignee = Guid.NewGuid(), Answered = false };
+            var queue = other with { Forum = true, Player = Guid.Empty, Assignee = null,
+                AssigneeName = null, Assignment = 0, Status = AhelpStatus.New };
+            Load(queue, MentorAccess.Mentor);
+            Assert.That(Actions(), Does.Contain("Взять"));
+            Assert.That(type.GetProperty("CanWrite", flags)!.GetValue(panel), Is.True);
+            Load(queue with { Excluded = true }, MentorAccess.Mentor);
+            Assert.That(type.GetProperty("CanWrite", flags)!.GetValue(panel), Is.False);
+            Load(queue with { Forum = false }, MentorAccess.Mentor);
+            Assert.That(type.GetProperty("CanWrite", flags)!.GetValue(panel), Is.False);
+            Load(other with { Forum = true }, MentorAccess.Lead);
+            Assert.That(Actions(), Does.Contain("Закрыть · 1 LC · Helper").And.Not.Contain("Выплатить 1 LC…"));
+            Load(other with { Assignee = null, AssigneeName = null, Status = AhelpStatus.New }, MentorAccess.Host);
+            Assert.That(Actions(), Does.Contain("Завершить без LC"));
+            Assert.That(Actions().Any(label => label.StartsWith("Закрыть · 1 LC")), Is.False);
             Load(other, MentorAccess.Host);
             Assert.That(((BoxContainer) Field("_tabs")).Children.OfType<Button>().Select(b => b.Text),
                 Does.Contain("Смена ответственного"));
-            Assert.That(Actions(), Does.Contain("Выплатить 1 LC…").And.Contain("Завершить без LC"));
+            Assert.That(Actions(), Does.Contain("Закрыть · 1 LC · Helper").And.Contain("Завершить без LC"));
             Assert.That(type.GetProperty("CanWrite", flags)!.GetValue(panel), Is.False);
             Load(other with { Escalated = true }, MentorAccess.Host);
             Assert.That(type.GetProperty("CanWrite", flags)!.GetValue(panel), Is.True);
             Load(ticket, MentorAccess.Host);
-            Assert.That(Actions(), Does.Not.Contain("Выплатить 1 LC…"));
+            Assert.That(Actions(), Does.Not.Contain("Закрыть · 1 LC · Helper"));
             Load(other with { ReviewReply = 4 }, MentorAccess.Lead);
-            Assert.That(Actions(), Does.Not.Contain("Выплатить 1 LC…"));
+            Assert.That(Actions(), Does.Contain("Закрыть · 1 LC · Helper"));
             Assert.That(type.GetProperty("CanWrite", flags)!.GetValue(panel), Is.False);
             Load(other with { Escalated = true }, MentorAccess.Lead);
             Assert.That(type.GetProperty("CanWrite", flags)!.GetValue(panel), Is.True);
-            Assert.That(Actions(), Does.Contain("Выплатить 1 LC…"));
+            Assert.That(Actions(), Does.Contain("Закрыть · 1 LC · Helper"));
             Load(other with { Escalated = true, Answered = true, ReviewReply = 4 }, MentorAccess.Lead);
-            Assert.That(Actions(), Does.Contain("Выплатить 1 LC…").And.Contain("Завершить без LC"));
+            Assert.That(Actions(), Does.Contain("Закрыть · 1 LC · Helper").And.Contain("Завершить без LC"));
             Assert.That(((Button) Field("_mentorReviewQueue")).Visible, Is.True);
             Load(ticket, MentorAccess.Lead);
             var closed = false;
@@ -315,6 +649,51 @@ public sealed class MentorHelpTests
         Assert.That(store.Rewards(), Is.Empty);
         await CompleteThroughRelay(lead, helper);
         Assert.That(store.Rewards().Single().Ticket.Assignee, Is.EqualTo(helper));
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task GameLeadClosurePaysEachAssignedWalletOnceAfterRelay()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { InLobby = true, Destructive = true });
+        var server = pair.Server;
+        var prefs = server.ResolveDependency<IServerPreferencesManager>();
+        var recipient = pair.Player!.UserId;
+        await PoolManager.WaitUntil(server, () => prefs.TryGetCachedPreferences(recipient, out _), 600);
+        var database = server.ResolveDependency<IServerDbManager>();
+        var system = server.System<AhelpSystem>();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var store = (AhelpStore) typeof(AhelpSystem).GetProperty("Store", flags)!.GetValue(system)!;
+        store.SetForumModes(true, true);
+        var author = Guid.NewGuid();
+        var lead = Guid.NewGuid();
+        foreach (var mentor in new[] { false, true })
+        {
+            var balance = await database.GetLagoonCoinsAsync(recipient);
+            var id = store.Send(default, author, "Player", author, "Player", false, false,
+                "Question", $"question:{mentor}", 1, mentor: mentor).Event!.Ticket.Id;
+            Assert.That(store.Reserve(id), Is.True);
+            var claim = mentor
+                ? store.MentorChange(id, recipient.UserId, "Helper", MentorAccess.Mentor,
+                    AhelpAction.Claim, "", "mentor-claim", 2)
+                : store.Change(id, recipient.UserId, "Helper", AhelpAction.Claim, "", "admin-claim", 2);
+            var assignment = claim.Event!.Ticket.Assignment;
+            var closing = mentor
+                ? store.MentorChange(id, lead, "Lead", MentorAccess.Lead, AhelpAction.ReviewPay, "Reviewed",
+                    "game:mentor", 3, assignment, recipient: recipient.UserId, gameDecision: true)
+                : store.Change(id, lead, "Lead", AhelpAction.Close, "Reviewed", "game:admin", 3, true,
+                    assignment, recipient.UserId);
+            Assert.That(closing.Event!.Ticket.Status, Is.EqualTo(AhelpStatus.Closing));
+            Assert.That(store.Rewards(), Is.Empty);
+            store.Complete(id, 4, closing.Event.Id, MentorAccess.Lead);
+            store.Complete(id, 5, closing.Event.Id, MentorAccess.Lead);
+            Assert.That(store.Rewards().Single().Recipient, Is.EqualTo(recipient.UserId));
+            await server.WaitAssertion(() => typeof(AhelpSystem).GetMethod("Maintain", flags)!.Invoke(system, null));
+            await PoolManager.WaitUntil(server, () => store.Rewards().Length == 0, 600);
+            Assert.That(await database.GetLagoonCoinsAsync(recipient), Is.EqualTo(balance + 1));
+            var operations = await database.GetLagoonCoinHistoryAsync(recipient, 1);
+            Assert.That(operations.Count(o => o.OperationId == $"ahelp:resolve:{id}"), Is.EqualTo(1));
+        }
         await pair.CleanReturnAsync();
     }
 

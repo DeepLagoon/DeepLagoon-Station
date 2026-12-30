@@ -8,10 +8,10 @@ public sealed partial class AhelpStore : IDisposable
 {
     public sealed record Entry(long Id, AhelpTicket Ticket, string Kind, AhelpLine Line, string Origin, Guid? Recipient = null);
     public sealed record Attachment(string Name, string Mime, byte[] Bytes);
-    public sealed record Result(string Error, Entry? Event = null, bool Applied = false);
+    public sealed record Result(string Error, Entry? Event = null, bool Applied = false, bool Claimed = false);
     public sealed record RelayState(string Round, Entry[] Events, Guid[] Tickets);
 
-    private const string TicketColumns = "t.id,t.number,t.player,t.player_name,t.assignee,t.assignee_name,t.status,t.created,t.round_number,t.mentor,t.escalated,t.assignment,t.answered,t.review_reply,t.forum,t.offered_to";
+    private const string TicketColumns = "t.id,t.number,t.player,t.player_name,t.assignee,t.assignee_name,t.status,t.created,t.round_number,t.mentor,t.escalated,t.assignment,t.answered,t.review_reply,t.forum,t.offered_to,t.admin_started";
     private const string EventColumns = "e.id,e.kind,e.author,e.author_name,e.text,e.staff,e.created,e.file,e.mime,e.origin";
     private readonly SqliteConnection _connection;
     private readonly object _lock = new();
@@ -52,7 +52,8 @@ public sealed partial class AhelpStore : IDisposable
         {
             foreach (var (name, definition) in new[] { ("mentor", "INTEGER NOT NULL DEFAULT 0"), ("forum", "INTEGER NOT NULL DEFAULT 0"), ("offered_to", "TEXT"), ("reminders", "TEXT"),
                          ("escalated", "INTEGER NOT NULL DEFAULT 0"), ("assignment", "INTEGER NOT NULL DEFAULT 0"),
-                         ("answered", "INTEGER NOT NULL DEFAULT 0"), ("review_reply", "INTEGER NOT NULL DEFAULT 0"),
+                         ("admin_started", "INTEGER NOT NULL DEFAULT 0"),
+                         ("lead_award", "INTEGER NOT NULL DEFAULT 0"), ("answered", "INTEGER NOT NULL DEFAULT 0"), ("review_reply", "INTEGER NOT NULL DEFAULT 0"),
                          ("archived", "INTEGER NOT NULL DEFAULT 0"), ("round", "TEXT NOT NULL DEFAULT ''"), ("round_number", "INTEGER NOT NULL DEFAULT 0") })
             {
                 using var check = Command("SELECT 1 FROM pragma_table_info('tickets') WHERE name=$name", ("$name", name));
@@ -200,7 +201,8 @@ public sealed partial class AhelpStore : IDisposable
             row.GetInt64(index + 7), RoundNumber: row.GetInt32(index + 8), Mentor: row.GetBoolean(index + 9),
             Escalated: row.GetBoolean(index + 10), Assignment: row.GetInt64(index + 11), Answered: row.GetBoolean(index + 12),
             ReviewReply: row.GetInt64(index + 13), Forum: row.GetBoolean(index + 14),
-            OfferedTo: row.IsDBNull(index + 15) ? null : Guid.Parse(row.GetString(index + 15)));
+            OfferedTo: row.IsDBNull(index + 15) ? null : Guid.Parse(row.GetString(index + 15)),
+            AdminStarted: row.GetBoolean(index + 16));
 
     private static Entry Event(SqliteDataReader row)
         => new(row.GetInt64(0), Ticket(row, 10), row.GetString(1),
@@ -248,6 +250,19 @@ public sealed partial class AhelpStore : IDisposable
         return new Result("", new Entry(id, ticket, kind, new AhelpLine(id, actor, name, text, staff, now, file?.Name, file?.Mime), origin), true);
     }
 
+    // Called inside Write, including when a first reply and its assignment must commit together.
+    private Result Assign(AhelpTicket ticket, Guid actor, string name, string origin, long now, string? reason = null)
+    {
+        var claim = Add(ticket, "claimed", actor, name, reason ?? (ticket.Mentor ? "Взял из очереди" : ""),
+            false, origin, now);
+        Execute("""
+            UPDATE tickets SET offered_to=NULL,assignee=$user,assignee_name=$name,status=1,
+                answered=0,review_reply=0,assignment=$event WHERE id=$id
+            """, ("$id", ticket.Id.ToString()), ("$user", actor.ToString()), ("$name", name),
+            ("$event", claim.Event!.Id));
+        return new Result("", FindEvent(origin), true);
+    }
+
     public Result Send(Guid id, Guid player, string playerName, Guid actor, string name, bool admin, bool staff,
         string text, string origin, long now, Attachment? file = null, bool drain = false, Func<bool>? currentRound = null, int roundNumber = 0, bool mentor = false, MentorAccess access = MentorAccess.None, bool discord = false)
         => Write(() =>
@@ -257,26 +272,31 @@ public sealed partial class AhelpStore : IDisposable
             if (currentRound != null && !currentRound())
                 return new Result("closed");
             var ticket = Find(id, player, mentor);
+            var hasAnswer = !string.IsNullOrWhiteSpace(text) || file?.Bytes.Length > 0;
             if (ticket != null && ticket.Mentor != mentor || mentor && (staff || admin || ticket == null && player != actor))
                 return new Result("forbidden");
             if (ticket == null)
             {
-                if (id != Guid.Empty || player == Guid.Empty || staff || player != actor && !admin)
+                if (id != Guid.Empty || player == Guid.Empty || staff || player != actor && (!admin || discord || actor == Guid.Empty))
                     return new Result("forbidden");
-                id = Guid.NewGuid();
-                if (admin && player != actor)
-                {
-                    using var mode = Command("SELECT value FROM ahelp_state WHERE name='forum-ahelp'");
-                    if (mode.ExecuteScalar() is "1") return new Result("forbidden");
-                }
                 var assignee = admin && player != actor ? actor : (Guid?) null;
+                if (assignee != null && !hasAnswer)
+                    return new Result(file?.Mime == AhelpLimits.Loading ? "attachment_pending" : "invalid_request");
+                id = Guid.NewGuid();
                 Execute("""
-                    INSERT INTO tickets(id,player,player_name,assignee,assignee_name,status,created,queued,round,round_number,mentor)
-                    VALUES ($id,$player,$playerName,$assignee,$assigneeName,$status,$now,$now,COALESCE((SELECT value FROM ahelp_state WHERE name='round'),''),$roundNumber,$mentor)
+                    INSERT INTO tickets(id,player,player_name,assignee,assignee_name,status,created,queued,round,round_number,mentor,admin_started)
+                    VALUES ($id,$player,$playerName,$assignee,$assigneeName,$status,$now,$now,COALESCE((SELECT value FROM ahelp_state WHERE name='round'),''),$roundNumber,$mentor,$adminStarted)
                     """, ("$id", id.ToString()), ("$player", player.ToString()), ("$playerName", playerName),
                     ("$assignee", assignee?.ToString()), ("$assigneeName", assignee == null ? null : name),
-                    ("$status", assignee == null ? 0 : 1), ("$now", now), ("$roundNumber", roundNumber), ("$mentor", mentor));
-                return Add(Find(id)!, "created", actor, name, text, false, origin, now, file);
+                    ("$status", assignee == null ? 0 : 1), ("$now", now), ("$roundNumber", roundNumber), ("$mentor", mentor),
+                    ("$adminStarted", assignee != null));
+                var created = Add(Find(id)!, "created", actor, name, text, false, origin, now, file);
+                if (assignee == null)
+                    return created;
+                // Creation is also the initial assignment. Relay the opening message only once.
+                Execute("UPDATE tickets SET assignment=$event WHERE id=$id",
+                    ("$event", created.Event!.Id), ("$id", id.ToString()));
+                return new Result("", FindEvent(origin), true, Claimed: true);
             }
 
             if (ticket.Status >= AhelpStatus.Closing && (!drain || ticket.Status != AhelpStatus.Closing))
@@ -284,29 +304,28 @@ public sealed partial class AhelpStore : IDisposable
             if (mentor && actor != ticket.Player)
             {
                 if (!discord) access = GameAccess(actor, access);
-                if (!ticket.CanReplyAsMentor(actor, access) || IsBlocked(actor) || Excluded(ticket.Id, actor))
+                var canTake = (!discord || ticket.Forum) && ticket.CanTakeByReply(access);
+                if (!canTake && !ticket.CanReplyAsMentor(actor, access) ||
+                    IsBlocked(actor) || Excluded(ticket.Id, actor))
                     return new Result("forbidden");
-                var answered = ticket.Answered || (ticket.Forum || ticket.Assignee == actor) &&
-                    (!string.IsNullOrWhiteSpace(text) || file?.Bytes.Length > 0);
-                ticket = UpdateMentorConversation(ticket, answered, now);
-                return Add(ticket, "message", actor, name, text, false, origin, now, file);
             }
-            if (ticket.Forum && staff && actor == ticket.Player)
+            else if (staff ? !admin || ticket.Forum && actor == ticket.Player : actor != ticket.Player && !admin)
                 return new Result("forbidden");
-            if (admin && actor != ticket.Player && ticket.Status == AhelpStatus.New && ticket.Forum && !staff)
-                return new Result("not_claimed");
-            if (admin && actor != ticket.Player && ticket.Status == AhelpStatus.New && !ticket.Forum)
+
+            var official = actor != ticket.Player && !staff;
+            var claim = official && ticket.Status == AhelpStatus.New;
+            if (claim)
             {
-                Execute("UPDATE tickets SET status=1,assignee=$actor,assignee_name=$name WHERE id=$id",
-                    ("$actor", actor.ToString()), ("$name", name), ("$id", ticket.Id.ToString()));
-                ticket = Find(ticket.Id)!;
-                Add(ticket, "claimed", actor, name, "", false, origin + ":claim", now);
+                if (!hasAnswer)
+                    return new Result(file?.Mime == AhelpLimits.Loading ? "attachment_pending" : "invalid_request");
+                ticket = Assign(ticket, actor, name, origin + ":claim", now).Event!.Ticket;
             }
-            if (staff ? !admin : actor != ticket.Player && !admin)
-                return new Result("forbidden");
             if (mentor)
-                ticket = UpdateMentorConversation(ticket, ticket.Answered, now);
-            return Add(ticket, "message", actor, name, text, staff, origin, now, file);
+            {
+                var answered = ticket.Answered || official && hasAnswer && (ticket.Forum || ticket.Assignee == actor);
+                ticket = UpdateMentorConversation(ticket, answered, now);
+            }
+            return Add(ticket, "message", actor, name, text, staff, origin, now, file) with { Claimed = claim };
         });
 
     public Result CompleteAttachment(string origin, Attachment? attachment)
@@ -350,7 +369,8 @@ public sealed partial class AhelpStore : IDisposable
                 return new Result("", FindEvent(entry.Origin), true);
             }).ToArray());
 
-    public Result Change(Guid id, Guid actor, string name, AhelpAction action, string reason, string origin, long now, bool lead = false)
+    public Result Change(Guid id, Guid actor, string name, AhelpAction action, string reason, string origin, long now,
+        bool lead = false, long? gameAssignment = null, Guid expectedAssignee = default)
         => Write(() =>
         {
             if (FindEvent(origin) is { } prior)
@@ -366,14 +386,16 @@ public sealed partial class AhelpStore : IDisposable
                     return new Result("forbidden");
                 if (ticket.Status != AhelpStatus.New)
                     return new Result("already_claimed");
-                Execute("UPDATE tickets SET status=1,assignee=$actor,assignee_name=$name WHERE id=$id",
-                    ("$actor", actor.ToString()), ("$name", name), ("$id", id.ToString()));
-                return Add(Find(id)!, "claimed", actor, name, "", false, origin, now);
+                return Assign(ticket, actor, name, origin, now);
             }
 
             if (ticket.Player == actor || ticket.Status >= AhelpStatus.Closing)
                 return new Result("forbidden");
-            if (ticket.Assignee != actor && ticket.Forum && lead)
+            if (gameAssignment != null && (ticket.Assignment != gameAssignment ||
+                ticket.Assignee.GetValueOrDefault() != expectedAssignee))
+                return new Result("assignment_changed");
+            var intervention = ticket.Assignee != actor && lead && (ticket.Forum || gameAssignment != null);
+            if (intervention)
             {
                 if (string.IsNullOrWhiteSpace(reason)) return new Result("reason_required");
                 Add(ticket, "intervention", actor, name, reason, true, origin + ":intervention", now);
@@ -393,7 +415,9 @@ public sealed partial class AhelpStore : IDisposable
             };
             if (action == AhelpAction.Reject && string.IsNullOrWhiteSpace(reason))
                 return new Result("reason_required");
-            return Close(ticket, outcome, actor, name, reason, origin, now);
+            return Close(ticket, outcome, actor, name, reason, origin, now,
+                leadAward: !ticket.AdminStarted && intervention && gameAssignment != null && ticket.Assignee != null &&
+                           action is AhelpAction.Resolve or AhelpAction.Close);
         });
 
     public Result CloseByPlayer(Guid id, Guid actor, string name, string origin, long now)
@@ -412,17 +436,17 @@ public sealed partial class AhelpStore : IDisposable
         });
 
     private Result Close(AhelpTicket ticket, AhelpStatus outcome, Guid actor, string name, string reason, string origin,
-        long now, bool roundClosed = false, bool mentorReview = false)
+        long now, bool roundClosed = false, bool mentorReview = false, bool leadAward = false)
     {
-        if (!ticket.Mentor && ticket.Assignee is { } responsible && (actor == responsible || ticket.Forum) && actor != ticket.Player && actor != Guid.Empty &&
+        if (!ticket.Mentor && ticket.Assignee is { } responsible && (actor == responsible || ticket.Forum || leadAward) && actor != ticket.Player && actor != Guid.Empty &&
             outcome is AhelpStatus.Resolved or AhelpStatus.Rejected && now >= WorkStatisticsStart)
             InsertWork(new(ticket.Id, responsible, (int) outcome, now));
         Execute("""
-            UPDATE tickets SET offered_to=NULL,status=CASE WHEN relay=1 THEN 2 ELSE $outcome END,round_closed=$roundClosed,
+            UPDATE tickets SET offered_to=NULL,status=CASE WHEN relay=1 THEN 2 ELSE $outcome END,round_closed=$roundClosed,lead_award=$leadAward,
             outcome=$outcome,reason=$reason,terminal=CASE WHEN relay=0 THEN $now ELSE NULL END,
             review_reply=CASE WHEN $review AND relay=1 THEN review_reply ELSE 0 END WHERE id=$id
             """, ("$id", ticket.Id.ToString()), ("$outcome", (int) outcome), ("$roundClosed", roundClosed),
-            ("$reason", reason), ("$now", now), ("$review", mentorReview));
+            ("$reason", reason), ("$now", now), ("$review", mentorReview), ("$leadAward", leadAward));
         var updated = Find(ticket.Id)!;
         return Add(updated, updated.Status == AhelpStatus.Closing ? "closing" : "finished", actor, name, reason, false, origin, now);
     }
@@ -461,13 +485,13 @@ public sealed partial class AhelpStore : IDisposable
             if (ticket?.Status != AhelpStatus.Closing)
                 return new Result("");
             using var cmd = Command("""
-                SELECT e.author,e.author_name,e.text,e.id,t.outcome FROM events e JOIN tickets t ON e.ticket=t.id
+                SELECT e.author,e.author_name,e.text,e.id,t.outcome,t.lead_award FROM events e JOIN tickets t ON e.ticket=t.id
                 WHERE e.ticket=$id AND e.kind='closing' ORDER BY e.id DESC LIMIT 1
                 """, ("$id", id.ToString()));
             Guid actor;
             string name;
             string reason;
-            bool leadPayment;
+            bool leadPayment, assignedPayment;
             using (var rows = cmd.ExecuteReader())
             {
                 if (!rows.Read())
@@ -478,14 +502,15 @@ public sealed partial class AhelpStore : IDisposable
                 name = rows.GetString(1);
                 reason = rows.GetString(2);
                 closingEvent = rows.GetInt64(3);
+                assignedPayment = rows.GetBoolean(5);
                 leadPayment = ticket.Mentor && actor != ticket.Player && rows.GetInt32(4) == (int) AhelpStatus.Resolved;
             }
             var recipient = leadPayment ? ApprovalRecipient(closingEvent) : null;
-            if (leadPayment && (!approvalAccess.CanApprovePayment(ticket.Forum || ticket.Escalated) ||
-                                recipient == null || !CanFinalizeMentorPayment(ticket, actor, closingEvent, recipient.Value)) ||
+            if (leadPayment && (!approvalAccess.CanApprovePayment(assignedPayment || ticket.Forum || ticket.Escalated) ||
+                                recipient == null || !CanFinalizeMentorPayment(ticket, actor, closingEvent, recipient.Value, assignedPayment)) ||
                 ticket.ReviewReply != 0 && !RecheckMentorReview(ticket, now))
             {
-                Execute("UPDATE tickets SET status=CASE WHEN assignee IS NULL THEN 0 ELSE 1 END,outcome=NULL,reason=NULL,review_reply=0 WHERE id=$id", ("$id", id.ToString()));
+                Execute("UPDATE tickets SET status=CASE WHEN assignee IS NULL THEN 0 ELSE 1 END,outcome=NULL,reason=NULL,review_reply=0,lead_award=0 WHERE id=$id", ("$id", id.ToString()));
                 return Add(Find(id)!, "review_cancelled", Guid.Empty, "Система", "Проверка отменена. Тикет снова в работе.",
                     false, $"mentor-review-cancelled:{Guid.NewGuid():N}", now);
             }
@@ -567,7 +592,7 @@ public sealed partial class AhelpStore : IDisposable
             {
                 while (rows.Read())
                 {
-                    var item = Ticket(rows) with { Unread = rows.GetBoolean(16) };
+                    var item = Ticket(rows) with { Unread = rows.GetBoolean(rows.FieldCount - 1) };
                     if (mentor && item.Player != actor && item.Assignee != actor && (item.Forum ? item.Status == AhelpStatus.New : !lead))
                         item = item with { Player = Guid.Empty, PlayerName = "", RoundNumber = 0 };
                     tickets.Add(item);
@@ -708,8 +733,10 @@ public sealed partial class AhelpStore : IDisposable
         lock (_lock)
         {
             var entries = ReadEvents("""
-                e.kind='finished' AND t.status=3 AND e.rewarded=0 AND (t.mentor=0 AND t.assignee IS NOT NULL OR EXISTS
-                    (SELECT 1 FROM mentor_work w WHERE w.ticket=t.id AND COALESCE(w.approved_by,w.player)=e.author))
+                e.kind='finished' AND e.rewarded=0 AND (
+                    t.mentor=0 AND t.admin_started=0 AND t.assignee IS NOT NULL AND (t.status=3 OR t.status=5 AND t.lead_award=1)
+                    OR t.mentor=1 AND t.status=3 AND EXISTS
+                        (SELECT 1 FROM mentor_work w WHERE w.ticket=t.id AND COALESCE(w.approved_by,w.player)=e.author))
                 ORDER BY e.id LIMIT 10
                 """).Select(entry =>
                 {

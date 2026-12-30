@@ -263,7 +263,14 @@ public sealed class MentorTicketTest
         Assert.That(_store.MarkMentorReviews(2 * day + 14), Is.Empty);
         Assert.That(_store.MarkMentorReviews(2 * day + 15).Single().Event!.Ticket.ReviewReply, Is.EqualTo(latest.Id));
         Assert.That(Act(_helper, AhelpAction.Release, claim.Assignment).Applied, Is.True);
-        Assert.That(Reply(2 * day + 16).Applied, Is.False);
+        var afterRelease = Reply(2 * day + 16);
+        // Only F1 exposes the legacy unassigned conversation to the lead.
+        Assert.That(afterRelease.Applied, Is.EqualTo(!discord));
+        if (!discord)
+        {
+            Assert.That(afterRelease.Claimed, Is.True);
+            Assert.That(Act(_lead, AhelpAction.Release, afterRelease.Event!.Ticket.Assignment).Applied, Is.True);
+        }
         var next = Act(Guid.NewGuid(), AhelpAction.Claim).Event!.Ticket;
         Assert.That(next.Escalated, Is.True);
         Assert.That(Reply(2 * day + 17).Applied, Is.True);

@@ -115,7 +115,7 @@ public sealed partial class AhelpSystem
         return reminder != null;
     }
 
-    private async Task<MentorAccess> AccessFor(Guid actor, bool game = false)
+    private async Task<MentorAccess> AccessFor(Guid actor, bool game = false, bool gameApproval = false)
     {
         var admin = await _db.GetAdminDataForAsync(new NetUserId(actor));
         var discord = _identity.AhelpDiscordId(actor);
@@ -125,6 +125,7 @@ public sealed partial class AhelpSystem
 
         var manual = admin?.AdminRank?.Name switch
         {
+            "Host" or "Хост" when game || gameApproval => MentorAccess.Host,
             "Главный ментор" => MentorAccess.Lead,
             "Ментор" => MentorAccess.Mentor,
             _ => MentorAccess.None,
@@ -216,18 +217,27 @@ public sealed partial class AhelpSystem
         }
         if (ticket.Forum && action == AhelpAction.Accept && !await EligibleRecipient(ticket, recipient))
             return new("recipient_unavailable");
-        if (action is AhelpAction.ReviewPay or AhelpAction.ReviewClose or AhelpAction.Resolve)
+        var decision = action is AhelpAction.ReviewPay or AhelpAction.ReviewClose or AhelpAction.Resolve;
+        var gameDecision = decision && !fromDiscord;
+        if (decision)
         {
             if (!access.IsLead()) return new("not_lead");
             if (actor == ticket.Player || actor == ticket.Assignee || discord != null && discord == assigned)
                 return new("self_approval");
+            if (gameDecision)
+            {
+                if (ticket.Assignment != assignment || ticket.Assignee.GetValueOrDefault() != recipient)
+                    return new("assignment_changed");
+                if (ticket.Assignee is { } current && !await EligibleRecipient(ticket, current))
+                    return new("assignee_unavailable");
+            }
             if (action == AhelpAction.ReviewPay)
             {
-                if (!access.CanApprovePayment(ticket.Forum || ticket.Escalated)) return new("invitation_required");
+                if (!access.CanApprovePayment(gameDecision || ticket.Forum || ticket.Escalated)) return new("invitation_required");
                 if (recipient == Guid.Empty) return new("recipient_required");
                 if (recipient == actor || discord != null && discord == _identity.AhelpDiscordId(recipient))
                     return new("self_approval");
-                if (!await EligibleRecipient(ticket, recipient)) return new("recipient_unavailable");
+                if (!gameDecision && !await EligibleRecipient(ticket, recipient)) return new("recipient_unavailable");
             }
         }
         if (ticket.Assignee is { } target && action is AhelpAction.Accept or AhelpAction.Suspend)
@@ -265,7 +275,8 @@ public sealed partial class AhelpSystem
             replacementName = user.Username;
         }
         var result = await Task.Run(() => Store.MentorChange(ticketId, actor, name, access, action, reason,
-            origin, Now, assignment, assigned, replacement, replacementName, discord: fromDiscord, reviewReply: reviewReply, recipient: recipient));
+            origin, Now, assignment, assigned, replacement, replacementName, discord: fromDiscord, reviewReply: reviewReply, recipient: recipient,
+            gameDecision: gameDecision));
         if (action == AhelpAction.Suspend && result.Applied && ticket.Assignee is { } suspended)
         {
             _mentorSessions.Remove(suspended);
@@ -309,7 +320,7 @@ public sealed partial class AhelpSystem
                                 discord == _identity.AhelpDiscordId(helper) ||
                                 ticket.Assignee is { } current && discord == _identity.AhelpDiscordId(current)))
             return MentorAccess.None;
-        return await AccessFor(lead);
+        return await AccessFor(lead, gameApproval: approval.Origin.StartsWith("game:", StringComparison.Ordinal));
     }
 
     private async Task CheckMentorAssignments()

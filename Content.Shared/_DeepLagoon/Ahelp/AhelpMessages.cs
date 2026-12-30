@@ -33,8 +33,14 @@ public static class MentorAccessExtensions
 [Serializable, NetSerializable]
 public sealed record AhelpTicket(Guid Id, long Number, Guid Player, string PlayerName, Guid? Assignee,
     string? AssigneeName, AhelpStatus Status, long Created, bool Unread = false, int RoundNumber = 0, bool Mentor = false,
-    bool Escalated = false, long Assignment = 0, bool Answered = false, long ReviewReply = 0, bool Forum = false, bool Excluded = false, Guid? OfferedTo = null, long ForwardTarget = 0, bool Senior = false)
+    bool Escalated = false, long Assignment = 0, bool Answered = false, long ReviewReply = 0, bool Forum = false, bool Excluded = false, Guid? OfferedTo = null, long ForwardTarget = 0, bool Senior = false,
+    bool AdminStarted = false)
 {
+    // Legacy mentor queues still require an explicit claim before a regular mentor sees the dialog.
+    public bool CanTakeByReply(MentorAccess access)
+        => Mentor && Status == AhelpStatus.New && Assignee == null && !Excluded &&
+           access != MentorAccess.None && (Forum || access.IsLead());
+
     // Closing tickets may still import Discord messages sent before the channel was frozen.
     public bool CanReplyAsMentor(Guid actor, MentorAccess access)
         => Mentor && Assignee != null && access != MentorAccess.None &&

@@ -49,7 +49,7 @@ public sealed partial class AhelpStore
             using (var rows = command.ExecuteReader())
             {
                 while (rows.Read())
-                    candidates.Add((Ticket(rows), rows.GetInt64(16)));
+                    candidates.Add((Ticket(rows), rows.GetInt64(rows.FieldCount - 1)));
             }
 
             var results = new List<Result>();
@@ -140,9 +140,10 @@ public sealed partial class AhelpStore
     }
 
     // The chosen responder can differ from the current assignee. Recheck after draining Discord.
-    private bool CanFinalizeMentorPayment(AhelpTicket ticket, Guid approver, long closingEvent, Guid recipient)
+    private bool CanFinalizeMentorPayment(AhelpTicket ticket, Guid approver, long closingEvent, Guid recipient, bool assignedPayment)
     {
-        if (recipient == approver || ticket.Assignee == approver || !AnsweredBy(ticket, recipient) ||
+        if (recipient == approver || ticket.Assignee == approver ||
+            (assignedPayment ? ticket.Assignee != recipient || Excluded(ticket.Id, recipient) : !AnsweredBy(ticket, recipient)) ||
             IsBlocked(recipient) || IsBlocked(approver))
             return false;
 
@@ -260,7 +261,8 @@ public sealed partial class AhelpStore
 
     public Result MentorChange(Guid id, Guid actor, string name, MentorAccess access, AhelpAction action,
         string reason, string origin, long now, long assignment = 0, string? assigneeDiscord = null,
-        Guid replacement = default, string? replacementName = null, bool discord = false, long reviewReply = 0, Guid recipient = default)
+        Guid replacement = default, string? replacementName = null, bool discord = false, long reviewReply = 0, Guid recipient = default,
+        bool gameDecision = false)
         => Write(() =>
         {
             if (FindEvent(origin) is { } prior)
@@ -272,6 +274,9 @@ public sealed partial class AhelpStore
             var author = ticket.Player == actor;
             var lead = access.IsLead();
             var responsible = ticket.Assignee == actor && access != MentorAccess.None;
+            if (gameDecision && (discord || ticket.Assignment != assignment ||
+                ticket.Assignee.GetValueOrDefault() != recipient))
+                return new Result("assignment_changed");
             if (action is AhelpAction.Claim or AhelpAction.Reassign)
             {
                 if (action == AhelpAction.Claim)
@@ -292,14 +297,8 @@ public sealed partial class AhelpStore
                     Add(ticket, "intervention", actor, name, reason, true, origin + ":intervention", now);
                 }
 
-                // Use the claim event ID to bind a confirmation to this particular assignment.
-                var claim = Add(ticket, "claimed", replacement, replacementName!,
-                    action == AhelpAction.Reassign ? $"Переназначил {name}" : "Взял из очереди", false, origin, now);
-                Execute("""
-                    UPDATE tickets SET offered_to=NULL,assignee=$user,assignee_name=$name,status=1,answered=0,review_reply=0,assignment=$event WHERE id=$id
-                    """, ("$id", id.ToString()), ("$user", replacement.ToString()), ("$name", replacementName),
-                    ("$event", claim.Event!.Id));
-                return new Result("", FindEvent(origin), true);
+                return Assign(ticket, replacement, replacementName!, origin, now,
+                    action == AhelpAction.Reassign ? $"Переназначил {name}" : null);
             }
 
             if (action == AhelpAction.Escalate && (author || responsible) && !ticket.Escalated)
@@ -320,15 +319,17 @@ public sealed partial class AhelpStore
                 if (!paid && reviewReply == 0) return new Result("review_required");
                 if (paid)
                 {
-                    if (!access.CanApprovePayment(ticket.Forum || ticket.Escalated)) return new Result("invitation_required");
+                    if (!access.CanApprovePayment(gameDecision || ticket.Forum || ticket.Escalated)) return new Result("invitation_required");
                     if (recipient == Guid.Empty) return new Result("recipient_required");
-                    if (IsBlocked(recipient) || !AnsweredBy(ticket, recipient)) return new Result("recipient_unavailable");
+                    if (IsBlocked(recipient) || (gameDecision ? Excluded(id, recipient) : !AnsweredBy(ticket, recipient)))
+                        return new Result("recipient_unavailable");
                 }
 
                 if (string.IsNullOrWhiteSpace(reason)) return new Result("reason_required");
                 var outcome = paid ? AhelpStatus.Resolved : AhelpStatus.Closed;
                 var explanation = reviewReply == 0 ? reason : $"Истёк срок ожидания ответа игрока. {reason}";
-                var result = Close(ticket, outcome, actor, name, explanation, origin, now, mentorReview: true);
+                var result = Close(ticket, outcome, actor, name, explanation, origin, now,
+                    mentorReview: true, leadAward: paid && gameDecision);
                 if (paid)
                 {
                     if (result.Event!.Ticket.Status == AhelpStatus.Resolved)

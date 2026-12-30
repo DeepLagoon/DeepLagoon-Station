@@ -6,10 +6,13 @@ namespace Content.Client._DeepLagoon.Ahelp;
 public sealed partial class AhelpWindow
 {
     private readonly BoxContainer _mentorRows = new() { Orientation = BoxContainer.LayoutOrientation.Vertical, SeparationOverride = 4 };
-    private readonly ScrollContainer _mentorScroll = new() { Visible = false, MaxHeight = 145, HScrollEnabled = false };
+    // The vertical box needs the measured height to allocate space for confirmation buttons.
+    private readonly ScrollContainer _mentorScroll = new()
+    {
+        Visible = false, MaxHeight = 145, HScrollEnabled = false, ReturnMeasure = true
+    };
     private MentorPanel? _mentorDetails;
     private AhelpAction? _mentorView;
-    private Guid _reasonRecipient;
 
     private void RenderMentorActions()
     {
@@ -62,19 +65,9 @@ public sealed partial class AhelpWindow
                 Ask("Переназначить", AhelpAction.Reassign, ticket.Forum ? "Игровое имя | причина переназначения" : "Игровое имя нового ментора");
                 if (!mine)
                 {
-                    if (_access.CanApprovePayment(ticket.Forum || ticket.Escalated) && _mentorDetails is { } choices)
-                    {
-                        _toolbar.AddChild(Button("Выплатить 1 LC…", () => Toggle(AhelpAction.ReviewPay), _operation != Guid.Empty));
-                        if (_mentorView == AhelpAction.ReviewPay)
-                        {
-                            _mentorScroll.Visible = true;
-                            if (choices.Recipients.Length == 0)
-                                _mentorRows.AddChild(WrappedText("Нет доступных получателей. Можно завершить без LC."));
-                            foreach (var candidate in choices.Recipients)
-                                _mentorRows.AddChild(Button($"Завершить с выплатой 1 LC · {candidate.Name}", () =>
-                                    Prompt(AhelpAction.ReviewPay, $"Причина выплаты 1 LC для {candidate.Name}", ticket.ReviewReply, candidate.Id)));
-                        }
-                    }
+                    if (ticket.Assignee != null)
+                        Ask($"Закрыть · 1 LC · {ticket.AssigneeName}", AhelpAction.ReviewPay,
+                            $"Причина выплаты 1 LC для {ticket.AssigneeName}", ticket.ReviewReply);
                     if (ticket.ReviewReply != 0)
                         Ask("Завершить без LC", AhelpAction.ReviewClose, "Причина завершения", ticket.ReviewReply);
                     else
@@ -86,7 +79,7 @@ public sealed partial class AhelpWindow
         if (!ticket.Escalated && (author || mine))
             Add(_playerActions, "Позвать главного ментора", AhelpAction.Escalate);
 
-        void Add(BoxContainer row, string label, AhelpAction action, bool confirm = false)
+        void Add(Container row, string label, AhelpAction action, bool confirm = false)
         {
             var button = new Button { Text = label, Disabled = _operation != Guid.Empty };
             button.OnPressed += _ =>
@@ -109,11 +102,10 @@ public sealed partial class AhelpWindow
             Render();
         }
 
-        void Prompt(AhelpAction action, string prompt, long reviewReply, Guid recipient = default)
+        void Prompt(AhelpAction action, string prompt, long reviewReply)
         {
             _reasonAction = action;
             _reasonReviewReply = reviewReply;
-            _reasonRecipient = recipient;
             _reason.Clear();
             _reason.PlaceHolder = prompt + " · Enter для подтверждения";
             _reason.Visible = true;

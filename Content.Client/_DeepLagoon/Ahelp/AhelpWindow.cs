@@ -54,12 +54,12 @@ public sealed partial class AhelpWindow : FancyWindow
     private readonly Button? _leadQueue;
     private readonly Button? _mentorReviewQueue;
     private readonly BoxContainer _mentorPanel = new() { HorizontalExpand = false, VerticalExpand = true };
-    private readonly BoxContainer _body = new() { VerticalExpand = true, HorizontalExpand = true, SeparationOverride = 8 };
+    private readonly BoxContainer _body;
     private readonly BoxContainer _sidebar = new() { Orientation = BoxContainer.LayoutOrientation.Vertical, MinWidth = 235, MaxWidth = 235, SeparationOverride = 5 };
     private readonly BoxContainer _rows = new() { Orientation = BoxContainer.LayoutOrientation.Vertical, SeparationOverride = 3 };
     private readonly BoxContainer _thread = new() { Orientation = BoxContainer.LayoutOrientation.Vertical, HorizontalExpand = true, SeparationOverride = 5 };
     private readonly BoxContainer _navigation = new() { Orientation = BoxContainer.LayoutOrientation.Vertical, MinWidth = 190, MaxWidth = 190, SeparationOverride = 8 };
-    private readonly BoxContainer _toolbar = new() { SeparationOverride = 3 };
+    private readonly Container _toolbar;
     private readonly BoxContainer _tabs = new() { SeparationOverride = 5 };
     private readonly BoxContainer _historyRows = new() { Orientation = BoxContainer.LayoutOrientation.Vertical, SeparationOverride = 6 };
     private readonly LineEdit _historySearch = new() { PlaceHolder = "Поиск по номеру или имени игрока", Visible = false };
@@ -72,7 +72,7 @@ public sealed partial class AhelpWindow : FancyWindow
     private bool _historyMode;
     private bool _nativeFallback;
     private (Guid Ticket, Guid Player) _historyReturn;
-    private readonly BoxContainer _playerActions = new() { SeparationOverride = 3 };
+    private readonly Container _playerActions;
     private readonly Button _follow;
     private readonly BoxContainer _native = new() { Orientation = BoxContainer.LayoutOrientation.Vertical, VerticalExpand = true, Visible = false, SeparationOverride = 6 };
     private readonly BoxContainer _nativeLines = new() { Orientation = BoxContainer.LayoutOrientation.Vertical, HorizontalExpand = true, SeparationOverride = 6 };
@@ -150,6 +150,11 @@ public sealed partial class AhelpWindow : FancyWindow
         _actor = actor;
         Mentor = mentor;
         _isAdmin = admin && !mentor;
+        _body = _isAdmin ? new AdminColumns(_thread) : new BoxContainer();
+        _body.VerticalExpand = _body.HorizontalExpand = true;
+        _body.SeparationOverride = 8;
+        _toolbar = ActionRow();
+        _playerActions = ActionRow();
         Title = mentor ? "Менторская помощь" : "Ahelp";
         MinSize = new Vector2(admin ? 980 : 510, 450);
         SetSize = new Vector2(admin ? 1150 : 640, 600);
@@ -163,7 +168,7 @@ public sealed partial class AhelpWindow : FancyWindow
                 _body.AddChild(_mentorPanel);
             }
             else _body.AddChild(side);
-            var filters = new BoxContainer { SeparationOverride = 3 };
+            var filters = ActionRow();
             foreach (var (label, index) in new[] { ("Новые", 0), ("Мои", 1), ("В работе", 2), ("Игроки", 3) })
             {
                 if (mentor && index >= 2) continue;
@@ -210,7 +215,7 @@ public sealed partial class AhelpWindow : FancyWindow
         {
             if (!string.IsNullOrWhiteSpace(_reason.Text) && _reason.Text.Length <= AhelpLimits.Text)
             {
-                Mutate(_reasonAction, _reason.Text, reviewReply: _reasonReviewReply, recipient: _reasonRecipient);
+                Mutate(_reasonAction, _reason.Text, reviewReply: _reasonReviewReply);
                 _reason.Clear();
                 _reason.Visible = false;
             }
@@ -266,6 +271,32 @@ public sealed partial class AhelpWindow : FancyWindow
         _network.TicketPlayerAction += OnPlayerAction;
         OnClose += () => { if (_desktop == null) Dispose(); };
         Render();
+    }
+
+    private Container ActionRow() => _isAdmin
+        ? new WrapContainer { SeparationOverride = 3, CrossSeparationOverride = 3 }
+        : new BoxContainer { SeparationOverride = 3 };
+
+    private sealed class AdminColumns(Control thread) : BoxContainer
+    {
+        protected override Vector2 MeasureOverride(Vector2 availableSize)
+        {
+            // BoxContainer measures left to right. Reserve both side panels before wrapping the actions.
+            var reserved = 0f;
+            var height = 0f;
+            foreach (var panel in Children)
+            {
+                if (panel == thread || !panel.Visible)
+                    continue;
+
+                panel.Measure(availableSize);
+                reserved += panel.DesiredSize.X + (SeparationOverride ?? 0);
+                height = Math.Max(height, panel.DesiredSize.Y);
+            }
+
+            thread.Measure(new Vector2(Math.Max(0, availableSize.X - reserved), availableSize.Y));
+            return new Vector2(reserved + thread.DesiredSize.X, Math.Max(height, thread.DesiredSize.Y));
+        }
     }
 
     private static PanelContainer Panel(string background, Control content, float padding) => new()
@@ -496,7 +527,8 @@ public sealed partial class AhelpWindow : FancyWindow
         (!Mentor || _selected != null || _ticket == Guid.Empty && _target == Guid.Empty) &&
         (_selected == null ? !_isAdmin || _target != Guid.Empty :
         _selected.Status < AhelpStatus.Closing &&
-        (_isAdmin || _selected.Player == _actor || MentorQueue && _selected.CanReplyAsMentor(_actor, _access)));
+        (_isAdmin || _selected.Player == _actor || MentorQueue &&
+         (_selected.CanTakeByReply(_access) || _selected.CanReplyAsMentor(_actor, _access))));
 
     private void Render()
     {
@@ -552,6 +584,7 @@ public sealed partial class AhelpWindow : FancyWindow
         _header.Text = _selected is { } ticket
             ? $"#{ticket.Number} · {ticket.PlayerName} · {Status(ticket.Status)}" +
               (ticket.AssigneeName == null ? "" : $" · {ticket.AssigneeName}") +
+              (_isAdmin && ticket.AdminStarted ? " · Начато администратором · без LC" : "") +
               (ticket.Status == AhelpStatus.Claimed && ticket.ReviewReply != 0 ? " · На проверке" : "") +
               (ticket.Escalated ? " · Приглашён главный ментор" : "")
             : _target == Guid.Empty ? (_isAdmin ? "Тикеты ahelp" : "Новое обращение")
@@ -580,11 +613,12 @@ public sealed partial class AhelpWindow : FancyWindow
                 _toolbar.AddChild(Button("Взять", () => Mutate(AhelpAction.Claim), _selected.Status != AhelpStatus.New || _selected.Player == _actor));
                 if (_selected.Forum && mine)
                     _toolbar.AddChild(Button("Вернуть в очередь", () => ForumPrompt(AhelpAction.Release, "Причина возврата")));
-                if (_selected.Forum && _selected.Senior && !mine && _selected.Player != _actor)
+                if (_selected.Senior && !mine && _selected.Player != _actor && _selected.Status < AhelpStatus.Closing)
                 {
-                    _toolbar.AddChild(Button("Решить", () => ForumPrompt(AhelpAction.Resolve, "Причина вмешательства руководителя")));
+                    var award = _selected.Assignee == null || _selected.AdminStarted ? "без LC" : $"1 LC · {_selected.AssigneeName}";
+                    _toolbar.AddChild(Button("Решить", () => ForumPrompt(AhelpAction.Resolve, $"Причина решения · {award}")));
                     _toolbar.AddChild(Button("Отклонить", () => ForumPrompt(AhelpAction.Reject, "Причина отказа")));
-                    _toolbar.AddChild(Button("Закрыть", () => ForumPrompt(AhelpAction.Close, "Причина вмешательства руководителя")));
+                    _toolbar.AddChild(Button("Закрыть", () => ForumPrompt(AhelpAction.Close, $"Причина закрытия · {award}")));
                 }
                 else
                 {
@@ -1027,14 +1061,22 @@ public sealed partial class AhelpWindow : FancyWindow
             return;
         }
         if (Mentor && _selected != null && _selected.Id != state.Selected?.Id) _draft.Clear();
-        if (Mentor && (_selected?.Assignment != state.Selected?.Assignment || _selected?.Id != state.Selected?.Id ||
-                       _selected?.ReviewReply != state.Selected?.ReviewReply || !state.Access.IsLead()))
+        var contextChanged = _selected?.Assignment != state.Selected?.Assignment ||
+                             _selected?.Assignee != state.Selected?.Assignee ||
+                             _selected?.Id != state.Selected?.Id ||
+                             _selected?.ReviewReply != state.Selected?.ReviewReply;
+        if (contextChanged || Mentor && !state.Access.IsLead())
         {
             _reason.Visible = false;
             _reason.Clear();
-            _mentorView = null;
-            _reasonRecipient = default;
+            // A player's recipient picker is not a lead-only action. Keep it open across ordinary refreshes.
+            if (contextChanged || _mentorView != AhelpAction.Accept)
+                _mentorView = null;
         }
+        if (Mentor && _mentorView == AhelpAction.Accept &&
+            (state.Selected is not { Forum: true, Assignee: not null, Status: AhelpStatus.Claimed } current ||
+             current.Player != _actor || state.Panel is not { Recipients.Length: > 0 }))
+            _mentorView = null;
         if (state.Selected != null || !_older || Mentor)
         {
             var selectedId = state.Selected?.Id ?? Guid.Empty;
@@ -1075,6 +1117,7 @@ public sealed partial class AhelpWindow : FancyWindow
 
     private static string Error(string error) => error switch
     {
+        "assignee_unavailable" => "Исполнитель потерял доступ. Верните обращение в очередь или переназначьте его.",
         "assignment_changed" => "Ответственный изменился. Проверьте последнее сообщение.",
         "review_changed" => "Изменилась переписка или статус проверки. Откройте обращение заново.",
         "not_lead" => "Нужны права главного ментора или хоста.",
@@ -1087,7 +1130,7 @@ public sealed partial class AhelpWindow : FancyWindow
         "rate_limited" => "Слишком много запросов.",
         "already_claimed" => "Тикет уже взят.",
         "assigned_to_other" => "Тикет уже закреплён за другим администратором.",
-        "not_claimed" => "Тикет уже изменился.",
+        "not_claimed" => "Для этого действия сначала возьмите тикет.",
         "forbidden" => "Действие недоступно.",
         "reason_required" => "Укажите причину.",
         "invalid_image" => "Изображение повреждено или превышает лимит.",
@@ -1157,7 +1200,6 @@ public sealed partial class AhelpWindow : FancyWindow
     {
         _reasonAction = action;
         _reasonReviewReply = 0;
-        _reasonRecipient = default;
         _reason.Clear();
         _reason.PlaceHolder = label;
         _reason.Visible = true;
@@ -1178,7 +1220,12 @@ public sealed partial class AhelpWindow : FancyWindow
         }
         _readId = default;
         _reading = _older = false;
-        var assignment = Mentor ? _selected?.Assignment ?? 0 : 0;
+        var decision = Mentor
+            ? action is AhelpAction.ReviewPay or AhelpAction.ReviewClose or AhelpAction.Resolve
+            : _isAdmin && action is AhelpAction.Resolve or AhelpAction.Reject or AhelpAction.Close;
+        var assignment = Mentor || decision ? _selected?.Assignment ?? 0 : 0;
+        // The server compares both values with the current assignment before closing.
+        if (decision) recipient = _selected?.Assignee ?? Guid.Empty;
         var same = _retryRequest is { } prior && prior.Action == action && prior.Ticket == _ticket &&
             prior.Player == _target && prior.Text == text && prior.File == file && prior.Assignment == assignment &&
             prior.ReviewReply == reviewReply && prior.Recipient == recipient && ReferenceEquals(data, _retryBytes);
@@ -1441,12 +1488,17 @@ public sealed partial class AhelpWindow : FancyWindow
             var end = Math.Min(upload.Offset + AhelpLimits.Chunk, upload.Data.Length);
             _network.SendTicketChunk(new AhelpUpload(upload.Request.Operation, upload.Offset, upload.Data[upload.Offset..end]));
             upload.Offset = end;
-            if (end == upload.Data.Length) _uploads.Remove(id);
+            if (end != upload.Data.Length) continue;
+            _uploads.Remove(id);
+            // A file-only first reply is acknowledged after validation of the last chunk.
+            if (_pending.TryGetValue(id, out var waiting))
+                _pending[id] = waiting with { Deadline = _timing.RealTime + TimeSpan.FromSeconds(12) };
         }
         var expired = false;
         foreach (var pending in _pending.Values)
         {
-            if (pending.Error.Length != 0 || _timing.RealTime < pending.Deadline) continue;
+            if (pending.Error.Length != 0 || _uploads.ContainsKey(pending.Request.Operation) ||
+                _timing.RealTime < pending.Deadline) continue;
             pending.Error = "unavailable";
             if (_operation == pending.Request.Operation) _operation = default;
             expired = true;

@@ -63,6 +63,7 @@ public sealed class AhelpStoreTest
         var file = new AhelpStore.Attachment("public.png", "image/png", [1, 2]);
         var first = store.Send(default, player, "Player", player, "Player", false, false, "first", "first", 1, file).Event!;
         var note = store.Send(first.Ticket.Id, player, "Player", admin, "Admin", true, true, "private", "note", 2, file).Event!;
+        Assert.That(store.Change(first.Ticket.Id, admin, "Admin", AhelpAction.Claim, "", "take", 2).Applied, Is.True);
         store.Change(first.Ticket.Id, admin, "Admin", AhelpAction.Reject, "reason", "reject", 3);
         var second = store.Send(default, player, "Player", player, "Player", false, false, "second", "second", 4).Event!;
         store.CloseByPlayer(second.Ticket.Id, player, "Player", "close-second", 5);
@@ -190,6 +191,7 @@ public sealed class AhelpStoreTest
             using var store = AhelpStore.OpenForServer(path, 10, "new-round");
             var history = store.Read(player, false, id, player, 0, history: true, search: "ИГРОК");
             Assert.That(history.Tickets.Single().Id, Is.EqualTo(id));
+            Assert.That(history.Tickets.Single().AdminStarted, Is.False);
             Assert.That(history.Lines.Select(line => line.Text), Is.EqualTo(new[] { "legacy message", "Сервер перезапущен." }));
             Assert.That(store.ReadAttachment(1, player, false, false)!.Bytes, Is.EqualTo(new byte[] { 1, 2, 3 }));
             Assert.That(store.Rewards(), Is.Empty);
@@ -325,7 +327,8 @@ public sealed class AhelpStoreTest
         {
             using (var store = new AhelpStore(path))
             {
-                id = store.Send(default, player, "Player", admin, "Admin", true, false, "help", "create", 1).Event!.Ticket.Id;
+                id = store.Send(default, player, "Player", player, "Player", false, false, "help", "create", 1).Event!.Ticket.Id;
+                Assert.That(store.Change(id, admin, "Admin", AhelpAction.Claim, "", "take", 1).Applied, Is.True);
                 reward = store.Change(id, admin, "Admin", AhelpAction.Resolve, "", "resolve", 2).Event!.Id;
             }
             using (var restarted = AhelpStore.OpenForServer(path, 3, "next-round"))
@@ -353,7 +356,8 @@ public sealed class AhelpStoreTest
         using var store = new AhelpStore(":memory:");
         var player = Guid.NewGuid();
         var admin = Guid.NewGuid();
-        var ticket = store.Send(default, player, "Player", admin, "Admin", true, false, "help", "create", 1).Event!.Ticket.Id;
+        var ticket = store.Send(default, player, "Player", player, "Player", false, false, "help", "create", 1).Event!.Ticket.Id;
+        Assert.That(store.Change(ticket, admin, "Admin", AhelpAction.Claim, "", "take", 1).Applied, Is.True);
         store.Reserve(ticket);
         store.Change(ticket, admin, "Admin", AhelpAction.Resolve, "", "resolve", 2);
         Assert.That(store.Get(ticket)!.Status, Is.EqualTo(AhelpStatus.Closing));
@@ -447,10 +451,10 @@ public sealed class AhelpStoreTest
         Assert.That(store.ReadAttachment(staff.Id, player, false, false), Is.Null);
         Assert.That(store.ReadAttachment(staff.Id, unrelated, false, false), Is.Null);
         Assert.That(store.ReadAttachment(staff.Id, admin, true, false)!.Bytes, Is.EqualTo(file.Bytes));
+        Assert.That(store.Get(id)!.Assignee, Is.Null);
         Assert.That(store.Pending(2).Single().Kind, Is.EqualTo("created"));
         store.Ack(store.Pending(2).Single().Id, true, 0);
-        Assert.That(store.Pending(2).Single().Kind, Is.EqualTo("claimed"));
-        store.Ack(store.Pending(2).Single().Id, true, 0);
+        Assert.That(store.Pending(2).Single().Id, Is.EqualTo(staff.Id));
         var next = store.Pending(2).Single().Id;
         store.Ack(next, false, 10);
         Assert.That(store.Pending(9), Is.Empty);
