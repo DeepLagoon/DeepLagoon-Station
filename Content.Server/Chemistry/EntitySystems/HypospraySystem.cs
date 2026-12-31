@@ -44,7 +44,7 @@ public sealed partial class HypospraySystem : SharedHypospraySystem
         if (args.Cancelled || args.Handled || args.Args.Target == null)
             return;
 
-        args.Handled = TryDoInject(entity, args.Args.Target.Value, args.Args.User);
+        args.Handled = TryInjectNow(entity, args.Args.Target.Value, args.Args.User);
     }
     // End Frontier
 
@@ -57,32 +57,38 @@ public sealed partial class HypospraySystem : SharedHypospraySystem
             return TryDraw(entity, target, drawableSolution.Value, user);
         }
 
-        // Frontier - Upstream: #30704 - MIT
-        if (entity.Comp.DoAfterTime > 0 && target != user)
-        {
-            // Is the target a mob? If yes, use a do-after to give them time to respond.
-            if (HasComp<MobStateComponent>(target) || HasComp<BloodstreamComponent>(target))
-            {
-                //If the injection would fail the doAfter can be skipped at this step
-                if (InjectionFailureCheck(entity, target, user, out _, out _, out _, out _))
-                {
-                    _doAfter.TryStartDoAfter(new DoAfterArgs(EntityManager, user, entity.Comp.DoAfterTime, new HyposprayDoAfterEvent(), entity.Owner, target: target, used: entity.Owner)
-                    {
-                        BreakOnMove = true,
-                        BreakOnWeightlessMove = false,
-                        BreakOnDamage = true,
-                        NeedHand = true,
-                        BreakOnHandChange = true,
-                        //Hidden = true // Frontier: if supporting this, should be configurable
-                    });
-                }
-                return true;
-            }
-        }
-        // End Frontier
-
         return TryDoInject(entity, target, user);
     }
+
+    // Frontier - Upstream: #30704 - MIT
+    /// <summary>
+    /// Handles both interaction and melee. Reagents only transfer after a successful do-after
+    /// when the target is another mob and the injector has a delay.
+    /// </summary>
+    public bool TryDoInject(Entity<HyposprayComponent> entity, EntityUid target, EntityUid user)
+    {
+        if (entity.Comp.DoAfterTime <= 0 || target == user ||
+            !(HasComp<MobStateComponent>(target) || HasComp<BloodstreamComponent>(target)))
+            return TryInjectNow(entity, target, user);
+
+        if (InjectionFailureCheck(entity, target, user, out _, out _, out _, out _))
+        {
+            _doAfter.TryStartDoAfter(new DoAfterArgs(EntityManager, user, entity.Comp.DoAfterTime,
+                new HyposprayDoAfterEvent(), entity.Owner, target: target, used: entity.Owner)
+            {
+                // Hand speed modifiers must not change the target's time to react.
+                MultiplyDelay = false,
+                BreakOnMove = true,
+                BreakOnWeightlessMove = false,
+                BreakOnDamage = true,
+                NeedHand = true,
+                BreakOnHandChange = true,
+            });
+        }
+
+        return true;
+    }
+    // End Frontier
 
     private void OnUseInHand(Entity<HyposprayComponent> entity, ref UseInHandEvent args)
     {
@@ -102,7 +108,7 @@ public sealed partial class HypospraySystem : SharedHypospraySystem
 
     public void OnAttack(Entity<HyposprayComponent> entity, ref MeleeHitEvent args)
     {
-        if (!args.HitEntities.Any())
+        if (!args.IsHit || !args.HitEntities.Any())
             return;
 
         if (entity.Comp.PreventCombatInjection) // Frontier
@@ -111,7 +117,7 @@ public sealed partial class HypospraySystem : SharedHypospraySystem
         TryDoInject(entity, args.HitEntities.First(), args.User);
     }
 
-    public bool TryDoInject(Entity<HyposprayComponent> entity, EntityUid target, EntityUid user)
+    private bool TryInjectNow(Entity<HyposprayComponent> entity, EntityUid target, EntityUid user)
     {
         var (uid, component) = entity;
 

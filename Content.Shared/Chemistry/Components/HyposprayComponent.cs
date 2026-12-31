@@ -36,10 +36,10 @@ public sealed partial class HyposprayComponent : Component
 
     // Frontier: Upstream, #30704 - MIT
     /// <summary>
-    /// If set over 0, enables a doafter for the hypospray which must be completed for injection.
+    /// Base delay in seconds for injecting another mob. Self-injection is immediate.
     /// </summary>
     [DataField]
-    public float DoAfterTime = 0f;
+    public float DoAfterTime = 2f;
     // End Frontier
 
     /// <summary>

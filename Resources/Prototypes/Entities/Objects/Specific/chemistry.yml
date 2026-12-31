@@ -237,6 +237,7 @@
   components:
   - type: Spillable
     solution: beaker
+    spillWhenThrown: false
   - type: Sprite
     sprite: Objects/Specific/Chemistry/beaker_cryostasis.rsi
     layers:

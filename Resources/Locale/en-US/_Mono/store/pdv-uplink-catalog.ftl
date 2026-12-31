@@ -75,7 +75,7 @@ uplink-pirate-overwatch-jammer-name = Overwatch Jammer
 uplink-pirate-overwatch-jammer-desc = Once attached, hides the wearer from Overwatch and jams pinpointers and tracked objects within six meters.
 
 uplink-pirate-hypopen-name = Hypopen
-uplink-pirate-hypopen-desc = A chemical hypospray disguised as a pen, capable of instantly injecting up to 10u of reagents. Starts empty.
+uplink-pirate-hypopen-desc = A hypospray disguised as a pen. Holds up to 10u of reagents and starts empty. Injecting someone else takes two seconds.
 
 uplink-pirate-implanter-freelance-name = Vanguard Implanter
 uplink-pirate-implanter-freelance-desc = Implants an Vanguard radio, allowing covert communication without a headset.
