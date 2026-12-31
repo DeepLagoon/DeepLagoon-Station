@@ -41,7 +41,7 @@
         stationSubtext: dl-reserved-station-subtext
         stationDescription: dl-reserved-station-description
       - type: StationSpawning
-        requireJobCryosleep: true
+        requireJobCryosleep: false
       - type: StationJobs
         availableJobs:
           DLReservedManager: [1, 1]

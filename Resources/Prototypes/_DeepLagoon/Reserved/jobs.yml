@@ -31,7 +31,7 @@
   - !type:OverallPlaytimeRequirement
     time: 172800 # 48 hours
   startingGear: DLReservedManagerGear
-  alwaysUseSpawner: true
+  alwaysUseSpawner: false
   icon: JobIconHeadOfPersonnel
   supervisors: dl-reserved-supervisors-owners
   # Keep the hotel's round-start weights separate from other stations' slot pools.
@@ -53,7 +53,7 @@
   - !type:OverallPlaytimeRequirement
     time: 86400 # 24 hours
   startingGear: DLReservedGuardGear
-  alwaysUseSpawner: true
+  alwaysUseSpawner: false
   icon: JobIconSecurityGuard
   supervisors: dl-reserved-supervisors-manager
   weight: 46
@@ -69,7 +69,7 @@
   description: job-description-dl-reserved-doctor
   playTimeTracker: JobDLReservedDoctor
   startingGear: DLReservedDoctorGear
-  alwaysUseSpawner: true
+  alwaysUseSpawner: false
   icon: JobIconMedicalDoctor
   supervisors: dl-reserved-supervisors-manager
   weight: 41
@@ -85,7 +85,7 @@
   description: job-description-dl-reserved-worker
   playTimeTracker: JobDLReservedWorker
   startingGear: DLReservedWorkerGear
-  alwaysUseSpawner: true
+  alwaysUseSpawner: false
   icon: JobIconServiceWorker
   supervisors: dl-reserved-supervisors-manager
   weight: 31

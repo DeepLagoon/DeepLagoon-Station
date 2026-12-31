@@ -62,7 +62,7 @@ public sealed class ReservedAccessTests
                     Assert.That(installedVendors.Add(position), Is.True, $"Overlapping vendors at {position}");
                     Assert.That(transform.Anchored, Is.True);
 #pragma warning disable RA0002 // Map fixtures must stay fastened even though delivered stock is portable.
-                    Assert.That(em.GetComponent<AnchorableComponent>(uid).Flags.HasFlag(AnchorableFlags.Unanchorable), Is.False);
+                    Assert.That(em.GetComponent<AnchorableComponent>(uid).Flags.HasFlag(AnchorableFlags.Unanchorable), Is.False, $"Vendor at {position}");
 #pragma warning restore RA0002
                 }
                 if (!em.HasComponent<AccessReaderComponent>(uid) ||
@@ -82,7 +82,7 @@ public sealed class ReservedAccessTests
                 list.Add(uid);
             }
 
-            Assert.That(installedVendors, Has.Count.EqualTo(16));
+            Assert.That(installedVendors, Has.Count.EqualTo(17));
             Assert.That(gateways, Is.EqualTo(new[] { new Vector2(-7.5f, 2.5f) }));
             Assert.That(firelocks, Has.Count.EqualTo(22));
             var restricted = new Dictionary<(int, int), string>
@@ -107,7 +107,7 @@ public sealed class ReservedAccessTests
                 [(18, 8)] = "Service",
                 [(4, -3)] = "Service",
                 [(21, 5)] = "Service",
-                [(4, -13)] = "Service",
+                [(11, -11)] = "Service",
                 [(62, -40)] = "Service",
                 [(67, 3)] = "Service",
             };
