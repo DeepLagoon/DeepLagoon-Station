@@ -68,10 +68,10 @@ public sealed partial class ShipyardSystem
         _metaData.SetEntityName(grid, name);
     }
     /// <summary>Call only after arrival on the public sector map; station initialization registers an FTL destination.</summary>
-    public void RegisterParkingStation(EntityUid grid)
+    public void RegisterParkingStation(EntityUid grid, bool restored = false)
     {
         if (TryComp<VesselComponent>(grid, out var vessel) && _prototypeManager.TryIndex<GameMapPrototype>(vessel.VesselId.Id, out var map)
             && map.Stations.TryGetValue(vessel.VesselId.Id, out var station))
-            _station.InitializeNewStation(station, [grid], Name(grid));
+            _station.InitializeNewStation(station, [grid], Name(grid), restored);
     }
 }

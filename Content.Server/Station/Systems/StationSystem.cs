@@ -294,9 +294,11 @@ public sealed partial class StationSystem : SharedStationSystem
     /// <param name="stationConfig">The game map prototype used, if any.</param>
     /// <param name="gridIds">All grids that should be added to the station.</param>
     /// <param name="name">Optional override for the station name.</param>
+    /// <param name="restored">The grids are returning with their existing contents.</param>
     /// <remarks>This is for ease of use, manually spawning the entity works just fine.</remarks>
     /// <returns>The initialized station.</returns>
-    public EntityUid InitializeNewStation(StationConfig stationConfig, IEnumerable<EntityUid>? gridIds, string? name = null)
+    public EntityUid InitializeNewStation(StationConfig stationConfig, IEnumerable<EntityUid>? gridIds, string? name = null,
+        bool restored = false)
     {
         // Use overrides for setup.
         var station = EntityManager.SpawnEntity(stationConfig.StationPrototype, MapCoordinates.Nullspace, stationConfig.StationComponentOverrides);
@@ -318,7 +320,7 @@ public sealed partial class StationSystem : SharedStationSystem
             // Crescent
         }
 
-        var ev = new StationPostInitEvent((station, data));
+        var ev = new StationPostInitEvent((station, data), restored);
         RaiseLocalEvent(station, ref ev, true);
 
         return station;

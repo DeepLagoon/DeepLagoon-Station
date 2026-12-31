@@ -45,8 +45,11 @@ public sealed partial class RoundstartStationVariationRuleSystem : GameRuleSyste
         // raise the event on any passes that have been added
         var passEv = new StationVariationPassEvent(ev.Station);
         var passQuery = EntityQueryEnumerator<StationVariationPassRuleComponent, GameRuleComponent>();
-        while (passQuery.MoveNext(out var uid, out _, out _))
+        while (passQuery.MoveNext(out var uid, out var pass, out _))
         {
+            if (ev.Restored && pass.SkipOnRestore)
+                continue;
+
             // TODO: for some reason, ending a game rule just gives it a marker comp,
             // and doesnt delete it
             // so we have to check here that it isnt an ended game rule (which could happen if a preset failed to start

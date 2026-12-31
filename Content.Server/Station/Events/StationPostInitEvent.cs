@@ -8,4 +8,4 @@ namespace Content.Server.Station.Events;
 /// set up.
 /// </summary>
 [ByRefEvent]
-public readonly record struct StationPostInitEvent(Entity<StationDataComponent> Station);
+public readonly record struct StationPostInitEvent(Entity<StationDataComponent> Station, bool Restored = false);
