@@ -11,8 +11,8 @@
                 </PanelContainer>
                 <PanelContainer StyleClasses="AnalyzerPanel">
                     <BoxContainer Orientation="Vertical" Margin="7 5" SeparationOverride="4">
-                        <Label Name="Trait" StyleClasses="AnalyzerValue" ClipText="True" SetHeight="18" />
-                        <Label Name="Cost" StyleClasses="AnalyzerCaption" ClipText="True" SetHeight="18" />
+                        <RichTextLabel Name="Trait" StyleClasses="AnalyzerValue" MinHeight="18" MouseFilter="Pass" />
+                        <RichTextLabel Name="Cost" StyleClasses="AnalyzerCaption" MinHeight="18" MouseFilter="Pass" />
                         <Button Name="Capture" StyleClasses="AnalyzerActionButton" Text="{Loc 'botany-gene-capture'}" Disabled="True" />
                     </BoxContainer>
                 </PanelContainer>
@@ -25,7 +25,7 @@
                                 <BoxContainer Name="BankList" Orientation="Vertical" SeparationOverride="2" />
                             </BoxContainer>
                         </ScrollContainer>
-                        <Label Name="Preview" StyleClasses="AnalyzerValue" ClipText="True" SetHeight="18" />
+                        <RichTextLabel Name="Preview" StyleClasses="AnalyzerValue" MinHeight="18" MouseFilter="Pass" />
                         <BoxContainer Orientation="Horizontal" SeparationOverride="4">
                             <Button Name="Apply" StyleClasses="AnalyzerActionButton" HorizontalExpand="True" Text="{Loc 'botany-gene-apply'}" Disabled="True" />
                             <Button Name="Remove" StyleClasses="AnalyzerActionButton" Text="{Loc 'botany-gene-clear'}" Disabled="True" />

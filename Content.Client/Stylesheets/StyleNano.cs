@@ -1953,6 +1953,8 @@ namespace Content.Client.Stylesheets
                     .Prop(Label.StylePropertyFont, analyzerBold11),
                 Element<Label>().Class("AnalyzerTypography").Class("AnalyzerValue")
                     .Prop(Label.StylePropertyFont, analyzerBold11),
+                Element<RichTextLabel>().Class("AnalyzerTypography").Class("AnalyzerValue")
+                    .Prop(Label.StylePropertyFont, analyzerBold11),
                 Element<Label>().Class("AnalyzerDelta")
                     .Prop(Label.StylePropertyFontColor, Color.FromHex("#92C4C6")),
                 Element<PanelContainer>().Class("AnalyzerTooltip")
