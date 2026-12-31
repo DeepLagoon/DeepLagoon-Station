@@ -58,6 +58,13 @@ dl-lustwish-slot-gloves = Кисти
 dl-lustwish-slot-neck2 = Шея 2
 dl-lustwish-slot-neck3 = Шея 3
 
+dl-bell-sound = Звук колокольчика
+dl-bell-sound-1 = Звон 1
+dl-bell-sound-2 = Звон 2
+dl-bell-sound-3 = Звон 3
+dl-bell-sound-silent = Без звука
+dl-bell-sound-selected = { $name } (выбрано)
+
 ent-DLLustWishPortalProjection = LustWish Portal
     .desc = Портал, в который человек может поместиться частично.
 

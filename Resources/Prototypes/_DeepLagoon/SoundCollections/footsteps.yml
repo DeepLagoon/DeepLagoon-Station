@@ -6,3 +6,11 @@
   - /Audio/_DeepLagoon/Effects/Footsteps/mechanical_step3.ogg
   - /Audio/_DeepLagoon/Effects/Footsteps/mechanical_step4.ogg
   - /Audio/_DeepLagoon/Effects/Footsteps/mechanical_step5.ogg
+
+- type: soundCollection
+  id: DLBlueMoonCollarBells
+  files:
+  - /Audio/_DeepLagoon/LustWish/collarbell1.ogg
+  - /Audio/_DeepLagoon/LustWish/collarbell2.ogg
+  - /Audio/_DeepLagoon/LustWish/collarbell3.ogg
+  - /Audio/_DeepLagoon/LustWish/collarbell4.ogg

@@ -58,5 +58,12 @@ dl-lustwish-slot-gloves = Hands
 dl-lustwish-slot-neck2 = Neck 2
 dl-lustwish-slot-neck3 = Neck 3
 
+dl-bell-sound = Bell sound
+dl-bell-sound-1 = Ring 1
+dl-bell-sound-2 = Ring 2
+dl-bell-sound-3 = Ring 3
+dl-bell-sound-silent = Silent
+dl-bell-sound-selected = { $name } (selected)
+
 dl-lustwish-pole-busy = The pole is already in use.
 dl-lustwish-pole-dance = { CAPITALIZE($user) } dances on the pole!

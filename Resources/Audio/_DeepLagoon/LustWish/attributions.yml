@@ -26,3 +26,23 @@
   license: "CC-BY-SA-3.0"
   copyright: "MOLOT-BlueMoon-Station and upstream SS13 contributors. Converted to mono for positional playback."
   source: "https://github.com/iamasay/MOLOT-BlueMoon-Station/blob/e1b994d073514db0d716a342fee533668eea1eb4/modular_bluemoon/sound/items/lewd/toys/magicwand3.ogg"
+- files: ["collarbell1.ogg"]
+  license: "CC-BY-SA-3.0"
+  copyright: "MOLOT-BlueMoon-Station and upstream SS13 contributors. Converted to mono for positional playback."
+  source: "https://github.com/iamasay/MOLOT-BlueMoon-Station/blob/e1b994d073514db0d716a342fee533668eea1eb4/modular_bluemoon/sound/items/collarbell1.ogg"
+- files: ["collarbell2.ogg"]
+  license: "CC-BY-SA-3.0"
+  copyright: "MOLOT-BlueMoon-Station and upstream SS13 contributors. Converted to mono for positional playback."
+  source: "https://github.com/iamasay/MOLOT-BlueMoon-Station/blob/e1b994d073514db0d716a342fee533668eea1eb4/modular_bluemoon/sound/items/collarbell2.ogg"
+- files: ["collarbell3.ogg"]
+  license: "CC-BY-SA-3.0"
+  copyright: "MOLOT-BlueMoon-Station and upstream SS13 contributors. Original mono audio with metadata removed."
+  source: "https://github.com/iamasay/MOLOT-BlueMoon-Station/blob/e1b994d073514db0d716a342fee533668eea1eb4/modular_bluemoon/sound/items/collarbell3.ogg"
+- files: ["collarbell4.ogg"]
+  license: "CC-BY-SA-3.0"
+  copyright: "MOLOT-BlueMoon-Station and upstream SS13 contributors. Original mono audio with metadata removed."
+  source: "https://github.com/iamasay/MOLOT-BlueMoon-Station/blob/e1b994d073514db0d716a342fee533668eea1eb4/modular_bluemoon/sound/items/collarbell4.ogg"
+- files: ["bell_little_shake_short.ogg"]
+  license: "CC-BY-4.0"
+  copyright: "BellLittleShakeShort.wav by HerbertBoland. Converted to Ogg Vorbis."
+  source: "https://freesound.org/people/HerbertBoland/sounds/30158/"
