@@ -140,8 +140,8 @@ public sealed class ReservedAccessTests
             CheckDoors(visitor, "Visitor", Array.Empty<string>());
             foreach (var (role, hours, levels) in new (string, int, string[])[]
             {
-                ("Guard", 24, ["Security"]),
-                ("Doctor", 0, ["Medical"]),
+                ("Guard", 24, ["Security", "Service"]),
+                ("Doctor", 0, ["Medical", "Service"]),
                 ("Worker", 0, ["Service"]),
                 ("Manager", 48, ["Security", "Medical", "Service", "Management"]),
             })

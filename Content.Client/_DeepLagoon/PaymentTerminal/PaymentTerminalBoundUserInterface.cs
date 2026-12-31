@@ -3,11 +3,21 @@ using Content.Client.UserInterface.Controls;
 using Content.Shared._DeepLagoon.PaymentTerminal;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Timing;
 
 namespace Content.Client._DeepLagoon.PaymentTerminal;
 
 public sealed class PaymentTerminalWindow : FancyWindow
 {
+    private static readonly Vector2 MinimumSize = new(320, 180);
+    private static readonly float[] RetryDelays = [2, 4, 8];
+    private int _retries;
+    private float _remaining;
+
+    public event Action? RefreshRequested;
+    public readonly Label LoadStatus = new();
+    public readonly Button Retry = new() { Text = Loc.GetString("dl-terminal-retry"), Visible = false };
+    public readonly ScrollContainer Scroll = new() { VerticalExpand = true, HScrollEnabled = false };
     public readonly Label Recipient = new(), Invoice = new(), Creator = new(), Paper = new();
     public readonly RichTextLabel Status = new();
     public readonly LineEdit Amount = new() { PlaceHolder = Loc.GetString("dl-terminal-amount") };
@@ -26,9 +36,18 @@ public sealed class PaymentTerminalWindow : FancyWindow
     public PaymentTerminalWindow()
     {
         Title = Loc.GetString("dl-terminal-title");
-        MinSize = new Vector2(410, 390);
+        MinSize = MinimumSize;
+        SetSize = new Vector2(500, 600);
+        var layout = new BoxContainer
+        {
+            Orientation = BoxContainer.LayoutOrientation.Vertical,
+            Margin = new Thickness(10),
+            SeparationOverride = 8,
+            Children = { LoadStatus, Retry, Scroll },
+        };
+        ContentsContainer.AddChild(layout);
         var content = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical, SeparationOverride = 8 };
-        ContentsContainer.AddChild(content);
+        Scroll.AddChild(content);
         content.AddChild(Recipient); content.AddChild(Creator); content.AddChild(Invoice);
         content.AddChild(new Label { Text = Loc.GetString("dl-terminal-purpose") });
         content.AddChild(Purpose);
@@ -44,6 +63,74 @@ public sealed class PaymentTerminalWindow : FancyWindow
         for (var i = 0; i < Purposes.Length; i++) Purpose.AddItem(Loc.GetString("dl-terminal-purpose-" + Purposes[i]), i);
         Currency.OnItemSelected += e => Currency.SelectId(e.Id);
         Purpose.OnItemSelected += e => Purpose.SelectId(e.Id);
+        Create.Disabled = Pay.Disabled = Cancel.Disabled = Withdraw.Disabled = true;
+        Currency.Disabled = Purpose.Disabled = true;
+        Amount.Editable = Withdrawal.Editable = false;
+        Unbind.Visible = false;
+        Retry.OnPressed += _ => RequestState();
+    }
+
+    public void RequestState()
+    {
+        _retries = 0;
+        _remaining = RetryDelays[0];
+        Retry.Visible = false;
+        LoadStatus.Visible = true;
+        LoadStatus.Text = Loc.GetString("dl-terminal-loading");
+        RefreshRequested?.Invoke();
+    }
+
+    public void StateReceived()
+    {
+        LoadStatus.Visible = false;
+        Retry.Visible = false;
+    }
+
+    protected override void FrameUpdate(FrameEventArgs args)
+    {
+        base.FrameUpdate(args);
+        if (Parent == null)
+            return;
+
+        FitToScreen(Parent.Size);
+        if (!LoadStatus.Visible || Retry.Visible)
+            return;
+
+        _remaining -= args.DeltaSeconds;
+        if (_remaining > 0)
+            return;
+
+        if (_retries == RetryDelays.Length)
+        {
+            LoadStatus.Text = Loc.GetString("dl-terminal-timeout");
+            Retry.Visible = true;
+            return;
+        }
+
+        _retries++;
+        // Give the last refresh time to arrive before offering a manual retry.
+        _remaining = _retries < RetryDelays.Length ? RetryDelays[_retries] : RetryDelays[0];
+        LoadStatus.Text = Loc.GetString("dl-terminal-retrying", ("attempt", _retries), ("total", RetryDelays.Length));
+        RefreshRequested?.Invoke();
+    }
+
+    private void FitToScreen(Vector2 bounds)
+    {
+        if (bounds.X <= 0 || bounds.Y <= 0)
+            return;
+
+        // Clamp the requested size itself. A MaxWidth below SetWidth can break measurement.
+        var minimum = Vector2.Min(MinimumSize, bounds);
+        if (MinSize != minimum)
+            MinSize = minimum;
+        var size = Vector2.Min(SetSize, bounds);
+        if (size != SetSize)
+            SetSize = size;
+
+        // A saved position can refer to a larger viewport at the previous UI scale.
+        var position = Vector2.Clamp(Position, Vector2.Zero, bounds - size);
+        if (position != Position)
+            LayoutContainer.SetPosition(this, position);
     }
 }
 
@@ -70,13 +157,15 @@ public sealed class PaymentTerminalBoundUserInterface(EntityUid owner, Enum uiKe
             _window.Withdraw.Disabled = true;
             _window.Withdrawal.Text = "";
         };
-        SendMessage(new PaymentTerminalAction("refresh"));
+        _window.RefreshRequested += () => SendMessage(new PaymentTerminalAction("refresh"));
+        _window.RequestState();
     }
 
     protected override void ReceiveMessage(BoundUserInterfaceMessage message)
     {
         base.ReceiveMessage(message);
         if (message is not PaymentTerminalState state || _window == null) return;
+        _window.StateReceived();
         var previousInvoice = _invoice;
         _invoice = state.Invoice;
         _withdrawalToken = state.WithdrawalToken;

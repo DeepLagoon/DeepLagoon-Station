@@ -60,6 +60,7 @@
   displayWeight: 50
   access:
   - DLReservedStaff
+  - DLReservedService
   - DLReservedSecurity
 
 - type: job
@@ -75,6 +76,7 @@
   displayWeight: 40
   access:
   - DLReservedStaff
+  - DLReservedService
   - DLReservedMedical
 
 - type: job
