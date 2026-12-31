@@ -121,6 +121,8 @@ namespace Content.Server.Lathe
             // Mono
             SubscribeLocalEvent<LatheComponent, SignalReceivedEvent>(OnSignalReceived);
             SubscribeLocalEvent<LatheHeatProducingComponent, ExaminedEvent>(OnHeatExamine);
+            SubscribeLocalEvent<LatheHeatProducingComponent, ComponentStartup>(OnThermogelHeatStartup);
+            SubscribeLocalEvent<LatheHeatProducingComponent, ComponentShutdown>(OnThermogelHeatShutdown);
         }
         public override void Update(float frameTime)
         {
@@ -195,7 +197,14 @@ namespace Content.Server.Lathe
                 if (!HasComp<LatheProducingComponent>(uid))
                     continue;
 
-                var heatPerTile = heatComp.EnergyPerSecond / _environments.Count;
+                // Consumable botany gel only reduces positive heat emitted while working;
+                // it does not change the existing safety check, speed or material cost.
+                // Immutable or empty gas cannot store useful thermal energy. Do not spend gel
+                // if there is no mutable gas with matter; keep the original heat distribution.
+                var energy = _environments.Exists(static env => !env.Immutable && env.TotalMoles > 0)
+                    ? ReduceHeatWithThermogel((uid, heatComp))
+                    : heatComp.EnergyPerSecond;
+                var heatPerTile = energy / _environments.Count;
                 foreach (var env in _environments)
                 {
                     _atmosphere.AddHeat(env, heatPerTile);
@@ -622,6 +631,7 @@ namespace Content.Server.Lathe
         /// </summary>
         private void OnMapInit(EntityUid uid, LatheComponent component, MapInitEvent args)
         {
+            SetThermogelCompatibility(uid, CanAcceptThermogel((uid, component)));
             _appearance.SetData(uid, LatheVisuals.IsInserting, false);
             _appearance.SetData(uid, LatheVisuals.IsRunning, false);
 
@@ -743,6 +753,8 @@ namespace Content.Server.Lathe
         {
             args.AddPercentageUpgrade("lathe-component-upgrade-speed", 1 / component.FinalTimeMultiplier);
             args.AddPercentageUpgrade("lathe-component-upgrade-material-use", component.FinalMaterialUseMultiplier);
+            if (TryComp<LatheHeatProducingComponent>(uid, out var heat))
+                AppendThermogelUpgradeInfo((uid, heat), args);
         }
 
         // Mono

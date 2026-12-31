@@ -1,0 +1,143 @@
+<Document>
+# Botany
+[textlink="Русское руководство" link="DLBotanyRussian"] · [textlink="Kitchen" link="DLChefEnglish"] · [textlink="Recipes" link="DLFoodRecipesEnglish"]
+Start with food the crew can actually use. You do not need a selector to supply the kitchen. If you want to breed rare species, learn the analyzer, plant care and tray experiments as you go.
+
+## Starting a shift
+- Find your trays, water supply, tools, seed dispenser and Botany vendor. Not every ship has a biogenerator or a chemistry lab.
+- An unplanted tray is not necessarily dry. Jitterbug starts with water and nutrients already in its trays; check the levels before topping up. A newly unpacked empty tray starts at zero.
+- Get ordinary seeds, such as tomatoes or wheat, from the seed dispenser. Plant them, watch their health and harvest indicator, and keep some of the first crop for the seed extractor. Give the rest to your cook.
+- Check the stocked botanist belt before taking another set: it already includes basic tools, a plant analyzer and fertilizer bottles.
+- The botany vendor stocks ordinary fertilizers, sprays, swabs and an agricultural chemistry kit. On Jitterbug, starting stock at both vendors is free but finite. Check other machines for prices and stock. Contraband mutagen is not on the public shelf. If reagents are locked on the bridge, ask the captain.
+- With no dispenser, the agricultural chemistry kit supplies ingredients for small batches of mutagen and nutrients. Both use phosphorus. When resupplying, check current prices and delivery access for paid botany or seed-vendor restocks and the Chemistry P and S cargo crates.
+- A biogenerator turns produce containing nutriment into biomass. Spend it on ordinary seeds and selected supplies; it does not make mutagen.
+
+Keep some mutagen in reserve: it pays for ordinary selector nodes as well as random mutations. Save seeds from successful lines.
+
+
+# Plant care and tools
+## Your first harvest
+<Box>
+<GuideEntityEmbed Entity="hydroponicsTray"/>
+</Box>
+1. Stand by a tray and activate its housing (E by default). Shift-click to examine it. The tray window shows water, nutrients, weeds, pests, toxins and soil reagents.
+2. If water is low, fill a bucket at a water tank and use it on the tray. Use fertilizer to replenish nutrients. With a seed packet in your active hand, click the tray housing to plant it.
+3. Check the tray as the plant grows. Light does not matter here; temperature, pressure and gases can matter. A normal growth cycle lasts 15 seconds, but poor conditions can delay growth.
+4. When the green light comes on, click the plant itself with an empty hand to harvest it. Woody stems need a hatchet or a hacksaw.
+
+[bold]What the lights mean[/bold]
+- [color=red]Red[/color]: at or below half health, not necessarily dead. Scan the plant before removing it with a spade. Only remove dead plants or ones you intend to replace.
+- [color=orange]Orange[/color]: check weeds, pests, toxins and the atmosphere. A mini-hoe removes weeds; heavy spraying can raise toxins.
+- [color=#0336ff]Blue[/color]: water is low.
+- [color=green]Green[/color]: ready to harvest.
+- [color=yellow]Yellow[/color]: nutrients are low. Add fertilizer or compost a spare suitable fresh fruit. Composting consumes it and can put its reagents into the soil. Do not compost valuable or harmful produce.
+
+## Saving seeds
+<Box>
+<GuideEntityEmbed Entity="SeedExtractor"/>
+</Box>
+Put suitable fruit into the seed extractor to preserve its line. Seedless and nonviable plants do not give usable seeds. Clippers can take a sample from a grown living plant but may injure it. Keep a seed reserve before clipping your last plants.
+
+# Reading plant traits
+The analyzer shows the details. For a first crop:
+- Endurance is the health capacity. Yield is fruit per harvest.
+- Maturation is the number of growth cycles to maturity; production is the gap between harvests. Lower is faster for both.
+- Lifespan sets when aging starts. Potency affects the amount of many reagents in a fruit, not the number of fruit.
+- Other traits affect water use, weed and pest tolerance, woody stems or seedlessness.
+
+## Changing a plant
+Mutagen changes inherited traits at random. Processing more of it gives more chances, including harmful ones. Save seeds from the original line first.
+<Box>
+<GuideEntityEmbed Entity="UnstableMutagenChemistryBottle"/>
+</Box>
+
+## Pollination
+<Box>
+<GuideEntityEmbed Entity="BoxMouthSwab"/>
+<GuideEntityEmbed Entity="DiseaseSwab"/>
+</Box>
+Use a clean swab on the donor, then the recipient. Some ordinary traits may transfer at random. Use a fresh swab for a new donor. Species-specific chemistry and selector upgrades do not transfer this way.
+
+## Plant care reagents
+Use these references if the plant needs healing, nutrition or a particular change.
+[textlink="All botanical reagents" link="Botanical"]
+
+<GuideReagentEmbed Reagent="Dylovene"/>
+<GuideReagentEmbed Reagent="Cryoxadone"/>
+<GuideReagentEmbed Reagent="Necrosol"/>
+<GuideReagentEmbed Reagent="Phalanximine"/>
+<GuideReagentGroupEmbed Group="Botanical"/>
+
+
+## Plant analyzer and gene transfer
+<Box>
+<GuideEntityEmbed Entity="PlantAnalyzer"/>
+</Box>
+Open the side panel with the arrow at the edge of the analyzer, then click a trait in the readings.
+Hold the analyzer in your active hand and scan a living plant in a tray or a seed packet. Select an available trait and extract it. Scan the recipient, choose the stored sample and transfer it. This spends one copy and replaces the value; it does not add the two values together.
+
+Each trait can be taken once per living donor. A different donor can supply another copy. Extracting from seeds consumes the packet. The bank does not copy species chemistry or learned selector nodes.
+
+## Plant selector
+<Box>
+<GuideEntityEmbed Entity="PlantSelector"/>
+</Box>
+The selector works on its own or mounted in the analyzer. Transfer pure unstable mutagen from a suitable container into the module for ordinary nodes. Once mounted, open its map from the scan window. A species can have a different map next round.
+
+Drag to pan and scroll to zoom. Hover over a node to read it. Single-click to plan a path without buying; check the route and total, then click Study. Double-click requests an immediate purchase of that path if the server accepts it. Undo clears the plan, not completed purchases. Gold unique nodes sit on the same map with no connecting lines. Select one, choose an existing reagent for Selective synthesis if applicable, and click Study node. These nodes need the listed reagents rather than mutagen.
+
+Pour rare reagents into the detached module and examine it to check the stock and capacity. To recover unused reagents, hold the module in your active hand and use the rare-reagent transfer action in the context menu of an ordinary beaker or chemical canister. Spent reagents are not refundable.
+
+Aurelin comes from Ambrosia Deus, Fangsap from butchering a grown killer tomato, and Bumanin from buman fruit. For reactive buman ingredients, use the grinder cryostasis module and a protected container. The Hydroponics technology unlocks the module.
+
+## Grinder cryostasis module
+<Box>
+<GuideEntityEmbed Entity="DLGrinderCryostasisModule"/>
+</Box>
+Install the module in an industrial grinder to suspend reactions in its output solution. Removing the module allows reactions again. A mix poured into an ordinary container also loses that protection.
+
+## Lagoon plant experiments
+The selector and rare mutagen shifts are not the only ways to breed a new variety. Some plants can change if they survive particular conditions in their tray.
+
+[bold]Following an experiment[/bold]
+- Plant the starting species and scan it. The mutations section lists its experiments, conditions and progress: elapsed time and, where needed, absorbed units, stress cycles or recoveries. These are separate from random mutation levels.
+- Readings update while the window is open, the plant is within reach and the analyzer is accessible in your hands, equipment or open personal storage. Gene transfer requires the active hand. Lose access and the readings become a snapshot. A broken continuous condition resets on the next check. Dead plants cannot transform. Seeds and swabs do not carry partial experiments.
+- Reagents enter the soil first. Normally the plant absorbs 1 unit of each reagent every 3 seconds. Poured units are not necessarily absorbed units. Watch health, water and soil conditions throughout.
+
+[bold]Experiment conditions[/bold]
+- Chili to chilly pepper: keep it in gas at or below 253.15 K (−20 °C) for 2 minutes. Empty vacuum does not count as cold gas.
+- Lily to spaceman's trumpet: at or below 5 kPa for 3 minutes.
+- Cotton to pyrocotton: the tile under the tray must actually burn for 30 seconds. An item burning on a neighboring tile is not enough.
+- Coffee to hyperzine coffee: at least 400 kPa and at least 50% nitrous oxide for 3 minutes. The plant must survive the stress cycles. Ordinary seed dispensers stock coffee seeds. Look for an appropriate gas canister or asteroid gas deposit. Use a small sealed chamber and a gas analyzer. Prepare Dylovene and additional healing, such as vitamins, beforehand. Dormancy prevents this experiment. Return the plant to normal atmosphere afterward.
+- Ambrosia Vulgaris to Ambrosia Deus: drop health below 20%, then heal above 90%; complete this three times. Changing maximum endurance alone is not healing.
+- Banana to mimana: a living banana must absorb 100 units of Nothing. A full bottle is in the contraband stock of a Booze-O-Mat. Open it and transfer into the planted tray, at most 50 units per pour. Normal uptake takes 5 minutes. An empty tray does not earn progress. A standard Booze-O-Mat restock can replenish the contraband bottle. For buman, swab the mimana donor, then the banana recipient. Reversing the direction does not produce buman.
+- Blood tomato to killer tomato: keep pests at 10/10 for 5 minutes. The plant must survive the extra damage. Sugar attracts pests.
+
+Once the timer finishes, keep conditions in place until the next regular growth cycle produces the changed plant.
+
+[bold]Two randomized lineages[/bold]
+Tomato to blood tomato: a new line rolls one of 10 blood types. It needs 100 units of ordinary blood actually absorbed and at least 5 minutes with nutrients at 5 or below. Start with a new empty tray rather than a tray stocked with 100 nutrients. Add water but no fertilizer. Ordinary blood moistens the tray without raising its nutrients. Monitor health and use healing that does not feed the plant if necessary.
+
+Death nettle to poisonous death nettle: a new line rolls one of 20 poisons. Ordinary nettle seeds are in the exotic seed crate. Get death nettle from nettle through the selector or a rare species change. Keep toxins at 90 or higher at growth checks for 3 minutes. Water first: later watering dilutes toxins. Plant the death nettle before applying pest or weed killer; they raise toxins without direct damage on uptake only when a living plant is present. At 1 unit per 3 seconds, allow about 1.5 minutes to build up toxins before the 3-minute hold. Nutriment and vitamins help it survive the normal toxin damage. Dylovene lowers toxins and can interrupt this experiment. Uptake lowers the level after a growth check; restore it before the next check without replanting.
+
+The species reagent is rolled once per new line and inherited by its seeds. Ordinary swabs cannot transfer it. Keep seeds if you like the result. For a new roll, repeat the experiment on the starting species rather than replanting the same line.
+
+Mutagenic fertilizer can improve the minimum content of nutriment, vitamins or protein the plant already makes. Use mutagen, the selector and experiments for genes and new species.
+
+
+## Working with research: thermoaloe
+<Box>
+<GuideEntityEmbed Entity="DLThermoaloeSeeds"/>
+<GuideEntityEmbed Entity="DLThermoaloeLeaf"/>
+</Box>
+After Hydroponics, research Biothermal Cultivation. A research-linked biogenerator can print thermoaloe starter seeds for 15 biomass. Ordinary aloe cannot mutate into this species using mutagen.
+
+Grow thermoaloe normally. Save some fruit for seeds and use the selector for yield or potency. Grind its leaves and deliver the gel in a beaker: click the hyper-convection lathe to fill its lubricant reservoir. At full flow it consumes 0.2 units per working second and produces 60% less heat. The gel does not increase output, speed up production or disable overheating. For a standard protolathe or techfab, research Industrial Engineering and print a hyper-convection upgrade kit rather than searching for a special board. Open the panel with a screwdriver, install the kit and close the panel. The kit saves materials at the cost of speed and heat; the gel only reduces heat. Do not waste it on unmodified or cryogenic machines.
+
+
+## Botanical research projects
+Bring freshly grown experimental specimens to the research server to discount Hydroponics or Industrial Medicine. Examine the server for eligible species. Each species counts once; empty, bought or spoiled specimens do not qualify. A scientist pays the remaining cost through the research console context menu. This is optional; ordinary botany does not require the project.
+
+No biogenerator? After Biothermal Cultivation, the protolathe can print the same starter seed packet for 250 glass, 250 plastic, 100 gold and 100 steel. It buys seed, not ready-made thermogel. The biogenerator remains the cheaper option.
+
+</Document>

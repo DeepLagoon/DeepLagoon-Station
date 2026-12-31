@@ -1,0 +1,11 @@
+- type: reaction
+  id: DLHarvestOatBananaSmoothie
+  reactants:
+    JuiceBanana:
+      amount: 5
+    MilkOat:
+      amount: 3
+    Nutriment:
+      amount: 2
+  products:
+    DLHarvestOatBananaSmoothie: 10

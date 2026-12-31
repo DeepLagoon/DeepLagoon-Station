@@ -10,16 +10,16 @@
       effect: !type:MakeSentient # existing effect.
     - name: Slippery
       description: mutation-plant-slippery
-      baseOdds: 0.036
+      baseOdds: 0.002
       appliesToPlant: false
       effect: !type:Slipify
     - name: ChangeSpecies
-      baseOdds: 0.036
+      baseOdds: 0.0001
       appliesToProduce: false
       effect: !type:PlantMutateSpeciesChange
       persists: false
     - name: Unviable
-      baseOdds: 0.109
+      baseOdds: 0.00075
       persists: false
       effect: !type:PlantChangeTraits
         trait: PlantTraitUnviable
@@ -143,93 +143,51 @@
     - name: ChangeEndurance
       baseOdds: 0.036
       persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: Plant
-        targetDataField: Endurance
-        applyRange:
-          min: 50
-          max: 150
-        up: !type:PlantAdjustEndurance
-          amount: 20
-        down: !type:PlantAdjustEndurance
-          amount: -20
+      effect: !type:PlantMutateOrdinaryStat
+        stat: Endurance
+        step: 20
     - name: ChangeYield
       baseOdds: 0.036
       persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: Plant
-        targetDataField: Yield
-        applyRange:
-          min: 4
-          max: 10
-        up: !type:PlantAdjustYield
-          amount: 1
-        down: !type:PlantAdjustYield
-          amount: -1
+      effect: !type:PlantMutateOrdinaryStat
+        stat: Yield
+        step: 1
     - name: ChangeLifespan
       baseOdds: 0.036
       persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: Plant
-        targetDataField: Lifespan
-        applyRange:
-          min: 10
-          max: 80
-        up: !type:PlantAdjustLifespan
-          amount: 15
-        down: !type:PlantAdjustLifespan
-          amount: -15
+      effect: !type:PlantMutateOrdinaryStat
+        stat: Lifespan
+        step: 15
     - name: ChangeMaturation
       baseOdds: 0.036
       persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: Plant
-        targetDataField: Maturation
-        applyRange:
-          min: 3
-          max: 8
-        up: !type:PlantAdjustMaturation
-          amount: 1
-        down: !type:PlantAdjustMaturation
-          amount: -1
+      effect: !type:PlantMutateOrdinaryStat
+        stat: Maturation
+        step: 1
     - name: ChangeProduction
       baseOdds: 0.036
       persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: Plant
-        targetDataField: Production
-        applyRange:
-          min: 1
-          max: 10
-        up: !type:PlantAdjustProduction
-          amount: 2
-        down: !type:PlantAdjustProduction
-          amount: -2
+      effect: !type:PlantMutateOrdinaryStat
+        stat: Production
+        step: 2
     - name: ChangePotency
       baseOdds: 0.036
       persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: Plant
-        targetDataField: Potency
-        applyRange:
-          min: 30
-          max: 100
-        up: !type:PlantAdjustPotency
-          amount: 15
-        down: !type:PlantAdjustPotency
-          amount: -15
+      effect: !type:PlantMutateOrdinaryStat
+        stat: Potency
+        step: 15
     - name: ChangeSeedless
-      baseOdds: 0.036
+      baseOdds: 0.0005
       persists: false
       effect: !type:PlantChangeTraits
         trait: PlantTraitSeedless
     - name: Lignification
-      baseOdds: 0.036
+      baseOdds: 0.003
       persists: false
       effect: !type:PlantChangeTraits
         trait: PlantTraitLigneous
     - name: Kudzufication
-      baseOdds: 0.036
+      baseOdds: 0.001
       persists: false
       effect: !type:PlantChangeTraits
         trait: PlantTraitKudzu
@@ -238,19 +196,24 @@
       persists: false
       effect: !type:PlantChangeTraits
         trait: PlantTraitScream
-    - name: ChangeChemicals
-      baseOdds: 0.072
+    - name: AddWasteChemical
+      baseOdds: 0.01
       persists: false
       effect: !type:PlantMutateChemicals
+        mode: AddWaste
         randomChemTables:
         - RandomPickBotanyGeneralReagent
-        - RandomPickBotanyFarmingReagent
+    - name: ChangeChemicalQuantity
+      baseOdds: 0.036
+      persists: false
+      effect: !type:PlantMutateChemicals
+        mode: AdjustExisting
     - name: ChangeExudeGasses
-      baseOdds: 0.0145
+      baseOdds: 0.005
       persists: false
       effect: !type:PlantMutateExudeGases
     - name: ChangeConsumeGasses
-      baseOdds: 0.0036
+      baseOdds: 0.01
       persists: false
       effect: !type:PlantMutateConsumeGases
     - name: ChangeHarvest
@@ -262,145 +225,11 @@
   id: FarmingPlantMutations
   ignoreMutationMod: true
   mutations:
-    - name: MutateFarmingChemicals
-      baseOdds: 0.15
+    - name: ImproveFoodMinimum
+      baseOdds: 0.2
       persists: false
       effect: !type:PlantMutateChemicals
-        randomChemTables:
-        - RandomPickBotanyFarmingReagent
-    - name: ChangeHarvest
-      baseOdds: 0.01
-      persists: false
-      effect: !type:PlantMutateHarvest
-    - name: ChangeSeedless
-      baseOdds: 0.01
-      persists: false
-      effect: !type:PlantChangeTraits
-        trait: PlantTraitSeedless
-    - name: ChangePotency
-      baseOdds: 0.15 # higher chance relatively, but lower adjustment amount
-      persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: Plant
-        targetDataField: Potency
-        applyRange:
-          min: 15
-          max: 65
-        up: !type:PlantAdjustPotency
-          amount: 5
-        down: !type:PlantAdjustPotency
-          amount: -5
-    - name: ChangeYield
-      baseOdds: 0.02
-      persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: Plant
-        targetDataField: Yield
-        applyRange:
-          min: 3
-          max: 7
-        up: !type:PlantAdjustYield
-          amount: 1
-        down: !type:PlantAdjustYield
-          amount: -1
-    - name: ChangeWaterConsumption
-      baseOdds: 0.01
-      persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: PlantGrowth
-        targetDataField: WaterConsumption
-        applyRange:
-          min: 0.3
-          max: 0.9
-        up: !type:PlantAdjustWaterConsumption
-          amount: 0.1
-        down: !type:PlantAdjustWaterConsumption
-          amount: -0.1
-    - name: ChangeNutrientConsumption
-      baseOdds: 0.01
-      persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: PlantGrowth
-        targetDataField: NutrientConsumption
-        applyRange:
-          min: 0.05
-          max: 1.2
-        up: !type:PlantAdjustNutrientConsumption
-          amount: 0.25
-        down: !type:PlantAdjustNutrientConsumption
-          amount: -0.25
-    - name: ChangeLifespan
-      baseOdds: 0.03
-      persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: Plant
-        targetDataField: Lifespan
-        applyRange:
-          min: 10
-          max: 80
-        up: !type:PlantAdjustLifespan
-          amount: 15
-        down: !type:PlantAdjustLifespan
-          amount: -15
-    - name: ChangeMaturation
-      baseOdds: 0.03
-      persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: Plant
-        targetDataField: Maturation
-        applyRange:
-          min: 3
-          max: 8
-        up: !type:PlantAdjustMaturation
-          amount: 1
-        down: !type:PlantAdjustMaturation
-          amount: -1
-    - name: ChangeProduction
-      baseOdds: 0.03
-      persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: Plant
-        targetDataField: Production
-        applyRange:
-          min: 1
-          max: 10
-        up: !type:PlantAdjustProduction
-          amount: 1
-        down: !type:PlantAdjustProduction
-          amount: -1
-    - name: ChangeEndurance
-      baseOdds: 0.05
-      persists: false
-      effect: !type:PlantChangeStat
-        targetComponent: Plant
-        targetDataField: Endurance
-        applyRange:
-          min: 80
-          max: 120
-        up: !type:PlantAdjustEndurance
-          amount: 5
-        down: !type:PlantAdjustEndurance
-          amount: -5
-    - name: Lignification
-      baseOdds: 0.05
-      persists: false
-      effect: !type:PlantChangeTraits
-        trait: PlantTraitLigneous
-    - name: Kudzufication
-      baseOdds: 0.03
-      persists: false
-      effect: !type:PlantChangeTraits
-        trait: PlantTraitKudzu
-    - name: ChangeScreaming
-      baseOdds: 0.1
-      persists: false
-      effect: !type:PlantChangeTraits
-        trait: PlantTraitScream
-    - name: Slippery
-      description: mutation-plant-slippery
-      baseOdds: 0.01
-      appliesToPlant: false
-      effect: !type:Slipify
+        mode: FoodMin
 
 - type: randomPlantMutationList
   id: EvilPlantMutations

@@ -2,6 +2,7 @@ using System.Linq;
 using Content.Server.Administration.Logs;
 using Content.Server.Construction.Components;
 using Content.Server.Nutrition.Components;
+using Content.Server.Nutrition.EntitySystems;
 using Content.Server.Temperature.Components;
 using Content.Shared._DeepLagoon.Apartments;
 using Content.Shared.Construction;
@@ -27,12 +28,17 @@ namespace Content.Server.Construction
     public sealed partial class ConstructionSystem
     {
         [Dependency] private IAdminLogManager _adminLogger = default!;
+        [Dependency] private FoodFreshnessSystem _freshness = default!;
 #if EXCEPTION_TOLERANCE
         [Dependency] private IRuntimeLog _runtimeLog = default!;
 #endif
 
         private readonly Queue<EntityUid> _constructionUpdateQueue = new();
         private readonly HashSet<EntityUid> _queuedUpdates = new();
+
+        // Not construction-owned: this ingredient is consumed with the old root,
+        // never transferred to the dish as a retrievable item.
+        private const string MealIngredientSlot = "construction-meal-ingredient";
 
         private void InitializeInteractions()
         {
@@ -66,6 +72,11 @@ namespace Content.Server.Construction
                 return HandleResult.False;
 
             if (!Resolve(uid, ref construction))
+                return HandleResult.False;
+
+            // Existing timed food cannot be transformed after expiry, even
+            // if the replacement would otherwise lose its timer.
+            if (!validation && HasComp<FoodComponent>(uid) && !_freshness.CanUseIngredient(uid))
                 return HandleResult.False;
 
             // If the state machine is in an invalid state (not on a valid node) we can't do anything, ever.
@@ -300,7 +311,6 @@ namespace Content.Server.Construction
                     user = interactUsing.User;
 
                     var insert = interactUsing.Used;
-
                     // Since many things inherit this step, we delegate the "is this entity valid?" logic to them.
                     // While this is very OOP and I find it icky, I must admit that it simplifies the code here a lot.
                     if(!insertStep.EntityValid(insert, EntityManager, Factory))
@@ -335,6 +345,18 @@ namespace Content.Server.Construction
                         DebugTools.Assert(result == HandleResult.Validated);
 #endif
                         return HandleResult.DoAfter;
+                    }
+
+                    // Take ownership only on the committing interaction, not on validation,
+                    // while a do-after is running, or if either food has since expired.
+                    if (insertStep.PrepareMeal)
+                    {
+                        if (insertStep != edge.Steps[^1] || !string.IsNullOrEmpty(insertStep.Store) ||
+                            !_freshness.CanUseIngredient(insert) || !_processChemistry.HasIngredientSolutions(uid, insert))
+                            return HandleResult.False;
+
+                        var slot = _container.EnsureContainer<ContainerSlot>(uid, MealIngredientSlot);
+                        return _container.Insert(insert, slot) ? HandleResult.True : HandleResult.False;
                     }
 
                     // Material steps, which use stacks, are handled specially. Instead of inserting the whole item,

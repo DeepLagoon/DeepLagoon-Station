@@ -47,4 +47,8 @@ public sealed partial class PlantAnalyzerComponent : Component
     /// </summary>
     [ViewVariables, AutoNetworkedField]
     public EntityUid? User;
+
+    // Stored on the physical analyzer; closing or dropping it does not erase samples.
+    public readonly List<AnalyzerGeneSample> Bank = [];
+    public uint GeneRevision;
 }

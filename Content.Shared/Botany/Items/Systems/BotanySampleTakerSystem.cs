@@ -6,6 +6,7 @@ using Content.Shared.Botany.Traits.Components;
 using Content.Shared.Interaction;
 using Content.Shared.Popups;
 using Content.Shared.Random.Helpers;
+using Robust.Shared.Network;
 using Robust.Shared.Random;
 using Robust.Shared.Timing;
 
@@ -23,9 +24,9 @@ public sealed partial class BotanySampleTakerSystem : EntitySystem
         _dataQuery = GetEntityQuery<PlantDataComponent>();
         _plantQuery = GetEntityQuery<PlantComponent>();
         SubscribeLocalEvent<BotanySampleTakerComponent, AfterInteractEvent>(OnAfterInteract);
-        SubscribeLocalEvent<PlantComponent, PlantSampleAttemptEvent>(OnPlantSampleAttempt);
     }
 
+    [Dependency] private INetManager _net = default!;
     [Dependency] private BotanySystem _botany = default!;
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private PlantHolderSystem _plantHolder = default!;
@@ -38,19 +39,24 @@ public sealed partial class BotanySampleTakerSystem : EntitySystem
 
     private void OnAfterInteract(Entity<BotanySampleTakerComponent> ent, ref AfterInteractEvent args)
     {
-        if (args.Target == null || args.Handled || !args.CanReach || !_plantQuery.HasComp(args.Target))
+        if (args.Target is not { } target || args.Handled || !args.CanReach || !_plantQuery.TryComp(target, out var plant))
+            return;
+        args.Handled = true;
+        // Prediction must never produce a second packet, wound the plant, or roll its marker.
+        if (_net.IsClient || TerminatingOrDeleted(target) || EntityManager.IsQueuedForDeletion(target))
             return;
 
+        // Finish the entire veto phase before any damage, seed spawn, pickup or mark.
+        // Component iteration order is not a valid way to order validation and mutation.
         var ev = new PlantSampleAttemptEvent(ent, args.User);
-        RaiseLocalEvent(args.Target.Value, ref ev);
-
-        args.Handled = true;
+        RaiseLocalEvent(target, ref ev);
+        if (!ev.Cancelled && !TerminatingOrDeleted(target) && !EntityManager.IsQueuedForDeletion(target) &&
+            (!_plant.TryGetTray(target, out var tray) || tray.Comp.PlantEntity == target))
+            TakeSample((target, plant), ref ev);
     }
 
-    private void OnPlantSampleAttempt(Entity<PlantComponent> ent, ref PlantSampleAttemptEvent args)
+    private void TakeSample(Entity<PlantComponent> ent, ref PlantSampleAttemptEvent args)
     {
-        if (args.Cancelled)
-            return;
 
         if (!_holderQuery.TryComp(ent.Owner, out var holder)
             || !_dataQuery.TryComp(ent.Owner, out var plantData))
@@ -63,7 +69,7 @@ public sealed partial class BotanySampleTakerSystem : EntitySystem
         }
 
         // Prevent early sampling, unless the plant is fully grown.
-        var growthStage = _plant.GetGrowthStageValue(ent.AsNullable());
+        var growthStage = _plant.GetGrowthStageValue(ent.AsNullable(), operational: true);
         if (growthStage < ent.Comp.GrowthStages && growthStage <= args.Sample.Comp.MinSampleStage)
         {
             _popup.PopupCursor(Loc.GetString("plant-sample-component-early-sample-popup"), args.User);

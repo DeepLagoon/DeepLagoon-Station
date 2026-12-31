@@ -60,6 +60,7 @@ dl-trade-status-offer_closed = Объявление закрыто или ист
 dl-trade-status-own_offer = Нельзя покупать собственные объявления.
 dl-trade-status-item_mismatch = Предмет не соответствует условиям заявки.
 dl-trade-status-supply_item = Выберите предмет с продающего поддона.
+dl-trade-status-pallet_item_gone = Выбранного предмета больше нет на поддоне. Выберите предмет заново.
 dl-trade-status-insufficient_spessos = Недостаточно денег для покупки или резервирования.
 dl-trade-status-character_missing = Персонаж больше не существует.
 dl-trade-status-delivery_missing = Товар уже выдан либо принадлежит другому персонажу.

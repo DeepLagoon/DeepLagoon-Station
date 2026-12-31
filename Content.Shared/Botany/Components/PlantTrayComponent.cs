@@ -10,7 +10,7 @@ namespace Content.Shared.Botany.Components;
 /// Component for hydroponics trays plots that hold resources and link to a plant entity.
 /// </summary>
 [RegisterComponent, NetworkedComponent, AutoGenerateComponentState(raiseAfterAutoHandleState: true), AutoGenerateComponentPause]
-[Access(typeof(PlantTraySystem))]
+[Access(typeof(PlantTraySystem), typeof(SelectorTrayFieldsSystem))]
 public sealed partial class PlantTrayComponent : Component
 {
     /// <summary>Plant to grow on map initialization, for preplanted map trays.</summary>

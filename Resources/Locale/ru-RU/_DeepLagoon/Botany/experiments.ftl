@@ -1,0 +1,17 @@
+botany-analyzer-experiment-title = Опыт: { $target }
+botany-analyzer-experiment-time = { $done }/{ $total } с
+botany-analyzer-experiment-count = { $done }/{ $total }
+botany-analyzer-experiment-condition-ok = условие соблюдено
+botany-analyzer-experiment-condition-not-met = условие не соблюдено
+botany-analyzer-experiment-queued = ожидается мутация
+botany-analyzer-experiment-blood = питание { $reading } (≤ { $limit }); усвоено крови { $count } ед.; { $time }; { $status }.
+botany-analyzer-experiment-toxin = токсины почвы { $reading } (≥ { $limit } до цикла роста); { $time }; сейчас { $status }.
+botany-analyzer-experiment-hyperzine = давление { $pressure } кПа (≥ { $pressureLimit }), закись { $gas }% (≥ { $gasLimit }%); { $time }; стрессовые циклы { $count }; { $status }.
+botany-analyzer-experiment-pests = вредители { $reading } (≥ { $limit }); { $time }; циклы вреда { $count }; { $status }.
+botany-analyzer-experiment-cold = температура газа { $reading } К (≤ { $limit }, нужен газ); { $time }; { $status }.
+botany-analyzer-experiment-vacuum = давление { $reading } кПа (≤ { $limit }); { $time }; { $status }.
+botany-analyzer-experiment-fire = поддерживайте огонь на тайле лотка; { $time }; { $status }.
+botany-analyzer-experiment-nothing = усвоено «ничего»: { $count } ед.
+botany-analyzer-experiment-recovery-wound = здоровье { $reading }%; снизьте ниже { $low }%, не убивая; восстановлений { $count }.
+botany-analyzer-experiment-recovery-heal = здоровье { $reading }%; восстановите выше { $high }%; восстановлений { $count }.
+botany-analyzer-experiment-cross = опылите это растение тампоном с пыльцой { $donor }.

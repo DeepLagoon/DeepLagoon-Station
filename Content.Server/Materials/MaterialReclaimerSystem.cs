@@ -1,4 +1,6 @@
 using Content.Server.Construction;
+using Content.Server.Botany.Systems;
+using Content.Server.Nutrition.EntitySystems;
 using Content.Server.Administration.Logs;
 using Content.Server.Fluids.EntitySystems;
 using Content.Server.Ghost;
@@ -44,6 +46,7 @@ public sealed partial class MaterialReclaimerSystem : SharedMaterialReclaimerSys
     [Dependency] private StackSystem _stack = default!;
     [Dependency] private SharedMindSystem _mind = default!;
     [Dependency] private IAdminLogManager _adminLogger = default!;
+    [Dependency] private FoodFreshnessSystem _freshness = default!;
 
     /// <inheritdoc/>
     public override void Initialize()
@@ -204,6 +207,12 @@ public sealed partial class MaterialReclaimerSystem : SharedMaterialReclaimerSys
         MaterialReclaimerComponent? component = null)
     {
         if (!Resolve(uid, ref component))
+            return;
+
+        // The industrial reagent grinder uses this path rather than ReagentGrinderSystem.
+        // Settle freshness now: produce may expire during the operation, before the next sweep.
+        // CanUseIngredient also excludes a fruit already consumed earlier in this tick.
+        if (HasComp<GrinderCryostasisComponent>(uid) && !_freshness.CanUseIngredient(item))
             return;
 
         base.Reclaim(uid, item, completion, component);

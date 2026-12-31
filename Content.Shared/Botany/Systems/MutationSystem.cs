@@ -31,6 +31,7 @@ public sealed partial class PlantMutationSystem : EntitySystem
     [Dependency] private BotanySystem _botany = default!;
     [Dependency] private ISerializationManager _serialization = default!;
     [Dependency] private PlantSystem _plant = default!;
+    [Dependency] private PlantChemicalsSystem _speciesChemistry = default!;
     [Dependency] private PlantTraySystem _plantTray = default!;
     [Dependency] private SharedEntityEffectsSystem _entityEffects = default!;
 
@@ -61,14 +62,39 @@ public sealed partial class PlantMutationSystem : EntitySystem
                         _entityEffects.TryApplyEffect(ent, mutation.Effect);
 
                     // Stat adjustments do not persist by being an attached effect, they just change the stat.
-                    if (mutation.Persists && ent.Comp.Mutations.All(m => m.Name != mutation.Name))
-                        ent.Comp.Mutations.Add(mutation);
+                    if (mutation.Persists)
+                        UpdatePersistedMutation(ent.Comp.Mutations, mutation, mutationTable.ID == "RandomPlantMutations");
+
+                    // Roll only after actual successful ordinary mutation events, not
+                    // every tick or per unit of severity. Never recreate a lost reagent.
+                    if (mutationTable.ID == "RandomPlantMutations" &&
+                        PlantChemistryMutationRules.RareDeletion(_random.Next) &&
+                        !TerminatingOrDeleted(ent.Owner) && !EntityManager.IsQueuedForDeletion(ent.Owner) &&
+                        _chemicalsQuery.TryComp(ent.Owner, out var chemistry) && chemistry.Chemicals.Count > 0)
+                    {
+                        var ids = chemistry.Chemicals.Keys.ToArray();
+                        chemistry.Chemicals.Remove(ids[_random.Next(ids.Length)]);
+                        Dirty(ent.Owner, chemistry);
+                    }
                 }
             }
         }
 
         var ev = new PlantMutationsChangedEvent(ent.Owner);
         RaiseLocalEvent(ref ev);
+    }
+
+    public static void UpdatePersistedMutation(List<RandomPlantMutation> mutations,
+        RandomPlantMutation mutation, bool ordinary)
+    {
+        if (!mutation.Persists)
+            return;
+        // Slippery produce is a persisted effect, unlike other negative component
+        // traits. The native add-only behaviour cannot remove it without this toggle.
+        if (ordinary && mutation.Name == "Slippery" && mutations.RemoveAll(m => m.Name == mutation.Name) > 0)
+            return;
+        if (mutations.All(m => m.Name != mutation.Name))
+            mutations.Add(mutation);
     }
 
     /// <summary>
@@ -78,7 +104,9 @@ public sealed partial class PlantMutationSystem : EntitySystem
     [PublicAPI]
     public void SpeciesChange(Entity<PlantDataComponent?> oldPlant, EntProtoId newPlantProto)
     {
-        if (!Resolve(oldPlant, ref oldPlant.Comp, false))
+        if (!Resolve(oldPlant, ref oldPlant.Comp, false) || TerminatingOrDeleted(oldPlant.Owner) ||
+            EntityManager.IsQueuedForDeletion(oldPlant.Owner) ||
+            _plant.TryGetTray(oldPlant.Owner, out var sourceTray) && sourceTray.Comp.PlantEntity != oldPlant.Owner)
             return;
 
         if (oldPlant.Comp.MutationPrototypes.Count == 0)
@@ -87,17 +115,16 @@ public sealed partial class PlantMutationSystem : EntitySystem
         if (!_net.IsServer)
             return;
 
-        // Clone state via snapshot and apply to new plant.
-        var snapshot = _botany.ClonePlantSnapshotData(oldPlant.Owner, cloneLifecycle: true);
-        if (snapshot == null)
+        var sourceProto = MetaData(oldPlant.Owner).EntityPrototype;
+        if (sourceProto == null || !oldPlant.Comp.MutationPrototypes.Contains(newPlantProto))
             return;
 
         var newPlantUid = SpawnAtPosition(newPlantProto, Transform(oldPlant.Owner).Coordinates);
-        _botany.ApplyPlantSnapshotData(snapshot, newPlantUid, cloneLifecycle: true);
-        _botany.DeletePlantSnapshot(snapshot);
-
-        ChemicalsSpeciesChange(newPlantUid, newPlantProto);
-        PlantSpeciesChange(newPlantUid, newPlantProto);
+        // Keep the native chronology/pending harvest, not selector state or a
+        // copied source-species genome. All routes project onto the target template.
+        if (TryComp<PlantHolderComponent>(oldPlant.Owner, out var oldHolder))
+            CopyComp(oldPlant.Owner, newPlantUid, oldHolder);
+        ApplySpeciesTransitionGenetics(oldPlant.Owner, new EntProtoId(sourceProto.ID), newPlantUid, newPlantProto);
 
         if (_plant.TryGetTray(oldPlant.Owner, out var trayEnt))
             _plantTray.PlantingPlantInTray(trayEnt.AsNullable(), newPlantUid);
@@ -109,48 +136,6 @@ public sealed partial class PlantMutationSystem : EntitySystem
         RaiseLocalEvent(ref ev);
         _plant.ForceUpdate(newPlantUid);
         QueueDel(oldPlant);
-    }
-
-    private void ChemicalsSpeciesChange(EntityUid plantUid, EntProtoId plantProto)
-    {
-        if (!_botany.TryGetPlantComponent<PlantChemicalsComponent>(null, plantProto, out var newPlantChemicals)
-            || !_chemicalsQuery.TryComp(plantUid, out var oldPlantChemicals))
-            return;
-
-        var oldPlant = oldPlantChemicals.Chemicals;
-        var newPlant = newPlantChemicals.Chemicals;
-
-        // Adding the new chemicals from the new species.
-        foreach (var otherChem in newPlant)
-        {
-            oldPlant.TryAdd(otherChem.Key, otherChem.Value);
-        }
-
-        // Removing the inherent chemicals from the old species. Leaving mutated/crossbred ones intact.
-        foreach (var originalChem in oldPlant)
-        {
-            if (!newPlant.ContainsKey(originalChem.Key) && originalChem.Value.Inherent)
-                oldPlant.Remove(originalChem.Key);
-        }
-
-        Dirty(plantUid, oldPlantChemicals);
-    }
-
-    /// <summary>
-    /// Copies information from the PlantComponent on a prototype over to a given plant.
-    /// </summary>
-    /// <remarks>
-    /// <see cref="PlantComponent.GrowthStages"/> must stay true for the given plant.
-    /// TODO: better support excluding fields depending on clone context.
-    /// </remarks>
-    private void PlantSpeciesChange(EntityUid plantUid, EntProtoId plantProto)
-    {
-        if (!_botany.TryGetPlantComponent<PlantComponent>(null, plantProto, out var newSpecies)
-            || !_plantQuery.TryComp(plantUid, out var plant))
-            return;
-
-        plant.GrowthStages = newSpecies.GrowthStages;
-        Dirty(plantUid, plant);
     }
 
     /// <summary>
@@ -187,10 +172,19 @@ public sealed partial class PlantMutationSystem : EntitySystem
         // Go through chemicals from the pollen in swab
         foreach (var otherChem in other)
         {
+            if (otherChem.Value.SpeciesOnly != null)
+                continue;
             // if both have same chemical, randomly pick potency ratio from the two.
             if (val.TryGetValue(otherChem.Key, out var value))
             {
-                val[otherChem.Key] = Random(0.5f) ? otherChem.Value : value;
+                if (value.SpeciesOnly == null && Random(0.5f))
+                {
+                    // Inherent describes this reagent's origin in the receiving
+                    // lineage, not the pollen's. Copy dose/baseline, not provenance.
+                    var inherited = otherChem.Value;
+                    inherited.Inherent = value.Inherent;
+                    val[otherChem.Key] = inherited;
+                }
             }
             // if target plant doesn't have this chemical, has 50% chance to add it.
             else
@@ -207,7 +201,7 @@ public sealed partial class PlantMutationSystem : EntitySystem
         // if the target plant has chemical that the pollen in swab does not, 50% chance to remove it.
         foreach (var thisChem in val)
         {
-            if (!other.ContainsKey(thisChem.Key))
+            if (!other.ContainsKey(thisChem.Key) && thisChem.Value.SpeciesOnly == null)
             {
                 if (Random(0.5f))
                 {

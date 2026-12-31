@@ -1,0 +1,22 @@
+- type: reagent
+  id: DLHarvestOatBananaSmoothie
+  name: reagent-name-dl-harvest-oat-banana-smoothie
+  parent: BaseDrink
+  desc: reagent-desc-dl-harvest-oat-banana-smoothie
+  physicalDesc: reagent-physical-desc-creamy
+  flavor: banana
+  color: "#E6D59A"
+  recognizable: true
+  # The batch pays for 2u Nutriment (3 hunger each), 5u banana
+  # juice (3 thirst) and 3u oat milk (4 thirst). No added nutrition,
+  # healing, energy or combat effects, and no commercial price gain.
+  pricePerUnit: 0.4
+  metabolisms:
+    Drink:
+      effects:
+      - !type:SatiateThirst
+        factor: 2.7
+      - !type:SatiateHunger
+        factor: 0.6
+  # This is service food, not another fertilizer or healing chemical.
+  plantMetabolism: []

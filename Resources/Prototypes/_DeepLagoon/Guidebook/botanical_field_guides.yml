@@ -1,0 +1,24 @@
+# Local field guide. A separate toolbar button leaves existing wiki routes and books alone.
+- type: wikiPage
+  id: DLBotanyFieldGuide
+  name: dl-field-guide-toolbar
+  path: local:Botany
+  sourceRoutes:
+    'link:DLBotanyRussian': local:Botany
+    'link:DLChefRussian': local:Chef
+    'link:DLFoodRecipesRussian': local:FoodRecipes
+
+- type: guideEntry
+  id: DLBotanyEnglish
+  name: dl-field-guide-botany-english
+  text: /ServerInfo/Guidebook/Service/English/Botany.xml
+
+- type: guideEntry
+  id: DLChefEnglish
+  name: dl-field-guide-chef-english
+  text: /ServerInfo/Guidebook/Service/English/Chef.xml
+
+- type: guideEntry
+  id: DLFoodRecipesEnglish
+  name: dl-field-guide-recipes-english
+  text: /ServerInfo/Guidebook/Service/English/FoodRecipes.xml

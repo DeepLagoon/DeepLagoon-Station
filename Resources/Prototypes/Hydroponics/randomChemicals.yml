@@ -1,89 +1,20 @@
 - type: weightedRandomFillSolution
   id: RandomPickBotanyGeneralReagent
   fills:
-  - quantity: 5
-    weight: 0.5
-    reagents:
-    - Omnizine
-    - Plasma
-    - Fresium
-    - HeartbreakerToxin
-    - Honk
-    - BuzzochloricBees
-  - quantity: 5 # Evil chems
+  - quantity: 1
     weight: 1
     reagents:
-    - Heparin
-    - Toxin
-    - Napalm
-    - ChlorineTrifluoride
-    - TearGas
-    - Lipolicide
-    - Benzene
-    - Phenol
-    - Bleach
-    - Pax
-  - quantity: 5 # Medical chems
-    weight: 2
-    reagents:
-    - Bicaridine
-    - Dermaline
-    - Ephedrine
-    - Tricordrazine
-    - Saline
-    - Cryoxadone
-    - DoctorsDelight
-    - Hyronalin
-    - Dylovene
-  - quantity: 10 # Intermediary
-    weight: 2
-    reagents:
-    - Ammonia
-    - Acetone
+    - MilkSpoiled
+    - Vomit
+    - Mopwata
     - Ash
-    - Oil
-    - Slime
-    - WeldingFuel
-    - CarpoToxin
-    - Histamine
-    - SulfuricAcid
-    - Fersilicite
-    - EZNutrient
-  - quantity: 10 # Gimmick chems
-    weight: 2
-    reagents:
-    - SpaceLube
-    - SpaceGlue
-    - THC
+    - Cellulose
     - Ipecac
-    - Licoxide
-    - Theobromine
+    - Lipozine
+    - Histamine
     - Allicin
-    - NorepinephricAcid
-    - Cryptobiolin
-    - Ethylredoxrazine
-    - Blood
-    - Desoxyephedrine
-    - ChloralHydrate
-  - quantity: 12 # Basic Element Table
-    weight: 5
-    reagents:
-    - Potassium
-    - Fluorine
-    - Aluminium
-    - Chlorine
-    - Mercury
-    - Carbon
-    - Iron
-    - Radium
-    - Phosphorus
-    - Gold
-    - Uranium
-    - Silver
-    - Nitrogen
-    - Copper
-    - Sulfur
-    - Lithium
+    - FineRockDust
+    - ToxinTrash
 
 - type: weightedRandomFillSolution
   id: RandomPickBotanyFarmingReagent

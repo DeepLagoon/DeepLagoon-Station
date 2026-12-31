@@ -1,4 +1,5 @@
 using Content.Shared.Botany.Systems;
+using Content.Shared.Botany.Selector.Effects;
 using Content.Shared.Chemistry.Reagent;
 using Content.Shared.FixedPoint;
 using Robust.Shared.GameStates;
@@ -19,6 +20,19 @@ public sealed partial class PlantChemicalsComponent : Component
     /// </summary>
     [DataField, AutoNetworkedField]
     public Dictionary<ProtoId<ReagentPrototype>, PlantChemQuantity> Chemicals = [];
+
+    [DataField, AutoNetworkedField]
+    public bool SynthesisLocked;
+
+    [DataField, AutoNetworkedField]
+    public string? SpeciesVariant;
+
+    // Authoritative choices on the species template, not the inherited snapshot.
+    [DataField]
+    public Dictionary<ProtoId<ReagentPrototype>, PlantChemQuantity> VariantOptions = [];
+
+    [DataField]
+    public List<ProtoId<ReagentPrototype>> VariantReplaces = [];
 }
 
 [DataDefinition]
@@ -50,8 +64,51 @@ public partial struct PlantChemQuantity
     [DataField]
     public bool Inherent = true;
 
+    [DataField] public Robust.Shared.Prototypes.EntProtoId? SpeciesOnly;
+
+    /// <summary>Anonymous source contribution curves. No removed chemical identity remains.</summary>
+    [DataField] public SynthesisTerm[]? SynthesisTerms;
+    [DataField] public float SynthesisReferenceDivisor;
+
+    // Fixed genetic reference; repeated mutations and same-species reproduction
+    // cannot ratchet the upper bounds by resetting them on every roll.
+    [DataField] public bool MutationBaselineSet;
+    [DataField] public FixedPoint2 MutationBaselineMin;
+    [DataField] public FixedPoint2 MutationBaselineMax;
+    [DataField] public float MutationBaselineDivisor;
+
     public readonly FixedPoint2 GetAmount(float potency)
     {
+        if (SynthesisTerms is { Length: > 0 } terms)
+        {
+            if (!float.IsFinite(potency) || !float.IsFinite(PotencyDivisor) ||
+                !float.IsFinite(SynthesisReferenceDivisor) || PotencyDivisor <= 0 ||
+                SynthesisReferenceDivisor <= 0 || Min < FixedPoint2.Zero || Max < Min)
+                throw new ArgumentException("Invalid synthesis curve.");
+            // Preserve the exact float input when the divisor has not mutated.
+            var effectivePotency = PotencyDivisor == SynthesisReferenceDivisor
+                ? potency : potency * SynthesisReferenceDivisor / PotencyDivisor;
+            if (!float.IsFinite(effectivePotency))
+                throw new ArgumentException("Invalid synthesis potency.");
+            long cents = Min.Value;
+            foreach (var term in terms)
+            {
+                if (term.Min < FixedPoint2.Zero || term.Max < term.Min ||
+                    !float.IsFinite(term.Divisor) || term.Divisor < 0f)
+                    throw new ArgumentException("Invalid synthesis term.");
+                // Each term uses native FixedPoint2 rounding before summation.
+                if (term.Divisor > 0f && effectivePotency > 0f)
+                {
+                    var extra = effectivePotency / term.Divisor;
+                    var scaled = extra * 100f;
+                    if (!float.IsFinite(scaled) || (double)scaled > int.MaxValue ||
+                        (long)term.Min.Value + FixedPoint2.New(extra).Value > int.MaxValue)
+                        throw new ArgumentException("Synthesis term overflow.");
+                }
+                cents += (long)term.Amount(effectivePotency).Value - term.Min.Value;
+            }
+            return FixedPoint2.FromCents((int)Math.Clamp(cents, (long)Min.Value, (long)Max.Value));
+        }
         var amount = Min;
         if (PotencyDivisor > 0 && potency > 0)
             amount += potency / PotencyDivisor;

@@ -97,7 +97,7 @@
     packetPrototype: CoffeeSeeds
     productPrototypes:
     - FoodCoffee
-    mutationPrototypes: []
+    mutationPrototypes: [DLHyperzineCoffeePlants]
   - type: Plant
     lifespan: 25
     maturation: 9
@@ -267,3 +267,168 @@
         min: 1
         max: 4
         potencyDivisor: 25
+
+- type: entity
+  parent: BasePlant
+  id: DLHyperzineCoffeePlants
+  name: dl-hyperzine-coffee-name
+  categories:
+  - HideSpawnMenu
+  components:
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/hyperzine_coffee.rsi
+  - type: PlantData
+    name: dl-hyperzine-coffee-name
+    noun: seeds-noun-seeds
+    packetPrototype: DLHyperzineCoffeeSeeds
+    productPrototypes:
+    - DLFoodHyperzineCoffee
+    mutationPrototypes: []
+  - type: Plant
+    lifespan: 25
+    maturation: 9
+    production: 1
+    yield: 2
+    potency: 5
+    growthStages: 5
+  - type: PlantGrowth
+    waterConsumption: 0.6
+  - type: PlantHarvest
+    harvestRepeat: Repeat
+  - type: PlantWeedPest
+  - type: PlantToxins
+  - type: PlantAtmospheric
+    lowHeatTolerance: 283
+    highHeatTolerance: 303
+    lowPressureTolerance: 81
+    highPressureTolerance: 121
+  - type: PlantConsumeExudeGas
+    consumeGasses: {}
+    exudeGasses: {}
+  - type: PlantChemicals
+    chemicals:
+      Nutriment:
+        min: 2
+        max: 8
+        potencyDivisor: 16
+      Theobromine:
+        min: 1
+        max: 4
+        potencyDivisor: 25
+      Stimulants:
+        min: 0.5
+        max: 2
+        potencyDivisor: 50
+        speciesOnly: DLHyperzineCoffeePlants
+
+- type: entity
+  parent: BasePlant
+  id: DLPoisonDeathNettlePlants
+  categories: [HideSpawnMenu]
+  name: dl-poison-death-nettle-name
+  components:
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/poison_death_nettle.rsi
+  - type: PlantData
+    name: dl-poison-death-nettle-name
+    packetPrototype: DLPoisonDeathNettleSeeds
+    productPrototypes: [ DLPoisonDeathNettle ]
+    plantLogImpact: High
+    harvestLogImpact: High
+  - type: Plant
+    lifespan: 25
+    maturation: 8
+    production: 6
+    yield: 2
+    potency: 20
+    growthStages: 5
+  - type: PlantGrowth
+    waterConsumption: 0.7
+    nutrientConsumption: 0.8
+  - type: PlantAtmospheric
+    lowHeatTolerance: 288 # 15Р’В°C
+    highHeatTolerance: 308 # 35Р’В°C
+  - type: PlantChemicals
+    chemicals: {}
+    variantReplaces: [SulfuricAcid, FluorosulfuricAcid]
+    variantOptions:
+      MindbreakerToxin:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      Lipolicide:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      Nocturine:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      NorepinephricAcid:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      TearGas:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      Toxin:
+        min: 1
+        max: 6
+        potencyDivisor: 20
+      CarpoToxin:
+        min: 1
+        max: 6
+        potencyDivisor: 20
+      GastroToxin:
+        min: 1
+        max: 6
+        potencyDivisor: 20
+      Vestine:
+        min: 1
+        max: 6
+        potencyDivisor: 20
+      Pax:
+        min: 1
+        max: 6
+        potencyDivisor: 20
+      MuteToxin:
+        min: 1
+        max: 6
+        potencyDivisor: 20
+      Impedrezene:
+        min: 1
+        max: 6
+        potencyDivisor: 20
+      ChloralHydrate:
+        min: 1
+        max: 6
+        potencyDivisor: 20
+      HeartbreakerToxin:
+        min: 0.5
+        max: 3
+        potencyDivisor: 40
+      Lexorin:
+        min: 0.5
+        max: 3
+        potencyDivisor: 40
+      Amatoxin:
+        min: 0.5
+        max: 3
+        potencyDivisor: 40
+      Bungotoxin:
+        min: 0.5
+        max: 3
+        potencyDivisor: 40
+      Mechanotoxin:
+        min: 0.5
+        max: 3
+        potencyDivisor: 40
+      Tazinide:
+        min: 0.5
+        max: 3
+        potencyDivisor: 40
+      Licoxide:
+        min: 0.5
+        max: 3
+        potencyDivisor: 40

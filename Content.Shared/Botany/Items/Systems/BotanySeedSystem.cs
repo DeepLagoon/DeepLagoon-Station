@@ -58,7 +58,8 @@ public sealed partial class BotanySeedSystem : EntitySystem
 
     private void OnPlantingSeedAttempt(Entity<PlantTrayComponent> ent, ref PlantingSeedAttemptEvent args)
     {
-        if (args.Cancelled)
+        // QueueDel is deferred. Treat a packet spent earlier this tick as consumed.
+        if (args.Cancelled || TerminatingOrDeleted(args.Seed.Owner) || EntityManager.IsQueuedForDeletion(args.Seed.Owner))
             return;
 
         if (_plantTray.HasPlant(ent.AsNullable()))
@@ -71,10 +72,13 @@ public sealed partial class BotanySeedSystem : EntitySystem
         }
 
         var plantUid = PredictedSpawnAtPosition(args.Seed.Comp.PlantProtoId, Transform(ent.Owner).Coordinates);
-        _botany.ApplyPlantSnapshotData(args.Seed.Comp.PlantData, plantUid);
+        _botany.ApplyPlantSnapshotData(args.Seed.Comp.PlantData, plantUid, inheritSelectorState: true);
 
         if (!_dataQuery.TryComp(plantUid, out var plantData))
             return;
+
+        // Mark consumed before any additional interaction callbacks can run.
+        QueueDel(args.Seed);
 
         var name = Loc.GetString(plantData.Name);
         var noun = Loc.GetString(plantData.Noun);
@@ -87,7 +91,6 @@ public sealed partial class BotanySeedSystem : EntitySystem
             _itemSlots.TryEjectToHands(args.Seed, labelSlot, args.User);
 
         _plantTray.PlantingPlantInTray(ent.Owner, plantUid, args.Seed.Comp.HealthOverride);
-        QueueDel(args.Seed);
 
         if (plantData.PlantLogImpact != null)
         {

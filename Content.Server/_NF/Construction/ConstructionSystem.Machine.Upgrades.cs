@@ -142,6 +142,12 @@ public sealed class UpgradeExamineEvent : EntityEventArgs
         _message = message;
     }
 
+    /// <summary>Add a localized informational line without changing the displayed upgrade percentages.</summary>
+    public void AddMarkupLine(string markup)
+    {
+        _message.TryAddMarkup(markup + '\n', out _);
+    }
+
     /// <summary>
     /// Add a line to the upgrade examine tooltip with a percentage-based increase or decrease.
     /// </summary>

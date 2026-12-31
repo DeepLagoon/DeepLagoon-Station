@@ -33,8 +33,10 @@ botany-ui-section-reagents = Tray reagents
 botany-ui-reagents-none = No reagents detected.
 
 botany-ui-section-tray = Status
-botany-ui-tray-empty = The tray is empty.
+botany-ui-tray-empty = No plant in the tray.
 botany-ui-tray-plant = Tray contains [color=limegreen]{$plant}[/color].
+botany-ui-tray-ready = Ready for harvest: [color=limegreen]{$plant}[/color].
+botany-ui-tray-dead = Plant has died: [color=crimson]{$plant}[/color].
 
 botany-ui-section-conditions = Required conditions
 botany-ui-condition-range = {$minimum} - {$maximum} {$unit}
@@ -62,7 +64,9 @@ botany-ui-unit-cycles = cycles
 botany-analyzer-short-life = Lifespan
 botany-analyzer-short-production = Production
 botany-analyzer-unavailable = Data unavailable
+botany-analyzer-stale-readings = Last scan (not updating)
 botany-analyzer-sample = Sample contents
+botany-analyzer-yield-forecast = Fruit contents (forecast)
 botany-analyzer-candidate = May mutate into { $plant }.
 botany-analyzer-no-mutations = No mutations.
 botany-analyzer-profile = Plant profile
@@ -77,12 +81,19 @@ botany-analyzer-light = Light
 botany-analyzer-unused = Not required
 botany-analyzer-limit = At most { $limit }
 botany-analyzer-consumption = { $amount } u per cycle
-plant-component-improper-heat-warning-cycle = Last cycle [color=orange]{ $reading } { $sign } { $limit } K[/color]
-plant-component-improper-pressure-warning-cycle = Last cycle [color=lightblue]{ $reading } { $sign } { $limit } kPa[/color]
-botany-analyzer-warning-cycle = Temperature, pressure and gases were checked at the tray during the last growth cycle.
+plant-component-improper-heat-warning-cycle = { $direction ->
+    [low] Cold (last)
+   *[high] Past overheat
+    }:[color=orange]{ $reading }{ $sign }{ $limit } K[/color]
+plant-component-improper-pressure-warning-cycle = { $direction ->
+    [vacuum] Vacuum (last)
+    [low] Low press. (last)
+   *[high] High press. (last)
+    }:[color=lightblue]{ $reading }{ $sign }{ $limit } kPa[/color]
+botany-analyzer-warning-cycle = Temperature and pressure: last growth update; gas: last exchange check. A violation does not always cause damage. Other readings are from the current analyzer snapshot. Weed tolerance is a limit, not an active problem; exceeding it causes damage.
 botany-analyzer-low-water = Low water in the tray.
 botany-analyzer-low-nutrients = Low nutrients in the tray.
-botany-analyzer-weeds = [color=#EBC48C][bold]Weeds[/bold][/color] cause damage above level { $limit }.
+botany-analyzer-weeds = Weed tolerance: { $limit }
 botany-analyzer-cycles = { $count ->
     [one] { $count } cycle
    *[other] { $count } cycles
@@ -92,3 +103,4 @@ botany-analyzer-mutation-level = { $table }: { $level } / { $max }
 botany-analyzer-mutation-table-RandomPlantMutations = Random mutations
 botany-analyzer-mutation-table-FarmingPlantMutations = Farming mutations
 botany-analyzer-mutation-table-EvilPlantMutations = Harmful mutations
+botany-analyzer-mutation-table-unknown = Other mutations

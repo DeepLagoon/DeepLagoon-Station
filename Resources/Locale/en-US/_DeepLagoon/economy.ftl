@@ -61,6 +61,7 @@ dl-trade-status-own_offer = You cannot buy your own listing.
 dl-trade-status-self_trade = You cannot buy your own listing.
 dl-trade-status-item_mismatch = This item does not meet the buy-order conditions.
 dl-trade-status-supply_item = Select an item on a selling pallet.
+dl-trade-status-pallet_item_gone = The selected item is no longer on the pallet. Choose the item again.
 dl-trade-status-insufficient_spessos = Insufficient funds for this purchase or reservation.
 dl-trade-status-character_missing = Character no longer exists.
 dl-trade-status-delivery_missing = Item already delivered or belongs to another character.

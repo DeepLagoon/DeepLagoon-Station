@@ -70,6 +70,7 @@ public sealed class PlantAnalyzerWindowTests
                         TestContext.Progress.WriteLine(
                             $"Scale {window.UIScale}, {width}x{height}, {hints.ChildCount} hints, " +
                             $"text {hints.DesiredSize.Y} in {scroll.Size}, reagents {chemicals.Parent!.Height}");
+                        Assert.That(window.FindControl<ScrollContainer>("AnalyzerScroll").HScrollEnabled, Is.False);
                         Assert.That(hints.DesiredSize.Y, Is.LessThanOrEqualTo(scroll.Height));
                         Assert.That(hints.GlobalPosition.Y, Is.EqualTo(scroll.GlobalPosition.Y));
                         Assert.That(hints.GetChild(hints.ChildCount - 1).Height, Is.Positive);
@@ -226,7 +227,12 @@ public sealed class PlantAnalyzerWindowTests
             var originalCulture = loc.DefaultCulture!;
             try
             {
-                loc.SetCulture(CultureInfo.GetCultureInfo("ru-RU"));
+                // Use canonical game-language formatting even on Windows hosts with locale overrides.
+                var russian = new CultureInfo("ru-RU", useUserOverride: false);
+                loc.SetCulture(russian);
+                loc.DefaultCulture = russian; // SetCulture alone skips replacement on equal culture names.
+                Assert.That(1.4.ToString("0.##", loc.DefaultCulture), Is.EqualTo("1,4"),
+                    "The test requires canonical Russian decimal formatting.");
                 using var window = new PlantAnalyzerWindow();
                 window.OpenCentered();
                 window.Update(new BotanyAnalyzerState
@@ -272,6 +278,7 @@ public sealed class PlantAnalyzerWindowTests
                     window.SetSize = size;
                     window.Measure(size);
                     window.Arrange(UIBox2.FromDimensions(Vector2.Zero, size));
+                    Assert.That(window.FindControl<ScrollContainer>("AnalyzerScroll").VScrollEnabled, Is.False);
                     var level = window.FindControl<Label>("Mutation");
                     var modifier = window.FindControl<Label>("MutationMod");
                     Assert.That(rule.Width, Is.Positive);
@@ -326,6 +333,8 @@ public sealed class PlantAnalyzerWindowTests
 
                     var scroll = window.FindControl<ScrollContainer>("AnalyzerScroll");
                     var chemicals = window.FindControl<ReagentDisplayControl>("Chemicals");
+                    Assert.That(scroll.VScrollEnabled, Is.True,
+                        "A very short viewport must be able to scroll to the lower panels.");
                     scroll.SetScrollValue(new Vector2(1000, 0));
                     Assert.That(scroll.GetScrollValue().X, Is.Positive);
                     Assert.That(chemicals.Parent!.Size.Y, Is.GreaterThanOrEqualTo(106));
@@ -416,15 +425,33 @@ public sealed class PlantAnalyzerWindowTests
                     Assert.That(warnings.DesiredSize.Y, Is.LessThanOrEqualTo(scroll.Height));
                     Layout(750, 513);
                     var gas = warnings.GetChild(2);
-                    Assert.That(gas.GlobalPosition.Y + gas.Height,
-                        Is.LessThanOrEqualTo(scroll.GlobalPosition.Y + scroll.Height));
+                    // RenderControl clips against integer physical bounds, adding each
+                    // ancestor's truncated PixelPosition. Fractional virtual coordinates
+                    // alone do not describe what is actually visible.
+                    Assert.That(gas.GlobalPixelRect.Bottom,
+                        Is.LessThanOrEqualTo(scroll.GlobalPixelRect.Bottom),
+                        "The gas warning must fit inside the rendered viewport.");
                     for (var i = 1; i < warnings.ChildCount; i++)
                     {
                         Assert.That(warnings.GetChild(i).PixelRect.Top,
                             Is.GreaterThan(warnings.GetChild(i - 1).PixelRect.Bottom));
                     }
 
-                    CheckEnd();
+                    // Compact typography may fit all four rows at this UI scale.
+                    // Check unclipped fit when it does, and actual scroll end when it does not.
+                    if (warnings.DesiredSize.Y <= scroll.Height)
+                    {
+                        scroll.VScroll = 10000;
+                        scroll.Arrange(UIBox2.FromDimensions(scroll.Position, scroll.Size));
+                        Assert.That(scroll.GetScrollValue().Y, Is.Zero);
+                        Assert.That(warnings.GetChild(0).GlobalPosition.Y, Is.EqualTo(scroll.GlobalPosition.Y));
+                        var lastFitting = warnings.GetChild(warnings.ChildCount - 1);
+                        Assert.That(lastFitting.GlobalPixelRect.Bottom,
+                            Is.LessThanOrEqualTo(scroll.GlobalPixelRect.Bottom),
+                            "Every fitting warning must be entirely visible in physical pixels.");
+                    }
+                    else
+                        CheckEnd();
                     scroll.VScroll = 0;
                     state.Warnings.Add(new("plant-component-something-already-growing-low-health-message",
                         "plant-component-plant-old-adjective"));
@@ -432,6 +459,7 @@ public sealed class PlantAnalyzerWindowTests
                     Layout(750, 513);
                     Assert.That(warnings.ChildCount, Is.EqualTo(34));
                     Assert.That(((RichTextLabel) warnings.GetChild(4)).GetMessage(), Does.Contain("стареет и вянет"));
+                    Assert.That(warnings.DesiredSize.Y, Is.GreaterThan(scroll.Height));
                     CheckEnd();
 
                     void CheckEnd()
@@ -476,29 +504,64 @@ public sealed class PlantAnalyzerWindowTests
                 var state = new BotanyAnalyzerState
                 {
                     Growth = new AnalyzerGrowth(100, 1, 1, 2, 10, false, false, 25, 1, 3),
-                    MutationLevels = [new("RandomPlantMutations", 20), new("FarmingPlantMutations", 20)],
+                    MutationLevels = [new("RandomPlantMutations", 20), new("FarmingPlantMutations", 20), new("TestUnknownMutationTable", 1)],
                     Warnings =
                     [
                         new("botany-analyzer-low-water"),
-                        new("botany-analyzer-weeds", WeedLimit: 5),
+                        new("botany-analyzer-weeds", WeedLimit: 5.25f),
                         new("plant-component-improper-heat-warning", Violation: new AnalyzerViolation(272.999f, 273)),
                         new("plant-component-improper-pressure-warning", Violation: new AnalyzerViolation(137.05f, 121)),
+                        new("plant-component-improper-pressure-warning", Violation: new AnalyzerViolation(0, 81)),
+                        new("plant-component-improper-pressure-warning", Violation: new AnalyzerViolation(0.004f, 81)),
+                        new("plant-component-improper-heat-warning", Violation: new AnalyzerViolation(310, 308)),
+                        new("plant-component-missing-gas-warning"),
+                        new("plant-component-improper-heat-warning"),
+                        new("plant-component-improper-pressure-warning"),
+                        new("plant-component-weeds-high-warning"),
+                        new("plant-component-toxins-high-warning"),
+                        new("plant-component-pests-high-warning"),
+                        new("botany-analyzer-low-nutrients"),
                     ],
                 };
                 loc.SetCulture(CultureInfo.GetCultureInfo("en-US"));
                 window.Update(state);
                 Assert.That(Text("Warnings", 0), Does.Contain("Low water in the tray."));
-                Assert.That(Text("Warnings", 2), Does.Contain("Last cycle").And.Contain("272.999 < 273 K"));
-                Assert.That(Text("Warnings", 3), Does.Contain("137.05 > 121 kPa"));
+                Assert.That(Text("Warnings", 1), Does.Contain("Weed tolerance: 5.25").And.Not.Contain("◆"));
+                Assert.That(Text("Warnings", 2), Does.Contain("Cold (last)").And.Contain("272.999<273\u202fK").And.Not.Contain("damage"));
+                Assert.That(Text("Warnings", 3), Does.Contain("High press. (last)").And.Contain("137.05>121\u202fkPa"));
+                Assert.That(Text("Warnings", 4), Does.Contain("Vacuum (last)").And.Contain("0<81\u202fkPa"));
+                Assert.That(Text("Warnings", 5), Does.Contain("Low press. (last)").And.Contain("0.004<81\u202fkPa").And.Not.Contain("Vacuum"));
+                Assert.That(Text("Warnings", 6), Does.Contain("Past overheat").And.Contain("310>308\u202fK"));
+                Assert.That(Text("Warnings", 7), Does.Contain("Required gas was missing"));
+                Assert.That(Text("Warnings", 8), Does.Contain("were unsuitable"));
+                Assert.That(Text("Warnings", 9), Does.Contain("was outside the tolerance"));
+                Assert.That(Text("Warnings", 10), Does.Contain("◆").And.Contain("Excess").And.Contain("weeds"));
+                Assert.That(Text("Warnings", 11), Does.Contain("Excess").And.Contain("toxins"));
+                Assert.That(Text("Warnings", 12), Does.Contain("Excess").And.Contain("pests"));
+                Assert.That(Text("Warnings", 13), Does.Contain("Low nutrients"));
+                Assert.That(Text("Mutations", 0), Does.Contain("Random mutations"));
+                Assert.That(Text("Mutations", 1), Does.Contain("Farming mutations"));
+                Assert.That(Text("Mutations", 2), Does.Contain("Other mutations").And.Not.Contain("TestUnknownMutationTable"));
 
                 loc.SetCulture(CultureInfo.GetCultureInfo("ru-RU"));
                 window.Update(state);
                 Assert.That(Text("Warnings", 0), Does.Contain("Мало воды."));
-                Assert.That(Text("Warnings", 2), Does.Contain("Было").And.Contain("272,999 < 273 К"));
-                Assert.That(Text("Warnings", 3), Does.Contain("137,05 > 121 кПа"));
-                Assert.That(Text("Warnings", 1), Does.Contain("Сорняки").And.Contain("> 5").And.Contain("урон"));
+                Assert.That(Text("Warnings", 1), Does.Contain("Порог сорняков: 5,25").And.Not.Contain("◆"));
+                Assert.That(Text("Warnings", 2), Does.Contain("Был холод").And.Contain("272,999<273\u202fK").And.Not.Contain("урон"));
+                Assert.That(Text("Warnings", 3), Does.Contain("Было выс. давл.").And.Contain("137,05>121\u202fкПа"));
+                Assert.That(Text("Warnings", 4), Does.Contain("Был вакуум").And.Contain("0<81\u202fкПа"));
+                Assert.That(Text("Warnings", 5), Does.Contain("Было низк. давл.").And.Contain("0,004<81\u202fкПа").And.Not.Contain("вакуум"));
+                Assert.That(Text("Warnings", 6), Does.Contain("Был перегрев").And.Contain("310>308\u202fK"));
+                Assert.That(Text("Warnings", 7), Does.Contain("Не хватило").And.Contain("газа"));
+                Assert.That(Text("Warnings", 8), Does.Contain("была вне нормы"));
+                Assert.That(Text("Warnings", 9), Does.Contain("было вне нормы"));
+                Assert.That(Text("Warnings", 10), Does.Contain("◆").And.Contain("Избыток").And.Contain("сорняков"));
+                Assert.That(Text("Warnings", 11), Does.Contain("Избыток").And.Contain("токсинов"));
+                Assert.That(Text("Warnings", 12), Does.Contain("Избыток").And.Contain("вредителей"));
+                Assert.That(Text("Warnings", 13), Does.Contain("Мало питания"));
                 Assert.That(Text("Mutations", 0), Does.Contain("Случайные мутации").And.Match(@"20.*/.*25"));
                 Assert.That(Text("Mutations", 1), Does.Contain("Сельскохозяйственные мутации").And.Match(@"20.*/.*25"));
+                Assert.That(Text("Mutations", 2), Does.Contain("Прочие мутации").And.Not.Contain("TestUnknownMutationTable"));
                 Assert.That(window.FindControl<Label>("Mutation").Visible, Is.False);
                 Assert.That(window.FindControl<PanelContainer>("MutationRule").Visible, Is.False);
 

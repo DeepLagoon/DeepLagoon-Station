@@ -7,7 +7,7 @@ namespace Content.Shared.Botany.Components;
 /// Component for plant resistance to toxins.
 /// </summary>
 [RegisterComponent, NetworkedComponent, AutoGenerateComponentState]
-[Access(typeof(PlantToxinsSystem))]
+[Access(typeof(PlantToxinsSystem), typeof(PlantMutationSystem))]
 public sealed partial class PlantToxinsComponent : Component
 {
     /// <summary>

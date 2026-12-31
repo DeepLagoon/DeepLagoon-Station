@@ -7,8 +7,8 @@ namespace Content.Shared.Botany.Items.Components;
 /// <summary>
 /// Component for a container for plant seed. Contains all info (values for components) for new plant to grow from seed.
 /// </summary>
-[RegisterComponent, NetworkedComponent, AutoGenerateComponentState]
-[Access(typeof(BotanySystem))]
+[RegisterComponent, NetworkedComponent, AutoGenerateComponentState(raiseAfterAutoHandleState: true)]
+[Access(typeof(BotanySystem), typeof(SelectorSeedFieldsSystem))]
 public sealed partial class SeedComponent : Component
 {
     /// <summary>

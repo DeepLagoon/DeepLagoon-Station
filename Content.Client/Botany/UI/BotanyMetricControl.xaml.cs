@@ -13,6 +13,7 @@ namespace Content.Client.Botany.UI;
 public sealed partial class BotanyMetricControl : PanelContainer
 {
     private readonly StyleBoxFlat _progressStyle = new();
+    private bool _analyzerProgressSlot;
     public const string StylePropertyAccent = "accentColor";
 
     /// <summary>
@@ -58,9 +59,21 @@ public sealed partial class BotanyMetricControl : PanelContainer
         Metrics.SeparationOverride = Inline ? 4 : 1;
         Title.FontColorOverride = Color.FromHex("#B1C6CE");
         Value.AddStyleClass("AnalyzerValue");
+        Title.ClipText = Value.ClipText = true;
+        AnalyzerTypography.UseTooltip(Title);
+        AnalyzerTypography.UseTooltip(Value);
         if (Inline)
+        {
+            Value.HorizontalExpand = true;
+            Value.SizeFlagsStretchRatio = 1.5f;
+            Value.Align = Label.AlignMode.Right;
             return;
+        }
 
+        // A seed has no progress reading, but still occupies the same metric card.
+        _analyzerProgressSlot = true;
+        Progress.Visible = true;
+        Progress.Modulate = Color.Transparent;
         Progress.AddChild(new AnalyzerScale { MouseFilter = MouseFilterMode.Ignore });
         Progress.MinHeight = 6;
         Progress.MaxHeight = 6;
@@ -95,7 +108,14 @@ public sealed partial class BotanyMetricControl : PanelContainer
         Value.Text = value;
         Target.Text = target;
         Target.Visible = target != null;
-        Progress.Visible = progress != null;
+        Progress.Visible = _analyzerProgressSlot || progress != null;
+        if (_analyzerProgressSlot)
+            Progress.Modulate = progress != null ? Color.White : Color.Transparent;
+        if (Value.ClipText)
+        {
+            Title.ToolTip = title;
+            Value.ToolTip = value;
+        }
         _progressStyle.BackgroundColor = ProgressColor ?? AccentColor;
 
         if (progress != null)

@@ -8,9 +8,9 @@ plant-component-plant-unhealthy-adjective = [color=crimson]unhealthy[/color]
 plant-component-dead-plant-matter-message = The plant is full of [color=crimson]dead plant matter[/color].
 plant-component-ligneous-cant-harvest-message = The stem is too tough. Use a hatchet or a metal saw.
 
-plant-component-improper-heat-warning = The plant's [color=orange]temperature conditions[/color] are unsuitable.
-plant-component-improper-pressure-warning = The plant's [color=lightblue]pressure conditions[/color] are unsuitable.
-plant-component-missing-gas-warning = The plant's [color=skyblue]gas conditions[/color] are unsuitable.
-plant-component-toxins-high-warning = The [color=mediumpurple]toxin level[/color] is dangerous for this plant.
-plant-component-weeds-high-warning = The [color=lightgreen]weed level[/color] is dangerous for this plant.
-plant-component-pests-high-warning = The [color=gray]pest level[/color] is dangerous for this plant.
+plant-component-improper-heat-warning = [color=orange]Temperature conditions[/color] were unsuitable.
+plant-component-improper-pressure-warning = [color=lightblue]Pressure[/color] was outside the tolerance.
+plant-component-missing-gas-warning = [color=skyblue]Required gas was missing[/color].
+plant-component-toxins-high-warning = Excess [color=mediumpurple]toxins[/color].
+plant-component-weeds-high-warning = Excess [color=lightgreen]weeds[/color].
+plant-component-pests-high-warning = Excess [color=gray]pests[/color].

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Content.Server.Forensics;
+using Content.Server.Spawners;
 using Content.Server.Stack;
 using Content.Shared.Destructible.Thresholds;
 using Content.Shared.Prototypes;
@@ -61,6 +62,8 @@ namespace Content.Server.Destructible.Thresholds.Behaviors
                             ? loot.SpawnLootNextToOrDrop(owner, entityId)
                             : loot.SpawnLoot(owner, entityId, position.Offset(getRandomVector()));
                         system.StackSystem.SetCount(spawned, count);
+                        var product = new EntityProductSpawnedEvent(spawned);
+                        system.EntityManager.EventBus.RaiseLocalEvent(owner, ref product);
                         salvage.InheritDroneStock(owner, spawned);
 
                         TransferForensics(spawned, system, owner);
@@ -73,6 +76,8 @@ namespace Content.Server.Destructible.Thresholds.Behaviors
                                 ? loot.SpawnLootNextToOrDrop(owner, entityId)
                                 : loot.SpawnLoot(owner, entityId, position.Offset(getRandomVector()));
 
+                            var product = new EntityProductSpawnedEvent(spawned);
+                            system.EntityManager.EventBus.RaiseLocalEvent(owner, ref product);
                             salvage.InheritDroneStock(owner, spawned);
                             salvage.InheritDroneWreckage(owner, spawned);
                             TransferForensics(spawned, system, owner);

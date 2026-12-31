@@ -4,7 +4,6 @@ using System.Linq;
 using Content.Server.Kitchen.Components;
 using Content.Server.Power.Components;
 using Content.Shared._NF.Kitchen.Components;
-using Content.Shared.Chemistry.Components.SolutionManager;
 using Content.Shared.FixedPoint;
 using Content.Shared.Kitchen;
 using Content.Shared.Kitchen.Components;
@@ -30,6 +29,9 @@ public sealed partial class MicrowaveSystem : EntitySystem
         // TODO use lists of Reagent quantities instead of reagent prototype ids.
         foreach (var item in component.Storage.ContainedEntities.ToArray())
         {
+            if (!IsCookIngredientAvailable(component, item))
+                continue;
+
             string? solidID = null;
             int amountToAdd = 1;
 
@@ -61,19 +63,15 @@ public sealed partial class MicrowaveSystem : EntitySystem
                 solidsDict.Add(solidID, amountToAdd);
             }
 
-            if (!TryComp<SolutionContainerManagerComponent>(item, out var solMan))
+            // Liquid inside a solid is its own food composition, not a drainable
+            // recipe payment. Use the same input rule at assembly start and completion.
+            if (!_solutionContainer.TryGetDrainableSolution(item, out _, out var solution))
                 continue;
 
-            foreach (var (_, soln) in _solutionContainer.EnumerateSolutions((item, solMan)))
+            foreach (var (reagent, quantity) in solution.Contents)
             {
-                var solution = soln.Comp.Solution;
-                foreach (var (reagent, quantity) in solution.Contents)
-                {
-                    if (reagentDict.ContainsKey(reagent.Prototype))
-                        reagentDict[reagent.Prototype] += quantity;
-                    else
-                        reagentDict.Add(reagent.Prototype, quantity);
-                }
+                if (!reagentDict.TryAdd(reagent.Prototype, quantity))
+                    reagentDict[reagent.Prototype] += quantity;
             }
         }
 
@@ -97,6 +95,9 @@ public sealed partial class MicrowaveSystem : EntitySystem
         // We're actually microwaving things, run the wzhzhzh checks
         foreach (var item in component.Storage.ContainedEntities.ToArray())
         {
+            if (!IsCookIngredientAvailable(component, item))
+                continue;
+
             var ev = new BeingMicrowavedEvent(uid, user, component.CanHeat, component.CanIrradiate);
             RaiseLocalEvent(item, ev);
 

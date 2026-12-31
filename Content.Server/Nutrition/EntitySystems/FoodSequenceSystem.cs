@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text;
 using Content.Server.Nutrition.Components;
 using Content.Shared.Chemistry.EntitySystems;
+using Content.Shared.FixedPoint;
 using Content.Shared.Interaction;
 using Content.Shared.Mobs.Systems;
 using Content.Shared.Nutrition;
@@ -20,6 +21,7 @@ public sealed partial class FoodSequenceSystem : SharedFoodSequenceSystem
 {
     [Dependency] private Content.Server.Cargo.Systems.PricingSystem _craftPricing = default!;
     [Dependency] private SharedSolutionContainerSystem _solutionContainer = default!;
+    [Dependency] private FoodFreshnessSystem _freshness = default!;
     [Dependency] private SharedPopupSystem _popup = default!;
     [Dependency] private MetaDataSystem _metaData = default!;
     [Dependency] private MobStateSystem _mobState = default!;
@@ -59,6 +61,8 @@ public sealed partial class FoodSequenceSystem : SharedFoodSequenceSystem
 
     private bool TryMetamorph(Entity<FoodSequenceStartPointComponent> start)
     {
+        if (!_freshness.CanUseIngredient(start.Owner))
+            return false;
         List<MetamorphRecipePrototype> availableRecipes = new();
         foreach (var recipe in _proto.EnumeratePrototypes<MetamorphRecipePrototype>())
         {
@@ -93,6 +97,8 @@ public sealed partial class FoodSequenceSystem : SharedFoodSequenceSystem
 
         //Try putting in container
         _transform.DropNextTo(result, (start, Transform(start)));
+        // A new dish is created by the native successful metamorph.
+        _freshness.StartPreparedFood(result);
 
         if (!_solutionContainer.TryGetSolution(result, start.Comp.Solution, out var resultSoln, out var resultSolution))
             return;
@@ -111,6 +117,9 @@ public sealed partial class FoodSequenceSystem : SharedFoodSequenceSystem
 
     private bool TryAddFoodElement(Entity<FoodSequenceStartPointComponent> start, Entity<FoodSequenceElementComponent> element, EntityUid? user = null)
     {
+        // An expired ingredient (or expired partially assembled meal) cannot be cooked.
+        if (!_freshness.CanUseIngredient(start.Owner) || !_freshness.CanUseIngredient(element.Owner))
+            return false;
         // we can't add a live mouse to a burger.
         if (!TryComp<FoodComponent>(element, out var elementFood))
             return false;
@@ -153,6 +162,9 @@ public sealed partial class FoodSequenceSystem : SharedFoodSequenceSystem
         MergeTrash(start, element);
         MergeTags(start, element);
 
+        // Only a successful layer addition is preparation. Refresh before the
+        // native event may replace this entity with the completed dish.
+        _freshness.StartPreparedFood(start.Owner);
         var ev = new FoodSequenceIngredientAddedEvent(start, element, elementProto, user);
         RaiseLocalEvent(start, ev);
 
@@ -215,7 +227,15 @@ public sealed partial class FoodSequenceSystem : SharedFoodSequenceSystem
         if (!_solutionContainer.TryGetSolution(element, elementFood.Solution, out _, out var elementSolution))
             return;
 
-        startSolution.MaxVolume += elementSolution.MaxVolume;
+        var baseRoom = FoodSolutionAccess.Remaining(EntityManager, start, startFood.Solution, startSolution);
+        var layerRoom = FoodSolutionAccess.Remaining(EntityManager, element, elementFood.Solution, elementSolution);
+        // Keep both portions of food. A non-fillable layer (e.g. a cheese wedge)
+        // cannot donate previously inaccessible space to the resulting burger.
+        if (baseRoom.HasValue || layerRoom.HasValue)
+            startSolution.MaxVolume = startSolution.Volume + elementSolution.Volume +
+                                      (baseRoom ?? FixedPoint2.Zero) + (layerRoom ?? FixedPoint2.Zero);
+        else
+            startSolution.MaxVolume += elementSolution.MaxVolume;
         _solutionContainer.TryAddSolution(startSolutionEntity.Value, elementSolution);
     }
 

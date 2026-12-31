@@ -1,0 +1,14 @@
+dl-hyperzine-coffee-name = гиперзиновый кофе
+dl-poison-death-nettle-name = ядовитая смертокрапива
+ent-DLHyperzineCoffeePlants = { dl-hyperzine-coffee-name }
+    .desc = Кофейное растение, ягоды которого содержат гиперзин.
+ent-DLHyperzineCoffeeSeeds = пакет семян гиперзинового кофе
+    .desc = Семена для выращивания гиперзинового кофе.
+ent-DLFoodHyperzineCoffee = ягоды гиперзинового кофе
+    .desc = Кофейные ягоды особой разновидности, вырабатывающей гиперзин.
+ent-DLPoisonDeathNettlePlants = { dl-poison-death-nettle-name }
+    .desc = Мутировавшая смертокрапива с наследуемым ядовитым составом.
+ent-DLPoisonDeathNettleSeeds = пакет семян ядовитой смертокрапивы
+    .desc = Семена, сохраняющие ядовитый состав родительского растения.
+ent-DLPoisonDeathNettle = ядовитая смертокрапива
+    .desc = Мутировавшая смертокрапива, содержащая яд.

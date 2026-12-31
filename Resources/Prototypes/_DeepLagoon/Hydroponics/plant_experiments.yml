@@ -1,0 +1,80 @@
+- type: plantExperimentRule
+  id: DLHyperzineCoffee
+  source: DeepLagoonCoffeePlant
+  target: DLHyperzineCoffeePlants
+  kind: Hyperzine
+  threshold: 400
+  secondaryThreshold: 0.5
+  durationSeconds: 180
+
+- type: plantExperimentRule
+  id: DLBloodTomato
+  source: TomatoPlants
+  target: BloodTomatoPlants
+  kind: Blood
+  threshold: 5
+  durationSeconds: 300
+  quantity: 100
+
+- type: plantExperimentRule
+  id: DLPoisonNettle
+  source: DeathNettlePlants
+  target: DLPoisonDeathNettlePlants
+  kind: Toxin
+  threshold: 90
+  durationSeconds: 180
+
+- type: plantExperimentRule
+  id: DLDeusRecovery
+  source: AmbrosiaVulgarisPlants
+  target: AmbrosiaDeusPlants
+  kind: Recovery
+  threshold: 0.2
+  secondaryThreshold: 0.9
+  quantity: 3
+
+- type: plantExperimentRule
+  id: DLMimana
+  source: BananaPlants
+  target: MimanaPlants
+  kind: Nothing
+  quantity: 100
+
+- type: plantExperimentRule
+  id: DLBumanCross
+  source: BananaPlants
+  target: DLBumanPlants
+  kind: Cross
+  pollen: MimanaPlants
+
+- type: plantExperimentRule
+  id: DLKillerTomato
+  source: BloodTomatoPlants
+  target: KillerTomatoPlants
+  kind: Pests
+  threshold: 10
+  secondaryThreshold: 8
+  durationSeconds: 300
+
+- type: plantExperimentRule
+  id: DLColdChili
+  source: ChiliPlants
+  target: ChillyPlants
+  kind: Cold
+  threshold: 253.15
+  durationSeconds: 120
+
+- type: plantExperimentRule
+  id: DLVacuumLily
+  source: LilyPlants
+  target: SpacemansTrumpetPlants
+  kind: Vacuum
+  threshold: 5
+  durationSeconds: 180
+
+- type: plantExperimentRule
+  id: DLFireCotton
+  source: CottonPlants
+  target: PyrottonPlants
+  kind: Fire
+  durationSeconds: 30

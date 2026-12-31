@@ -8,7 +8,7 @@ namespace Content.Shared.Botany.Components;
 /// Component for gas to consume/exude on plant growth.
 /// </summary>
 [RegisterComponent, NetworkedComponent, AutoGenerateComponentState(raiseAfterAutoHandleState: true)]
-[Access(typeof(SharedPlantConsumeExudeGasSystem))]
+[Access(typeof(SharedPlantConsumeExudeGasSystem), typeof(PlantMutationSystem))]
 public sealed partial class PlantConsumeExudeGasComponent : Component
 {
     /// <summary>

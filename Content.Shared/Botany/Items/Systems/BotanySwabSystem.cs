@@ -76,7 +76,7 @@ public sealed partial class BotanySwabSystem : EntitySystem
         {
             // Pick up pollen snapshot.
             ent.Comp.PlantProtoId = MetaData(targetPlant).EntityPrototype?.ID;
-            ent.Comp.PlantData = _botany.ClonePlantSnapshotData(targetPlant, parent: ent.Owner);
+            ent.Comp.PlantData = _botany.ClonePlantSnapshotData(targetPlant, parent: ent.Owner, inheritSelectorState: false);
 
             _popup.PopupEntity(Loc.GetString("botany-swab-from"), targetPlant, args.Args.User);
         }
@@ -92,7 +92,7 @@ public sealed partial class BotanySwabSystem : EntitySystem
             // Swap: store old target pollen on the swab, apply cross to the target using swab pollen.
             var oldPollenData = ent.Comp.PlantData;
             ent.Comp.PlantProtoId = MetaData(targetPlant).EntityPrototype?.ID;
-            ent.Comp.PlantData = _botany.ClonePlantSnapshotData(targetPlant, parent: ent.Owner);
+            ent.Comp.PlantData = _botany.ClonePlantSnapshotData(targetPlant, parent: ent.Owner, inheritSelectorState: false);
             _botany.DeletePlantSnapshot(oldPollenData);
 
             _popup.PopupEntity(Loc.GetString("botany-swab-to"), targetPlant, args.Args.User);

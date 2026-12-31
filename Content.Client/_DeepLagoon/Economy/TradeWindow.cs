@@ -138,7 +138,7 @@ public sealed partial class TradeWindow : FancyWindow
         _selected = id; _confirmation = null; _localError = "";
         _lotAmount = Selected!.StackUnits.ToString();
         var offer = Selected!;
-        if (offer.BuyOrder && !Matches(Item, offer))
+        if (offer.BuyOrder && _itemIndex >= 0 && !Matches(Item, offer))
         {
             var match = Array.FindIndex(_state.Items, item => Matches(item, offer));
             if (match >= 0) _itemIndex = match;
@@ -187,6 +187,7 @@ public sealed partial class TradeWindow : FancyWindow
             _state = new TradeSnapshot { Console = state.Console, Bank = _state.Bank };
         }
         _statusKey = string.IsNullOrEmpty(state.Status) ? "ready" : state.Status;
+        var needsNewPalletChoice = false;
         _awaitingRefresh = false;
         _pending = _outgoing != null || state.Token == Guid.Empty && state.Status is "processing" or "round_closed";
         if (state.Token != Guid.Empty)
@@ -203,12 +204,18 @@ public sealed partial class TradeWindow : FancyWindow
             _groupKey = state.Group; _sellerPage = state.SellerPage;
             var previous = Item?.Entity;
             _state = state; _lastSnapshot = _timing.RealTime;
-            _itemIndex = Math.Max(0, Array.FindIndex(state.Items, item => item.Entity == previous));
+            var retainedIndex = Array.FindIndex(state.Items, item => item.Entity == previous);
+            var itemDisappeared = previous != null && retainedIndex < 0;
+            // Never substitute another physical object for a selected pallet item.
+            // An empty selection stays empty on all later automatic refreshes.
+            _itemIndex = retainedIndex >= 0 ? retainedIndex : itemDisappeared || _itemIndex < 0 ? -1 : 0;
+            var supplyChanged = itemDisappeared && _confirmation is { BuyOrder: true, Mine: false };
+            needsNewPalletChoice = itemDisappeared && (supplyChanged || _section == "create" && _mode.SelectedId == 0);
             if (!state.Offers.Any(o => o.Id == _selected)) { _selected = state.Offers.FirstOrDefault()?.Id; _lotAmount = Selected?.StackUnits.ToString() ?? "1"; }
-            if (_confirmation != null && !state.Offers.Contains(_confirmation)) _confirmation = null;
+            if (_confirmation != null && (supplyChanged || !state.Offers.Contains(_confirmation))) _confirmation = null;
         }
         else if (!_pending && state.Status != "processing") { _basketQuote = null; _basketSubmitting = false; }
-        _localError = ""; SyncChoices(); RenderNative(); Publish();
+        _localError = needsNewPalletChoice ? L("status-pallet_item_gone") : ""; SyncChoices(); RenderNative(); Publish();
     }
 
     private void SearchPrototypes()

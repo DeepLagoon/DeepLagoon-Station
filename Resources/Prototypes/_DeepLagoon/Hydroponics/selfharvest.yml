@@ -1,0 +1,41 @@
+# Test balance. All concrete species share the approved property set.
+- type: selectorUniqueRule
+  id: LagoonSelfHarvest
+  species: "*"
+  property: selfharvest
+  costCents:
+    DLAurelin: 3000
+    DLFangsap: 3000
+
+- type: reagent
+  id: DLAurelin
+  name: reagent-name-dl-aurelin
+  desc: reagent-desc-dl-aurelin
+  group: Biological
+  physicalDesc: reagent-physical-desc-viscous
+  color: "#E8BD64"
+
+- type: reagent
+  id: DLFangsap
+  name: reagent-name-dl-fangsap
+  desc: reagent-desc-dl-fangsap
+  group: Biological
+  physicalDesc: reagent-physical-desc-viscous
+  color: "#9C2649"
+
+- type: selectorUniqueRule
+  id: LagoonDormancy
+  species: "*"
+  property: sleep
+  costCents:
+    DLFangsap: 3000
+    DLBumanin: 3000
+
+- type: selectorUniqueRule
+  id: LagoonSelectiveSynthesis
+  species: "*"
+  property: synthesis
+  costCents:
+    DLAurelin: 6000
+    DLFangsap: 6000
+    DLBumanin: 6000

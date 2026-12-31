@@ -1,52 +1,58 @@
 <Document>
 
-# Microwave Recipes
+# Рецепты еды
+[textlink="English guide" link="DLFoodRecipesEnglish"]
 
-This is the latest published version of NanoTrasen Central Command Kitchen de Cuisine's recipe collection for chefs upon NanoTrasen vessels to prepare.
+Выберите блюдо по имеющимся продуктам и оборудованию. В каждой карточке указаны предметы, отдельные жидкие реагенты, допустимый прибор и время одной порции. Микроволновка, печь и сборщик не заменяют друг друга. Для сборщика время рассчитывается автоматически; для печи и микроволновки выбирается по рецепту.
 
-## Pizza Pies
+[textlink="Первая готовка: посуда, урожай и напитки" link="Chef"] · [textlink="Как вырастить продукты" link="Botany"]
+
+## Пицца
 <GuideMicrowaveGroupEmbed Group="Pizza"/>
 
-## Savory Cooking
+## Горячие блюда и закуски
 <GuideMicrowaveGroupEmbed Group="Savory"/>
 
-## Breads
+## Хлеб и булки
 <GuideMicrowaveGroupEmbed Group="Breads"/>
 
-## Breakfast Foods
+## Завтраки
 <GuideMicrowaveGroupEmbed Group="Breakfast"/>
 
-## Moth Foods
+## Блюда для моли
 <GuideMicrowaveGroupEmbed Group="Moth"/>
 
-## Pastas & Noodles
+## Макароны и лапша
 <GuideMicrowaveGroupEmbed Group="Pasta"/>
 
-## Pastries & Desserts
+## Десерты
 <GuideMicrowaveGroupEmbed Group="Dessert"/>
 
-## Soups & Stews
+## Супы и похлёбки
 <GuideMicrowaveGroupEmbed Group="Soup"/>
 
-## Pies & Tarts
+## Пироги и тарталетки
 <GuideMicrowaveGroupEmbed Group="Pie"/>
 
-## Bars & Cookies
+## Батончики и печенье
 <GuideMicrowaveGroupEmbed Group="BarsAndCookies"/>
 
-## Cakes
+## Торты и кексы
 <GuideMicrowaveGroupEmbed Group="Cake"/>
 
-## Salads
+## Фруктовая выпечка
+<GuideMicrowaveGroupEmbed Group="LoafCakes"/>
+
+## Салаты
 <GuideMicrowaveGroupEmbed Group="Salad"/>
 
-## Medicinal
+## Лечебная еда
 <GuideMicrowaveGroupEmbed Group="Medicinal"/>
 
-## Other
+## Прочее
 <GuideMicrowaveGroupEmbed Group="Other"/>
 
-## Secret
+## Особые рецепты
 <GuideMicrowaveGroupEmbed Group="Secret"/>
 
 </Document>

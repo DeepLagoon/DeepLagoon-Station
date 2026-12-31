@@ -1,0 +1,24 @@
+# Optional funding alternatives. All normal prerequisites and recipe unlocks
+# are unchanged; these projects never credit points to the research balance.
+- type: botanicalResearchProject
+  id: DLHydroponicsSpecimens
+  technology: Hydroponics
+  species:
+  - BlueTomatoPlants
+  - MimanaPlants
+  - ChillyPlants
+  - PyrottonPlants
+  samplesRequired: 2
+  reducedCost: 5500
+
+- type: botanicalResearchProject
+  id: DLIndustrialMedicineSpecimens
+  technology: IndustrialMedicine
+  species:
+  - AmbrosiaDeusPlants
+  - BloodTomatoPlants
+  - SpacemansTrumpetPlants
+  - DLHyperzineCoffeePlants
+  - DLPoisonDeathNettlePlants
+  samplesRequired: 3
+  reducedCost: 18000

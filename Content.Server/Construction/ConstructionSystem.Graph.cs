@@ -1,5 +1,7 @@
 using Content.Server.Construction.Components;
 using Content.Server.Containers;
+using Content.Server.Nutrition.Components;
+using Content.Server.Nutrition.EntitySystems;
 using Content.Shared.Construction;
 using Content.Shared.Construction.Prototypes;
 using Content.Shared.Construction.Steps;
@@ -14,6 +16,8 @@ namespace Content.Server.Construction
 {
     public sealed partial class ConstructionSystem
     {
+        [Dependency] private FoodProcessChemistrySystem _processChemistry = default!;
+
         private void InitializeGraphs()
         {
         }
@@ -418,6 +422,24 @@ namespace Content.Server.Construction
             if (fromDamage)
                 EntityManager.System<Content.Server._DeepLagoon.Cleanup.AgeCleanupSystem>()
                     .InheritDroneWreckage(uid, newUid);
+            var thermalFood = !fromDamage && HasComp<FoodComponent>(uid) && HasComp<FoodComponent>(newUid) &&
+                previousNode != null && GetCurrentGraph(uid, construction) is { } foodGraph &&
+                foodGraph.Nodes.TryGetValue(previousNode, out var previous) && previous.GetEdge(construction.Node) is { } foodEdge &&
+                foodEdge.Steps.Any(step => step is TemperatureConstructionGraphStep temperature && temperature.MinTemperature.HasValue);
+            EntityUid? ingredient = null;
+            if (!fromDamage && containerManager != null &&
+                _container.TryGetContainer(uid, MealIngredientSlot, out var mealSlot, containerManager) &&
+                mealSlot is ContainerSlot slot)
+                ingredient = slot.ContainedEntity;
+
+            var carriedFood = _processChemistry.CarryFoodDelta(uid, newUid, thermalFood, ingredient);
+            // Non-cooking food construction (for example rolling dough to a
+            // different shape) carries remaining time, never resets freshness.
+            // A real heat/meal transition can refresh the result afterwards.
+            if (ingredient != null && carriedFood)
+                _freshness.StartPreparedFood(newUid);
+            else if (HasComp<FoodComponent>(uid) && HasComp<FoodComponent>(newUid))
+                _freshness.CarryFreshness(uid, newUid);
             EntityManager.System<Content.Shared._DeepLagoon.Reconstruction.SharedReconstructionSystem>()
                 .Record(Content.Shared._DeepLagoon.Reconstruction.TraceKind.Craft, userUid, newUid,
                     source: uid, detail: construction.Graph);

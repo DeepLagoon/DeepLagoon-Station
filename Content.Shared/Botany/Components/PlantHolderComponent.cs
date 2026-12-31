@@ -16,6 +16,11 @@ public sealed partial class PlantHolderComponent : Component
     [DataField, AutoNetworkedField]
     public int Age = 1;
 
+    // One extraction of each ordinary gene per living specimen. Lifecycle data
+    // is not inherited by a new seed, and clearing the analyzer never clears this.
+    [DataField]
+    public HashSet<PlantGene> ExtractedGenes = [];
+
     /// <summary>
     /// Number of growth cycles to skip due to poor conditions.
     /// </summary>

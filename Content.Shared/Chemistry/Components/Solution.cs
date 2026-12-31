@@ -50,6 +50,14 @@ namespace Content.Shared.Chemistry.Components
         public bool CanReact { get; set; } = true;
 
         /// <summary>
+        /// Prepared food that already contains paid ingredients must not turn
+        /// itself into additional food entities when those ingredients combine.
+        /// Normal chemical reactions are still allowed.
+        /// </summary>
+        [DataField]
+        public bool PreventFoodCrafting { get; set; }
+
+        /// <summary>
         ///     Volume needed to fill this container.
         /// </summary>
         [ViewVariables]
@@ -174,6 +182,7 @@ namespace Content.Shared.Chemistry.Components
             Volume = solution.Volume;
             MaxVolume = solution.MaxVolume;
             CanReact = solution.CanReact;
+            PreventFoodCrafting = solution.PreventFoodCrafting;
             Temperature = solution.Temperature;
             Name = solution.Name;
             _heatCapacity = solution._heatCapacity;

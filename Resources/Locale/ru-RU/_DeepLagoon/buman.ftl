@@ -1,0 +1,11 @@
+seeds-dl-buman-name = буман
+ent-DLFoodBuman = буман
+    .desc = Необычный плод, похожий на банан, содержащий буманин.
+ent-DLBumanPlants = бумановая пальма
+    .desc = Растение, на котором растут буманы.
+ent-DLBumanSeeds = пакетик семян бумана
+    .desc = Семена для выращивания бумановой пальмы.
+ent-DLGrinderCryostasisModule = криостазисный модуль промышленного измельчителя
+    .desc = Модуль улучшения промышленного измельчителя.
+reagent-name-dl-bumanin = Буманин
+reagent-desc-dl-bumanin = Растительная фракция из плодов бумана.

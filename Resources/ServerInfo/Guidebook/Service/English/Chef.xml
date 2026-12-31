@@ -1,0 +1,75 @@
+<Document>
+# Kitchen
+[textlink="Русское руководство" link="DLChefRussian"]
+Cook your first meal from what the ship already has. Ordinary meals need no chemistry lab, selector or rare produce.
+
+[textlink="All food recipes" link="DLFoodRecipesEnglish"] · [textlink="Growing ingredients" link="DLBotanyEnglish"] · [textlink="Drink recipes" link="Drinks"]
+
+## Getting started
+- Find your ChefVend for flour, eggs and other supplies. Locate a knife, dishes and the appliance your recipe uses.
+- Get dishes from the dinnerware vendor. If there is none, print bowls, glasses and beakers in a service techfab or another lathe that offers their recipes.
+- Refrigerate ingredients and keep mice out. Spoiled food is not a valid ingredient; another round of processing will not rescue it.
+
+<Box>
+<GuideEntityEmbed Entity="VendingMachineChefvend"/>
+<GuideEntityEmbed Entity="VendingMachineDinnerware"/>
+<GuideEntityEmbed Entity="ServiceTechFab"/>
+<GuideEntityEmbed Entity="KitchenKnife"/>
+</Box>
+
+## Reading a recipe
+Each card shows ingredients, compatible appliances and time per serving. A microwave, oven and food assembler are not interchangeable.
+<Box>
+<GuideEntityEmbed Entity="KitchenMicrowave"/>
+<GuideEntityEmbed Entity="KitchenElectricRange"/>
+<GuideEntityEmbed Entity="KitchenAssembler"/>
+<GuideEntityEmbed Entity="KitchenReagentGrinder"/>
+</Box>
+Put the required solid ingredients into the listed appliance. If the recipe calls for a liquid, insert a suitable container holding it. Water inside a solid vegetable does not pay a separate water requirement. Set the recipe time; for multiple servings, allow enough ingredients and time. The assembler selects a matching recipe and batch size automatically. Cold assembly is not frying or heating.
+
+## Three dishes from ordinary produce
+These recipes use ordinary crops. Read the cards for exact quantities and the right appliance.
+<GuideMicrowaveEmbed Recipe="DLRecipeCarrotAppleSlaw"/>
+<GuideMicrowaveEmbed Recipe="DLRecipeCornPotatoChowder"/>
+<GuideMicrowaveEmbed Recipe="DLRecipeRoastedEggplantSpread"/>
+
+## Buns and burgers
+Mix 15 units of flour with 10 units of water in a beaker. Cut the dough into three pieces with a kitchen knife and bake them in the oven for buns. Slice a finished bun, place filling on the bottom half, then cap it with the top half.
+
+<Box>
+<GuideEntityEmbed Entity="LargeBeaker"/>
+<GuideEntityEmbed Entity="ReagentContainerFlour"/>
+<GuideEntityEmbed Entity="FoodDough"/>
+<GuideEntityEmbed Entity="FoodBreadBun"/>
+</Box>
+
+A homegrown vegetable contributes its actual chemistry to a dish. Breeding for food reagents benefits the cook, not just the geneticist.
+
+## Juicing and grinding
+Fit a beaker to the grinder and load produce. Grind transfers its actual reagents; Juice produces that crop’s juice, if it has one. Mixed loads need not be sorted first: each mode processes eligible produce and leaves the rest in the chamber. Change beakers between programs to keep flour out of the juice.
+
+For 10 units of banana-oat smoothie, combine 5 banana juice, 3 oat milk from juiced oats, and 2 nutriment from ground produce. For example, grind an apple rather than juicing it to obtain its nutriment. No chemistry dispenser is needed.
+<Box>
+<GuideEntityEmbed Entity="KitchenReagentGrinder"/>
+<GuideEntityEmbed Entity="WheatBushel"/>
+<GuideEntityEmbed Entity="FoodBanana"/>
+<GuideEntityEmbed Entity="OatBushel"/>
+</Box>
+<GuideReagentEmbed Reagent="DLHarvestOatBananaSmoothie"/>
+
+## Freshness and waste
+Examine food for its remaining shelf life. Ordinary fresh produce and cooked food keep for about two hours; sliced ingredients keep for about 45 minutes. A proper fridge pauses the timer, as does a cold room with gas below 274 K and pressure above 5 kPa. Vacuum alone does not preserve food. Successful cooking renews shelf life. Spoiled food cannot be used in a recipe. Waste that still contains nutrients makes weak compost without transferring its old chemistry into the tray.
+
+If no botanist is aboard, [textlink="grow the ordinary ingredients yourself" link="DLBotanyEnglish"]. Start with two staple foods and a drink rather than the entire catalog in one shift.
+
+## Other ingredients
+- For milk, hold a suitable empty container and Alt-click a cow.
+- Butcher a suitable dead animal with a kitchen knife, preferably in a cold room. Use the kitchen spike for monkeys and other suitable humanoids.
+
+<Box>
+<GuideEntityEmbed Entity="Bucket"/>
+<GuideEntityEmbed Entity="MobCow"/>
+<GuideEntityEmbed Entity="DrinkMilkCarton"/>
+<GuideEntityEmbed Entity="KitchenSpike"/>
+</Box>
+</Document>

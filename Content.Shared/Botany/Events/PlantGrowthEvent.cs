@@ -8,7 +8,16 @@ namespace Content.Shared.Botany.Events;
 /// Event of plant growing ticking.
 /// </summary>
 [ByRefEvent]
-public readonly record struct PlantGrowEvent(EntityUid Tray);
+public readonly record struct PlantGrowEvent(EntityUid Tray, PlantOperationalStats? Operational = null,
+    bool ScheduledCycle = false);
+
+/// <summary>Server observation of readiness at entry to native harvest growth, before self-harvest or readiness update.</summary>
+[ByRefEvent]
+public readonly record struct PlantHarvestBeforeGrowthEvent(bool ScheduledCycle);
+
+/// <summary>Native transition of an unready crop to ready-to-harvest. Not a full ripe cycle.</summary>
+[ByRefEvent]
+public readonly record struct PlantHarvestReadiedEvent;
 
 /// <summary>
 /// Event raised when a harvest is attempted. Cancel to prevent the harvest.
@@ -31,7 +40,7 @@ public record struct PlantHarvestBatchEvent(EntityUid User, int Amount, HarvestT
 }
 
 [ByRefEvent]
-public readonly record struct ProduceGrownEvent;
+public readonly record struct ProduceGrownEvent(EntityUid? SourceRegion = null);
 
 [ByRefEvent]
 public readonly record struct PlantDiedEvent;
@@ -49,4 +58,5 @@ public readonly record struct PlantMutationsChangedEvent(EntityUid Plant);
 /// Raised when a plant entity is replaced by a new species entity.
 /// </summary>
 [ByRefEvent]
-public readonly record struct PlantSpeciesChangedEvent(EntityUid OldPlant, EntityUid NewPlant, EntProtoId NewPrototype);
+public readonly record struct PlantSpeciesChangedEvent(EntityUid OldPlant, EntityUid NewPlant, EntProtoId NewPrototype,
+    bool PreservePendingHarvest = true);

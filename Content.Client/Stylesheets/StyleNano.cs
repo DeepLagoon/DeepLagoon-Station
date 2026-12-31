@@ -211,6 +211,10 @@ namespace Content.Client.Stylesheets
             var notoSansBold18 = resCache.NotoStack(variation: "Bold", size: 18);
             var notoSansBold20 = resCache.NotoStack(variation: "Bold", size: 20);
             var notoSansMono = resCache.NotoStack2ElectricBoogaloo("/EngineFonts/NotoSans/NotoSansMono-Regular.ttf", size: 12); // Goobstation - ZH text support
+            // Local Mono fonts retain the same family, with glyph-only fallback for uncovered symbols.
+            var analyzerRegular11 = resCache.NotoStack2ElectricBoogaloo("/Fonts/RobotoMono/RobotoMono-Regular.ttf", 11);
+            var analyzerBold11 = resCache.NotoStack2ElectricBoogaloo("/Fonts/RobotoMono/RobotoMono-Bold.ttf", 11);
+            var analyzerBold12 = resCache.NotoStack2ElectricBoogaloo("/Fonts/RobotoMono/RobotoMono-Bold.ttf", 12);
             var robotoMonoBold11 = resCache.GetFont("/Fonts/RobotoMono/RobotoMono-Bold.ttf", size: 11);
             var robotoMonoBold12 = resCache.GetFont("/Fonts/RobotoMono/RobotoMono-Bold.ttf", size: 12);
             var robotoMonoBold14 = resCache.GetFont("/Fonts/RobotoMono/RobotoMono-Bold.ttf", size: 14);
@@ -578,6 +582,17 @@ namespace Content.Client.Stylesheets
             {
                 BorderColor = Color.FromHex(border),
                 BorderThickness = new Thickness(1),
+            };
+
+            // Square instrument controls share the analyzer's border palette, not the global Nano button texture.
+            static StyleBoxFlat AnalyzerAction(string background, string border) => new(Color.FromHex(background))
+            {
+                BorderColor = Color.FromHex(border),
+                BorderThickness = new Thickness(1),
+                ContentMarginLeftOverride = 6,
+                ContentMarginRightOverride = 6,
+                ContentMarginTopOverride = 3,
+                ContentMarginBottomOverride = 3,
             };
 
             static StyleBoxFlat AnalyzerRow(string background) => new(Color.FromHex(background))
@@ -1887,11 +1902,61 @@ namespace Content.Client.Stylesheets
                     .Prop(PanelContainer.StylePropertyPanel, AnalyzerPanel("#152B32", "#44646B")),
                 Element<PanelContainer>().Class("AnalyzerComposition")
                     .Prop(PanelContainer.StylePropertyPanel, AnalyzerPanel("#0D181F", "#456A70")),
+                // Scoped styles for the analyzer, gene bank and selector only. Explicit white modulation
+                // keeps the flat colors independent of the standard gray Nano button-state tint.
+                Element<ContainerButton>().Class("AnalyzerActionButton")
+                    .Prop(ContainerButton.StylePropertyStyleBox, AnalyzerAction("#20363D", "#58797F"))
+                    .Prop(Control.StylePropertyModulateSelf, Color.White),
+                Element<ContainerButton>().Class("AnalyzerActionButton").Pseudo(ContainerButton.StylePseudoClassNormal)
+                    .Prop(ContainerButton.StylePropertyStyleBox, AnalyzerAction("#20363D", "#58797F"))
+                    .Prop(Control.StylePropertyModulateSelf, Color.White),
+                Element<ContainerButton>().Class("AnalyzerActionButton").Pseudo(ContainerButton.StylePseudoClassHover)
+                    .Prop(ContainerButton.StylePropertyStyleBox, AnalyzerAction("#29474D", "#79A4A7"))
+                    .Prop(Control.StylePropertyModulateSelf, Color.White),
+                Element<ContainerButton>().Class("AnalyzerActionButton").Pseudo(ContainerButton.StylePseudoClassPressed)
+                    .Prop(ContainerButton.StylePropertyStyleBox, AnalyzerAction("#315B5E", "#A7E8D4"))
+                    .Prop(Control.StylePropertyModulateSelf, Color.White),
+                Element<ContainerButton>().Class("AnalyzerActionButton").Pseudo(ContainerButton.StylePseudoClassDisabled)
+                    .Prop(ContainerButton.StylePropertyStyleBox, AnalyzerAction("#152329", "#354A53"))
+                    .Prop(Control.StylePropertyModulateSelf, Color.White),
+                Child().Parent(Element<Button>().Class("AnalyzerActionButton")).Child(Element<Label>())
+                    .Prop(Label.StylePropertyFont, analyzerBold11)
+                    .Prop(Label.StylePropertyFontColor, Color.FromHex("#BCE6DF")),
+                Child().Parent(Element<ContainerButton>().Class("AnalyzerActionButton").Pseudo(ContainerButton.StylePseudoClassPressed)).Child(Element<Label>())
+                    .Prop(Label.StylePropertyFontColor, Color.FromHex("#E1FFF3")),
+                Child().Parent(Element<ContainerButton>().Class("AnalyzerActionButton").Pseudo(ContainerButton.StylePseudoClassDisabled)).Child(Element<Label>())
+                    .Prop(Label.StylePropertyFontColor, Color.FromHex("#799299")),
+                Element<LineEdit>().Class("AnalyzerSearchField")
+                    .Prop(LineEdit.StylePropertyStyleBox, AnalyzerAction("#0D181F", "#44646B"))
+                    .Prop(Label.StylePropertyFont, analyzerRegular11)
+                    .Prop(Label.StylePropertyFontColor, Color.FromHex("#BCE6DF"))
+                    .Prop(LineEdit.StylePropertyCursorColor, Color.FromHex("#AFF0D2"))
+                    .Prop(LineEdit.StylePropertySelectionColor, Color.FromHex("#315B5E")),
+                Element<LineEdit>().Class("AnalyzerSearchField").Pseudo(LineEdit.StylePseudoClassPlaceholder)
+                    .Prop(Label.StylePropertyFontColor, Color.FromHex("#799299")),
                 Element<Content.Client.Botany.UI.AnalyzerHeading>()
                     .Prop(Label.StylePropertyFont, robotoMonoBold11)
                     .Prop(Label.StylePropertyFontColor, Color.FromHex("#90D1EA")),
                 Element<RichTextLabel>().Class("AnalyzerName")
                     .Prop(Label.StylePropertyFont, robotoMonoBold11),
+                // Marker is added only by AnalyzerTypography.Apply; the tray and other
+                // Nano windows retain their original fonts and colors.
+                Element<Label>().Class("AnalyzerTypography")
+                    .Prop(Label.StylePropertyFont, analyzerRegular11),
+                Element<RichTextLabel>().Class("AnalyzerTypography")
+                    .Prop(Label.StylePropertyFont, analyzerRegular11),
+                Element<Content.Client.Botany.UI.AnalyzerHeading>().Class("AnalyzerTypography")
+                    .Prop(Label.StylePropertyFont, analyzerBold11),
+                Element<Label>().Class("AnalyzerTypography").Class("AnalyzerTitle")
+                    .Prop(Label.StylePropertyFont, analyzerBold12),
+                Element<RichTextLabel>().Class("AnalyzerTypography").Class("AnalyzerName")
+                    .Prop(Label.StylePropertyFont, analyzerBold11),
+                Element<Label>().Class("AnalyzerTypography").Class("AnalyzerValue")
+                    .Prop(Label.StylePropertyFont, analyzerBold11),
+                Element<Label>().Class("AnalyzerDelta")
+                    .Prop(Label.StylePropertyFontColor, Color.FromHex("#92C4C6")),
+                Element<PanelContainer>().Class("AnalyzerTooltip")
+                    .Prop(PanelContainer.StylePropertyPanel, AnalyzerAction("#0D181F", "#5A8989")),
                 Element<Label>().Class("AnalyzerCaption")
                     .Prop(Label.StylePropertyFontColor, Color.FromHex("#92C4C6")),
                 Element<Label>().Class("AnalyzerValue")
