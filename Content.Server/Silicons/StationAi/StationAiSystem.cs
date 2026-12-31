@@ -51,6 +51,22 @@ public sealed partial class StationAiSystem : SharedStationAiSystem
         base.Initialize();
 
         SubscribeLocalEvent<ExpandICChatRecipientsEvent>(OnExpandICChatRecipients);
+        SubscribeLocalEvent<EyeComponent, EntityTerminatingEvent>(OnEyeTerminating);
+    }
+
+    private void OnEyeTerminating(Entity<EyeComponent> eye, ref EntityTerminatingEvent args)
+    {
+        // Staged teardown can remove the eye several ticks before its core.
+        // PVS can still serialize paused cores while the map is being retired.
+        var cores = AllEntityQuery<StationAiCoreComponent>();
+        while (cores.MoveNext(out var uid, out var core))
+        {
+            if (core.RemoteEntity != eye.Owner || TerminatingOrDeleted(uid))
+                continue;
+
+            core.RemoteEntity = null;
+            Dirty(uid, core);
+        }
     }
 
     private void OnExpandICChatRecipients(ExpandICChatRecipientsEvent ev)

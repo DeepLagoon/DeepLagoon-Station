@@ -1,13 +1,20 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using Content.Server._DeepLagoon.Diagnostics;
 using Content.Server.Administration.Managers;
 using Content.Server.Database;
 using Content.Shared.CCVar;
 using Content.Shared._DeepLagoon.Performance;
+using Content.Shared.Eui;
 using Moq;
 using Robust.Shared.Configuration;
+using Robust.Shared.GameObjects;
+using Robust.Shared.Map;
+using Robust.Shared.Maths;
+using Robust.Shared.Serialization;
 using Robust.Shared.Timing;
 using Robust.Shared.Log;
 
@@ -16,6 +23,85 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class PerformanceMonitorAccessTests
 {
+    [Test]
+    public async Task CensusIncludesRootsAndNestedEntitiesAndReportsRetiredMapsOnlyOnce()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        var server = pair.Server;
+        var entities = server.EntMan;
+        var monitor = entities.System<PerformanceMonitorSystem>();
+        var configuration = server.ResolveDependency<IConfigurationManager>();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(PerformanceMonitorSystem);
+        var reset = type.GetMethod("ResetWorld", flags)!;
+        var census = type.GetField("_world", flags)!;
+        PerformanceWorldSnapshot? Current() => census.GetValue(monitor) as PerformanceWorldSnapshot;
+        var original = configuration.GetCVar(PerformanceMonitorCVars.JournalEnabled);
+        EntityUid map = default, grid = default;
+        static PerformanceWorldRow Root(PerformanceWorldGroup group, EntityUid uid)
+            => group.Rows.Single(row => row.Name.StartsWith($"#{uid.Id} ", StringComparison.Ordinal));
+
+        try
+        {
+            await server.WaitAssertion(() =>
+            {
+                configuration.SetCVar(PerformanceMonitorCVars.JournalEnabled, true);
+                var maps = entities.System<SharedMapSystem>();
+                map = maps.CreateMap(out var id, runMapInit: true);
+                var ship = maps.CreateGridEntity(id);
+                grid = ship.Owner;
+                maps.SetTile(ship, Vector2i.Zero, new Tile(server.ResolveDependency<ITileDefinitionManager>()["Plating"].TileId));
+                var parent = entities.SpawnAttachedTo(null, new EntityCoordinates(grid, new Vector2(.5f)));
+                entities.SpawnAttachedTo(null, new EntityCoordinates(parent, Vector2.Zero));
+                type.GetField("_nextSample", flags)!.SetValue(monitor, TimeSpan.Zero);
+                monitor.Update(0);
+                reset.Invoke(monitor, null);
+            });
+            await PoolManager.WaitUntil(server, () => Current() != null);
+            var first = Current()!;
+            var mapCount = Root(first.Maps, map).Entities;
+            var gridCount = Root(first.Grids, grid).Entities;
+            Assert.That(mapCount, Is.GreaterThanOrEqualTo(4));
+            Assert.That(gridCount, Is.GreaterThanOrEqualTo(3));
+            await server.WaitAssertion(() =>
+            {
+                entities.DeleteEntity(map);
+                type.GetField("_nextWorld", flags)!.SetValue(monitor, TimeSpan.Zero);
+            });
+            await PoolManager.WaitUntil(server, () => Current() is { } next && !ReferenceEquals(next, first));
+            var second = Current()!;
+            Assert.That(Root(second.Maps, map).Entities, Is.Zero);
+            Assert.That(Root(second.Maps, map).Change, Is.EqualTo(-mapCount));
+            Assert.That(Root(second.Grids, grid).Change, Is.EqualTo(-gridCount));
+            using var wire = new MemoryStream();
+            await server.WaitAssertion(() =>
+            {
+                server.ResolveDependency<IRobustSerializer>().Serialize(wire, monitor.State(-1, ""));
+                var archived = new PerformanceJournalHistory([], [], 0, false) { World = first };
+                Assert.That(monitor.Replay(archived, 60, first.Finished, pair.Player!).World, Is.SameAs(first));
+                Assert.That(monitor.Replay(archived with { World = null }, 60, first.Finished, pair.Player!).World, Is.Null);
+                reset.Invoke(monitor, null);
+                Assert.That(monitor.State(-1, "").World, Is.Null);
+            });
+            await pair.Client.WaitAssertion(() =>
+            {
+                wire.Position = 0;
+                var decoded = (PerformanceMonitorState)pair.Client.ResolveDependency<IRobustSerializer>().Deserialize<EuiStateBase>(wire);
+                Assert.That(decoded.WorldUnchanged, Is.False);
+                Assert.That(Root(decoded.World!.Maps, map).Change, Is.EqualTo(-mapCount));
+                Assert.That(Root(decoded.World.Grids, grid).Change, Is.EqualTo(-gridCount));
+            });
+            await PoolManager.WaitUntil(server, () => Current() != null);
+            Assert.That(Current()!.Previous, Is.Null);
+            Assert.That(Current()!.Maps.Rows.Any(r => r.Name.StartsWith($"#{map.Id} ", StringComparison.Ordinal)), Is.False);
+        }
+        finally
+        {
+            await server.WaitPost(() => configuration.SetCVar(PerformanceMonitorCVars.JournalEnabled, original));
+        }
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task NormalPlayerCannotSubscribeAndDeadminClosesMonitorWithoutReplacingOtherCallbacks()
     {
@@ -93,6 +179,9 @@ public sealed class PerformanceMonitorAccessTests
                 monitor.Update(1);
                 var state = monitor.State(-1, "");
                 Assert.That(state.Samples, Has.Length.EqualTo(1));
+                Assert.That(state.Samples[0].AwakeBodies, Is.GreaterThanOrEqualTo(0));
+                Assert.That(state.Samples[0].ActiveContacts, Is.GreaterThanOrEqualTo(0));
+                Assert.That(state.Samples[0].DormantContacts, Is.GreaterThanOrEqualTo(0));
                 Assert.That(state.Samples[0].WindowSeconds, Is.EqualTo(1.25).Within(.000001),
                     "Rates must use actual elapsed sampler time, not the simulated Update argument.");
                 Assert.That(monitor.LatestTps, Is.EqualTo(state.Samples[0].Tps),

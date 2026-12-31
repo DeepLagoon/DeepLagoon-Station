@@ -70,7 +70,7 @@ public sealed partial class SpaceChunkSystem
         foreach (var (uid, cached) in _moving)
             if (!RestingCargo(cached) && _travelBodies.TryComp(uid, out var body) &&
                 body.LinearVelocity.LengthSquared() > .0001f && !TerminatingOrDeleted(uid))
-                DemandEntity(uid);
+                DemandEntity(uid, slowDrift: body.LinearVelocity.LengthSquared() <= 4f);
     }
 
     // Test the live component at the point of use. Wake can precede velocity
@@ -79,7 +79,7 @@ public sealed partial class SpaceChunkSystem
     private static bool RestingCargo(PhysicsComponent? body) =>
         body is { Deleted: false, Awake: false } && body.LinearVelocity.LengthSquared() <= .0001f;
 
-    private void DemandEntity(EntityUid uid)
+    private void DemandEntity(EntityUid uid, bool slowDrift = false)
     {
         if (!_eyes.Add(uid) || TerminatingOrDeleted(uid) || !TryComp<TransformComponent>(uid, out var xform) ||
             xform.MapUid is not { } map || !World(map)) return;
@@ -91,6 +91,14 @@ public sealed partial class SpaceChunkSystem
             radius = Math.Max(radius, _radarRanges.GetValueOrDefault(grid, SharedRadarConsoleSystem.DefaultMaxRange));
             if (TryComp<MapGridComponent>(grid, out var hull)) radius += hull.LocalAABB.Size.Length() * .5f;
         }
+        // Eyes, sessions, projectiles and jumps already recorded full demand.
+        // Narrow only passive free stacks. Keep the swept area and travel guard intact.
+        else if (slowDrift && xform.ParentUid == map && eye == null &&
+                 !HasComp<ActorComponent>(uid) && !_trackedShots.HasComp(uid) &&
+                 !HasComp<Content.Server._DeepLagoon.Cleanup.CargoProtectionComponent>(uid) &&
+                 IsLooseMaterialStack(uid))
+            radius = 128f;
+
         var area = Box2.CenteredAround(position, new Vector2(radius * 2));
         var ahead = area.Translated(_physics.GetMapLinearVelocity(uid) * Lookahead);
         _demand.Add((map, Box2.Union(area, ahead)));

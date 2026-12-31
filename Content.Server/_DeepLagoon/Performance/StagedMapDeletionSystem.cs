@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Linq;
 using Content.Server._DeepLagoon.Cleanup;
+using Content.Server._DeepLagoon.ShuttleParking;
 using Content.Server._Mono.Cleanup;
 using Content.Server.Salvage.Expeditions;
 using Content.Shared.Mind.Components;
@@ -48,6 +49,7 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
         public bool DestinationWasEnabled;
         public bool Priority;
         public TimeSpan RetryAt;
+        public string? DeferredReason;
         public RetirementClass Kind;
         public TimeSpan Entered;
         public long Order;
@@ -76,6 +78,8 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
     public long DeletedBranches { get; private set; }
     public bool IsPending(EntityUid root) => _roots.ContainsKey(root);
     internal bool IsDeferred(EntityUid root) => _deferredRoots.Contains(root);
+    internal string? GetDeferredReason(EntityUid root)
+        => IsDeferred(root) && _roots.TryGetValue(root, out var node) ? node.Value.DeferredReason : null;
 
     // Admission may cover thousands of roots. One read-only preview can share a
     // conservative snapshot. Destructive operations always read live references.
@@ -124,7 +128,8 @@ public sealed partial class StagedMapDeletionSystem : EntitySystem
             return;
         var transform = Transform(uid);
         if (transform.ChildCount == 0 && transform.MapUid is { } map && IsPending(map) &&
-            TryComp<MapComponent>(map, out var component) && !component.MapInitialized &&
+            TryComp<MapComponent>(map, out var component) &&
+            (!component.MapInitialized || HasComp<ParkingStagingSnapshotComponent>(map)) &&
             !sound.Params.Loop && !sound.Global && sound.PauseTime == null &&
             sound.State == AudioState.Playing)
             QueueDel(uid);

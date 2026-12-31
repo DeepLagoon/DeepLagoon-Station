@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Reflection;
 using Content.Server._DeepLagoon.Performance;
+using Content.Server._DeepLagoon.ShuttleParking;
 using Content.Server._NF.Bank;
 using Content.Server._NF.Shipyard.Systems;
 using Content.Server.Mind;
 using Content.Server.Salvage.Expeditions;
 using Content.Shared.Salvage;
+using Content.Shared.Silicons.StationAi;
 using Content.Shared.Salvage.Expeditions;
 using Content.Server.StationEvents.Components;
 using Content.Shared._NF.Shipyard.Components;
@@ -50,6 +52,49 @@ public sealed class SafeMapRetirementTests
             Assert.That(em.EntityExists(grid), Is.EqualTo(!committed || !onPrivateMap));
             Assert.That(em.EntityExists(map), Is.EqualTo(!committed && onPrivateMap));
             if (em.EntityExists(map)) em.DeleteEntity(map);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task DeferredInitializedMapWakesOnlyOutsideParking(bool parking)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false, Destructive = true });
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var maps = em.System<SharedMapSystem>();
+            var map = maps.CreateMap(out var id, runMapInit: false);
+            if (parking)
+                em.AddComponent<ParkingStagingSnapshotComponent>(map);
+            var grid = maps.CreateGridEntity(id).Owner;
+            var owner = em.AddComponent<ShipOwnershipComponent>(grid);
+            var child = em.SpawnEntity(null, new EntityCoordinates(grid, Vector2.Zero));
+            var core = em.AddComponent<StationAiCoreComponent>(child);
+            foreach (var _ in maps.InitializeMapSteps(map)) { }
+
+            var removal = em.System<StagedMapDeletionSystem>();
+            removal.Queue(map);
+            removal.Update(0);
+            Assert.That(removal.IsDeferred(map), Is.True);
+            Assert.That(em.GetComponent<MapComponent>(map).MapInitialized, Is.True);
+            Assert.That(em.GetComponent<MapComponent>(map).MapPaused, Is.EqualTo(parking));
+            Assert.That(em.GetComponent<ShipOwnershipComponent>(grid), Is.SameAs(owner));
+            Assert.That(em.IsPaused(grid), Is.EqualTo(parking));
+            Assert.That(em.IsPaused(child), Is.EqualTo(parking));
+
+            // The eye may retire before the core in a separate branch. Removing an
+            // unrelated eye must not break the core's current view.
+            var eye = core.RemoteEntity;
+            Assert.That(eye, Is.Not.Null);
+            var other = em.SpawnEntity("StationAiHolo", new EntityCoordinates(grid, Vector2.Zero));
+            em.DeleteEntity(other);
+            Assert.That(core.RemoteEntity, Is.EqualTo(eye));
+            em.DeleteEntity(eye!.Value);
+            Assert.That(core.RemoteEntity, Is.Null);
+            em.DeleteEntity(map);
+            removal.Update(0);
         });
         await pair.CleanReturnAsync();
     }
