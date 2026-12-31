@@ -195,7 +195,7 @@ public sealed partial class ThrusterExhaustTests
             foreach (var row in new[] { 1, 3, 4 })
             {
                 maps.SetTile(map.Grid, At(lastLane, row), map.Tile.Tile);
-                Check(full / 3, $"Solid floor in lane {lastLane}, row {row}");
+                Check(full, $"Solid floor in lane {lastLane}, row {row}");
                 maps.SetTile(map.Grid, At(lastLane, row), lattice);
                 Check(full, "Floor removed");
             }
@@ -211,6 +211,8 @@ public sealed partial class ThrusterExhaustTests
             Check(full, "Wall removed");
 
             maps.SetTile(map.Grid, At(lastLane, 3), map.Tile.Tile);
+            Check(full, "Plating alone before power cycle");
+            entities.SpawnAttachedTo("WallSolid", Center(lastLane, 3));
             Check(full / 3, "Blocked before power cycle");
             thrusters.DisableThruster(source, engine);
             Check(0, "Disabled");
@@ -224,7 +226,7 @@ public sealed partial class ThrusterExhaustTests
     }
 
     [Test]
-    public async Task ReplacingPlatingWithAnyOpenLatticeRestoresFullThrust()
+    public async Task PlatingFloorsAndOpenLatticesAllowFullThrust()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false });
         var map = await pair.CreateTestMap();
@@ -245,11 +247,8 @@ public sealed partial class ThrusterExhaustTests
                     .Any(parent => parent.id is "Lattice" or "TrainLattice"))
                 .Select(tile => tile.ID).ToArray();
             Assert.That(lattices, Does.Contain("Lattice").And.Contain("TrainLattice").And.Contain("LatticeCornerNE"));
-            foreach (var id in lattices)
+            foreach (var id in lattices.Concat(new[] { "PlatingHalfTiltNEWUpper", "Plating", "FloorSteel", "FloorTechMaint3" }))
             {
-                maps.SetTile(map.Grid, exhaust, new Tile(tiles["Plating"].TileId));
-                system.Update(0f);
-                Assert.That(shuttle.LinearThrust[0], Is.EqualTo(engine.Thrust / 3).Within(0.001), "Plating");
                 maps.SetTile(map.Grid, exhaust, new Tile(tiles[id].TileId));
                 system.Update(0f);
                 Assert.That(shuttle.LinearThrust[0], Is.EqualTo(engine.Thrust).Within(0.001), id);
@@ -276,12 +275,16 @@ public sealed partial class ThrusterExhaustTests
             system.EnableThruster(left, engine);
             system.EnableThruster(right, entities.GetComponent<ThrusterComponent>(right));
             var shuttle = entities.GetComponent<ShuttleComponent>(map.Grid);
+            var examine = entities.System<ExamineSystem>();
+            Assert.That(shuttle.LinearThrust[0], Is.EqualTo(engine.Thrust * 2).Within(0.001));
+            Assert.That(examine.GetExamineText(left, left).ToString(), Does.Not.Contain("1/3"));
+            var wall = entities.SpawnAttachedTo("WallSolid", new EntityCoordinates(map.Grid, 0.5f, 1.5f));
+            system.Update(0f);
             Assert.That(shuttle.LinearThrust[0], Is.EqualTo(engine.Thrust * 4 / 3).Within(0.001));
             Assert.That(shuttle.CenterOfThrust[0].X, Is.EqualTo(1.25f).Within(0.001));
-            var examine = entities.System<ExamineSystem>();
             Assert.That(examine.GetExamineText(left, left).ToString(), Does.Contain("1/3"));
             Assert.That(examine.GetExamineText(right, right).ToString(), Does.Not.Contain("1/3"));
-            maps.SetTile(map.Grid, new Vector2i(0, 1), Tile.Empty);
+            entities.DeleteEntity(wall);
             system.Update(0f);
             Assert.That(shuttle.LinearThrust[0], Is.EqualTo(engine.Thrust * 2).Within(0.001));
             Assert.That(shuttle.CenterOfThrust[0].X, Is.EqualTo(1f).Within(0.001));

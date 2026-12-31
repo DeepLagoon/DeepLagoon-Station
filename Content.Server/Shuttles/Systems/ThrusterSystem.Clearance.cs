@@ -88,14 +88,7 @@ public sealed partial class ThrusterSystem
                  grid.LocalAABB.Contains((pos + new Vector2(0.5f)) * grid.TileSize);
                  pos += forward)
             {
-                if (!maps.TryGetTile(grid, pos, out var tile) || tile.IsEmpty)
-                    continue;
-
-                if (!_turf.IsSpace(tile))
-                    return true;
-
-                // Lattice and catwalks are open, but an anchored wall or a closed door
-                // on the same lattice can still seal the path along the exhaust axis.
+                // Floors sit below the plume. Only an anchored barrier across its axis blocks it.
                 foreach (var ent in maps.GetAnchoredEntities(gridUid, grid, pos))
                 {
                     if (airtight.TryGetComponent(ent, out var seal) && seal.AirBlocked &&
