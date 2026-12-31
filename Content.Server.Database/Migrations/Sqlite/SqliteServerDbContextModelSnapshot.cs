@@ -1098,6 +1098,14 @@ namespace Content.Server.Database.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasColumnName("body_features_json");
 
+                    b.Property<bool>("LegacyAriralHead")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("legacy_ariral_head");
+
+                    b.Property<bool>("LegacyAriralBody")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("legacy_ariral_body");
+
                     b.Property<bool>("PlantigradeLegs")
                         .HasColumnType("INTEGER")
                         .HasColumnName("plantigrade_legs");

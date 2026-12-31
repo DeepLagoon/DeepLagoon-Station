@@ -29,7 +29,7 @@ public sealed class TraitLimbAppearanceSystem : EntitySystem
             var species = _prototypes.Index(humanoid.Species);
             var sprites = _prototypes.Index<HumanoidSpeciesBaseSpritesPrototype>(species.SpriteSet);
             if (sprites.Sprites.TryGetValue(layer, out var sprite))
-                appearance.ID = HumanoidVisualLayersExtension.GetSexMorph(layer, humanoid.Sex, sprite);
+                appearance.ID = HumanoidVisualLayersExtension.GetSexMorph(layer, humanoid.Sex, sprites.ResolveLayer(humanoid, layer, sprite));
             appearance.Color = humanoid.SkinColor;
             if (humanoid.CustomBaseLayers.TryGetValue(layer, out var custom))
             {

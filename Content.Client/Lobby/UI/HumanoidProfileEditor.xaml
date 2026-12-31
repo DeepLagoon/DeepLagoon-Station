@@ -115,12 +115,20 @@
                                     <Button Name="WidthResetButton" Text="{Loc 'humanoid-profile-editor-reset-button'}" HorizontalExpand="True" />
                                 </BoxContainer>
                             </adaptive:AdaptiveGridContainer>
+                            <BoxContainer Name="AriralBodyRow" Visible="False" Margin="10 4" SeparationOverride="8">
+                                <Label Text="{Loc 'dl-ariral-body'}" VerticalAlignment="Center" />
+                                <OptionButton Name="AriralBodyChoice" HorizontalExpand="True" />
+                            </BoxContainer>
                             <!-- Skin -->
                             <CheckBox Name="PlantigradeLegs" Text="{Loc 'humanoid-profile-editor-plantigrade-legs'}" Visible="False" Margin="10 0 10 0" />
                             <BoxContainer Margin="10" HorizontalExpand="True" Orientation="Vertical">
                                 <Label Text="{Loc 'humanoid-profile-editor-skin-color-label'}" />
                                 <Slider HorizontalExpand="True" Name="Skin" MinValue="0" MaxValue="100" Value="20" />
                                 <BoxContainer Name="RgbSkinColorContainer" Visible="False" Orientation="Vertical" HorizontalExpand="True"></BoxContainer>
+                            </BoxContainer>
+                            <BoxContainer Name="AriralHeadRow" Visible="False" Margin="10 4" SeparationOverride="8">
+                                <Label Text="{Loc 'dl-ariral-head'}" VerticalAlignment="Center" />
+                                <OptionButton Name="AriralHeadChoice" HorizontalExpand="True" />
                             </BoxContainer>
                             <!-- Hair -->
                             <BoxContainer Name="HairPickers" Margin="10" Orientation="Horizontal" HorizontalExpand="True">

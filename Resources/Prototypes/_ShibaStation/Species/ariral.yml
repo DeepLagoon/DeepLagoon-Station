@@ -31,6 +31,17 @@
     RLeg: MobAriralRLeg
     LFoot: MobAriralLFoot
     RFoot: MobAriralRFoot
+  legacySprites:
+    Head: MobAriralLegacyHead
+    Chest: MobAriralLegacyTorso
+    LArm: MobAriralLegacyLArm
+    RArm: MobAriralLegacyRArm
+    LHand: MobAriralLegacyLHand
+    RHand: MobAriralLegacyRHand
+    LLeg: MobAriralLegacyLLeg
+    RLeg: MobAriralLegacyRLeg
+    LFoot: MobAriralLegacyLFoot
+    RFoot: MobAriralLegacyRFoot
 
 - type: markingPoints
   id: MobAriralMarkingLimits
@@ -138,4 +149,89 @@
   id: MobAriralRFoot
   baseSprite:
     sprite: _ShibaStation/Mobs/Species/Ariral/parts.rsi
+    state: r_foot
+
+- type: humanoidBaseSprite
+  id: MobAriralLegacyHead
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
+    state: head_f
+
+- type: humanoidBaseSprite
+  id: MobAriralLegacyHeadMale
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
+    state: head_m
+
+- type: humanoidBaseSprite
+  id: MobAriralLegacyHeadFemale
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
+    state: head_f
+
+- type: humanoidBaseSprite
+  id: MobAriralLegacyTorso
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
+    state: torso_m
+
+- type: humanoidBaseSprite
+  id: MobAriralLegacyTorsoMale
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
+    state: torso_m
+
+- type: humanoidBaseSprite
+  id: MobAriralLegacyTorsoFemale
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
+    state: torso_f
+
+# Old leg filenames use screen left/right. Match the limb to its own foot.
+- type: humanoidBaseSprite
+  id: MobAriralLegacyLLeg
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
+    state: r_leg
+
+- type: humanoidBaseSprite
+  id: MobAriralLegacyLHand
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
+    state: l_hand
+
+- type: humanoidBaseSprite
+  id: MobAriralLegacyLArm
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
+    state: l_arm
+
+- type: humanoidBaseSprite
+  id: MobAriralLegacyLFoot
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
+    state: l_foot
+
+- type: humanoidBaseSprite
+  id: MobAriralLegacyRLeg
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
+    state: l_leg
+
+- type: humanoidBaseSprite
+  id: MobAriralLegacyRHand
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
+    state: r_hand
+
+- type: humanoidBaseSprite
+  id: MobAriralLegacyRArm
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
+    state: r_arm
+
+- type: humanoidBaseSprite
+  id: MobAriralLegacyRFoot
+  baseSprite:
+    sprite: _ShibaStation/Mobs/Species/Ariral/parts_legacy.rsi
     state: r_foot

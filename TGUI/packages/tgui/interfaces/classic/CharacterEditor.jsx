@@ -1,3 +1,4 @@
+import { AriralSpriteChoice } from '../character/AriralSpriteChoice';
 import { LazySprite } from '../../components/LazySprite';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { recoverCyrillicEl } from '../../components/recoverCyrillicEl';
@@ -386,6 +387,7 @@ export const ClassicEditor = ({ data, act }) => {
         <input type="checkbox" checked={!!data.plantigradeLegs}
           onChange={event => change('plantigrade-legs')(event.target.checked)} /> Прямые ноги
       </label>}
+      <AriralSpriteChoice data={data} act={act} />
       <ColorEditor label="Цвет кожи" value={data.skinColor} onChange={change('skin-color')} />
       <details className="CharacterEditor__bodyFeatures">
         <summary>Части тела</summary>
@@ -393,6 +395,7 @@ export const ClassicEditor = ({ data, act }) => {
         {(data.bodyFeatures || []).filter(feature => !['anus', 'testicles'].includes(feature.part)).map(feature =>
           <BodyFeatureEditor key={feature.part} feature={feature} features={data.bodyFeatures} skinColor={data.skinColor} act={act} />)}
       </details>
+      <AriralSpriteChoice data={data} act={act} head />
       <div className="CharacterEditor__hair">
         {data.hairOptions?.length <= 1 && data.beardOptions?.length <= 1 && <small>Для этой расы нет обычных причёсок и бороды. Доступные украшения головы настраиваются во вкладке «Особенности».</small>}
         {['hair', 'beard'].map((key, index) => {

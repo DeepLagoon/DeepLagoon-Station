@@ -89,10 +89,10 @@ public partial class SharedBodySystem
         var speciesProto = Prototypes.Index(bodyAppearance.Species);
         var baseSprites = Prototypes.Index<HumanoidSpeciesBaseSpritesPrototype>(speciesProto.SpriteSet);
 
-        if (!baseSprites.Sprites.ContainsKey(part))
+        if (!baseSprites.Sprites.TryGetValue(part, out var sprite))
             return null;
 
-        return HumanoidVisualLayersExtension.GetSexMorph(part, bodyAppearance.Sex, baseSprites.Sprites[part]);
+        return HumanoidVisualLayersExtension.GetSexMorph(part, bodyAppearance.Sex, baseSprites.ResolveLayer(bodyAppearance, part, sprite));
     }
 
     public void ModifyMarkings(EntityUid uid,

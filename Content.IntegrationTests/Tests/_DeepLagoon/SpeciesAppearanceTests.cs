@@ -1,4 +1,5 @@
 #nullable enable annotations
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using Content.Client._Mono.Company;
@@ -132,6 +133,87 @@ public sealed class SpeciesAppearanceTests
                 Is.EqualTo("head_" + spriteSuffix));
             Assert.That(((SpriteComponent.Layer) sprite[sprite.LayerMapGet(HumanoidVisualLayers.Chest)]).ActualState!.StateId.Name,
                 Is.EqualTo("torso_" + spriteSuffix));
+        }
+    }
+
+    [Test]
+    public async Task AriralSpriteChoicesApplyIndependentlyToPreviewAndSpawn()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { InLobby = true, Destructive = true });
+        var map = await pair.CreateTestMap();
+        var client = pair.Client;
+        var entities = pair.Server.EntMan;
+        var spawned = new List<(NetEntity Id, bool Head, bool Body)>();
+        await client.WaitAssertion(() =>
+        {
+            using var editor = Editor(client);
+            editor.SetProfile(HumanoidCharacterProfile.DefaultWithSpecies("Human"), 0);
+            Assert.That(editor.HandleTguiProfileAction("ariral-head", """{"value":"old"}"""), Is.False);
+            foreach (var sex in new[] { Sex.Male, Sex.Female })
+            {
+                editor.SetProfile(HumanoidCharacterProfile.DefaultWithSpecies("Ariral").WithSex(sex), 0);
+                Assert.That(editor.HandleTguiProfileAction("ariral-body", """{"value":"invalid"}"""), Is.False);
+                Check(false, false);
+                Choose("head", "old");
+                Check(true, false);
+                Choose("body", "old");
+                Check(true, true);
+                Choose("head", "new");
+                Check(false, true);
+                Assert.That(editor.HandleTguiProfileAction("appearance-undo", "{}"), Is.True);
+                Check(false, false);
+                Assert.That(editor.HandleTguiProfileAction("appearance-redo", "{}"), Is.True);
+                Check(false, true);
+            }
+
+            void Choose(string part, string value) =>
+                Assert.That(editor.HandleTguiProfileAction("ariral-" + part, JsonSerializer.Serialize(new { value })), Is.True);
+
+            void Check(bool head, bool body)
+            {
+                using var state = JsonDocument.Parse(editor.CreateTguiProfileState("appearance").ToString());
+                Assert.That(state.RootElement.GetProperty("legacyAriralHead").GetBoolean(), Is.EqualTo(head));
+                Assert.That(state.RootElement.GetProperty("legacyAriralBody").GetBoolean(), Is.EqualTo(body));
+                AssertLayers(editor.PreviewDummy, head, body);
+            }
+        });
+
+        await pair.Server.WaitAssertion(() =>
+        {
+            foreach (var head in new[] { false, true })
+            foreach (var body in new[] { false, true })
+            {
+                var profile = HumanoidCharacterProfile.DefaultWithSpecies("Ariral");
+                profile.Appearance.LegacyAriralHead = head;
+                profile.Appearance.LegacyAriralBody = body;
+                var mob = entities.System<StationSpawningSystem>().SpawnPlayerMob(map.GridCoords, null, profile, null);
+                spawned.Add((entities.GetNetEntity(mob), head, body));
+                pair.Server.PlayerMan.SetAttachedEntity(pair.Player!, mob);
+            }
+        });
+
+        await pair.RunTicksSync(30);
+        await client.WaitAssertion(() =>
+        {
+            foreach (var (id, head, body) in spawned)
+                AssertLayers(client.EntMan.GetEntity(id), head, body);
+        });
+        await pair.CleanReturnAsync();
+
+        void AssertLayers(EntityUid uid, bool head, bool body)
+        {
+            var sprite = client.EntMan.GetComponent<SpriteComponent>(uid);
+            var sprites = client.EntMan.System<SpriteSystem>();
+            foreach (var part in new[] { HumanoidVisualLayers.Head, HumanoidVisualLayers.Chest,
+                         HumanoidVisualLayers.LArm, HumanoidVisualLayers.RArm, HumanoidVisualLayers.LHand,
+                         HumanoidVisualLayers.RHand, HumanoidVisualLayers.LLeg, HumanoidVisualLayers.RLeg,
+                         HumanoidVisualLayers.LFoot, HumanoidVisualLayers.RFoot })
+            {
+                var layer = (SpriteComponent.Layer) sprite[sprites.LayerMapGet((uid, sprite), part)];
+                var legacy = part == HumanoidVisualLayers.Head ? head : body;
+                Assert.That(layer.ActualState!.RSI.Path.ToString(),
+                    Does.EndWith(legacy ? "/parts_legacy.rsi" : "/parts.rsi"), part.ToString());
+            }
         }
     }
 

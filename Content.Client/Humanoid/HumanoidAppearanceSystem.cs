@@ -74,7 +74,8 @@ public sealed partial class HumanoidAppearanceSystem : SharedHumanoidAppearanceS
         {
             oldLayers.Remove(key);
             if (!component.CustomBaseLayers.ContainsKey(key))
-                SetLayerData(component, sprite, key, legSprites?.Sprites.GetValueOrDefault(key, id) ?? id, sexMorph: true);
+                SetLayerData(component, sprite, key,
+                    baseSprites.ResolveLayer(component, key, legSprites?.Sprites.GetValueOrDefault(key, id) ?? id), sexMorph: true);
         }
 
         // add custom layers
@@ -83,6 +84,8 @@ public sealed partial class HumanoidAppearanceSystem : SharedHumanoidAppearanceS
             oldLayers.Remove(key);
             // Shitmed Change: For whatever reason these weren't actually ignoring the skin color as advertised.
             var nativeId = legSprites?.Sprites.GetValueOrDefault(key) ?? baseSprites.Sprites.GetValueOrDefault(key);
+            if (nativeId != null)
+                nativeId = baseSprites.ResolveLayer(component, key, nativeId);
             SetLayerData(component, sprite, key, info.Id, color: info.Color, overrideSkin: true, nativeId: nativeId);
         }
 
@@ -275,6 +278,7 @@ public sealed partial class HumanoidAppearanceSystem : SharedHumanoidAppearanceS
         humanoid.Gender = profile.Gender;
         humanoid.Age = profile.Age;
         humanoid.Species = profile.Species;
+        humanoid.ApplyAriralSprites(profile.Appearance);
         humanoid.SkinColor = profile.Appearance.SkinColor;
         humanoid.EyeColor = profile.Appearance.EyeColor;
         humanoid.Tattoos = Content.Shared._DeepLagoon.Tattoos.Tattoo.Sanitize(profile.Appearance.Tattoos);

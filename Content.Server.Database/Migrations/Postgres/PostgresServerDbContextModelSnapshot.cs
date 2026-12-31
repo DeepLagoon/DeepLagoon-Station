@@ -1150,6 +1150,14 @@ namespace Content.Server.Database.Migrations.Postgres
                         .HasColumnType("text")
                         .HasColumnName("body_features_json");
 
+                    b.Property<bool>("LegacyAriralHead")
+                        .HasColumnType("boolean")
+                        .HasColumnName("legacy_ariral_head");
+
+                    b.Property<bool>("LegacyAriralBody")
+                        .HasColumnType("boolean")
+                        .HasColumnName("legacy_ariral_body");
+
                     b.Property<bool>("PlantigradeLegs")
                         .HasColumnType("boolean")
                         .HasColumnName("plantigrade_legs");

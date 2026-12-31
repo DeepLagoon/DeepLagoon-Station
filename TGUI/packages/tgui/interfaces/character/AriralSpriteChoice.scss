@@ -1,0 +1,42 @@
+.CharacterEditor .AriralSpriteChoice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 4px 0 14px;
+  padding: 10px 12px;
+  background: var(--editor-control-bg, #212d3a);
+  border: 1px solid var(--edge, #445569);
+  border-radius: var(--editor-radius, 5px);
+  color: var(--editor-control-text, inherit);
+
+  > div {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    max-width: 100%;
+    border: 1px solid var(--edge, #526376);
+    border-radius: var(--editor-radius, 5px);
+    overflow: hidden;
+  }
+
+  button {
+    cursor: pointer;
+    white-space: nowrap;
+    padding: 7px clamp(8px, 1.4vw, 22px);
+    border: 0;
+    background: var(--input, #16212b);
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+
+    + button { border-left: 1px solid var(--edge, #526376); }
+    &:hover { background: var(--raised, #334858); }
+    &[aria-pressed=true] {
+      color: var(--editor-accent, #75dbea);
+      background: var(--selected, #214458);
+      box-shadow: inset 0 -3px currentColor;
+    }
+    &:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+  }
+}

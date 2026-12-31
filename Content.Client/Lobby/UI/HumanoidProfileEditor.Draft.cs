@@ -171,6 +171,11 @@ public sealed partial class HumanoidProfileEditor
         Compare("Цвет глаз", old.EyeColor.ToHexNoAlpha(), current.EyeColor.ToHexNoAlpha());
         Compare("Цвет кожи", old.SkinColor.ToHexNoAlpha(), current.SkinColor.ToHexNoAlpha());
         Compare("Цвет крови", a.BloodColor, b.BloodColor);
+        if (b.Species == "Ariral")
+        {
+            Compare("Голова арирала", old.LegacyAriralHead ? "Старая" : "Новая", current.LegacyAriralHead ? "Старая" : "Новая");
+            Compare("Тело арирала", old.LegacyAriralBody ? "Старое" : "Новое", current.LegacyAriralBody ? "Старое" : "Новое");
+        }
         Compare("Рост", old.Height.ToString("P0"), current.Height.ToString("P0"));
         Compare("Ширина", old.Width.ToString("P0"), current.Width.ToString("P0"));
         string Style(string id) => id == HairStyles.DefaultHairStyle ? "Без волос"

@@ -602,6 +602,8 @@ public sealed partial class HumanoidProfileEditor
                 && (!SameAppearanceSelection(p.Appearance, _appearanceRedo) || !_combineMarkings.SetEquals(_appearanceRedoCombine)));
         if (mode == "appearance") data.Array("bodyFeatures", BodyCustomizationData());
         if (mode == "voice") data.Object("speechBarks", BuildSpeechBarkData()).Array("speechBarkVoices", SpeechBarkOptions());
+        data.Bool("legacyAriralHead", p.Species == "Ariral" && p.Appearance.LegacyAriralHead)
+            .Bool("legacyAriralBody", p.Species == "Ariral" && p.Appearance.LegacyAriralBody);
         data.Bool("canUsePlantigradeLegs", _prototypeManager.Index(p.Species).PlantigradeSprites != null)
             .Bool("plantigradeLegs", p.Appearance.PlantigradeLegs);
         data.String("previewJob", (JobOverride ?? _controller.GetPreferredJob(p)).LocalizedName);
@@ -975,6 +977,11 @@ public sealed partial class HumanoidProfileEditor
             case "appearance-undo":
             case "appearance-redo":
                 if (!RestoreAppearanceSelection(action == "appearance-redo")) return false;
+                break;
+            case "ariral-head":
+            case "ariral-body":
+                if (value is not ("old" or "new") || !SetAriralSprite(action == "ariral-head", value == "old"))
+                    return false;
                 break;
             case "plantigrade-legs":
                 if (!bool.TryParse(value, out var straightLegs) || !SetPlantigradeLegs(straightLegs)) return false;

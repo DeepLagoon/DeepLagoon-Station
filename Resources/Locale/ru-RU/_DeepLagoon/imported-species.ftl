@@ -8,6 +8,13 @@ chat-speech-verb-ariral-2 = трелькает
 chat-speech-verb-ariral-3 = рычит
 chat-speech-verb-ariral-4 = урчит
 
+dl-ariral-head = Голова арирала
+dl-ariral-head-old = Старая
+dl-ariral-head-new = Новая
+dl-ariral-body = Тело арирала
+dl-ariral-body-old = Старое
+dl-ariral-body-new = Новое
+
 marking-AriralEars = Арирал Уши
 marking-AriralEarsLong = Длинные уши арирала
 marking-AriralTail = Арирал Хвост

@@ -8,6 +8,8 @@ using Content.Shared.Preferences.Loadouts;
 using Content.Shared.Preferences.Loadouts.Effects;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Robust.Shared.Configuration;
 using Robust.Shared.Enums;
 using Robust.Shared.Log;
@@ -67,6 +69,49 @@ namespace Content.IntegrationTests.Tests.Preferences
             conn.Open();
             builder.UseSqlite(conn);
             return new ServerDbSqlite(() => builder.Options, true, cfg, true, opsLog);
+        }
+
+        [Test]
+        public async Task AriralSpriteMigrationOnlyChangesExistingAriralSlots()
+        {
+            await using var pair = await PoolManager.GetServerClient();
+            await using var connection = new SqliteConnection("Data Source=:memory:");
+            await connection.OpenAsync();
+            var options = new DbContextOptionsBuilder<SqliteServerDbContext>().UseSqlite(connection).Options;
+            var db = new ServerDbSqlite(() => options, true, pair.Server.ResolveDependency<IConfigurationManager>(),
+                true, pair.Server.ResolveDependency<ILogManager>().GetSawmill("db.ops"));
+            var user = NewUserId();
+            var ariral = CharlieCharlieson().WithSpecies("Ariral");
+            await db.InitPrefsAsync(user, ariral);
+            await db.SaveCharacterSlotAsync(user, CharlieCharlieson(), 1);
+
+            // Replay the upgrade with both species already present in the same account.
+            await using var context = new SqliteServerDbContext(options);
+            var previous = context.Database.GetMigrations().TakeWhile(id => !id.EndsWith("_AriralSpriteChoices")).Last();
+            await context.GetService<IMigrator>().MigrateAsync(previous);
+            await context.Database.MigrateAsync();
+            await db.SaveCharacterSlotAsync(user, ariral, 2);
+            var prefs = await db.GetPlayerPreferencesAsync(user);
+            Check(0, true, true);
+            Check(1, false, false);
+            Check(2, false, false);
+
+            var first = (HumanoidCharacterProfile) prefs.Characters[0];
+            first.Appearance.LegacyAriralBody = false;
+            ariral.Appearance.LegacyAriralBody = true;
+            await db.SaveCharacterSlotAsync(user, first, 0);
+            await db.SaveCharacterSlotAsync(user, ariral, 2);
+            prefs = await db.GetPlayerPreferencesAsync(user);
+            Check(0, true, false);
+            Check(2, false, true);
+            await pair.CleanReturnAsync();
+
+            void Check(int slot, bool head, bool body)
+            {
+                var appearance = ((HumanoidCharacterProfile) prefs.Characters[slot]).Appearance;
+                Assert.That(appearance.LegacyAriralHead, Is.EqualTo(head));
+                Assert.That(appearance.LegacyAriralBody, Is.EqualTo(body));
+            }
         }
 
         [Test]

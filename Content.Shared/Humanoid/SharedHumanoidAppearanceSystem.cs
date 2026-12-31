@@ -179,6 +179,8 @@ public abstract partial class SharedHumanoidAppearanceSystem : EntitySystem
         targetHumanoid.BodyFeatures = Content.Shared._DeepLagoon.BodyCustomization.BodyCustomizationCatalog.Sanitize(sourceHumanoid.BodyFeatures);
         targetHumanoid.GenitalAroused = sourceHumanoid.GenitalAroused;
         targetHumanoid.PlantigradeLegs = sourceHumanoid.PlantigradeLegs;
+        targetHumanoid.LegacyAriralHead = sourceHumanoid.LegacyAriralHead;
+        targetHumanoid.LegacyAriralBody = sourceHumanoid.LegacyAriralBody;
         EntityManager.System<SharedTypingIndicatorSystem>().CopyCharacterIndicator(source, target);
         if (TryComp<SpeechComponent>(source, out var sourceSpeech) && TryComp<SpeechComponent>(target, out var targetSpeech))
             EntityManager.System<SpeechSystem>().CopyCharacterSpeech((source, sourceSpeech), (target, targetSpeech));
@@ -416,6 +418,7 @@ public abstract partial class SharedHumanoidAppearanceSystem : EntitySystem
 
         humanoid.GeneticallyModified = profile.TraitPreferences.Contains("GeneticModification");
         SetSpecies(uid, profile.Species, false, humanoid);
+        humanoid.ApplyAriralSprites(profile.Appearance);
         SetSex(uid, profile.Sex, false, humanoid);
         humanoid.EyeColor = profile.Appearance.EyeColor;
         humanoid.Tattoos = Content.Shared._DeepLagoon.Tattoos.Tattoo.Sanitize(profile.Appearance.Tattoos);

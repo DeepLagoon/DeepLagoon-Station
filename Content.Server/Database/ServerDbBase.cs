@@ -307,7 +307,9 @@ namespace Content.Server.Database
                     width,
                     Content.Shared._DeepLagoon.Tattoos.Tattoo.Sanitize(JsonSerializer.Deserialize<List<Content.Shared._DeepLagoon.Tattoos.Tattoo>>(profile.TattoosJson)),
                     Content.Shared._DeepLagoon.BodyCustomization.BodyCustomizationCatalog.Sanitize(JsonSerializer.Deserialize<List<Content.Shared._DeepLagoon.BodyCustomization.BodyFeature>>(profile.BodyFeaturesJson)),
-                    profile.PlantigradeLegs
+                    profile.PlantigradeLegs,
+                    profile.Species == "Ariral" && profile.LegacyAriralHead,
+                    profile.Species == "Ariral" && profile.LegacyAriralBody
                 ),
                 spawnPriority,
                 jobs,
@@ -412,6 +414,8 @@ namespace Content.Server.Database
             profile.TattoosJson = JsonSerializer.Serialize(Content.Shared._DeepLagoon.Tattoos.Tattoo.Sanitize(appearance.Tattoos));
             profile.BodyFeaturesJson = JsonSerializer.Serialize(Content.Shared._DeepLagoon.BodyCustomization.BodyCustomizationCatalog.Sanitize(appearance.BodyFeatures));
             profile.PlantigradeLegs = appearance.PlantigradeLegs;
+            profile.LegacyAriralHead = humanoid.Species == "Ariral" && appearance.LegacyAriralHead;
+            profile.LegacyAriralBody = humanoid.Species == "Ariral" && appearance.LegacyAriralBody;
             profile.Slot = slot;
             profile.PreferenceUnavailable = (DbPreferenceUnavailableMode)humanoid.PreferenceUnavailable;
             profile.Company = humanoid.Company;

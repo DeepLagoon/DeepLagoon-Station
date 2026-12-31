@@ -41,6 +41,18 @@ public sealed partial class HumanoidAppearanceComponent : Component
 
     public bool? ClientOldPlantigradeLegs;
 
+    [DataField, AutoNetworkedField]
+    public bool LegacyAriralHead;
+
+    [DataField, AutoNetworkedField]
+    public bool LegacyAriralBody;
+
+    public void ApplyAriralSprites(HumanoidCharacterAppearance appearance)
+    {
+        LegacyAriralHead = Species.Id == "Ariral" && appearance.LegacyAriralHead;
+        LegacyAriralBody = Species.Id == "Ariral" && appearance.LegacyAriralBody;
+    }
+
     // Owner's runtime preference; hiding does not erase the saved artwork.
     [DataField, AutoNetworkedField]
     public bool TattoosEnabled = true;

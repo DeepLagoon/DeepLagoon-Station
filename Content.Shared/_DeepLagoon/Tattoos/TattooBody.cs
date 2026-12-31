@@ -25,7 +25,7 @@ public static class TattooBody
         if (!prototypes.TryIndex(humanoid.Species, out var species)
             || !prototypes.TryIndex<HumanoidSpeciesBaseSpritesPrototype>(species.SpriteSet, out var sprites)
             || !sprites.Sprites.TryGetValue(part, out var sprite)) return false;
-        sprite = HumanoidVisualLayersExtension.GetSexMorph(part, humanoid.Sex, sprite);
+        sprite = HumanoidVisualLayersExtension.GetSexMorph(part, humanoid.Sex, sprites.ResolveLayer(humanoid, part, sprite));
         return prototypes.TryIndex<HumanoidSpeciesSpriteLayer>(sprite, out var baseLayer) && baseLayer.AllowsMarkings
             && (baseLayer.BaseSprite != null || species.BodyMarkingAnchor != null && BodyMarkings(humanoid, part, prototypes).Any());
     }

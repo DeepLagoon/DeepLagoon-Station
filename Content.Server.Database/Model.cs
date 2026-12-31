@@ -479,6 +479,8 @@ namespace Content.Server.Database
         public string TattoosJson { get; set; } = "[]";
         public string BodyFeaturesJson { get; set; } = "[]";
         public bool PlantigradeLegs { get; set; }
+        public bool LegacyAriralHead { get; set; }
+        public bool LegacyAriralBody { get; set; }
         public int Age { get; set; }
         public long BankBalance { get; set; }
         public string Sex { get; set; } = null!;

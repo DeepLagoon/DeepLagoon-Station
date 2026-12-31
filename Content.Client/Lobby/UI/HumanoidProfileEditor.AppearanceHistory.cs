@@ -19,7 +19,8 @@ public sealed partial class HumanoidProfileEditor
     }
 
     private static bool SameAppearanceSelection(HumanoidCharacterAppearance left, HumanoidCharacterAppearance right) =>
-        left.Markings.SequenceEqual(right.Markings) && left.Tattoos.Count == right.Tattoos.Count
+        left.LegacyAriralHead == right.LegacyAriralHead && left.LegacyAriralBody == right.LegacyAriralBody
+        && left.Markings.SequenceEqual(right.Markings) && left.Tattoos.Count == right.Tattoos.Count
         && left.Tattoos.Zip(right.Tattoos).All(pair => pair.First.ContentEquals(pair.Second));
 
     private void ResetAppearanceHistory()
@@ -46,6 +47,12 @@ public sealed partial class HumanoidProfileEditor
         _appearanceRedoCombine = new(_combineMarkings);
         _combineMarkings = new(combine);
         _appearanceRedo = redo ? null : previous;
+        if (Profile.Species == "Ariral")
+        {
+            appearance.LegacyAriralHead = target.LegacyAriralHead;
+            appearance.LegacyAriralBody = target.LegacyAriralBody;
+            UpdateAriralControls();
+        }
         UpdateMarkings();
         ReloadProfilePreview();
         SetDirty();

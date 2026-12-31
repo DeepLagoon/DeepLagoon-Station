@@ -42,6 +42,12 @@ public sealed partial class HumanoidCharacterAppearance : ICharacterAppearance, 
     public bool PlantigradeLegs { get; set; }
 
     [DataField]
+    public bool LegacyAriralHead { get; set; }
+
+    [DataField]
+    public bool LegacyAriralBody { get; set; }
+
+    [DataField]
     public float Height { get; set; } = 1.0f;
 
     [DataField]
@@ -58,7 +64,9 @@ public sealed partial class HumanoidCharacterAppearance : ICharacterAppearance, 
         float width = 1.0f,
         List<Content.Shared._DeepLagoon.Tattoos.Tattoo>? tattoos = null,
         List<Content.Shared._DeepLagoon.BodyCustomization.BodyFeature>? bodyFeatures = null,
-        bool plantigradeLegs = false)
+        bool plantigradeLegs = false,
+        bool legacyAriralHead = false,
+        bool legacyAriralBody = false)
     {
         HairStyleId = hairStyleId;
         HairColor = ClampColor(hairColor);
@@ -72,57 +80,69 @@ public sealed partial class HumanoidCharacterAppearance : ICharacterAppearance, 
         Tattoos = Content.Shared._DeepLagoon.Tattoos.Tattoo.Sanitize(tattoos);
         BodyFeatures = Content.Shared._DeepLagoon.BodyCustomization.BodyCustomizationCatalog.Sanitize(bodyFeatures);
         PlantigradeLegs = plantigradeLegs;
+        LegacyAriralHead = legacyAriralHead;
+        LegacyAriralBody = legacyAriralBody;
     }
 
     public HumanoidCharacterAppearance(HumanoidCharacterAppearance other) :
-        this(other.HairStyleId, other.HairColor, other.FacialHairStyleId, other.FacialHairColor, other.EyeColor, other.SkinColor, new(other.Markings), other.Height, other.Width, other.Tattoos, other.BodyFeatures, other.PlantigradeLegs)
+        this(other.HairStyleId, other.HairColor, other.FacialHairStyleId, other.FacialHairColor, other.EyeColor, other.SkinColor, new(other.Markings), other.Height, other.Width, other.Tattoos, other.BodyFeatures,
+            other.PlantigradeLegs, other.LegacyAriralHead, other.LegacyAriralBody)
     {
 
     }
 
     public HumanoidCharacterAppearance WithHairStyleName(string newName)
     {
-        return new(newName, HairColor, FacialHairStyleId, FacialHairColor, EyeColor, SkinColor, Markings, Height, Width, Tattoos, BodyFeatures, PlantigradeLegs);
+        return new(newName, HairColor, FacialHairStyleId, FacialHairColor, EyeColor, SkinColor, Markings, Height, Width, Tattoos, BodyFeatures,
+            PlantigradeLegs, LegacyAriralHead, LegacyAriralBody);
     }
 
     public HumanoidCharacterAppearance WithHairColor(Color newColor)
     {
-        return new(HairStyleId, newColor, FacialHairStyleId, FacialHairColor, EyeColor, SkinColor, Markings, Height, Width, Tattoos, BodyFeatures, PlantigradeLegs);
+        return new(HairStyleId, newColor, FacialHairStyleId, FacialHairColor, EyeColor, SkinColor, Markings, Height, Width, Tattoos, BodyFeatures,
+            PlantigradeLegs, LegacyAriralHead, LegacyAriralBody);
     }
 
     public HumanoidCharacterAppearance WithFacialHairStyleName(string newName)
     {
-        return new(HairStyleId, HairColor, newName, FacialHairColor, EyeColor, SkinColor, Markings, Height, Width, Tattoos, BodyFeatures, PlantigradeLegs);
+        return new(HairStyleId, HairColor, newName, FacialHairColor, EyeColor, SkinColor, Markings, Height, Width, Tattoos, BodyFeatures,
+            PlantigradeLegs, LegacyAriralHead, LegacyAriralBody);
     }
 
     public HumanoidCharacterAppearance WithFacialHairColor(Color newColor)
     {
-        return new(HairStyleId, HairColor, FacialHairStyleId, newColor, EyeColor, SkinColor, Markings, Height, Width, Tattoos, BodyFeatures, PlantigradeLegs);
+        return new(HairStyleId, HairColor, FacialHairStyleId, newColor, EyeColor, SkinColor, Markings, Height, Width, Tattoos, BodyFeatures,
+            PlantigradeLegs, LegacyAriralHead, LegacyAriralBody);
     }
 
     public HumanoidCharacterAppearance WithEyeColor(Color newColor)
     {
-        return new(HairStyleId, HairColor, FacialHairStyleId, FacialHairColor, newColor, SkinColor, Markings, Height, Width, Tattoos, BodyFeatures, PlantigradeLegs);
+        return new(HairStyleId, HairColor, FacialHairStyleId, FacialHairColor, newColor, SkinColor, Markings, Height, Width, Tattoos, BodyFeatures,
+            PlantigradeLegs, LegacyAriralHead, LegacyAriralBody);
     }
 
     public HumanoidCharacterAppearance WithSkinColor(Color newColor)
     {
-        return new(HairStyleId, HairColor, FacialHairStyleId, FacialHairColor, EyeColor, newColor, Markings, Height, Width, Tattoos, BodyFeatures, PlantigradeLegs);
+        return new(HairStyleId, HairColor, FacialHairStyleId, FacialHairColor, EyeColor, newColor, Markings, Height, Width, Tattoos, BodyFeatures,
+            PlantigradeLegs, LegacyAriralHead, LegacyAriralBody);
     }
 
     public HumanoidCharacterAppearance WithMarkings(List<Marking> newMarkings)
     {
-        return new(HairStyleId, HairColor, FacialHairStyleId, FacialHairColor, EyeColor, SkinColor, newMarkings, Height, Width, Tattoos, BodyFeatures, PlantigradeLegs);
+        return new(HairStyleId, HairColor, FacialHairStyleId, FacialHairColor, EyeColor, SkinColor, newMarkings, Height, Width, Tattoos, BodyFeatures,
+            PlantigradeLegs, LegacyAriralHead, LegacyAriralBody);
     }
 
     public HumanoidCharacterAppearance WithHeight(float newHeight)
     {
-        return new(HairStyleId, HairColor, FacialHairStyleId, FacialHairColor, EyeColor, SkinColor, Markings, newHeight, Width, Tattoos, BodyFeatures, PlantigradeLegs);
+        return new(HairStyleId, HairColor, FacialHairStyleId, FacialHairColor, EyeColor, SkinColor, Markings, newHeight, Width, Tattoos, BodyFeatures,
+            PlantigradeLegs, LegacyAriralHead, LegacyAriralBody);
     }
 
     public HumanoidCharacterAppearance WithWidth(float newWidth)
     {
-        return new(HairStyleId, HairColor, FacialHairStyleId, FacialHairColor, EyeColor, SkinColor, Markings, Height, newWidth, Tattoos, BodyFeatures, PlantigradeLegs);
+        return new(HairStyleId, HairColor, FacialHairStyleId, FacialHairColor, EyeColor, SkinColor, Markings, Height, newWidth, Tattoos, BodyFeatures,
+            PlantigradeLegs, LegacyAriralHead, LegacyAriralBody);
     }
 
     public static HumanoidCharacterAppearance DefaultWithSpecies(string species)
@@ -272,7 +292,9 @@ public sealed partial class HumanoidCharacterAppearance : ICharacterAppearance, 
             markingSet.GetForwardEnumerator().ToList(),
             appearance.Height,
             appearance.Width, appearance.Tattoos, Content.Shared._DeepLagoon.BodyCustomization.BodyCustomizationCatalog.SanitizeForEditor(appearance.BodyFeatures),
-            appearance.PlantigradeLegs && speciesProto?.PlantigradeSprites != null);
+            appearance.PlantigradeLegs && speciesProto?.PlantigradeSprites != null,
+            species == "Ariral" && appearance.LegacyAriralHead,
+            species == "Ariral" && appearance.LegacyAriralBody);
     }
 
     public bool MemberwiseEquals(ICharacterAppearance maybeOther)
@@ -288,6 +310,7 @@ public sealed partial class HumanoidCharacterAppearance : ICharacterAppearance, 
         if (Tattoos.Count != other.Tattoos.Count || !Tattoos.Zip(other.Tattoos).All(p => p.First.ContentEquals(p.Second))) return false;
         if (!Content.Shared._DeepLagoon.BodyCustomization.BodyCustomizationCatalog.ContentEquals(BodyFeatures, other.BodyFeatures)) return false;
         if (PlantigradeLegs != other.PlantigradeLegs) return false;
+        if (LegacyAriralHead != other.LegacyAriralHead || LegacyAriralBody != other.LegacyAriralBody) return false;
         if (!Height.Equals(other.Height)) return false;
         if (!Width.Equals(other.Width)) return false;
         return true;
@@ -307,6 +330,8 @@ public sealed partial class HumanoidCharacterAppearance : ICharacterAppearance, 
                Tattoos.Count == other.Tattoos.Count && Tattoos.Zip(other.Tattoos).All(p => p.First.ContentEquals(p.Second)) &&
                Content.Shared._DeepLagoon.BodyCustomization.BodyCustomizationCatalog.ContentEquals(BodyFeatures, other.BodyFeatures) &&
                PlantigradeLegs == other.PlantigradeLegs &&
+               LegacyAriralHead == other.LegacyAriralHead &&
+               LegacyAriralBody == other.LegacyAriralBody &&
                Height.Equals(other.Height) &&
                Width.Equals(other.Width);
     }
@@ -318,7 +343,7 @@ public sealed partial class HumanoidCharacterAppearance : ICharacterAppearance, 
 
     public override int GetHashCode()
     {
-        return HashCode.Combine(HairStyleId, HairColor, FacialHairStyleId, FacialHairColor, EyeColor, SkinColor, Markings, HashCode.Combine(Height, Width));
+        return HashCode.Combine(HairStyleId, HairColor, FacialHairStyleId, FacialHairColor, EyeColor, SkinColor, Markings, HashCode.Combine(Height, Width, LegacyAriralHead, LegacyAriralBody));
     }
 
     public HumanoidCharacterAppearance Clone()

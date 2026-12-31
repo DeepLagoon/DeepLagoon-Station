@@ -5,6 +5,13 @@ chat-speech-verb-ariral-1 = purrs
 chat-speech-verb-ariral-2 = trills
 chat-speech-verb-ariral-3 = growls
 chat-speech-verb-ariral-4 = rumbles
+dl-ariral-head = Ariral head
+dl-ariral-head-old = Old
+dl-ariral-head-new = New
+dl-ariral-body = Ariral body
+dl-ariral-body-old = Old
+dl-ariral-body-new = New
+
 marking-AriralEars = Ariral Ears
 marking-AriralEarsLong = Long Ariral Ears
 marking-AriralTail = Ariral Tail

@@ -1,3 +1,4 @@
+import { AriralSpriteChoice } from './character/AriralSpriteChoice';
 import { ClassicEditor } from './classic/CharacterEditor';
 import { Action } from './character/Controls';
 import { EditorFrame, usePages } from './character/EditorFrame';
@@ -268,6 +269,7 @@ const EditorSession = ({ data, act }) => {
       }>
     {data.mode === 'settings' && <CharacterEditorSettings settings={appearance} act={act} />}
     {data.mode === 'voice' && data.speechBarks && <SpeechBarkEditor query={voiceQuery} setQuery={setVoiceQuery} settings={data.speechBarks} voices={data.speechBarkVoices || []} act={act} />}
+    {page === 'face' && <AriralSpriteChoice data={data} act={act} head />}
     {(page === 'hair' || page === 'face') && <Looks key={page} data={data} act={act}
       beard={page === 'face'} state={looks[page]}
       update={value => setLooks(previous => ({ ...previous, [page]: value }))} />}
@@ -304,6 +306,7 @@ const EditorSession = ({ data, act }) => {
       </div>
     </div>}
     {page === 'body' && <>
+      <AriralSpriteChoice data={data} act={act} />
       <div className="GraphiteSize">
         {[['height', 'Рост'], ['width', 'Ширина']].map(([key, label]) =>
           <label key={key}><span>{label} · {Math.round(data[key] * 100)}%</span>

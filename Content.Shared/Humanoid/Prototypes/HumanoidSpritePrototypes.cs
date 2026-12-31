@@ -21,6 +21,18 @@ public sealed partial class HumanoidSpeciesBaseSpritesPrototype : IPrototype
      /// </summary>
      [DataField("sprites", required: true)]
      public Dictionary<HumanoidVisualLayers, string> Sprites = new();
+
+     [DataField("legacySprites")]
+     private Dictionary<HumanoidVisualLayers, string>? _legacySprites;
+
+     public string ResolveLayer(HumanoidAppearanceComponent appearance, HumanoidVisualLayers part, string current)
+     {
+         if (_legacySprites == null)
+             return current;
+
+         var legacy = part == HumanoidVisualLayers.Head ? appearance.LegacyAriralHead : appearance.LegacyAriralBody;
+         return legacy && _legacySprites.TryGetValue(part, out var sprite) ? sprite : current;
+     }
 }
 
 /// <summary>

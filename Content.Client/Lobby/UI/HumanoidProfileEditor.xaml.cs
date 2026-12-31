@@ -455,6 +455,13 @@ namespace Content.Client.Lobby.UI
 
             #endregion Width
 
+            AriralHeadChoice.AddItem(Loc.GetString("dl-ariral-head-old"), 0);
+            AriralHeadChoice.AddItem(Loc.GetString("dl-ariral-head-new"), 1);
+            AriralBodyChoice.AddItem(Loc.GetString("dl-ariral-body-old"), 0);
+            AriralBodyChoice.AddItem(Loc.GetString("dl-ariral-body-new"), 1);
+            AriralHeadChoice.OnItemSelected += args => SetAriralSprite(true, args.Id == 0);
+            AriralBodyChoice.OnItemSelected += args => SetAriralSprite(false, args.Id == 0);
+
             PlantigradeLegs.OnToggled += args => SetPlantigradeLegs(args.Pressed);
 
             #region Eyes
@@ -938,6 +945,7 @@ namespace Content.Client.Lobby.UI
             UpdateHeightControls();
             UpdateWidthControls();
             UpdateLegShapeControls();
+            UpdateAriralControls();
             UpdateAgeEdit();
             UpdateEyePickers();
             UpdateSaveButton();
@@ -1408,6 +1416,7 @@ namespace Content.Client.Lobby.UI
             // Frontier: In case there's species restrictions for traits
             RefreshTraits(); // Frontier
             UpdateLegShapeControls();
+            UpdateAriralControls();
             UpdateSexControls(); // update sex for new species
             UpdateSpeciesGuidebookIcon();
             ReloadPreview();
