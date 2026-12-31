@@ -8,6 +8,8 @@ namespace Content.Tests.Server;
 [TestFixture]
 public sealed class TradeMallQuotaTests
 {
+    private const int Limit = TradeMallQuotaStore.DailyLimit;
+
     [Test]
     public void ClockRollbackKeepsTheLatestDayForBothLimitsAndRefunds()
     {
@@ -16,30 +18,30 @@ public sealed class TradeMallQuotaTests
         using var store = new TradeMallQuotaStore(":memory:");
         Assert.That(store.ReservePurchase(player, day), Is.EqualTo(day));
         Assert.That(store.RecordSale(player, day, false), Is.EqualTo(1));
-        Assert.That(store.GetRemaining(player, day - 1), Is.EqualTo((49, 49, day)));
+        Assert.That(store.GetRemaining(player, day - 1), Is.EqualTo((Limit - 1, Limit - 1, day)));
 
         var reservation = store.ReservePurchase(player, day - 1);
         Assert.That(reservation, Is.EqualTo(day));
-        Assert.That(store.GetRemaining(player, day - 1), Is.EqualTo((48, 49, day)));
+        Assert.That(store.GetRemaining(player, day - 1), Is.EqualTo((Limit - 2, Limit - 1, day)));
         store.CancelPurchase(player, reservation.Value);
-        Assert.That(store.GetRemaining(player, day), Is.EqualTo((49, 49, day)));
+        Assert.That(store.GetRemaining(player, day), Is.EqualTo((Limit - 1, Limit - 1, day)));
 
-        for (var i = 2; i <= 50; i++)
+        for (var i = 2; i <= Limit; i++)
         {
             Assert.That(store.RecordSale(player, day - 1, false), Is.EqualTo(i));
             Assert.That(store.ReservePurchase(player, day - 1), Is.EqualTo(day));
         }
         Assert.That(store.ReservePurchase(player, day - 1), Is.Null);
         Assert.That(store.RecordSale(player, day - 1, false), Is.Null);
-        Assert.That(store.RecordSale(player, day - 1, true), Is.EqualTo(51));
-        Assert.That(store.RecordSale(player, day, true), Is.EqualTo(52));
+        Assert.That(store.RecordSale(player, day - 1, true), Is.EqualTo(Limit + 1));
+        Assert.That(store.RecordSale(player, day, true), Is.EqualTo(Limit + 2));
         Assert.That(store.GetRemaining(player, day - 1), Is.EqualTo((0, 0, day)));
         Assert.That(store.GetRemaining(player, day), Is.EqualTo((0, 0, day)));
-        Assert.That(store.GetRemaining(player, day + 1), Is.EqualTo((50, 50, day + 1)));
+        Assert.That(store.GetRemaining(player, day + 1), Is.EqualTo((Limit, Limit, day + 1)));
         Assert.That(store.RecordSale(player, day + 1, false), Is.EqualTo(1));
         Assert.That(store.ReservePurchase(player, day + 1), Is.EqualTo(day + 1));
         store.CancelPurchase(player, day);
-        Assert.That(store.GetRemaining(player, day + 1), Is.EqualTo((49, 49, day + 1)));
+        Assert.That(store.GetRemaining(player, day + 1), Is.EqualTo((Limit - 1, Limit - 1, day + 1)));
     }
 
     [Test]
@@ -57,11 +59,11 @@ public sealed class TradeMallQuotaTests
             Assert.That(nextDay, Is.EqualTo(day + 1));
             using (var store = new TradeMallQuotaStore(path))
             {
-                Assert.That(store.GetRemaining(player, day), Is.EqualTo((50, 50, day)));
-                for (var i = 1; i <= 50; i++)
+                Assert.That(store.GetRemaining(player, day), Is.EqualTo((Limit, Limit, day)));
+                for (var i = 1; i <= Limit; i++)
                 {
                     Assert.That(store.ReservePurchase(player, day), Is.EqualTo(day));
-                    Assert.That(store.GetRemaining(player, day), Is.EqualTo((50 - i, 51 - i, day)));
+                    Assert.That(store.GetRemaining(player, day), Is.EqualTo((Limit - i, Limit + 1 - i, day)));
                     Assert.That(store.RecordSale(player, day, crafted: false), Is.EqualTo(i));
                 }
             }
@@ -71,17 +73,17 @@ public sealed class TradeMallQuotaTests
                 Assert.That(store.GetRemaining(player, day), Is.EqualTo((0, 0, day)));
                 Assert.That(store.ReservePurchase(player, day), Is.Null);
                 Assert.That(store.RecordSale(player, day, crafted: false), Is.Null);
-                Assert.That(store.RecordSale(player, day, crafted: true), Is.EqualTo(51));
-                Assert.That(store.RecordSale(player, day, crafted: true), Is.EqualTo(52));
+                Assert.That(store.RecordSale(player, day, crafted: true), Is.EqualTo(Limit + 1));
+                Assert.That(store.RecordSale(player, day, crafted: true), Is.EqualTo(Limit + 2));
                 Assert.That(store.GetRemaining(player, day), Is.EqualTo((0, 0, day)));
-                Assert.That(store.GetRemaining(player, nextDay), Is.EqualTo((50, 50, nextDay)));
+                Assert.That(store.GetRemaining(player, nextDay), Is.EqualTo((Limit, Limit, nextDay)));
                 Assert.That(store.GetRemaining(player, day), Is.EqualTo((0, 0, day)));
 
-                Assert.That(store.GetRemaining(other, day), Is.EqualTo((50, 50, day)));
+                Assert.That(store.GetRemaining(other, day), Is.EqualTo((Limit, Limit, day)));
                 Assert.That(store.ReservePurchase(other, day), Is.EqualTo(day));
                 Assert.That(store.RecordSale(other, day, crafted: false), Is.EqualTo(1));
 
-                for (var i = 1; i <= 50; i++)
+                for (var i = 1; i <= Limit; i++)
                 {
                     Assert.That(store.RecordSale(player, nextDay, crafted: false), Is.EqualTo(i));
                     Assert.That(store.ReservePurchase(player, nextDay), Is.EqualTo(nextDay));
