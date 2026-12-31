@@ -113,7 +113,7 @@ public sealed class AhelpNavigationTests
             Call("Render");
             Assert.That(native.Visible, Is.True);
             Assert.That(draft.Parent!.Visible, Is.False);
-            Assert.That(((BoxContainer) Field("_toolbar")).Children.OfType<Button>().Select(b => b.Text),
+            Assert.That(((Container) Field("_toolbar")).Children.OfType<Button>().Select(b => b.Text),
                 Is.EqualTo(new[] { "← К списку истории", admin ? "← К текущим тикетам" : "← К обращению" }));
 
             var late = Guid.NewGuid();
