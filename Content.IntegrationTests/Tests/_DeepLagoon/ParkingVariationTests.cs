@@ -33,7 +33,7 @@ public sealed class ParkingVariationTests
 
         private void OnPass(EntityUid uid, MetaDataComponent meta, ref StationVariationPassEvent ev)
         {
-            if (Grid.IsValid() && ev.Station.Comp.Grids.Contains(Grid))
+            if (Exists(Grid) && EntityManager.System<StationSystem>().GetOwningStation(Grid) == ev.Station.Owner)
                 Passes.Add(meta.EntityPrototype!.ID);
         }
     }
