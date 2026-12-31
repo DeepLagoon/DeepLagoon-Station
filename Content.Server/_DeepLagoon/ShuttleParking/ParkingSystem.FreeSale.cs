@@ -10,6 +10,9 @@ namespace Content.Server._DeepLagoon.ShuttleParking;
 
 public sealed partial class ParkingSystem
 {
+    // A snapshot rejected by the map loader needs a corrected prototype set or a new revision.
+    // Keep it durable and let independent settlements proceed without reloading it every 30 s.
+    private readonly HashSet<(Guid Identity, Guid Revision)> _invalidFreeSales = new();
     private readonly Queue<FreeParkingSettlement> _freeSaleQueue = new();
     private readonly HashSet<(Guid Identity, Guid Revision)> _freeSaleQueued = new();
     private Task<FreeParkingSettlement[]>? _freeSaleIndex;
@@ -54,7 +57,8 @@ public sealed partial class ParkingSystem
             try
             {
                 foreach (var settlement in index.GetAwaiter().GetResult())
-                    if (_freeSaleQueued.Add((settlement.Snapshot.Identity, settlement.Snapshot.Revision)))
+                    if (!_invalidFreeSales.Contains((settlement.Snapshot.Identity, settlement.Snapshot.Revision)) &&
+                        _freeSaleQueued.Add((settlement.Snapshot.Identity, settlement.Snapshot.Revision)))
                         _freeSaleQueue.Enqueue(settlement);
             }
             catch (Exception error)
@@ -127,7 +131,13 @@ public sealed partial class ParkingSystem
                 else if (!work.Load.MoveNext())
                 {
                     if (work.Load.Grid is not { } grid || work.Load.RequiresSynchronousLoad)
-                        throw new InvalidDataException("Recovered sale requires a complete incremental grid load.");
+                    {
+                        _invalidFreeSales.Add((work.Snapshot.Identity, work.Snapshot.Revision));
+                        Log.Warning($"Parking settlement {work.Snapshot.Identity}/{work.Snapshot.Revision} retained for review. " +
+                            "Grid load incomplete. Check missing prototypes before retrying on a new revision or server start.");
+                        FinishRecoveredParkingSale(work);
+                        return true;
+                    }
                     EnsureComp<ParkingStagingSnapshotComponent>(grid.Owner);
                     PrepareRecoveredSettlement(work, grid.Owner);
                     return true;

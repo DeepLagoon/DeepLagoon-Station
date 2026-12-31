@@ -23,7 +23,8 @@ public sealed class ParkingRoundEndTests
 {
     [TestCase(true)]
     [TestCase(false)]
-    public async Task RoundEndStoresResidentOrUnloadedShuttleWithOwnerOffline(bool resident)
+    [TestCase(false, true)]
+    public async Task RoundEndStoresResidentOrUnloadedShuttleWithOwnerOffline(bool resident, bool missingPrototype = false)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = false });
         var directory = Directory.CreateTempSubdirectory("parking-round-end-");
@@ -40,6 +41,8 @@ public sealed class ParkingRoundEndTests
             var owner = Guid.NewGuid();
             var identity = Guid.NewGuid();
             var profile = 0;
+            var logLevel = pair.ServerLogHandler.FailureLevel;
+            string? snapshotYaml = null;
             var slot = store.BeginPurchase(owner, Guid.NewGuid(), 0);
             store.GrantPurchase(owner, slot);
             var larger = store.BeginPurchase(owner, Guid.NewGuid(), 1);
@@ -85,7 +88,14 @@ public sealed class ParkingRoundEndTests
                         var snapshot = new FreeParkingSnapshot(identity, owner, 0, Guid.NewGuid(), "Test", "Owner",
                             -1, 10, "", Profile: profile, OriginFaction: "Frontier", SavedShift: shift);
                         store.BeginFreeParkingAsync(snapshot).GetAwaiter().GetResult();
-                        Assert.That(store.CommitFreeParkingAsync(snapshot, parking.SerializeSnapshot(grid.Owner), []).GetAwaiter().GetResult(), Is.True);
+                        snapshotYaml = parking.SerializeSnapshot(grid.Owner);
+                        if (missingPrototype)
+                        {
+                            Assert.That(snapshotYaml, Does.Contain("WeaponPistolMk58"));
+                            snapshotYaml = snapshotYaml.Replace("WeaponPistolMk58", "PlushieMeowontyHug");
+                            pair.ServerLogHandler.FailureLevel = Robust.Shared.Log.LogLevel.Fatal; // Intentional map load rejection.
+                        }
+                        Assert.That(store.CommitFreeParkingAsync(snapshot, snapshotYaml, []).GetAwaiter().GetResult(), Is.True);
                         entities.DeleteEntity(grid.Owner);
                     }
 
@@ -93,21 +103,47 @@ public sealed class ParkingRoundEndTests
                     Assert.That(store.PendingFreeParkingSettlementsAsync().GetAwaiter().GetResult().Single().Snapshot.Identity, Is.EqualTo(identity));
                 });
 
-                await PoolManager.WaitUntil(pair.Server, () => store.Slot(owner, slot.Id).Phase == "stored", pair.SecondsToTicks(90));
-                await pair.Server.WaitAssertion(() =>
+                if (missingPrototype)
                 {
-                    var stored = store.Slot(owner, slot.Id).Ship!;
-                    Assert.That(stored.Identity, Is.EqualTo(identity));
-                    Assert.That(stored.OwnerProfile, Is.EqualTo(profile));
-                    Assert.That(stored.SavedShift, Is.EqualTo(Guid.Empty));
-                    Assert.That(stored.Grid, Does.Not.Contain("WeaponPistolMk58"));
-                    Assert.That(store.Slot(owner, larger.Id).Phase, Is.EqualTo("empty"));
-                    Assert.That(store.PendingFreeParkingSettlementsAsync().GetAwaiter().GetResult(), Is.Empty);
-                    Assert.That(store.FreeParkingIndexAsync().GetAwaiter().GetResult(), Is.Empty);
-                });
+                    var rejected = (HashSet<(Guid, Guid)>)type.GetField("_invalidFreeSales", fields)!.GetValue(parking)!;
+                    await PoolManager.WaitUntil(pair.Server, () => rejected.Count == 1, pair.SecondsToTicks(90));
+                    await pair.Server.WaitAssertion(() =>
+                    {
+                        pair.ServerLogHandler.FailureLevel = logLevel;
+                        var pending = store.PendingFreeParkingSettlementsAsync().GetAwaiter().GetResult().Single().Snapshot;
+                        Assert.That(rejected.Contains((identity, pending.Revision)), Is.True);
+                        Assert.That(store.ReadFreeParkingAsync(pending).GetAwaiter().GetResult().Grid, Is.EqualTo(snapshotYaml));
+                        Assert.That(store.PendingPayouts(), Is.Empty);
+                        Assert.That(store.Slot(owner, slot.Id).Phase, Is.EqualTo("empty"));
+                        type.GetMethod("RequestRecoveredParkingSaleScan", fields)!.Invoke(parking, null);
+                    });
+                    await pair.Server.WaitRunTicks(120);
+                    await pair.Server.WaitAssertion(() =>
+                    {
+                        Assert.That(type.GetField("_freeSale", fields)!.GetValue(parking), Is.Null);
+                        Assert.That(store.PendingFreeParkingSettlementsAsync().GetAwaiter().GetResult(), Has.Length.EqualTo(1));
+                        Assert.That(store.PendingPayouts(), Is.Empty);
+                    });
+                }
+                else
+                {
+                    await PoolManager.WaitUntil(pair.Server, () => store.Slot(owner, slot.Id).Phase == "stored", pair.SecondsToTicks(90));
+                    await pair.Server.WaitAssertion(() =>
+                    {
+                        var stored = store.Slot(owner, slot.Id).Ship!;
+                        Assert.That(stored.Identity, Is.EqualTo(identity));
+                        Assert.That(stored.OwnerProfile, Is.EqualTo(profile));
+                        Assert.That(stored.SavedShift, Is.EqualTo(Guid.Empty));
+                        Assert.That(stored.Grid, Does.Not.Contain("WeaponPistolMk58"));
+                        Assert.That(store.Slot(owner, larger.Id).Phase, Is.EqualTo("empty"));
+                        Assert.That(store.PendingFreeParkingSettlementsAsync().GetAwaiter().GetResult(), Is.Empty);
+                        Assert.That(store.FreeParkingIndexAsync().GetAwaiter().GetResult(), Is.Empty);
+                    });
+                }
             }
             finally
             {
+                pair.ServerLogHandler.FailureLevel = logLevel;
                 if (original != null)
                 {
                     await pair.Server.WaitPost(() =>

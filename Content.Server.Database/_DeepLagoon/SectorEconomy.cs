@@ -230,6 +230,8 @@ public sealed class TradeDelivery
     public Guid Lease { get; set; }
     public long LeaseUntil { get; set; }
     public bool Delivered { get; set; }
+    // Only the staged publication with this recovery identity can resolve a pending handoff.
+    public Guid Publication { get; set; }
     public bool SplitStack { get; set; }
     public int StackUnits { get; set; }
 }

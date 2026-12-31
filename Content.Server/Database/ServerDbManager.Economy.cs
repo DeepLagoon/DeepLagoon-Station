@@ -16,6 +16,7 @@ public partial interface IServerDbManager
     Task<TradeResult> CancelTradeOfferAsync(Guid user, int profile, Guid offer, Guid operation, long now, CancellationToken cancel = default);
     Task<TradeDelivery> ClaimTradeDeliveryAsync(Guid user, int profile, Guid delivery, Guid lease, long now, CancellationToken cancel = default);
     Task ReleaseTradeDeliveryLeaseAsync(Guid user, int profile, Guid delivery, Guid lease, CancellationToken cancel = default);
+    Task ReturnUnpublishedTradeAsync(Guid user, int profile, Guid delivery, Guid lease, RecoveryExternal? recovery, CancellationToken cancel = default);
     Task CompleteTradeDeliveryAsync(Guid user, int profile, Guid delivery, Guid lease, RecoveryExternal? recovery, CancellationToken cancel = default);
     Task ExpireTradeOffersAsync(long now, CancellationToken cancel = default);
 }
@@ -42,6 +43,8 @@ public sealed partial class ServerDbManager
         => RunDbCommand(() => _db.CancelTradeOfferAsync(user, profile, offer, operation, now, cancel));
     public Task<TradeDelivery> ClaimTradeDeliveryAsync(Guid user, int profile, Guid delivery, Guid lease, long now, CancellationToken cancel = default)
         => RunDbCommand(() => _db.ClaimTradeDeliveryAsync(user, profile, delivery, lease, now, cancel));
+    public Task ReturnUnpublishedTradeAsync(Guid user, int profile, Guid delivery, Guid lease, RecoveryExternal? recovery, CancellationToken cancel = default)
+        => RunDbCommand(() => _db.ReturnUnpublishedTradeAsync(user, profile, delivery, lease, recovery, cancel));
     public Task CompleteTradeDeliveryAsync(Guid user, int profile, Guid delivery, Guid lease, RecoveryExternal? recovery, CancellationToken cancel = default)
         => RunDbCommand(() => _db.CompleteTradeDeliveryAsync(user, profile, delivery, lease, recovery, cancel));
     public Task ReleaseTradeDeliveryLeaseAsync(Guid user, int profile, Guid delivery, Guid lease, CancellationToken cancel = default)
@@ -101,6 +104,11 @@ public abstract partial class ServerDbBase
     {
         await using var db = await GetDb(cancel);
         return await EconomyOperations.ClaimDelivery(db.DbContext, user, profile, delivery, lease, now, cancel);
+    }
+    public async Task ReturnUnpublishedTradeAsync(Guid user, int profile, Guid delivery, Guid lease, RecoveryExternal? recovery, CancellationToken cancel = default)
+    {
+        await using var db = await GetDb(cancel);
+        await EconomyOperations.ReturnUnpublishedTrade(db.DbContext, user, profile, delivery, lease, recovery, cancel);
     }
     public async Task CompleteTradeDeliveryAsync(Guid user, int profile, Guid delivery, Guid lease, RecoveryExternal? recovery, CancellationToken cancel = default)
     {

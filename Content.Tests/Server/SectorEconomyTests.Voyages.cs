@@ -57,6 +57,38 @@ public sealed partial class SectorEconomyTests
             Assert.ThrowsAsync<InvalidOperationException>(async () => await EconomyOperations.CommitVoyage(db, job with { ReputationDiscount = false }, null));
     }
     [Test]
+    public async Task VoyageWaitsForOriginalProfileAndPaysOnlyOnceAfterRestoration()
+    {
+        var crew = await HireCrew();
+        var job = Job(crew);
+        await using (var db = new SqliteServerDbContext(_options))
+            await EconomyOperations.CommitVoyage(db, job, null);
+        await AdvanceJob(job.Id, job.Arrive);
+        await using (var db = new SqliteServerDbContext(_options))
+        {
+            var original = await db.Profile.SingleAsync(p => p.Id == crew.Profile);
+            db.Profile.Remove(original);
+            await db.SaveChangesAsync();
+            for (var i = 0; i < 2; i++)
+                Assert.That(Assert.ThrowsAsync<InvalidOperationException>(() => AdvanceJob(job.Id, job.Return))!.Message,
+                    Is.EqualTo("character_missing"));
+            var pending = (await EconomyOperations.ActiveVoyages(db)).Single();
+            Assert.That(pending.Profile, Is.EqualTo(crew.Profile));
+            Assert.That(pending.Paid, Is.False);
+            Assert.That(pending.Manifest, Is.EqualTo(job.Manifest));
+            Assert.That(await db.BankFinancialOperations.AnyAsync(r => r.Kind == "voyage_reward"), Is.False);
+            db.Profile.Add(original);
+            await db.SaveChangesAsync();
+        }
+        Assert.That((await AdvanceJob(job.Id, job.Return)).Paid, Is.True);
+        Assert.That((await AdvanceJob(job.Id, job.Return + 1)).Paid, Is.True);
+        await using var verify = new SqliteServerDbContext(_options);
+        Assert.That((await EconomyOperations.Read(verify, _user, 0)).Bank, Is.EqualTo(798500));
+        Assert.That((await EconomyOperations.Read(verify, _user, 1)).Bank, Is.EqualTo(500000));
+        Assert.That(await verify.BankFinancialOperations.CountAsync(r => r.Kind == "voyage_reward"), Is.EqualTo(1));
+    }
+
+    [Test]
     public async Task VoyageDismissalRequiresTheOwningCharacterAndAFreeCrew()
     {
         var crew = await HireCrew();

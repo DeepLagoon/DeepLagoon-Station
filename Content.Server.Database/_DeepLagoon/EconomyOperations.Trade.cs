@@ -18,6 +18,9 @@ public static partial class EconomyOperations
     private const string ItemPrefix = "economy:item:";
     private const string DeliveryPrefix = "economy:delivery:";
     private const string DeliveryItemPrefix = ItemPrefix + "delivery-";
+    // Separate namespaces keep technical failures out of ordinary end-of-round disposal.
+    private const string RetryDeliveryPrefix = "economy:retry-delivery:";
+    private const string IssuingPrefix = "economy:issuing:";
     private const string DeliveredPrefix = "economy:delivered:";
     private static int AccountOfferLimit(TradeCycle? cycle, Guid user) =>
         LagoonEconomyRules.MarketOfferLimit(cycle?.MarketTiers.GetValueOrDefault(user) ?? 0);
@@ -277,7 +280,7 @@ public static partial class EconomyOperations
 
         var offers = await db.LagoonEconomyRecords.AsNoTracking().Where(r => r.Id.StartsWith(OfferPrefix)).OrderBy(r => r.Id)
             .Take(LagoonEconomyRules.MarketServerLimit).Select(r => r.Data).ToListAsync(cancel);
-        var deliveries = await db.LagoonEconomyRecords.AsNoTracking().Where(r => r.Id.StartsWith(DeliveryPrefix) && r.UserId == user)
+        var deliveries = await db.LagoonEconomyRecords.AsNoTracking().Where(r => (r.Id.StartsWith(DeliveryPrefix) || r.Id.StartsWith(RetryDeliveryPrefix)) && r.UserId == user)
             .Select(r => r.Data).ToListAsync(cancel);
         var active = offers.Select(s => JsonSerializer.Deserialize<TradeOffer>(s)!).Where(o => !o.Closed).ToArray();
         return new(active,
@@ -297,10 +300,10 @@ public static partial class EconomyOperations
         await Lock(db, cancel);
         await RequireTradeCycle(db, Guid.Empty, cancel);
         await Profile(db, user, profileId, cancel);
-        var row = await db.LagoonEconomyRecords.SingleOrDefaultAsync(r => r.Id == DeliveryPrefix + id.ToString("N"), cancel)
+        var row = await db.LagoonEconomyRecords.SingleOrDefaultAsync(r => r.Id == DeliveryPrefix + id.ToString("N") || r.Id == RetryDeliveryPrefix + id.ToString("N"), cancel)
             ?? throw new InvalidOperationException("delivery_missing");
         var delivery = JsonSerializer.Deserialize<TradeDelivery>(row.Data)!;
-        if (delivery.Id != id || delivery.User != user || delivery.Profile != profileId || delivery.Delivered)
+        if (row.UserId != user || delivery.Id != id || delivery.User != user || delivery.Profile != profileId || delivery.Delivered)
             throw new InvalidOperationException("delivery_missing");
         if (delivery.Lease != Guid.Empty && delivery.Lease != lease && delivery.LeaseUntil > now)
             throw new InvalidOperationException("delivery_busy");
@@ -308,9 +311,10 @@ public static partial class EconomyOperations
         delivery.LeaseUntil = now + 180000;
         row.Data = JsonSerializer.Serialize(delivery);
         var payload = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == DeliveryItemPrefix + id.ToString("N"), cancel);
+        if (payload.UserId != user) throw new InvalidOperationException("delivery_missing");
+        var item = JsonSerializer.Deserialize<TradeItem>(payload.Data) ?? throw new InvalidOperationException("invalid_snapshot");
         await db.SaveChangesAsync(cancel);
         await tx.CommitAsync(cancel);
-        var item = JsonSerializer.Deserialize<TradeItem>(payload.Data)!;
         delivery.Snapshot = item.Snapshot;
         delivery.SavedRun = item.SavedRun;
         return delivery;
@@ -322,7 +326,7 @@ public static partial class EconomyOperations
         if (lease == Guid.Empty) throw new ArgumentException("invalid_lease");
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
         await Lock(db, cancel);
-        var row = await db.LagoonEconomyRecords.SingleOrDefaultAsync(r => r.Id == DeliveryPrefix + id.ToString("N"), cancel);
+        var row = await db.LagoonEconomyRecords.SingleOrDefaultAsync(r => r.Id == DeliveryPrefix + id.ToString("N") || r.Id == RetryDeliveryPrefix + id.ToString("N"), cancel);
         if (row == null) return; // Completed deliveries are never reopened.
         var delivery = JsonSerializer.Deserialize<TradeDelivery>(row.Data)!;
         if (row.UserId != user || delivery.Id != id || delivery.User != user || delivery.Profile != profile)
@@ -338,22 +342,104 @@ public static partial class EconomyOperations
     public static async Task CompleteDelivery(ServerDbContext db, Guid user, int profile, Guid id, Guid lease,
         RecoveryExternal? recovery, CancellationToken cancel = default)
     {
+        if (lease == Guid.Empty) throw new ArgumentException("invalid_lease");
         await using var tx = await db.Database.BeginTransactionAsync(cancel);
         await Lock(db, cancel);
+        var key = id.ToString("N");
         var row = await db.LagoonEconomyRecords.SingleOrDefaultAsync(r =>
-            r.Id == DeliveryPrefix + id.ToString("N") || r.Id == DeliveredPrefix + id.ToString("N"), cancel)
+            r.Id == DeliveryPrefix + key || r.Id == RetryDeliveryPrefix + key ||
+            r.Id == IssuingPrefix + key || r.Id == DeliveredPrefix + key, cancel)
             ?? throw new InvalidOperationException("delivery_missing");
-        var delivery = JsonSerializer.Deserialize<TradeDelivery>(row.Data)!;
-        if (delivery.Id != id || delivery.User != user || delivery.Profile != profile || delivery.Lease != lease)
-            throw new InvalidOperationException("delivery_missing");
-        if (delivery.Delivered) return;
+        var delivery = CheckShipment(row, user, profile, id, lease);
+        if (row.Id == IssuingPrefix + key)
+        {
+            // A lost response can only resume the same private, staged graph.
+            if (recovery == null || recovery.Assets.Length == 0 || delivery.Publication != recovery.Assets[0].Identity)
+                throw new InvalidOperationException("delivery_missing");
+            return;
+        }
+        if (delivery.Delivered)
+        {
+            if (recovery != null) throw new InvalidOperationException("delivery_missing");
+            return;
+        }
         await RequireTradeCycle(db, Guid.Empty, cancel);
-        if (recovery != null) await CrashRecoveryOperations.ImportExternal(db, recovery, user, profile, cancel);
-        delivery.Delivered = true;
+        if (recovery != null)
+        {
+            await CrashRecoveryOperations.ImportExternal(db, recovery, user, profile, cancel, new TradePublication(id, lease));
+            delivery.Publication = recovery.Assets[0].Identity;
+            MoveShipment(db, row, delivery, IssuingPrefix);
+        }
+        else
+        {
+            // Cross-round filtering can legitimately consume the entire item.
+            await FinishShipment(db, row, delivery, cancel);
+        }
+        await db.SaveChangesAsync(cancel);
+        await tx.CommitAsync(cancel);
+    }
+
+    private static TradeDelivery CheckShipment(LagoonEconomyRecord row, Guid user, int profile, Guid id, Guid lease)
+    {
+        var delivery = JsonSerializer.Deserialize<TradeDelivery>(row.Data)!;
+        if (row.UserId != user || delivery.Id != id || delivery.User != user || delivery.Profile != profile ||
+            lease == Guid.Empty || delivery.Lease != lease)
+            throw new InvalidOperationException("delivery_missing");
+        return delivery;
+    }
+
+    private static void MoveShipment(ServerDbContext db, LagoonEconomyRecord row, TradeDelivery delivery, string prefix)
+    {
+        var key = prefix + delivery.Id.ToString("N");
+        var data = JsonSerializer.Serialize(delivery);
+        if (row.Id == key) { row.Data = data; return; }
         db.LagoonEconomyRecords.Remove(row);
-        db.LagoonEconomyRecords.Add(new() { Id = DeliveredPrefix + id.ToString("N"), UserId = user, Data = JsonSerializer.Serialize(delivery) });
-        var item = await db.LagoonEconomyRecords.SingleOrDefaultAsync(r => r.Id == DeliveryItemPrefix + id.ToString("N"), cancel);
-        if (item != null) db.LagoonEconomyRecords.Remove(item);
+        db.LagoonEconomyRecords.Add(new() { Id = key, UserId = delivery.User, Data = data });
+    }
+
+    private static async Task FinishShipment(ServerDbContext db, LagoonEconomyRecord row, TradeDelivery delivery,
+        CancellationToken cancel)
+    {
+        var item = await db.LagoonEconomyRecords.SingleAsync(r =>
+            r.Id == DeliveryItemPrefix + delivery.Id.ToString("N") && r.UserId == delivery.User, cancel);
+        db.LagoonEconomyRecords.Remove(item);
+        delivery.Delivered = true;
+        MoveShipment(db, row, delivery, DeliveredPrefix);
+    }
+
+    // Runs inside the recovery acknowledgement transaction, under its run lock.
+    internal static async Task PublishTradeDelivery(ServerDbContext db, TradePublication market, Guid source,
+        Guid user, int profile, CancellationToken cancel)
+    {
+        var row = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == IssuingPrefix + market.Id.ToString("N"), cancel);
+        var delivery = CheckShipment(row, user, profile, market.Id, market.Lease);
+        if (delivery.Publication != source) throw new InvalidOperationException("delivery_missing");
+        await FinishShipment(db, row, delivery, cancel);
+    }
+
+    // Only called before the first attempt to expose the item to the world. No debit or refund.
+    public static async Task ReturnUnpublishedTrade(ServerDbContext db, Guid user, int profile, Guid id, Guid lease,
+        RecoveryExternal? recovery, CancellationToken cancel = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(cancel);
+        await Lock(db, cancel);
+        var key = id.ToString("N");
+        var row = await db.LagoonEconomyRecords.SingleOrDefaultAsync(r =>
+            r.Id == IssuingPrefix + key || r.Id == DeliveryPrefix + key || r.Id == RetryDeliveryPrefix + key, cancel)
+            ?? throw new InvalidOperationException("delivery_missing");
+        var delivery = CheckShipment(row, user, profile, id, lease);
+        if (delivery.Delivered || !await db.LagoonEconomyRecords.AnyAsync(r =>
+                r.Id == DeliveryItemPrefix + key && r.UserId == user, cancel))
+            throw new InvalidOperationException("delivery_missing");
+        if (row.Id == IssuingPrefix + key)
+        {
+            if (recovery == null || recovery.Assets.Length == 0 || delivery.Publication != recovery.Assets[0].Identity)
+                throw new InvalidOperationException("delivery_missing");
+            await CrashRecoveryOperations.CancelUnpublishedTrade(db, recovery, new(id, lease), user, profile, cancel);
+        }
+        delivery.Lease = delivery.Publication = Guid.Empty;
+        delivery.LeaseUntil = 0;
+        MoveShipment(db, row, delivery, RetryDeliveryPrefix);
         await db.SaveChangesAsync(cancel);
         await tx.CommitAsync(cancel);
     }

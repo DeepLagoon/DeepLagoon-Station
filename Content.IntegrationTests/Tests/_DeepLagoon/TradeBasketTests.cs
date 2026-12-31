@@ -93,7 +93,7 @@ public sealed class TradeBasketTests
                 var root = e.SpawnEntity(prototype, map.GridCoords);
                 if (e.TryGetComponent<StackComponent>(root, out var stack)) e.System<SharedStackSystem>().SetCount(root, units, stack);
                 configure?.Invoke(root);
-                var item = (TradeItem)capture.Invoke(market, [root, bundle.Invoke(market, [root])!])!;
+                var item = (TradeItem)capture.Invoke(market, [root, bundle.Invoke(market, [root])!, null])!;
                 var diagnosticDirectory = Environment.GetEnvironmentVariable("DL_MARKET_FIXTURE_DIR");
                 if (!item.Splittable && prototype == "SheetSteel" && !string.IsNullOrEmpty(diagnosticDirectory))
                 {

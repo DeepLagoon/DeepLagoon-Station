@@ -12,6 +12,8 @@ using Content.Server.DeviceNetwork.Systems;
 using Content.Server.Salvage.Expeditions;
 using Content.Server.Shuttles.Components;
 using Content.Shared.Damage;
+using Content.Shared.Item.ItemToggle.Components;
+using Robust.Shared.Audio.Systems;
 using Content.Shared.DeviceNetwork.Components;
 using Content.Shared.Mind.Components;
 using Content.Shared._Mono.VendingMachine;
@@ -231,6 +233,13 @@ public sealed partial class SectorExpeditionSystem
                              context => SaveAction(context, action)))
                     yield return true;
             }
+            if (TryComp<ItemToggleActiveSoundComponent>(uid, out var sound) && sound.PlayingStream != null)
+            {
+                // Audio entities are deliberately excluded by PlanetGraph. Save the sound
+                // configuration, never the transient playback handle or a live mutation.
+                foreach (var _ in serializer.PrepareComponentSteps(uid, "ItemToggleActiveSound",
+                             context => SaveActiveSound(context, sound))) yield return true;
+            }
             if (TryComp<VendingMachinePurchaseComponent>(uid, out var purchase) &&
                 purchase.PurchaseGrid.IsValid() && !graph.Contains(purchase.PurchaseGrid))
             {
@@ -256,6 +265,12 @@ public sealed partial class SectorExpeditionSystem
         {
             yield return serialization.WriteValueAs<MappingDataNode>(typeof(ActionGunComponent),
                 ActionGunSystem.SnapshotWithoutRuntimeEntity(action), alwaysWrite: true, context: context);
+        }
+        IEnumerable<MappingDataNode?> SaveActiveSound(EntitySerializer context, ItemToggleActiveSoundComponent source)
+        {
+            var saved = new ItemToggleActiveSoundComponent { ActiveSound = source.ActiveSound };
+            yield return serialization.WriteValueAs<MappingDataNode>(typeof(ItemToggleActiveSoundComponent), saved,
+                alwaysWrite: true, context: context);
         }
         IEnumerable<MappingDataNode?> ForeignPurchase(EntitySerializer context, VendingMachinePurchaseComponent source)
         {
@@ -544,9 +559,13 @@ public sealed partial class SectorExpeditionSystem
         }
         _salvage.RestoreSettledSectorSurface(map, state.Settled);
         var network = EntityManager.System<DeviceNetworkSystem>();
+        var audio = EntityManager.System<SharedAudioSystem>();
         foreach (var uid in work.Load!.Entities)
         {
             if (TerminatingOrDeleted(uid)) throw new InvalidDataException("Restored planet entity disappeared before publication.");
+            if (TryComp<ItemToggleActiveSoundComponent>(uid, out var sound) && sound.ActiveSound is { } spec &&
+                !Exists(sound.PlayingStream) && TryComp<ItemToggleComponent>(uid, out var toggle) && toggle.Activated)
+                sound.PlayingStream = audio.PlayPvs(spec, uid, spec.Params.WithLoop(true))?.Entity;
             if (TryComp<ActionGunComponent>(uid, out var action) && Exists(action.ActionEntity))
                 EntityManager.System<ActionGunSystem>().EnsureRuntimeEntity(action);
             if (TryComp<DeviceNetworkComponent>(uid, out var device)) network.RestoreDeviceConnection(uid, device);

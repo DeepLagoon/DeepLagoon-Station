@@ -96,7 +96,9 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         public BasketSeller[] BasketSellers = [];
         public Guid[] PurchasedDeliveries = [];
         public bool ToTelepad, Automatic, Issued;
-        public bool DeliveryLeaseStarted, DeliveryConfirmationStarted;
+        public bool DeliveryLeaseStarted, DeliveryConfirmationStarted, PublicationStarted, Finished;
+        public int DeliveryFailures;
+        public TimeSpan RetryDeliveryAt;
         public bool FactionEquipmentExpired;
         public EntityUid? ReceivingPad;
         public TradeRequest Query = new();
@@ -287,7 +289,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
                     if (_automaticDeliveries.TryGetValue(request.Offer, out var queued))
                     {
                         if (queued.Session.UserId != session.UserId || queued.Access.Profile != access.Profile) throw new InvalidOperationException("delivery_missing");
-                        if (queued.Busy || queued.Committed) throw new InvalidOperationException("telepad_busy");
+                        if (queued.Busy || queued.Committed || queued.DeliveryConfirmationStarted) throw new InvalidOperationException("telepad_busy");
                         if (work.ToTelepad)
                         {
                             if (!_cargo.TryReserveMarketTelepad(console, queued.Lease, out var receivingPad, requireEmpty: true))
@@ -315,7 +317,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         }
         catch (Exception e)
         {
-            if (work != null) Restore(work);
+            if (work != null && !work.Committed && !work.DeliveryConfirmationStarted) Restore(work);
             if (work?.Committed != true && request.Action != TradeAction.Comment)
                 Refuse(IsRejection(e) ? e.Message : "операция недоступна");
             Status(session, console, IsRejection(e) ? e.Message : "unavailable");
@@ -466,12 +468,12 @@ public sealed partial class PlayerTradeSystem : EntitySystem
 
     private async Task Process(Work work)
     {
-        if (work.Busy) return;
+        if (work.Busy || work.Finished) return;
         work.Busy = true;
         try
         {
             if (DropClosedDelivery(work)) return;
-            if (work.ToTelepad && work.Delivery != Guid.Empty && !work.Issued && !ReserveDeliveryPad(work))
+            if (work.ToTelepad && work.Delivery != Guid.Empty && !work.Issued && !work.DeliveryConfirmationStarted && !ReserveDeliveryPad(work))
                 throw new InvalidOperationException("telepad_busy");
             if (!work.Committed)
             {
@@ -485,19 +487,17 @@ public sealed partial class PlayerTradeSystem : EntitySystem
             }
             if (work.Delivery != Guid.Empty && !work.Issued && work.Root is { } delivered)
             {
-                if (!work.ToTelepad)
+                if (!work.ToTelepad && SameCharacter(work))
                 {
-                    if (!SameCharacter(work)) return;
                     var account = await _db.ReadEconomyAccountAsync(work.Session.UserId.UserId, work.Access.Slot);
-                    if (account.Profile != work.Access.Profile || !SameCharacter(work)) return;
+                    if (account.Profile != work.Access.Profile) throw new InvalidOperationException("character_missing");
                 }
-                if (DropClosedDelivery(work)) return;
-                if (work.ToTelepad && (work.ReceivingPad is not { } target || !_cargo.ValidMarketArrival(target, work.Lease)))
-                    throw new InvalidOperationException("telepad_unavailable");
-                _recovery.AcceptExternalDelivery(work.Recovery, work.Entities);
-                _containers.TryRemoveFromContainer(delivered, force: true);
-                _transform.SetCoordinates(delivered, Transform(work.ToTelepad ? work.ReceivingPad!.Value : work.Session.AttachedEntity!.Value).Coordinates);
-                work.Issued = true;
+                if (!work.ToTelepad && !SameCharacter(work)) throw new InvalidOperationException("character_missing");
+                if (!TryPublishShipment(work, delivered))
+                {
+                    await ReturnUnpublished(work);
+                    return;
+                }
                 if (_trace.Enabled)
                 {
                     _items.Published(work.Delivery, "рынок", delivered, work.Entities, work.Actor, work.Access.Console);
@@ -521,10 +521,24 @@ public sealed partial class PlayerTradeSystem : EntitySystem
                 purchased: !work.Automatic && work.Query.Action == TradeAction.PurchaseBasket, currency: work.Query.Currency,
                 status: work.FactionEquipmentExpired ? "faction_equipment_expired" : "ready");
         }
-        catch (Exception e) when (work.Automatic && !work.Committed && e is InvalidOperationException &&
+        catch (Exception e) when (work.Finished)
+        {
+            Log.Warning($"Market refresh after completion failed ({e.GetType().Name}).");
+        }
+        catch (Exception e) when (work.Delivery != Guid.Empty && work.Committed)
+        {
+            // An event handler can throw after the object has left escrow. Never try to
+            // place it a second time or reopen its claim based on an exception alone.
+            if (!work.PublicationStarted && !work.Issued && work.Root != null)
+                await ReturnUnpublished(work);
+            else
+                HoldForReview(work, e);
+        }
+        catch (Exception e) when (work.Automatic && !work.Committed && !work.DeliveryConfirmationStarted && e is InvalidOperationException &&
                                   e.Message is "telepad_busy" or "telepad_unavailable" or "recovery_unavailable" or "delivery_busy" &&
                                   (e.Message != "recovery_unavailable" || work.Root == null))
         {
+            work.RetryDeliveryAt = _timing.RealTime + TimeSpan.FromSeconds(5);
             ReleaseDeliveryPad(work, false);
         }
         catch (Exception e) when (work.Delivery != Guid.Empty && !work.Committed &&
@@ -542,6 +556,15 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         }
         catch (Exception e)
         {
+            if (work.Delivery != Guid.Empty)
+            {
+                if (++work.DeliveryFailures >= 4)
+                {
+                    HoldForReview(work, e);
+                    return;
+                }
+                work.RetryDeliveryAt = _timing.RealTime + TimeSpan.FromSeconds(5 * work.DeliveryFailures);
+            }
             Log.Warning($"Market transaction awaits confirmation ({Content.Server._DeepLagoon.Diagnostics.ExceptionDiagnostics.Describe(e)}).");
             Status(work.Session, work.Access.Console, "processing");
         }
@@ -554,6 +577,8 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         "invalid_currency" or "mixed_currency" or "wallet_locked" or "wallet_missing" or "insufficient_crypto" or "invalid_basket" or "basket_changed" or "basket_stock" or "basket_limit" or "quote_expired" or "telepad_unavailable" or "telepad_busy" or "comment_id" or "comment_rate" or "invalid_comment";
     private void Finish(Work work)
     {
+        if (work.Finished) return;
+        work.Finished = true;
         ReleaseDeliveryPad(work, false);
         if (work.Automatic) _automaticDeliveries.Remove(work.Delivery);
         else
@@ -581,7 +606,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         if (_timing.RealTime < _retry) return;
         _retry = _timing.RealTime + TimeSpan.FromSeconds(5);
         foreach (var user in _basketQuotes.Where(p => p.Value.Until <= SectorEconomySystem.UtcNow).Select(p => p.Key).Take(64).ToArray()) _basketQuotes.Remove(user);
-        foreach (var work in _work.Values.Where(w => !w.Busy).Take(8).ToArray()) _ = Process(work);
+        foreach (var work in _work.Values.Where(w => !w.Busy && _timing.RealTime >= w.RetryDeliveryAt).Take(8).ToArray()) _ = Process(work);
     }
 
     private EntityUid[] Bundle(EntityUid root)
@@ -708,7 +733,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
                 work.Recovery = _recovery.CaptureExternalDelivery(work.Session.UserId.UserId, work.Access.Profile, work.Entities);
             }
         }
-        if (work.ToTelepad && (work.ReceivingPad is not { } pad || !_cargo.ValidMarketTelepad(work.Access.Console, pad, work.Lease)))
+        if (!work.DeliveryConfirmationStarted && work.ToTelepad && (work.ReceivingPad is not { } pad || !_cargo.ValidMarketTelepad(work.Access.Console, pad, work.Lease)))
             throw new InvalidOperationException("telepad_unavailable");
         // Never discard the staged item merely because an acknowledgement response was lost.
         work.DeliveryConfirmationStarted = true;

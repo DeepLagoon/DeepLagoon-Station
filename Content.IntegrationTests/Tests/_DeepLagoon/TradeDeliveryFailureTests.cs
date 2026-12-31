@@ -35,8 +35,10 @@ public sealed class TradeDeliveryFailureTests
     [TestCase(true, false, false)]
     [TestCase(true, true, true)]
     [TestCase(true, true, false)]
+    [TestCase(true, false, false, true)]
+    [TestCase(true, false, false, false, true)]
     public async Task FailedLoadingIsReleasedButALostIssuanceResponseKeepsItsStagedItem(
-        bool loseConfirmation, bool oldFactionCargo, bool blockFactionTransfer)
+        bool loseConfirmation, bool oldFactionCargo, bool blockFactionTransfer, bool loseStagedEntity = false, bool escaped = false)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
         var server = pair.Server;
@@ -131,6 +133,9 @@ public sealed class TradeDeliveryFailureTests
             });
         fault.Setup(d => d.ReleaseTradeDeliveryLeaseAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns((Guid user, int profile, Guid id, Guid lease, CancellationToken cancel) => db.ReleaseTradeDeliveryLeaseAsync(user, profile, id, lease, cancel));
+        fault.Setup(d => d.ReturnUnpublishedTradeAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<RecoveryExternal>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid user, int profile, Guid id, Guid lease, RecoveryExternal graph, CancellationToken cancel) =>
+                db.ReturnUnpublishedTradeAsync(user, profile, id, lease, graph, cancel));
         fault.Setup(d => d.CompleteTradeDeliveryAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<RecoveryExternal>(), It.IsAny<CancellationToken>()))
             .Returns(async (Guid user, int profile, Guid id, Guid lease, RecoveryExternal imported, CancellationToken cancel) =>
             {
@@ -178,7 +183,50 @@ public sealed class TradeDeliveryFailureTests
         await server.WaitAssertion(() =>
         {
             if (loseConfirmation)
-                CompleteTask((Task)typeof(PlayerTradeSystem).GetMethod("Process", Flags)!.Invoke(market, [works[session.UserId]!])!);
+            {
+                var staged = works[session.UserId]!;
+                var root = (EntityUid)staged.GetType().GetField("Root")!.GetValue(staged)!;
+                var automatic = (IDictionary)typeof(PlayerTradeSystem).GetField("_automaticDeliveries", Flags)!.GetValue(market)!;
+                if (loseStagedEntity || escaped)
+                {
+                    // Resume through the automatic queue, including its reservation and cleanup.
+                    works.Remove(session.UserId);
+                    staged.GetType().GetField("Automatic")!.SetValue(staged, true);
+                    automatic.Add(deliveryId, staged);
+                    if (escaped)
+                    {
+                        var containers = e.System<SharedContainerSystem>();
+                        Assert.That(containers.TryGetContainingContainer(root, out var escrow), Is.True);
+                        Assert.That(containers.Remove(root, escrow!, force: true, destination: map.GridCoords), Is.True);
+                    }
+                    else
+                        e.DeleteEntity(root);
+                }
+                void Resume() => CompleteTask((Task)typeof(PlayerTradeSystem).GetMethod("Process", Flags)!.Invoke(market, [staged])!);
+                Resume();
+                if (loseStagedEntity || escaped)
+                {
+                    Assert.That(automatic.Contains(deliveryId), Is.False, "Stop polling invalid automatic deliveries.");
+                    Resume(); // A stale callback must not perform an additional placement.
+                }
+                if (escaped)
+                {
+                    var board = Complete(db.ReadTradeBoardAsync(session.UserId.UserId, account.Profile));
+                    Assert.That(board.Deliveries, Is.Empty);
+                    Assert.That(board.Bank, Is.EqualTo(account.Bank));
+                    Assert.Throws<InvalidOperationException>(() => Complete(db.ClaimTradeDeliveryAsync(
+                        session.UserId.UserId, account.Profile, deliveryId, Guid.NewGuid(), long.MaxValue - 180000)));
+                }
+                if (loseStagedEntity)
+                {
+                    Assert.That(works.Contains(session.UserId), Is.False, "Never keep retrying a deleted delivery root.");
+                    var pending = Complete(db.ReadTradeBoardAsync(session.UserId.UserId, account.Profile));
+                    Assert.That(pending.Bank, Is.EqualTo(account.Bank));
+                    Assert.That(pending.Deliveries.Single().Id, Is.EqualTo(deliveryId));
+                    Assert.That(pending.Deliveries.Single().Lease, Is.EqualTo(Guid.Empty));
+                    Request(TradeAction.Claim);
+                }
+            }
             else Request(TradeAction.Claim);
         });
         await PoolManager.WaitUntil(server, () => !works.Contains(session.UserId) && !reading.Contains(session.UserId));
@@ -186,7 +234,8 @@ public sealed class TradeDeliveryFailureTests
         {
             Assert.That(Complete(db.ReadTradeBoardAsync(session.UserId.UserId, account.Profile)).Deliveries, Is.Empty);
             var root = e.EntityQuery<MetaDataComponent>().Single(m => m.EntityName == "Failure regression cargo").Owner;
-            Assert.That(e.GetComponent<TransformComponent>(root).Coordinates, Is.EqualTo(e.GetComponent<TransformComponent>(pad).Coordinates));
+            Assert.That(e.GetComponent<TransformComponent>(root).Coordinates,
+                Is.EqualTo(escaped ? map.GridCoords : e.GetComponent<TransformComponent>(pad).Coordinates));
             if (oldFactionCargo)
             {
                 var contents = e.GetComponent<EntityStorageComponent>(root).Contents.ContainedEntities;

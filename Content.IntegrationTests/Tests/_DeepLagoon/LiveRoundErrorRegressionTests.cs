@@ -11,6 +11,7 @@ using Content.Shared.Cargo.Components;
 using Content.Shared.Clothing.Components;
 using Content.Shared.Clothing.EntitySystems;
 using Content.Shared.CombatMode;
+using Content.Shared.MouseRotator;
 using Content.Shared.Damage;
 using Content.Shared.Hands.Components;
 using Content.Shared.Inventory;
@@ -38,6 +39,43 @@ public sealed class LiveRoundErrorRegressionTests
             if (message.Level >= LogEventLevel.Error)
                 Messages.Enqueue(sawmillName + ": " + message.RenderMessage());
         }
+    }
+
+    [Test]
+    public async Task LateMouseRotationIsRejectedWithoutErrorsAndValidAimStillWorks()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        var map = await pair.CreateTestMap();
+        var session = await pair.Server.AddDummySession("mouse_rotation");
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var user = em.SpawnEntity("MobHuman", map.GridCoords);
+            pair.Server.PlayerMan.SetAttachedEntity(session, user);
+            var combat = em.System<SharedCombatModeSystem>();
+            var args = new EntitySessionEventArgs(session);
+            var message = new RequestMouseRotatorRotationEvent { Rotation = Angle.FromDegrees(75) };
+            var system = em.System<SharedMouseRotatorSystem>();
+            var handler = typeof(SharedMouseRotatorSystem).GetMethod("OnRequestRotation", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            void Rotate() => handler.Invoke(system, [message, args]);
+            combat.SetInCombatMode(user, true);
+            Rotate();
+            Assert.That(em.GetComponent<MouseRotatorComponent>(user).GoalRotation, Is.EqualTo(message.Rotation));
+            combat.SetInCombatMode(user, false);
+            var logger = pair.Server.ResolveDependency<ILogManager>().RootSawmill;
+            var errors = new Errors();
+            logger.AddHandler(errors);
+            try
+            {
+                for (var i = 0; i < 10; i++) Rotate();
+                Assert.That(em.HasComponent<MouseRotatorComponent>(user), Is.False);
+                pair.Server.PlayerMan.SetAttachedEntity(session, null);
+                Rotate();
+                Assert.That(errors.Messages, Is.Empty);
+            }
+            finally { logger.RemoveHandler(errors); }
+        });
+        await pair.CleanReturnAsync();
     }
 
     [Test]

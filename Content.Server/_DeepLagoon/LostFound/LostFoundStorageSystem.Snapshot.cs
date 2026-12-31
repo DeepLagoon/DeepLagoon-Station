@@ -1,5 +1,8 @@
 using System.Linq;
 using Content.Server._DeepLagoon.Performance;
+using Content.Server._DeepLagoon.Salvage;
+using Content.Shared._Mono.VendingMachine;
+using Robust.Shared.Map.Components;
 using Content.Shared.CartridgeLoader;
 using Content.Shared.Damage;
 using Content.Shared.PDA;
@@ -34,7 +37,7 @@ public sealed partial class LostFoundStorageSystem
 
     private sealed record Part(string? Prototype, string Name, int? Parent, string? Slot, int Count,
         float? Charge, double? Damage, int? Rounds, PdaState? Pda, InstallationStatus? Installation,
-        StationRecordKey? RecordKey, StoreState? Store);
+        StationRecordKey? RecordKey, StoreState? Store, EntityUid? PurchaseGrid, EntityUid? Expedition);
     private sealed record StoreState(EntityUid? StartingMap, EntityUid? AccountOwner, ListingDataWithCostModifiers[] Catalog);
     private sealed record PdaState(string? Owner, EntityUid? Character, int Number, bool Light,
         string? Station, string? Alert, Color Color, string? War, int? Active, int[] Background);
@@ -86,9 +89,46 @@ public sealed partial class LostFoundStorageSystem
         writer.OnIsSerializeable += (Entity<MetaDataComponent> entity, ref bool allowed) =>
             allowed &= rootOnly ? entity.Owner == item : graph.Contains(entity.Owner);
         writer.ReserveYamlIds(graph);
+        // These are round-local references, not contents of the stored item. Keep them
+        // beside the closed snapshot without pulling in the vendor grid or a whole expedition.
+        var purchases = new Dictionary<EntityUid, EntityUid>();
+        var expeditions = new Dictionary<EntityUid, EntityUid>();
+        IEnumerable<MappingDataNode?> Portable<T>(EntitySerializer context, T component) where T : Component
+        {
+            yield return _serialization.WriteValueAs<MappingDataNode>(typeof(T), component,
+                alwaysWrite: true, context: context);
+        }
         var stores = new Dictionary<EntityUid, StoreState>();
         foreach (var uid in graph)
         {
+            if (TryComp<VendingMachinePurchaseComponent>(uid, out var purchase) &&
+                purchase.PurchaseGrid.IsValid() && !graph.Contains(purchase.PurchaseGrid))
+            {
+                purchases.Add(uid, purchase.PurchaseGrid);
+                var saved = new VendingMachinePurchaseComponent
+                {
+                    OriginalPurchasePrice = purchase.OriginalPurchasePrice,
+                    PurchaseGrid = EntityUid.Invalid,
+                };
+                foreach (var _ in writer.PrepareComponentSteps(uid, "VendingMachinePurchase",
+                             context => Portable(context, saved))) yield return true;
+            }
+            if (TryComp<ExpeditionLootOriginComponent>(uid, out var origin) &&
+                origin.Expedition.IsValid() && !graph.Contains(origin.Expedition))
+            {
+                if (TryComp<ExpeditionRareDropComponent>(uid, out var rare) && !rare.Processed)
+                    throw new InvalidOperationException("Pending expedition loot still needs its original budget.");
+                expeditions.Add(uid, origin.Expedition);
+                var saved = new ExpeditionLootOriginComponent
+                {
+                    Expedition = EntityUid.Invalid,
+                    Difficulty = origin.Difficulty,
+                    MaximumTier = origin.MaximumTier,
+                    FaunaSource = origin.FaunaSource,
+                };
+                foreach (var _ in writer.PrepareComponentSteps(uid, "ExpeditionLootOrigin",
+                             context => Portable(context, saved))) yield return true;
+            }
             if (TryComp<StoreComponent>(uid, out var store))
             {
                 var catalog = new List<ListingDataWithCostModifiers>();
@@ -145,7 +185,9 @@ public sealed partial class LostFoundStorageSystem
                 CompOrNull<StackComponent>(uid)?.Count ?? 1, CompOrNull<BatteryComponent>(uid)?.CurrentCharge,
                 CompOrNull<DamageableComponent>(uid)?.TotalDamage.Double(), Rounds(uid), state,
                 CompOrNull<CartridgeComponent>(uid)?.InstallationStatus,
-                CompOrNull<StationRecordKeyStorageComponent>(uid)?.Key, stores.GetValueOrDefault(uid)));
+                CompOrNull<StationRecordKeyStorageComponent>(uid)?.Key, stores.GetValueOrDefault(uid),
+                purchases.TryGetValue(uid, out var grid) ? grid : null,
+                expeditions.TryGetValue(uid, out var expedition) ? expedition : null));
             yield return true;
         }
 
@@ -210,6 +252,16 @@ public sealed partial class LostFoundStorageSystem
             while (children.MoveNext(out var child))
                 if (!members.Contains(child)) throw new InvalidOperationException("Unexpected extra contents");
 
+            if (part.PurchaseGrid is { } grid)
+            {
+                var purchase = Comp<VendingMachinePurchaseComponent>(uid);
+                purchase.PurchaseGrid = !TerminatingOrDeleted(grid) && HasComp<MapGridComponent>(grid)
+                    ? grid : EntityUid.Invalid;
+                Dirty(uid, purchase);
+            }
+            if (part.Expedition is { } expedition)
+                Comp<ExpeditionLootOriginComponent>(uid).Expedition =
+                    !TerminatingOrDeleted(expedition) && HasComp<MapComponent>(expedition) ? expedition : EntityUid.Invalid;
             if (part.Installation is { } status)
                 Comp<CartridgeComponent>(uid).InstallationStatus = status;
             if (part.RecordKey is { } key)

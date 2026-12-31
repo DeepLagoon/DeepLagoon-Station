@@ -21,8 +21,9 @@ public sealed record RecoveryPurchase(Guid Identity, Guid User, int Profile, lon
 
 public sealed record RecoveryRun(Guid Identity, string State, DateTime Heartbeat, int Round = 0, bool HasPersonalStorage = false,
     bool HasPendingDeliveries = false, bool HasManualReview = false, bool RoundCompleted = false, bool WasCrash = false);
+public sealed record TradePublication(Guid Id, Guid Lease);
 public sealed record RecoveryDelivery(Guid User, int Profile, Guid[] Assets, bool Published = false, bool? External = null,
-    Guid[]? ExternalAssets = null);
+    Guid[]? ExternalAssets = null, TradePublication? Market = null);
 public sealed record RecoveryIncident(RecoveryRun Run, RecoveryAsset[] Assets, RecoveryPurchase[] Purchases, bool TransactionsOnly = false,
     Guid[]? ExternalAssets = null);
 public sealed record ManualRecoveryRequest(int SourceRound, bool Archive, RecoveryAsset[] Assets, Guid[] Refunds, string Actor,
@@ -51,16 +52,21 @@ public static class CrashRecoveryOperations
         await db.Profile.AnyAsync(profile => profile.Id == destinationProfile && profile.Preference.UserId == user, cancel) &&
         !await db.Profile.AnyAsync(profile => profile.Id == sourceProfile && profile.Preference.UserId == user, cancel);
     public const string DefaultItemSnapshot = "uid: 1\ncomponents: []\n";
-    public static async Task ImportExternal(ServerDbContext db, RecoveryExternal delivery, Guid user, int profile, CancellationToken cancel)
+    public static async Task ImportExternal(ServerDbContext db, RecoveryExternal delivery, Guid user, int profile, CancellationToken cancel,
+        TradePublication? market = null)
     {
         if (delivery.Assets.Length is < 1 or > PersonalStorageOperations.MaximumEntities || delivery.Assets.Any(a => a.User != user || a.Profile != profile ||
             a.Identity == Guid.Empty || a.Location != RecoveryLocation.Carried || a.Data.Length == 0))
             throw new InvalidOperationException("invalid_external_delivery");
         var run = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == RunKey(delivery.Scope, delivery.Run), cancel);
         if (Read<RecoveryRun>(run).State != "open") throw new InvalidOperationException("recovery_closed");
-        foreach (var asset in delivery.Assets) db.LagoonEconomyRecords.Add(Row(AssetKey(delivery.Scope, delivery.Run, asset.Identity), user, asset));
+        // An unresolved market handoff has its own durable snapshot. It must not also
+        // materialize as carried equipment after a crash. Publication advances the revision.
+        foreach (var asset in delivery.Assets)
+            db.LagoonEconomyRecords.Add(Row(AssetKey(delivery.Scope, delivery.Run, asset.Identity), user,
+                market == null ? asset : asset with { Location = RecoveryLocation.Issued }));
         await RegisterPendingDelivery(db, delivery.Scope, delivery.Run, delivery.Assets[0].Identity, user, profile,
-            delivery.Assets.Select(asset => asset.Identity).ToArray(), cancel);
+            delivery.Assets.Select(asset => asset.Identity).ToArray(), cancel, market: market);
     }
     public static string Prefix(string scope)
     {
@@ -572,7 +578,7 @@ public static class CrashRecoveryOperations
     private static Guid[] UnpublishedExternalAssets(LagoonEconomyRecord row)
     {
         var delivery = Read<RecoveryDelivery>(row);
-        if (delivery.Published) return [];
+        if (delivery.Published || delivery.Market != null) return [];
         if (delivery.External == true) return delivery.Assets;
         if (delivery.ExternalAssets is { } assets) return assets;
         if (delivery.External == false) return [];
@@ -583,13 +589,40 @@ public static class CrashRecoveryOperations
     }
 
     public static async Task RegisterPendingDelivery(ServerDbContext db, string scope, Guid run, Guid source, Guid user,
-        int profile, Guid[] assets, CancellationToken cancel, bool external = true)
+        int profile, Guid[] assets, CancellationToken cancel, bool external = true, TradePublication? market = null)
     {
         var key = DeliveryKey(scope, run, source, user, profile);
-        if (await db.LagoonEconomyRecords.AnyAsync(record => record.Id == key, cancel)) return;
-        db.LagoonEconomyRecords.Add(Row(key, user, new RecoveryDelivery(user, profile, assets, External: external)));
+        if (await db.LagoonEconomyRecords.AnyAsync(record => record.Id == key, cancel))
+        {
+            if (market != null) throw new InvalidOperationException("delivery_missing");
+            return;
+        }
+        db.LagoonEconomyRecords.Add(Row(key, user, new RecoveryDelivery(user, profile, assets, External: external, Market: market)));
         var head = await db.LagoonEconomyRecords.SingleAsync(record => record.Id == RunKey(scope, run), cancel);
         head.Data = JsonSerializer.Serialize(Read<RecoveryRun>(head) with { HasPendingDeliveries = true });
+    }
+
+    internal static async Task CancelUnpublishedTrade(ServerDbContext db, RecoveryExternal graph,
+        TradePublication market, Guid user, int profile, CancellationToken cancel)
+    {
+        // Serialize against publication and the recovery writer. Never withdraw a changed graph.
+        var run = RunKey(graph.Scope, graph.Run);
+        await db.LagoonEconomyRecords.Where(r => r.Id == run)
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.UserId, r => r.UserId), cancel);
+        var key = DeliveryKey(graph.Scope, graph.Run, graph.Assets[0].Identity, user, profile);
+        var row = await db.LagoonEconomyRecords.SingleAsync(r => r.Id == key, cancel);
+        var receipt = Read<RecoveryDelivery>(row);
+        if (row.UserId != user || receipt.Published || receipt.Market != market ||
+            receipt.User != user || receipt.Profile != profile || !receipt.Assets.SequenceEqual(graph.Assets.Select(a => a.Identity)))
+            throw new InvalidOperationException("delivery_missing");
+        var expected = graph.Assets.ToDictionary(a => AssetKey(graph.Scope, graph.Run, a.Identity));
+        var keys = expected.Keys.ToArray();
+        var rows = await db.LagoonEconomyRecords.Where(r => keys.Contains(r.Id)).ToListAsync(cancel);
+        if (rows.Count != keys.Length || rows.Any(r => r.UserId != user ||
+            r.Data != JsonSerializer.Serialize(expected[r.Id] with { Location = RecoveryLocation.Issued })))
+            throw new InvalidOperationException("delivery_missing");
+        db.LagoonEconomyRecords.RemoveRange(rows);
+        db.LagoonEconomyRecords.Remove(row);
     }
 
     public static async Task AcknowledgeDelivery(ServerDbContext db, string scope, Guid run, Guid source, Guid user, int profile,
@@ -607,6 +640,8 @@ public static class CrashRecoveryOperations
         await db.Entry(row).ReloadAsync(cancel);
         var delivery = Read<RecoveryDelivery>(row);
         if (delivery.User != user || delivery.Profile != profile) throw new InvalidOperationException("Delivery owner mismatch.");
+        if (!delivery.Published && delivery.Market is { } market)
+            await EconomyOperations.PublishTradeDelivery(db, market, source, user, profile, cancel);
         row.Data = JsonSerializer.Serialize(delivery with { Published = true });
         if (profile == 0) await PersonalStorageOperations.AcknowledgeBoxPublication(db, scope, run, user, source, cancel);
         await db.SaveChangesAsync(cancel);

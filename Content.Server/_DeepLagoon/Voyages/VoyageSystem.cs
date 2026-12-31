@@ -63,6 +63,7 @@ public sealed partial class VoyageSystem : EntitySystem
     private readonly Dictionary<Guid, (EntityUid Station, CargoBountyData Bounty)> _bounties = new();
     private readonly HashSet<Guid> _busy = new();
     private readonly HashSet<Guid> _advancing = new();
+    private readonly Dictionary<Guid, TimeSpan> _missingProfileRetry = new();
     private readonly HashSet<string> _known = new();
     private readonly Dictionary<string, string> _icons = new();
     private readonly Dictionary<Guid, TimeSpan> _requests = new();
@@ -95,7 +96,8 @@ public sealed partial class VoyageSystem : EntitySystem
         foreach (var refund in _refunds.Values.ToArray()) _ = Refund(refund);
         foreach (var launch in _launches.Values.Where(l => !l.Busy).ToArray()) _ = RetryLaunch(launch);
         foreach (var job in _jobs.Values.Where(j => !j.Paid && (j.Delivered ? j.Return : j.Arrive) <= Now).ToArray())
-            if (_advancing.Add(job.Id)) _ = Advance(job);
+            if (_timing.RealTime >= _missingProfileRetry.GetValueOrDefault(job.Id) && _advancing.Add(job.Id))
+                _ = Advance(job);
     }
     private async Task Load()
     {
@@ -123,7 +125,9 @@ public sealed partial class VoyageSystem : EntitySystem
                 if (!_bank.BeginExchangePayment(owner)) return;
                 payment = true;
             }
-            var job = await _db.AdvanceVoyageAsync(previous.Id, Now); _jobs[job.Id] = job;
+            var job = await _db.AdvanceVoyageAsync(previous.Id, Now);
+            _missingProfileRetry.Remove(previous.Id);
+            _jobs[job.Id] = job;
             AwardCustomerReputation(job);
             await RetryWorld();
             if (job.Paid)
@@ -133,6 +137,15 @@ public sealed partial class VoyageSystem : EntitySystem
                 await _bank.PublishExchangeBalance(new(job.User), job.Slot);
                 Log.Info($"Voyage {job.Id}: delivered={job.Delivered}, returned, reward={job.Reward}, payer={(SectorBankAccount)job.Account}, owner={job.User}, profile={job.Profile}");
             }
+        }
+        catch (InvalidOperationException e) when (e.Message == "character_missing" &&
+            _jobs.TryGetValue(previous.Id, out var current) && !current.Paid)
+        {
+            // The profile id, not its reusable slot, owns the reward and cargo.
+            // Leave the active DB row intact. Retry the original id after restoration.
+            if (!_missingProfileRetry.ContainsKey(previous.Id))
+                Log.Warning($"Voyage {previous.Id} is waiting for its original character profile.");
+            _missingProfileRetry[previous.Id] = _timing.RealTime + TimeSpan.FromMinutes(5);
         }
         catch (Exception e) { Log.Warning($"Voyage {previous.Id} settlement deferred: {e.Message}"); }
         finally { if (payment) _bank.EndExchangePayment(owner); _advancing.Remove(previous.Id); }

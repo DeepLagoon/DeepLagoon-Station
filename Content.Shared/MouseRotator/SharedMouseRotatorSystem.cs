@@ -8,6 +8,9 @@ namespace Content.Shared.MouseRotator;
 /// <see cref="MouseRotatorComponent"/>
 public abstract partial class SharedMouseRotatorSystem : EntitySystem
 {
+    [Dependency] private Robust.Shared.Timing.IGameTiming _clock = default!;
+    private TimeSpan _nextStaleRotationLog;
+
     [Dependency] private RotateToFaceSystem _rotate = default!;
 
     public override void Initialize()
@@ -50,7 +53,13 @@ public abstract partial class SharedMouseRotatorSystem : EntitySystem
         if (args.SenderSession.AttachedEntity is not { } ent
             || !TryComp<MouseRotatorComponent>(ent, out var rotator))
         {
-            Log.Error($"User {args.SenderSession.Name} ({args.SenderSession.UserId}) tried setting local rotation directly without a valid mouse rotator component attached!");
+            // Input in flight and local prediction replays can outlive combat mode or a body switch.
+            // Never grant rotation to an entity that no longer has the component.
+            if (_clock.IsFirstTimePredicted && _clock.RealTime >= _nextStaleRotationLog)
+            {
+                _nextStaleRotationLog = _clock.RealTime + TimeSpan.FromSeconds(30);
+                Log.Debug("Ignored obsolete rotation input without an attached mouse rotator.");
+            }
             return;
         }
 

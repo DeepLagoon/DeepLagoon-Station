@@ -1,4 +1,6 @@
 using System.Linq;
+using Content.Server._DeepLagoon.Salvage;
+using Content.Shared._Mono.VendingMachine;
 using System.Numerics;
 using Content.Server._DeepLagoon.Cleanup;
 using Content.Server._DeepLagoon.LostFound;
@@ -43,6 +45,51 @@ public sealed class LostFoundStorageTests
         zone.TerminalUid = em.SpawnAttachedTo("DLLostFoundTerminal", new EntityCoordinates(grid, .5f, .5f));
         Assert.That(em.System<LostFoundTerminalSystem>().IsOperational(zone.TerminalUid), Is.True);
         return zone.TerminalUid;
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ForeignItemReferencesSurviveClaim(bool vending)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = false, Destructive = true });
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var em = pair.Server.EntMan;
+            var office = em.System<LostFoundStorageSystem>();
+            var terminal = Terminal(em, map.Grid);
+            var me = em.SpawnAttachedTo("MobHuman", map.GridCoords);
+            var item = em.SpawnAttachedTo("Pen", map.GridCoords);
+            if (vending)
+            {
+                var purchase = em.EnsureComponent<VendingMachinePurchaseComponent>(item);
+                purchase.PurchaseGrid = map.Grid.Owner;
+                purchase.OriginalPurchasePrice = 685;
+            }
+            else
+            {
+                var origin = em.EnsureComponent<ExpeditionLootOriginComponent>(item);
+                origin.Expedition = map.MapUid;
+                origin.MaximumTier = 3;
+                origin.FaunaSource = true;
+            }
+            Assert.That(office.TryStore(terminal, item, null, "Dock"), Is.True);
+            Assert.That(em.EntityExists(item), Is.False);
+            var id = office.Available(terminal, me).Single().Id;
+            Assert.That(office.TryClaim(terminal, me, id, out var reason), Is.True, reason);
+            Assert.That(office.TryClaim(terminal, me, id, out _), Is.False);
+            if (vending)
+            {
+                var (_, restored) = em.EntityQuery<MetaDataComponent, VendingMachinePurchaseComponent>().Single(p => p.Item2.OriginalPurchasePrice == 685);
+                Assert.That(restored.PurchaseGrid, Is.EqualTo(map.Grid.Owner));
+            }
+            else
+            {
+                var (_, restored) = em.EntityQuery<MetaDataComponent, ExpeditionLootOriginComponent>().Single(p => p.Item2.MaximumTier == 3 && p.Item2.FaunaSource);
+                Assert.That(restored.Expedition, Is.EqualTo(map.MapUid));
+            }
+        });
+        await pair.CleanReturnAsync();
     }
 
     [Test]
