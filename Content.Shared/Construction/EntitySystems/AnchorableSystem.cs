@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Diagnostics.CodeAnalysis;
+using Content.Shared._DeepLagoon.Construction;
 using Content.Shared.Administration.Logs;
 using Content.Shared.Examine;
 using Content.Shared.Construction.Components;
@@ -38,6 +39,7 @@ public sealed partial class AnchorableSystem : EntitySystem
     [Dependency] private SharedTransformSystem _transformSystem = default!;
     [Dependency] private TagSystem _tagSystem = default!;
     [Dependency] private SharedAppearanceSystem _appearance = default!;
+    [Dependency] private ConsolePlacementSystem _placement = default!;
     private EntityQuery<PhysicsComponent> _physicsQuery;
 
     public readonly ProtoId<TagPrototype> Unstackable = "Unstackable";
@@ -158,12 +160,8 @@ public sealed partial class AnchorableSystem : EntitySystem
         if (component.RequireExposedSubfloor && (xform.Anchored || !CanAnchorToSubfloor(uid, args.User, xform)))
             return;
 
-        if (TryComp<PhysicsComponent>(uid, out var anchorBody) &&
-            !TileFree(xform.Coordinates, anchorBody))
-        {
-            _popup.PopupClient(Loc.GetString("anchorable-occupied"), uid, args.User);
+        if (!CanOccupyTile(uid, xform.Coordinates, args.User))
             return;
-        }
 
         // Snap rotation to cardinal (multiple of 90)
         var rot = xform.LocalRotation;
@@ -256,12 +254,8 @@ public sealed partial class AnchorableSystem : EntitySystem
         // Log anchor attempt (server only)
         _adminLogger.Add(LogType.Anchor, LogImpact.Low, $"{ToPrettyString(userUid):user} is trying to anchor {ToPrettyString(uid):entity} to {transform.Coordinates:targetlocation}");
 
-        if (TryComp<PhysicsComponent>(uid, out var anchorBody) &&
-            !TileFree(transform.Coordinates, anchorBody))
-        {
-            _popup.PopupClient(Loc.GetString("anchorable-occupied"), uid, userUid);
+        if (!CanOccupyTile(uid, transform.Coordinates, userUid))
             return;
-        }
 
         if (AnyUnstackable(uid, transform.Coordinates))
         {
@@ -324,6 +318,22 @@ public sealed partial class AnchorableSystem : EntitySystem
         anchorable.CurrentDelay = anchorable.Delay + attempt.Delay; // Frontier: assign delay from base value
 
         return !attempt.Cancelled;
+    }
+
+    private bool CanOccupyTile(EntityUid uid, EntityCoordinates coordinates, EntityUid user)
+    {
+        if (HasComp<ConsolePlacementComponent>(uid) &&
+            !_placement.CanPlace(coordinates, _placement.Kind(Prototype(uid)), uid))
+        {
+            _popup.PopupClient(Loc.GetString(ConsoleTileFree.Message), uid, user);
+            return false;
+        }
+
+        if (!TryComp<PhysicsComponent>(uid, out var body) || TileFree(coordinates, body))
+            return true;
+
+        _popup.PopupClient(Loc.GetString("anchorable-occupied"), uid, user);
+        return false;
     }
 
     private bool TileFree(EntityCoordinates coordinates, PhysicsComponent anchorBody)

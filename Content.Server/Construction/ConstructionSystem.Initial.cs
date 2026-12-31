@@ -2,6 +2,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Content.Server.Construction.Components;
+using Content.Shared._DeepLagoon.Construction;
 using Content.Shared._Goobstation.Construction;
 using Content.Shared.ActionBlocker;
 using Content.Shared.Construction;
@@ -20,6 +21,7 @@ using Content.Shared.Whitelist;
 using Robust.Shared.Containers;
 using Robust.Shared.Map;
 using Robust.Shared.Player;
+using Robust.Shared.Prototypes;
 using Robust.Shared.Timing;
 
 namespace Content.Server.Construction
@@ -27,6 +29,7 @@ namespace Content.Server.Construction
     public sealed partial class ConstructionSystem
     {
         [Dependency] private IComponentFactory _factory = default!;
+        [Dependency] private ConsolePlacementSystem _placement = default!;
         [Dependency] private InventorySystem _inventorySystem = default!;
         [Dependency] private SharedInteractionSystem _interactionSystem = default!;
         [Dependency] private ActionBlockerSystem _actionBlocker = default!;
@@ -283,6 +286,15 @@ namespace Content.Server.Construction
             }
 
             var newEntityProto = graph.Nodes[edge.Target].Entity.GetId(null, user, new(EntityManager));
+            // A second builder may have occupied this tile during the material do-after.
+            if (newEntityProto != null && PrototypeManager.TryIndex<EntityPrototype>(newEntityProto, out var frame) &&
+                !_placement.CanPlace(coords, _placement.Kind(frame)))
+            {
+                _popup.PopupEntity(Loc.GetString(ConsoleTileFree.Message), user, user);
+                FailCleanup();
+                return null;
+            }
+
             var newEntity = SpawnAttachedTo(newEntityProto, coords, rotation: angle);
 
             if (!TryComp(newEntity, out ConstructionComponent? construction))

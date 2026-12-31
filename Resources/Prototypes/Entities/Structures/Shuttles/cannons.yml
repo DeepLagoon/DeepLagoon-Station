@@ -6,6 +6,8 @@
   name: shittle gun
   abstract: true
   components:
+  - type: ConsolePlacement
+    kind: Machine
   - type: Appearance
   - type: InteractionOutline
   - type: Anchorable

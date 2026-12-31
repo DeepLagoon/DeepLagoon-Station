@@ -3,6 +3,8 @@
   parent: BaseStructure
   id: BaseMachineIndestructible # Mono: Changed to BaseMachineIndestructible and removed destructible/damageable components
   components:
+  - type: ConsolePlacement
+    kind: Machine
   - type: Animateable
   - type: InteractionOutline
   - type: Transform
@@ -79,6 +81,8 @@
   abstract: true
   id: ConstructibleMachine
   components:
+  - type: ConsolePlacement
+    kind: Machine
   - type: Animateable
   - type: Machine
   - type: ContainerContainer

@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Content.Shared._DeepLagoon.Construction;
 using Content.Shared._DeepLagoon.ShuttleParking;
 using Content.Shared._Mono.ShipRepair.Components;
 using Content.Shared.DoAfter;
@@ -43,7 +44,7 @@ public abstract partial class SharedShipRepairSystem
                     !_proto.TryIndex(data.EntityPalette[spec.ProtoIndex], out var proto) ||
                     Content.Shared._DeepLagoon.Mining.LaserDrillAvailability.IsRetiredPrototype(_proto, proto.ID) ||
                     !proto.TryComp<ShipRepairableComponent>(out var repairable, Factory)) continue;
-                if (!CanReconstruct(spec)) continue;
+                if (!CanReconstruct(spec) || !CanPlaceRepair((uid, grid), data, chunk, spec, proto)) continue;
                 EntityUid? originalEntity = null;
                 EntityUid? sourceGrid = null;
                 if (TryGetOriginal(spec, out var original))
@@ -86,6 +87,8 @@ public abstract partial class SharedShipRepairSystem
         var spec = chunk.Entities[int.Parse(fields[3])];
         if (Content.Shared._DeepLagoon.Mining.LaserDrillAvailability.IsRetiredPrototype(_proto, data.EntityPalette[spec.ProtoIndex]))
             throw new InvalidOperationException("This equipment is no longer available for restoration.");
+        if (!CanPlaceRepair((uid, Comp<MapGridComponent>(uid)), data, chunk, spec, _proto.Index(data.EntityPalette[spec.ProtoIndex])))
+            throw new InvalidOperationException(Loc.GetString(ConsoleTileFree.Message));
         EntityUid entity;
         if (part.Original != null && TryGetOriginal(spec, out var original))
         {

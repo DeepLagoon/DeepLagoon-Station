@@ -2,6 +2,8 @@
   name: construction-recipe-Computer-name
   id: Computer
   graph: Computer
+  conditions:
+    - !type:ConsoleTileFree
   startNode: start
   targetNode: computer
   category: construction-category-machines
@@ -17,6 +19,8 @@
   description: construction-recipe-MachineFrame-description
   id: MachineFrame
   graph: Machine
+  conditions:
+    - !type:ConsoleTileFree
   startNode: start
   targetNode: machine
   category: construction-category-machines

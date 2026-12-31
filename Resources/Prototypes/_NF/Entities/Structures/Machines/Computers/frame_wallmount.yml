@@ -4,6 +4,8 @@
   suffix: Wallmount
   abstract: true
   components:
+    - type: ConsolePlacement
+      kind: None
     - type: NoLightBloom
     - type: Anchorable
     - type: InteractionOutline
@@ -71,6 +73,8 @@
   id: ComputerWallmountBroken
   suffix: Wallmount
   components:
+  - type: ConsolePlacement
+    kind: None
   - type: Sprite
     drawdepth: WallMountedItems
     sprite: _NF/Structures/Machines/computer_wallmount.rsi

@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Construction;
 using Content.Shared.Construction.Components;
 using Content.Shared.Administration.Logs;
 using Content.Shared.Containers.ItemSlots;
@@ -35,6 +36,7 @@ public abstract partial class SharedFlatpackSystem : EntitySystem
     [Dependency] private SharedPopupSystem _popup = default!;
     [Dependency] private SharedToolSystem _tool = default!;
     [Dependency] private AnchorableSystem _anchorable = default!; // Mono
+    [Dependency] private ConsolePlacementSystem _placement = default!;
 
     /// <inheritdoc/>
     public override void Initialize()
@@ -90,7 +92,8 @@ public abstract partial class SharedFlatpackSystem : EntitySystem
         var (layer, mask) = SharedPhysicsSystem.GetHardCollision(fixture);
         var buildPos = _map.TileIndicesFor(grid, gridComp, xform.Coordinates);
 
-        if (!_anchorable.TileFree(gridComp, buildPos, layer, mask))
+        if (!_placement.CanPlace(xform.Coordinates, _placement.Kind(proto)) ||
+            !_anchorable.TileFree((grid, gridComp), buildPos, layer, mask))
         {
             _popup.PopupPredicted(Loc.GetString("flatpack-unpack-no-room"), uid, args.User);
             return;

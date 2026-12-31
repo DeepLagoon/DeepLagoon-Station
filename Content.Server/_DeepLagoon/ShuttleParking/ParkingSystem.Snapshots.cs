@@ -26,6 +26,7 @@ using Content.Shared.Weapons.Ranged.Components;
 using Content.Shared.Weapons.Ranged.Systems;
 using Content.Shared._Crescent.Hardpoints;
 using Content.Shared._Crescent.ShipShields;
+using Content.Shared._DeepLagoon.Construction;
 using Content.Shared._DeepLagoon.ShuttleParking;
 using Content.Shared._Mono.ShipRepair.Components;
 using Content.Shared.Construction.Components;
@@ -556,7 +557,19 @@ public sealed partial class ParkingSystem
             ship.ExpeditionsEnabled.HasValue ? ship.ExpeditionCooldown : null,
             ship.ExpeditionsEnabled.HasValue ? ship.ExpeditionNextOffer : null);
         var objects = new List<EntityUid>();
-        foreach (var entity in Descendants(grid)) { objects.Add(entity); yield return true; }
+        var placement = EntityManager.System<ConsolePlacementSystem>();
+        var conflicts = new List<EntityUid>();
+        foreach (var entity in Descendants(grid))
+        {
+            objects.Add(entity);
+            // Staging stays paused until publication. Evaluate a complete stack before removing any member.
+            if (connectDevices && TryComp<ConsolePlacementComponent>(entity, out var console) &&
+                console.Kind == ConsolePlacementKind.Tabletop &&
+                Transform(entity) is { Anchored: true } transform && transform.ParentUid == grid &&
+                !placement.CanPlace(transform.Coordinates, console.Kind, entity))
+                conflicts.Add(entity);
+            yield return true;
+        }
         // Old snapshots could contain an active shield without its runtime references.
         RemComp<ShipShieldedComponent>(grid);
         foreach (var entity in objects)
@@ -635,6 +648,13 @@ public sealed partial class ParkingSystem
             }
             if (TryComp<LatheComponent>(entity, out var lathe))
                 EntityManager.System<LatheSystem>().RestoreAfterLoad(entity, lathe);
+        }
+        foreach (var entity in conflicts)
+        {
+            if (TryComp<ParkingOriginalComponent>(entity, out var original))
+                ship.OriginalItems.Remove(original.Identity);
+            Del(entity);
+            yield return true;
         }
         if (HasComp<Content.Server._Mono.FireControl.FireControlGridComponent>(grid))
             EntityManager.System<FireControlSystem>().RefreshControllables(grid);

@@ -6,6 +6,7 @@
   placement:
     mode: SnapgridCenter
   components:
+    - type: ConsolePlacement
     - type: Transform
       anchored: true
     - type: Physics
@@ -64,6 +65,7 @@
   placement:
     mode: SnapgridCenter
   components:
+    - type: ConsolePlacement
     - type: Transform
       anchored: true
     - type: Physics
@@ -133,6 +135,7 @@
   placement:
     mode: SnapgridCenter
   components:
+    - type: ConsolePlacement
     - type: Transform
       anchored: true
       noRot: true

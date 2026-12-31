@@ -4,6 +4,8 @@
   suffix: Tabletop
   abstract: true
   components:
+    - type: ConsolePlacement
+      kind: Tabletop
     - type: NoLightBloom
     - type: Physics
     - type: Fixtures
@@ -100,6 +102,8 @@
   id: ComputerTabletopBroken
   suffix: Tabletop
   components:
+  - type: ConsolePlacement
+    kind: Tabletop
   - type: Sprite
     drawdepth: SmallObjects
     sprite: _NF/Structures/Machines/computer_tabletop.rsi

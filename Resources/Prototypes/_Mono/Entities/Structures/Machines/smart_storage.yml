@@ -5,6 +5,7 @@
   description: Stores things in an awesome fucking list its lit bro
   abstract: true
   components:
+  - type: ConsolePlacement
   - type: Machine
   - type: Construction
     graph: Machine

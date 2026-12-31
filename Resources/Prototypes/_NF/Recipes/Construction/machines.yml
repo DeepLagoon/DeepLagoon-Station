@@ -2,6 +2,9 @@
   name: construction-recipe-ConstructionComputerTabletop-name
   id: ConstructionComputerTabletop
   graph: ComputerTabletop
+  conditions:
+    - !type:ConsoleTileFree
+      tabletop: true
   startNode: start
   targetNode: tabletop computer
   category: construction-category-machines

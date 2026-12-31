@@ -3,6 +3,8 @@
   description: construction-recipe-MachineFrame2x1-description
   id: MachineFrame2x1
   graph: Machine2x1
+  conditions:
+    - !type:ConsoleTileFree
   startNode: start
   targetNode: machine
   category: construction-category-machines
@@ -17,6 +19,8 @@
   description: construction-recipe-MachineFrame2x2-description
   id: MachineFrame2x2
   graph: Machine2x2
+  conditions:
+    - !type:ConsoleTileFree
   startNode: start
   targetNode: machine
   category: construction-category-machines
@@ -31,6 +35,8 @@
   description: construction-recipe-MachineFrame3x2-description
   id: MachineFrame3x2
   graph: Machine3x2
+  conditions:
+    - !type:ConsoleTileFree
   startNode: start
   targetNode: machine
   category: construction-category-machines
@@ -45,6 +51,8 @@
   description: construction-recipe-MachineFrame3x3-description
   id: MachineFrame3x3
   graph: Machine3x3
+  conditions:
+    - !type:ConsoleTileFree
   startNode: start
   targetNode: machine
   category: construction-category-machines

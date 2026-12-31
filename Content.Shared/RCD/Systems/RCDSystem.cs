@@ -59,6 +59,7 @@ public partial class RCDSystem : EntitySystem
     [Dependency] private TurfSystem _turf = default!;
     [Dependency] private EntityLookupSystem _lookup = default!;
     [Dependency] private IPrototypeManager _protoManager = default!;
+    [Dependency] private ConsolePlacementSystem _placement = default!;
     private SharedMapSystem _mapSystem => Robust.Shared.IoC.IoCManager.Resolve<Robust.Shared.GameObjects.IEntityManager>().System<SharedMapSystem>();
     [Dependency] private SharedTransformSystem _transform = default!;
     [Dependency] private TagSystem _tags = default!;
@@ -576,6 +577,15 @@ public partial class RCDSystem : EntitySystem
         }
 
         // Entity specific rules
+
+        if (component.CachedPrototype.Prototype is { } prototype &&
+            _protoManager.TryIndex<EntityPrototype>(prototype, out var result) &&
+            !_placement.CanPlace(mapGridData.Location, _placement.Kind(result)))
+        {
+            if (popMsgs)
+                _popup.PopupClient(Loc.GetString(ConsoleTileFree.Message), uid, user);
+            return false;
+        }
 
         if (component.CachedPrototype.ConstructionRules.Contains(RcdConstructionRule.NoApcInTile) &&
             !NoApcInTile.IsFree(EntityManager, mapGridData.Location))

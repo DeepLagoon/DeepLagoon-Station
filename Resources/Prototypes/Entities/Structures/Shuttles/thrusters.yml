@@ -5,6 +5,8 @@
   description: A thruster that allows a shuttle to move.
   abstract: true
   components:
+    - type: ConsolePlacement
+      kind: Machine
     - type: Fixtures #Mono start
       fixtures:
         fix1:

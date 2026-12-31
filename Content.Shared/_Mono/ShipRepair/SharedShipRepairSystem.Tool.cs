@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Construction;
 using Content.Shared._Mono.ShipRepair.Components;
 using Content.Shared.DoAfter;
 using Content.Shared.Interaction;
@@ -118,6 +119,9 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
 
                 // only consider it if it's close enough
                 if ((spec.LocalPosition - gridClick.Position).Length() > ent.Comp.EntitySearchRadius)
+                    continue;
+
+                if (!CanPlaceRepair(targetGrid, repairData, chunk, spec, entProto))
                     continue;
 
                 if (!CanReconstruct(spec)) { unknownOrigin = true; unknownId = id; continue; }
@@ -278,6 +282,13 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
             reason = "target-grid-missing";
             if (!TryComp<MapGridComponent>(targetGrid, out var grid))
                 return;
+
+            if (!CanPlaceRepair((targetGrid, grid), repairData, chunk, spec, _proto.Index(repairData.EntityPalette[spec.ProtoIndex])))
+            {
+                reason = "console-tile-occupied";
+                _popup.PopupEntity(Loc.GetString(ConsoleTileFree.Message), ent, args.User);
+                return;
+            }
 
             if (TryGetOriginal(spec, out var origUid))
             {

@@ -1,3 +1,4 @@
+using Content.Shared._DeepLagoon.Construction;
 using Content.Shared._Mono.ForceParent;
 using Content.Shared._Mono.ShipRepair.Components;
 using Content.Shared.Charges.Systems;
@@ -29,6 +30,7 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
     private SharedMapSystem _map => Robust.Shared.IoC.IoCManager.Resolve<Robust.Shared.GameObjects.IEntityManager>().System<SharedMapSystem>();
     [Dependency] private SharedPopupSystem _popup = default!;
     [Dependency] private SharedTransformSystem _transform = default!;
+    [Dependency] private ConsolePlacementSystem _placement = default!;
 
     public override void Initialize()
     {
@@ -156,6 +158,38 @@ public abstract partial class SharedShipRepairSystem : EntitySystem
         var tileToPlace = chunk.Tiles[idx];
         if (tileToPlace != Tile.Empty.TypeId)
             _map.SetTile(grid, gridComp, indices, new Tile(tileToPlace));
+        return true;
+    }
+
+    // Both repair paths may return an original fragment or spawn a replacement.
+    // Validate the blueprint position, which can differ from the tool's clicked tile.
+    private bool CanPlaceRepair(Entity<MapGridComponent> grid, ShipRepairDataComponent data,
+        ShipRepairChunk chunk, ShipRepairEntitySpecifier spec, EntityPrototype prototype)
+    {
+        var kind = _placement.Kind(prototype);
+        if (kind == ConsolePlacementKind.None)
+            return true;
+
+        var coords = new EntityCoordinates(grid, spec.LocalPosition);
+        if (!_placement.CanPlace(coords, kind))
+            return false;
+
+        if (kind != ConsolePlacementKind.Tabletop)
+            return true;
+
+        // A legacy blueprint can itself contain a stack. Never offer conflicting
+        // tabletop entries together in one paid order, even on an empty deck.
+        var tile = _map.TileIndicesFor(grid, coords);
+        foreach (var other in chunk.Entities.Values)
+        {
+            if (other == spec || other.ProtoIndex < 0 || other.ProtoIndex >= data.EntityPalette.Count ||
+                _map.TileIndicesFor(grid, new EntityCoordinates(grid, other.LocalPosition)) != tile)
+                continue;
+
+            if (_proto.TryIndex(data.EntityPalette[other.ProtoIndex], out var otherProto) &&
+                _placement.Kind(otherProto) != ConsolePlacementKind.None)
+                return false;
+        }
         return true;
     }
 

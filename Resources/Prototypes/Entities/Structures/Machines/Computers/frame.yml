@@ -3,6 +3,7 @@
   parent: BaseStructure
   abstract: true
   components:
+  - type: ConsolePlacement
   - type: NoLightBloom
   - type: Physics
     bodyType: Static

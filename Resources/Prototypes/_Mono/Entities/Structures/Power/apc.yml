@@ -17,6 +17,7 @@
   parent: BaseStructure
   description: A centralized, reinforced substation terminal for the vessel's electrical systems. Tranforms current from HV to LV in bulk. Useful for shield generators and the like.
   components:
+  - type: ConsolePlacement
   - type: StationAiWhitelist
   - type: AmbientOnPowered
   - type: AmbientSound
