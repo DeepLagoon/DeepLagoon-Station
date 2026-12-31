@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Content.Client._DeepLagoon.Tattoos;
+using Content.Client.Clickable;
 using Content.Shared.Body.Part;
 using Content.Shared.Body.Systems;
 using Content.Shared.Humanoid;
@@ -9,6 +10,7 @@ using Content.Shared.Preferences;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Graphics.RSI;
 
 namespace Content.IntegrationTests.Tests.Sprite;
 
@@ -107,19 +109,29 @@ public sealed class ProstheticAppearanceTest
         await pair.RunTicksSync(15);
         await pair.Client.WaitAssertion(() =>
         {
+            var clicks = pair.Client.ResolveDependency<IClickMapManager>();
+            var em = pair.Client.EntMan;
+            var sprite = em.GetComponent<SpriteComponent>(em.GetEntity(netMob));
             foreach (var part in parts)
             {
                 var installed = GetState(part);
-                Assert.That(installed.RSI.Path.ToString(), Does.Contain("_Generated/Prosthetics"), part.ToString());
+                Assert.That(installed, Is.Not.SameAs(native[part]));
+                Assert.That(sprite.LayerMapTryGet(part, out var index), Is.True);
+                Assert.That(TattooBodyPreview.Key(sprite, new[] { index }, 0), Does.Contain("_Generated/Prosthetics"));
                 for (var direction = 0; direction < 4; direction++)
                 {
                     using var expected = TattooSpriteFrames.Read(native[part], direction);
-                    using var actual = TattooSpriteFrames.Read(installed, direction);
+                    using var actual = TattooBodyPreview.ReadSkin(sprite, index, direction);
                     Assert.That(actual.Size, Is.EqualTo(expected.Size));
                     for (var y = 0; y < expected.Height; y++)
                     for (var x = 0; x < expected.Width; x++)
+                    {
                         Assert.That(actual[x, y].A, Is.EqualTo(expected[x, y].A),
                             $"{species} {part}, direction {direction}, pixel ({x}, {y})");
+                        var hit = clicks.GetClickHit(installed.RSI, installed.StateId, (RsiDirection) direction, 0, (x, y));
+                        Assert.That(hit == ClickHit.Direct, Is.EqualTo(expected[x, y].A >= 25),
+                            $"Click map: {species} {part}, direction {direction}, pixel ({x}, {y})");
+                    }
                 }
             }
         });

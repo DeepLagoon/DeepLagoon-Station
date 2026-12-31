@@ -1,5 +1,6 @@
 using System.IO;
 using System.Linq;
+using Content.Client.Humanoid;
 using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
 using Robust.Shared.Graphics.RSI;
@@ -15,6 +16,9 @@ public static class TattooSpriteFrames
     /// <summary>CPU frames from both loose RSI PNGs and shipped RSIC sheets, including animation.</summary>
     public static Image<Rgba32> Read(RSI.State state, int direction, int frame = 0)
     {
+        if (IoCManager.Resolve<ProstheticSpriteCache>().ReadFrame(state, direction, frame) is { } fitted)
+            return fitted;
+
         var resources = IoCManager.Resolve<IResourceCache>();
         var root = state.RSI.Path;
         var packed = !resources.TryContentFileRead(root / (state.StateId.Name + ".png"), out var stream);

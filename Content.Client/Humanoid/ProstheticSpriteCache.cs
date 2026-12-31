@@ -1,15 +1,13 @@
-using System.Globalization;
-using System.IO;
-using System.Linq;
 using Content.Client._DeepLagoon.Tattoos;
+using Content.Client.Clickable;
 using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
 using Robust.Client.Utility;
-using Robust.Shared.ContentPack;
 using Robust.Shared.Graphics.RSI;
 using Robust.Shared.Utility;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
+using SixLabors.ImageSharp.Processing;
 
 namespace Content.Client.Humanoid;
 
@@ -21,11 +19,25 @@ internal sealed partial class ProstheticSpriteCache
 {
     private static readonly ResPath TextureRoot = new("/Textures");
     private static readonly ResPath GeneratedRoot = new("_Generated/Prosthetics");
-    private const string StateName = "fitted";
 
+    [Dependency] private IDependencyCollection _dependencies = default!;
+    [Dependency] private IClickMapManager _clickMaps = default!;
     [Dependency] private IResourceCache _resources = default!;
     private readonly Dictionary<(SpriteSpecifier.Rsi Prosthesis, SpriteSpecifier.Rsi Anatomy), SpriteSpecifier.Rsi> _cache = new();
-    private MemoryContentRoot? _generated;
+    private readonly Dictionary<RSI.State, (ResPath Path, Rgba32[][] Frames)> _generated = new();
+
+    public ResPath GetPath(RSI.State state) =>
+        _generated.TryGetValue(state, out var generated) ? generated.Path : state.RSI.Path;
+
+    public Image<Rgba32>? ReadFrame(RSI.State state, int direction, int frame)
+    {
+        if (!_generated.TryGetValue(state, out var generated))
+            return null;
+
+        var image = new Image<Rgba32>(state.Size.X, state.Size.Y);
+        generated.Frames[direction * state.DelayCount + frame].AsSpan().CopyTo(image.GetPixelSpan());
+        return image;
+    }
 
     public SpriteSpecifier.Rsi Fit(SpriteSpecifier.Rsi prosthesis, SpriteSpecifier.Rsi anatomy)
     {
@@ -41,9 +53,20 @@ internal sealed partial class ProstheticSpriteCache
 
         var size = target.Size;
         var directions = Math.Max(source.Icons.Length, target.Icons.Length);
-        using var sheet = new Image<Rgba32>(size.X * source.DelayCount, size.Y * directions);
+        // Берём отдельный атлас, иначе протез поменяется сразу у всех персонажей.
+        var template = source.Size == size && source.Icons.Length == directions ? source : target;
+        if (template.Icons.Length != directions || template.DelayCount != source.DelayCount)
+            return prosthesis;
+
+        var resource = new RSIResource();
+        resource.Load(_dependencies, template.RSI.Path);
+        var state = resource.RSI[template.StateId];
+        var pixels = new Rgba32[directions * state.DelayCount][];
+        var offsets = new Vector2i[directions][];
+        using var sheet = new Image<Rgba32>(size.X * state.DelayCount, size.Y * directions);
         for (var direction = 0; direction < directions; direction++)
         {
+            offsets[direction] = new Vector2i[state.DelayCount];
             var targetDirection = FrameDirection(target, direction);
             using var mask = TattooSpriteFrames.Read(target, targetDirection);
             var sourceDirection = FrameDirection(source, direction);
@@ -59,29 +82,21 @@ internal sealed partial class ProstheticSpriteCache
                     rows = ReadRows(front);
                 }
 
-                FitFrame(rows, mask, sheet, frame * size.X, direction * size.Y);
+                var offset = new Vector2i(frame * size.X, direction * size.Y);
+                offsets[direction][frame] = offset;
+                FitFrame(rows, mask, sheet, offset.X, offset.Y);
+                using var image = sheet.Clone(ctx => ctx.Crop(new Rectangle(offset.X, offset.Y, size.X, size.Y)));
+                var icon = state.Icons[direction][frame];
+                ((OwnedTexture) icon.SourceTexture).SetSubImage((Vector2i) icon.SubRegion.TopLeft, image);
+                pixels[direction * state.DelayCount + frame] = image.GetPixelSpan().ToArray();
             }
         }
 
-        if (_generated == null)
-        {
-            _generated = new MemoryContentRoot();
-            _resources.AddRoot(TextureRoot / GeneratedRoot, _generated);
-        }
-
-        var path = new ResPath($"{_cache.Count}.rsi");
-        var delays = string.Join(",", source.Delays.Select(delay => delay.ToString("R", CultureInfo.InvariantCulture)));
-        var directionalDelays = string.Join(",", Enumerable.Repeat($"[{delays}]", directions));
-        var manifest = $$"""
-            {"version":1,"size":{"x":{{size.X}},"y":{{size.Y}}},
-             "states":[{"name":"{{StateName}}","directions":{{directions}},"delays":[{{directionalDelays}}]}]}
-            """;
-        using var png = new MemoryStream();
-        sheet.SaveAsPng(png);
-        _generated.AddOrUpdateFile(path / "meta.json", manifest);
-        _generated.AddOrUpdateFile(path / (StateName + ".png"), png.ToArray());
-
-        fitted = new SpriteSpecifier.Rsi(GeneratedRoot / path, StateName);
+        var path = GeneratedRoot / $"{_cache.Count}.rsi";
+        _clickMaps.RegisterState(state, sheet, offsets);
+        _generated.Add(state, (TextureRoot / path, pixels));
+        _resources.CacheResource(TextureRoot / path, resource);
+        fitted = new SpriteSpecifier.Rsi(path, state.StateId.Name!);
         _cache.Add(key, fitted);
         return fitted;
     }

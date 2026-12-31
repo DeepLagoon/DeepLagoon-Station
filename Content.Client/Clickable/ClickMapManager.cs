@@ -48,6 +48,12 @@ namespace Content.Client.Clickable
             }
         }
 
+        public void RegisterState(RSI.State state, Image<Rgba32> sheet, Vector2i[][] offsets)
+        {
+            _rsiMaps[state.RSI] = new RsiClickMapData(ClickMap.FromImage(sheet, Threshold),
+                new Dictionary<RSI.StateId, Vector2i[][]> { [state.StateId] = offsets });
+        }
+
         private void OnRawTextureLoaded(TextureLoadedEventArgs obj)
         {
             if (obj.Image is Image<Rgba32> rgba)
@@ -213,6 +219,8 @@ namespace Content.Client.Clickable
 
     public interface IClickMapManager
     {
+        void RegisterState(RSI.State state, Image<Rgba32> sheet, Vector2i[][] offsets);
+
         public ClickHit GetClickHit(Texture texture, Vector2i pos);
 
         public ClickHit GetClickHit(RSI rsi, RSI.StateId state, RsiDirection dir, int frame, Vector2i pos);

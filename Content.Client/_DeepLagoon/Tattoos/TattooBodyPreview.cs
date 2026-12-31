@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Numerics;
+using Content.Client.Humanoid;
 using Content.Shared.Humanoid;
 using Content.Shared.Humanoid.Markings;
 using Robust.Client.GameObjects;
@@ -49,7 +50,8 @@ public static class TattooBodyPreview
     public static string Key(SpriteComponent sprite, IEnumerable<int> layers, int direction, bool animation = true) => direction + "/" + sprite.Color.ToHex() + "/" +
         string.Join(';', layers.Select(i => {
             var l = (SpriteComponent.Layer)sprite[i];
-            return $"{l.ActualRsi?.Path}/{l.State}/{(animation ? l.AnimationFrame : 0)}/{l.Color.ToHex()}/{l.Scale}/{l.Offset}/{l.Rotation}/{l.DirOffset}";
+            var path = l.ActualState is { } state ? IoCManager.Resolve<ProstheticSpriteCache>().GetPath(state) : l.ActualRsi?.Path;
+            return $"{path}/{l.State}/{(animation ? l.AnimationFrame : 0)}/{l.Color.ToHex()}/{l.Scale}/{l.Offset}/{l.Rotation}/{l.DirOffset}";
         }));
 
     public static Image<Rgba32> Render(SpriteComponent sprite, int bodyIndex, IEnumerable<int> markingIndices, int direction,
