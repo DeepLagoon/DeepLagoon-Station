@@ -77,21 +77,31 @@ public sealed partial class ReconstructionEui : BaseEui
         contents.AddChild(_inventory);
         contents.AddChild(_equipment);
         _contents = Scroll(contents);
-        right.AddChild(_title);
-        right.AddChild(_contents);
+        _combat = Scroll(_battleFeed);
+        _combatButton = Btn("Бой", () => ShowCombat(!_combat.Visible), false);
+        _combatBack = Btn("Назад", RestoreCombat, false);
+        _combatBack.Visible = false;
+        _title.ClipText = true;
+        _title.HorizontalExpand = true;
+        right.AddChild(Row(_title, _combatBack, _combatButton));
+        right.AddChild(_standard);
+        _standard.VerticalExpand = true;
+        _combat.Visible = false;
+        right.AddChild(_combat);
+        _standard.AddChild(_contents);
         _backToFeed = Btn("К ленте", () => Seek(_data.At));
         _backToFeed.Visible = false;
-        right.AddChild(Row(_feedTitle, Btn("◀", () => Page(-1), false), Btn("▶", () => Page(1), false),
+        _standard.AddChild(Row(_feedTitle, Btn("◀", () => Page(-1), false), Btn("▶", () => Page(1), false),
             Btn("В области", () => Send(TraceAction.Area)), _backToFeed));
         var feed = Scroll(_feed);
         feed.MinHeight = 60;
-        right.AddChild(feed);
-        right.AddChild(_links);
+        _standard.AddChild(feed);
+        _standard.AddChild(_links);
         var detail = Scroll(_detail);
         detail.ReturnMeasure = true;
         detail.VerticalExpand = false;
         detail.MaxHeight = 80;
-        right.AddChild(detail);
+        _standard.AddChild(detail);
         var body = Row(left, right); body.VerticalExpand = true; root.AddChild(body);
         _share = Btn("Создать ссылку", () => Send(TraceAction.Share));
         root.AddChild(Row(new Label { Text = "Последние" }, _seconds, new Label { Text = "с · радиус до 24 м" },
@@ -149,6 +159,9 @@ public sealed partial class ReconstructionEui : BaseEui
             frame.Slots = _data.Slots;
             frame.Prototypes = _data.Prototypes;
             frame.MapEvents = _data.MapEvents;
+            frame.Vitals = _data.Vitals;
+            frame.CombatNames = _data.CombatNames;
+            frame.Damage = _data.Damage;
             return;
         }
 
@@ -175,6 +188,21 @@ public sealed partial class ReconstructionEui : BaseEui
         frame.Prototypes = new();
         for (var i = 0; i < count; i++)
             frame.Prototypes[r.ReadInt32()] = r.ReadString();
+
+        // Network frames arrive without initializers for these private collections.
+        frame.Vitals = new();
+        frame.CombatNames = new();
+        frame.Damage = new();
+        if (frame.Preview || stream.ReadByte() != 1) return;
+        var vitals = r.ReadInt32();
+        for (var i = 0; i < vitals; i++)
+            frame.Vitals[r.ReadInt32()] = new(r.ReadInt32(), r.ReadInt32(), (Content.Shared.Mobs.MobState)r.ReadByte());
+        var names = r.ReadInt32();
+        for (var i = 0; i < names; i++)
+            frame.CombatNames[r.ReadInt32()] = r.ReadString();
+        foreach (var row in frame.Scene)
+            if (row.Kind == TraceKind.Damage && r.ReadSingle() is var damage && float.IsFinite(damage))
+                frame.Damage[row] = damage;
     }
 
     private static TraceRow[] ReadRows(BinaryReader r)
@@ -192,9 +220,10 @@ public sealed partial class ReconstructionEui : BaseEui
         if (state is not TraceFrame f) return;
         Unpack(f);
         var reuse = ReferenceEquals(_data.Events, f.Events) && _data.CanDrive == f.CanDrive;
+        var firstScene = _data.Round != f.Round || _data.End == 0;
         if (_data.Round != f.Round) _round.Text = f.Round.ToString();
         _data = f; _map.Frame = f; _time.Frame = f;
-        _clock.Text = $"{Time(f.At)} МСК";
+        _clock.Text = $"{Time(f.At)}.{f.At % 1000:000} МСК";
         _status.Text = f.Inspecting ? "Осмотр · верните цель в центр или нажмите «К объекту»" :
             $"Карта {f.Map} · {f.Radius} м · {f.Status}";
         _seat.Text = f.CanDrive ? $"Вы ведущий · {Short(f.Viewers, 30)}" : f.Leader.Length == 0 ? "Управление свободно" : $"Ведущий {f.Leader} · просмотр";
@@ -210,6 +239,7 @@ public sealed partial class ReconstructionEui : BaseEui
         _title.Text = f.Selected == 0 && !f.Preview ? "Выберите объект на карте" : Short(f.Selection);
         _title.ToolTip = f.Selection;
         if (_data.Preview || !f.CanDrive) _links.RemoveAllChildren();
+        if (!reuse) UpdateCombat(f, firstScene);
         if (reuse) return;
         _equipment.Visible = f.SelectedShape is TraceShape.Person or TraceShape.Body;
         _inventory.Visible = !_equipment.Visible;
@@ -288,6 +318,7 @@ public sealed partial class ReconstructionEui : BaseEui
     }
     private static string Title(TraceKind kind) => kind switch
     {
+        TraceKind.Vitals => "Здоровье",
         TraceKind.Shot => "Выстрел",
         TraceKind.ShotAttempt => "Команда огня",
         TraceKind.ShotDenied => "Отказ",

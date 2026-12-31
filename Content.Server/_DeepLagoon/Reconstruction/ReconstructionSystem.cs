@@ -7,6 +7,8 @@ using Content.Server.GameTicking;
 using Content.Server.GameTicking.Events;
 using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Shared.Database;
+using Content.Shared.Damage;
+using Content.Shared.Mobs.Systems;
 using Content.Shared.Doors;
 using Content.Shared.Doors.Components;
 using Content.Shared.GameTicking;
@@ -50,6 +52,8 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
     [Dependency] private GameTicker _ticker = default!;
     [Dependency] private IAdminLogManager _logs = default!;
 
+    [Dependency] private MobThresholdSystem _thresholds = default!;
+    private readonly Dictionary<EntityUid, TraceVitals> _lastVitals = new();
     private EntityQuery<ProjectileComponent> _projectiles;
     private EntityQuery<ActorComponent> _actors;
     private EntityQuery<DoorComponent> _doors;
@@ -141,6 +145,11 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
         {
             if (Enabled) { Observe(uid); Record(TraceKind.Door, subject: uid, count: (int)ev.State); }
         });
+        // Raised after threshold evaluation for damage, healing and threshold changes.
+        SubscribeLocalEvent<MobThresholdChecked>((ref MobThresholdChecked ev) =>
+        {
+            if (Enabled && _lastVitals.ContainsKey(ev.Target)) CaptureVitals(ev.Target);
+        });
         SubscribeLocalEvent<MobStateChangedEvent>(ev =>
         {
             var uid = ev.Target;
@@ -148,6 +157,7 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
             if (shape == TraceShape.Person && ev.NewMobState == MobState.Dead) Identify(uid, TraceShape.Body);
             if (shape == TraceShape.Body && ev.NewMobState != MobState.Dead && HasComp<ActorComponent>(uid))
                 Identify(uid, TraceShape.Person);
+            if (_lastVitals.ContainsKey(uid)) CaptureVitals(uid);
         });
         SubscribeLocalEvent<TileChangedEvent>(OnTiles);
         SubscribeLocalEvent<EntParentChangedMessage>(OnParent);
@@ -184,6 +194,7 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
     }
     private void StartScan()
     {
+        _lastVitals.Clear();
         _known.Clear(); _poses.Clear(); _paths.Clear(); _sampling.Clear(); _pendingGrids.Clear();
         _scanning = default;
         _scan = 1; _ceiling = _highest;
@@ -197,6 +208,7 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
         _recovering = _initializing = false;
         _wasPaused = false;
         _nextPauseChat = _nextResumeChat = _nextWarning = _nextRetry = TimeSpan.Zero;
+        _lastVitals.Clear();
         _known.Clear(); _poses.Clear(); _sampling.Clear(); _paths.Clear(); _pendingGrids.Clear();
     }
 
@@ -260,6 +272,7 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
     private void OnDeleted(Entity<MetaDataComponent> ent)
     {
         if (_round == 0 || !_known.Remove(ent.Owner)) return;
+        _lastVitals.Remove(ent.Owner);
         _poses.Remove(ent.Owner); _sampling.Remove(ent.Owner);
         if (Enabled) Emit(new(Now, _clock.CurTick.Value, TraceKind.End, Subject: (int)ent.Owner));
     }
@@ -326,10 +339,24 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
             if (_sampling.Add(uid)) _paths.Enqueue(uid);
             _poses[uid] = pose;
         }
+        if (kind is TraceShape.Person or TraceShape.Body or TraceShape.Npc) CaptureVitals(uid);
+        else _lastVitals.Remove(uid);
         if (!first) return;
         if (kind == TraceShape.Grid) _pendingGrids.Enqueue(uid);
         else if (kind is not (TraceShape.Wall or TraceShape.Window)) _items.CaptureState(uid, x, meta);
     }
+    private void CaptureVitals(EntityUid uid)
+    {
+        var state = _mobs.TryComp(uid, out var mob) ? mob.CurrentState : MobState.Invalid;
+        var sample = TryComp<DamageableComponent>(uid, out var damage) &&
+            _thresholds.TryGetThresholdForState(uid, MobState.Critical, out var critical)
+            ? new TraceVitals(damage.TotalDamage.Value, critical.Value.Value, state)
+            : new TraceVitals(0, 0, state);
+        if (_lastVitals.TryGetValue(uid, out var last) && sample == last) return;
+        _lastVitals[uid] = sample;
+        Emit(TraceFact.Health(Now, _clock.CurTick.Value, (int)uid, sample));
+    }
+
     private Pose Position(EntityUid uid, TransformComponent x)
     {
         var grid = x.GridUid;
@@ -467,6 +494,8 @@ public sealed partial class ReconstructionSystem : SharedReconstructionSystem
         {
             if (!_sampling.Contains(id)) continue;
             Moved(id, true);
+            // Also notice components added/removed without a damage event.
+            if (_lastVitals.ContainsKey(id)) CaptureVitals(id);
             _paths.Enqueue(id);
         }
         if (_initializing || _scanning.Valid || _pendingGrids.Count > 0) Baseline();

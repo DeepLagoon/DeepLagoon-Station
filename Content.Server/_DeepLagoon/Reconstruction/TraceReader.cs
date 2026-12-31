@@ -19,20 +19,30 @@ public sealed partial class TraceReader(string directory)
     // Index both directions without LINQ Reverse copying up to 30,000 facts per frame.
     private const int RecentLimit = 30000;
     private readonly List<TraceFact> _recent = new();
+    // Retain a destroyed target's name only while its end is in the event window.
+    private readonly Dictionary<int, string> _endedNames = new();
     private int _firstRecent;
     private IEnumerable<TraceFact> Recent => _recent.Skip(_firstRecent);
 
     private void ClearRecent()
     {
         _recent.Clear();
+        _endedNames.Clear();
         _firstRecent = 0;
+    }
+
+    private long ForgetFirst()
+    {
+        var old = _recent[_firstRecent++];
+        if (old.Kind == TraceKind.End) _endedNames.Remove(old.Subject);
+        return old.Time;
     }
 
     private void Remember(TraceFact fact)
     {
         _recent.Add(fact);
         if (_recent.Count - _firstRecent > RecentLimit)
-            _overflowAt = _recent[_firstRecent++].Time;
+            _overflowAt = ForgetFirst();
         // Amortize compaction over many pages, including long seeks with no intervening draw.
         if (_firstRecent >= 2048)
         {
@@ -129,10 +139,12 @@ public sealed partial class TraceReader(string directory)
                 if (r.Time > at) break;
                 if (reader.GetInt64(0) == _partial && r.Time <= _at) continue;
                 if (r.Kind == TraceKind.Resume) { ClearRecent(); _ghosts.Clear(); }
-                var recent = r.Time >= at - 10000 && !r.Geometry && r.Kind is not (TraceKind.Log or TraceKind.Spawn or TraceKind.Grid);
+                var recent = r.Time >= at - 10000 && !r.Geometry && r.Kind is not (TraceKind.Log or TraceKind.Spawn or TraceKind.Grid or TraceKind.Vitals);
                 var before = recent && r.Path ? _world.Resolve(r.Subject) : default;
                 if ((r.Kind == TraceKind.Spawn && r.Count == (int)TraceShape.Ghost) ||
                     (r.Kind == TraceKind.End && _world.Get(r.Subject).Count == (int)TraceShape.Ghost)) _ghosts.Add(r.Subject);
+                if (recent && r.Kind == TraceKind.End && _world.Get(r.Subject).Detail is { } name)
+                    _endedNames[r.Subject] = name;
                 if (r.State) _world.Apply(r);
                 if (!recent) continue;
                 var fact = r;
@@ -154,7 +166,7 @@ public sealed partial class TraceReader(string directory)
             else { _partial = reader.GetInt64(0); break; }
         }
         _at = at;
-        while (_firstRecent < _recent.Count && _recent[_firstRecent].Time < at - 10000) _firstRecent++;
+        while (_firstRecent < _recent.Count && _recent[_firstRecent].Time < at - 10000) ForgetFirst();
         if (_firstRecent == _recent.Count) ClearRecent();
     }
 
@@ -232,6 +244,10 @@ public sealed partial class TraceReader(string directory)
                 frame.Truncated |= entries.Length > 300;
             }
         }
+        foreach (var marker in frame.Markers)
+            if (marker.Shape is TraceShape.Person or TraceShape.Body or TraceShape.Npc &&
+                _world.TryVitals(marker.Id, out var health))
+                frame.Vitals[marker.Id] = health.Vitals;
         var refresh = q.Action is TraceAction.Advance or TraceAction.Zoom or TraceAction.Pan;
         if (!refresh && q.Action != TraceAction.More)
         {
@@ -263,27 +279,69 @@ public sealed partial class TraceReader(string directory)
         var map = frame.Map;
         var radius = frame.Radius;
         var id = frame.Selected;
-        // Keep meaningful events when movement samples are dense. Paths are displayed
-        // separately on the map and must not displace a shot or a purchase from the feed.
-        var actions = new List<TraceRow>();
-        var paths = new List<TraceRow>();
+        // A hit can be inside the viewport while its shooter is outside. Keep the
+        // whole shot, never the entire salvo (Related can span multiple guns).
+        var links = new HashSet<long>();
+        for (var i = _firstRecent; i < _recent.Count; i++)
+        {
+            var r = _recent[i];
+            if (r.Link > 0 && Ballistic(r.Kind) &&
+                (Visible(r, map, center, radius) || id > 0 && Involves(r, id)))
+                links.Add(r.Link);
+        }
+        var actions = new List<int>();
+        var paths = new List<int>();
+        var combat = new List<int>();
         for (var i = _recent.Count - 1; i >= _firstRecent; i--)
         {
             var fact = _recent[i];
-            if (!Visible(fact, map, center, radius) && !(fact.Map == 0 && fact.Kind is TraceKind.Chat or TraceKind.Announcement)
-                && !(id > 0 && Involves(fact, id)) && fact.Kind is not (TraceKind.Gap or TraceKind.Resume)) continue;
-            if (fact.Path)
-            {
-                if (paths.Count < 500) paths.Add(Row(fact));
-                else frame.Truncated = true;
-            }
-            else if (actions.Count < 500) actions.Add(Row(fact));
-            else { frame.Truncated = true; break; }
+            var shot = Ballistic(fact.Kind);
+            if (!(shot && links.Contains(fact.Link)) && !Visible(fact, map, center, radius) &&
+                !(fact.Map == 0 && fact.Kind is TraceKind.Chat or TraceKind.Announcement) &&
+                !(id > 0 && Involves(fact, id)) && fact.Kind is not (TraceKind.Gap or TraceKind.Resume)) continue;
+            var list = shot ? combat : fact.Path ? paths : actions;
+            if (list.Count < 500) list.Add(i);
+            else frame.Truncated = true;
         }
-        var rows = Limit(actions.Concat(paths));
-        frame.Truncated |= rows.Length < actions.Count + paths.Count || _overflowAt >= frame.At - 10000;
-        return rows;
+
+        // Reserve space for combat before clipping long chat/documents. Restore
+        // exact reverse journal order, including callbacks in the same tick.
+        var rows = new List<(int Index, TraceRow Row)>();
+        var left = 48000;
+        foreach (var i in combat.Concat(actions).Concat(paths))
+        {
+            var fact = _recent[i];
+            var row = Row(fact);
+            if (row.Text.Length > left)
+            {
+                frame.Truncated = true;
+                if (left == 0 && !Ballistic(fact.Kind)) continue;
+                row = row with { Text = row.Text[..left] + "…" };
+                left = 0;
+            }
+            else left -= row.Text.Length;
+            rows.Add((i, row));
+            if (!Ballistic(fact.Kind)) continue;
+            if (fact.Kind == TraceKind.Damage) frame.Damage[row] = fact.Value;
+            Name(fact.Actor);
+            Name(fact.Kind == TraceKind.Shot ? fact.Subject : fact.Source);
+            if (fact.Kind is TraceKind.Damage or TraceKind.Impact or TraceKind.Reflect or TraceKind.Pierce)
+                Name(fact.Target);
+        }
+        frame.Truncated |= _overflowAt >= frame.At - 10000;
+        return rows.OrderByDescending(x => x.Index).Select(x => x.Row).ToArray();
+
+        void Name(int key)
+        {
+            if (key <= 0 || frame.CombatNames.ContainsKey(key)) return;
+            var name = _world.Get(key).Detail ?? _endedNames.GetValueOrDefault(key);
+            if (name != null) frame.CombatNames[key] = name;
+        }
     }
+
+    private static bool Ballistic(TraceKind kind) => kind is TraceKind.Shot or TraceKind.Projectile or TraceKind.Ray
+        or TraceKind.FlightSegment or TraceKind.Turn or TraceKind.Impact or TraceKind.Pierce or TraceKind.Reflect
+        or TraceKind.Damage or TraceKind.ShotEnd;
 
     private static IEnumerable<int> IconIds(IEnumerable<TraceRow> rows) =>
         rows.Where(r => r.Kind is TraceKind.Pickup or TraceKind.Drop ||
@@ -322,6 +380,12 @@ public sealed partial class TraceReader(string directory)
     {
         if (r.Kind == TraceKind.Log) return new(r.Time, r.Tick, r.Kind, r.Actor, r.Subject, r.Target, 0, 0, 0, 0, 0, 0,
             $"AdminLogs #{r.Count} · {(Content.Shared.Database.LogType)(int)r.Value}", 0, 0);
+        if (r.Kind == TraceKind.Vitals)
+        {
+            var v = r.Vitals;
+            var hp = v.Known ? $"{v.Remaining / 100d:0.##}/{v.Critical / 100d:0.##} HP" : "HP неизвестно";
+            return new(r.Time, r.Tick, r.Kind, 0, r.Subject, 0, 0, 0, 0, 0, 0, 0, $"{hp} · {v.State}", 0, 0);
+        }
         var text = r.Detail ?? "";
         if (r.Kind is TraceKind.Spawn or TraceKind.Grid) text = r.Detail ?? "";
         else if (r.Count != 0 || r.Kind is TraceKind.Stack or TraceKind.Ammo) text += $" ×{r.Count}";

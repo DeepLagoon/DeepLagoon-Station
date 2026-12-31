@@ -11,6 +11,8 @@ public sealed class TraceWorld
     internal bool InventoryOnly { get; init; }
     private readonly Dictionary<int, TraceFact> _objects = new();
     private readonly Dictionary<int, TraceFact> _inside = new(), _amount = new(), _ammo = new(), _users = new();
+    private readonly Dictionary<int, TraceFact> _vitals = new();
+    internal bool TryVitals(int id, out TraceFact fact) => _vitals.TryGetValue(id, out fact);
     private readonly HashSet<int> _occupants = new();
     private readonly Dictionary<int, HashSet<int>> _children = new();
     private readonly Dictionary<int, Dictionary<(int X, int Y), HashSet<(int X, int Y)>>> _floors = new();
@@ -98,8 +100,9 @@ public sealed class TraceWorld
         switch (f.Kind)
         {
             case TraceKind.Checkpoint: Ready = true; break;
-            case TraceKind.Gap: Gap = true; Ready = false; break;
+            case TraceKind.Gap: _vitals.Clear(); Gap = true; Ready = false; break;
             case TraceKind.Resume:
+                _vitals.Clear();
                 _objects.Clear(); _inside.Clear(); _occupants.Clear(); _amount.Clear(); _ammo.Clear(); _users.Clear();
                 _children.Clear(); _floors.Clear(); _extents.Clear(); _cells.Clear(); _grids.Clear(); Gap = Ready = false;
                 break;
@@ -127,7 +130,11 @@ public sealed class TraceWorld
                 if (_objects.TryGetValue(id, out var item))
                     Put(item with { Map = f.Map, X = f.X, Y = f.Y, Target = f.Target, Value = f.Value, Time = f.Time, Tick = f.Tick });
                 break;
+            case TraceKind.Vitals:
+                if (!InventoryOnly && !Gap && Has(id)) _vitals[id] = f;
+                break;
             case TraceKind.End:
+                _vitals.Remove(id);
                 if (_objects.Remove(id, out var old) && !InventoryOnly) Unindex(old);
                 _amount.Remove(id); _ammo.Remove(id); _users.Remove(id); _floors.Remove(id); _extents.Remove(id); Detach(id);
                 if (_children.Remove(id, out var children))
@@ -153,6 +160,7 @@ public sealed class TraceWorld
         foreach (var o in _inside.Values) yield return o;
         foreach (var o in _amount.Values) yield return o;
         foreach (var o in _ammo.Values) yield return o;
+        foreach (var o in _vitals.Values) yield return o;
         foreach (var o in _users.Values) yield return o;
         foreach (var (grid, chunks) in _floors)
             foreach (var tiles in chunks.Values)

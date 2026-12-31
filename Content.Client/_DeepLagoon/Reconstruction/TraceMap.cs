@@ -52,6 +52,7 @@ public sealed partial class TraceMap : Control
             if (value == null || _frame == null || !ReferenceEquals(value.Markers, _frame.Markers))
             {
                 _focusIndex = -1;
+                SetCombat(value);
                 if (value is { Selected: > 0 })
                 {
                     _focusIndex = Array.FindIndex(value.Markers, m => m.Id == value.Selected);
@@ -189,7 +190,9 @@ public sealed partial class TraceMap : Control
             ToolTip = $"X {world.X:0.0}  Y {world.Y:0.0}";
             return;
         }
-        ToolTip = $"{TypeName(_hits[0])} · {Caption(_hits[0])}\nX {world.X:0.0}  Y {world.Y:0.0}" +
+        var health = IsBody(_hits[0]) && !_frame!.Preview
+            ? "\n" + TraceCombat.Health(_frame.Vitals.GetValueOrDefault(_hover)) + DamageText(_hover) : "";
+        ToolTip = $"{TypeName(_hits[0])} · {Caption(_hits[0])}{health}\nX {world.X:0.0}  Y {world.Y:0.0}" +
                   (_hits.Count > 1 ? $"\nОбъектов в точке — {_hits.Count}. Повторный клик меняет выбор." : "");
     }
 
@@ -327,7 +330,9 @@ public sealed partial class TraceMap : Control
         }
         foreach (var e in f.Scene)
         {
-            if (e.Map != f.Map || e.Map == 0 || e.Time > f.At || e.Time < f.At - 5000)
+            var window = e.Kind is TraceKind.Shot or TraceKind.FlightSegment or TraceKind.Ray or TraceKind.Reflect
+                or TraceKind.Damage ? 10000 : 5000;
+            if (e.Map != f.Map || e.Map == 0 || e.Time > f.At || e.Time < f.At - window)
                 continue;
             var a = Screen(e.X, e.Y);
             var b = Screen(e.EndX, e.EndY);
@@ -338,24 +343,27 @@ public sealed partial class TraceMap : Control
             if (IsPerson(f.Markers[i].Shape))
                 DrawPerson(h, f.Markers[i], Marker(i), scale, _motion[i].Angle);
         DrawItems(h, origin, center, scale);
+        DrawHealth(h, f, origin, center, scale);
         if (focus >= 0)
         {
             var p = Marker(focus);
             h.DrawCircle(p, Math.Max(8 * UIScale, .6f * scale), Crosshair, false);
-            DrawLabel(h, p, f.Markers[focus], Crosshair, true);
+            if (f.Preview || !IsBody(f.Markers[focus]))
+                DrawLabel(h, p, f.Markers[focus], Crosshair, true);
         }
         if (hover >= 0 && hover != focus)
         {
             var p = Marker(hover);
             h.DrawCircle(p, Math.Max(7 * UIScale, .5f * scale), Color.White, false);
-            DrawLabel(h, p, f.Markers[hover], Color.White, false);
+            if (f.Preview || !IsBody(f.Markers[hover]))
+                DrawLabel(h, p, f.Markers[hover], Color.White, false);
         }
         DrawSpeech(h, origin, center, scale);
         for (var i = 0; i < f.Markers.Length; i++)
         {
             var m = f.Markers[i];
             if (_labels.Count >= 14) break;
-            if (i == focus || i == hover || m.Shape != TraceShape.Grid && (m.Shape != TraceShape.Person || scale < 9 * UIScale))
+            if (i == focus || i == hover || !f.Preview && IsBody(m) || m.Shape != TraceShape.Grid && (m.Shape != TraceShape.Person || scale < 9 * UIScale))
                 continue;
             DrawLabel(h, Marker(i), m, m.Shape == TraceShape.Grid ? Amber : People, false);
         }
@@ -365,9 +373,9 @@ public sealed partial class TraceMap : Control
         var footer = (PixelHeight - 19 * UIScale);
         var x = 8 * UIScale;
         Key(h, ref x, footer, People, "Игрок");
-        Key(h, ref x, footer, Prop, "Устройство");
-        Key(h, ref x, footer, Amber, "Предмет");
-        Key(h, ref x, footer, Hit, "Попадание");
+        Key(h, ref x, footer, Amber, "Выстрел");
+        Key(h, ref x, footer, Ghost, "Отражение");
+        Key(h, ref x, footer, Hit, "Урон за 10 с");
     }
 
     private void FlushTiles(DrawingHandleScreen h)
@@ -454,14 +462,13 @@ public sealed partial class TraceMap : Control
 
     private void DrawEvent(DrawingHandleScreen h, TraceRow row, Vector2 a, Vector2 b, TraceFrame frame)
     {
-        var alpha = Math.Clamp(1 - (frame.At - row.Time) / 5500f, .15f, 1f);
+        var alpha = Math.Clamp(1 - (frame.At - row.Time) / 6500f, .3f, 1f);
         switch (row.Kind)
         {
             case TraceKind.Move:
                 h.DrawLine(a, b, (frame.Selected == row.Subject ? Crosshair : People).WithAlpha(alpha));
                 break;
             case TraceKind.Shot:
-            case TraceKind.ShotAttempt:
                 // Aim is not proof of travel. Bound the dashed primitive even for extreme coordinates.
                 var aim = b - a;
                 if (aim.LengthSquared() > 1)
@@ -469,10 +476,8 @@ public sealed partial class TraceMap : Control
                         Amber.WithAlpha(.6f * alpha), dashSize: 4 * UIScale, gapSize: 4 * UIScale);
                 break;
             case TraceKind.FlightSegment:
-                h.DrawLine(a, b, Amber.WithAlpha(alpha));
-                break;
             case TraceKind.Ray:
-                h.DrawLine(a, b, Hit.WithAlpha(alpha));
+                DrawArrow(h, a, b, (Combat.Returns.Contains(row) ? Ghost : Amber).WithAlpha(alpha));
                 break;
             case TraceKind.Projectile:
             case TraceKind.Turn:
@@ -492,12 +497,14 @@ public sealed partial class TraceMap : Control
             case TraceKind.Pierce:
             case TraceKind.BlastHit:
                 var slash = new Vector2(4, 4) * UIScale;
-                h.DrawLine(a - slash, a + slash, Hit.WithAlpha(alpha));
-                h.DrawLine(a - slash * Flip, a + slash * Flip, Hit.WithAlpha(alpha));
+                var contact = (row.Kind is TraceKind.Damage or TraceKind.BlastHit ? Hit : Amber).WithAlpha(alpha);
+                h.DrawLine(a - slash, a + slash, contact);
+                h.DrawLine(a - slash * Flip, a + slash * Flip, contact);
                 break;
             case TraceKind.Reflect:
             case TraceKind.Explosion:
-                h.DrawCircle(a, (row.Kind == TraceKind.Explosion ? 12 : 5) * UIScale, Hit.WithAlpha(alpha), false);
+                h.DrawCircle(a, (row.Kind == TraceKind.Explosion ? 12 : 6) * UIScale,
+                    (row.Kind == TraceKind.Reflect ? Ghost : Hit).WithAlpha(alpha), false);
                 break;
         }
     }

@@ -9,7 +9,7 @@ public enum TraceKind : byte
     Insert, Remove, Pickup, Drop, Stack, Split, Merge, Craft, Consume, Store, Restore, Origin, Ammo, Transfer, Alias,
     ShotAttempt, ShotDenied, Shot, Projectile, Ray, Turn, Impact, Reflect, Pierce, Damage, ShotEnd, Explosion, BlastHit,
     Open, Close, Action, Refusal, Order, Payment, Dispense, Refund, Chat, Document, Announcement, Market,
-    Relocate, Checkpoint, GridCell, Flag, FlightSegment
+    Relocate, Checkpoint, GridCell, Flag, FlightSegment, Vitals
 }
 
 public enum TraceShape : byte { Unknown, Person, Ghost, Body, Npc, Item, Grid, Wall, Window, Door, Equipment, Floor, Obstacle }

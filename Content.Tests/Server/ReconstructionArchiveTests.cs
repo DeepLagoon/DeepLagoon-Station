@@ -158,6 +158,67 @@ public sealed class ReconstructionArchiveTests
     }
 
     [Test]
+    public async Task VitalsFollowDamageHealingThresholdsAndSeeksWithoutGuessingOldHp()
+    {
+        var crit = new TraceVitals(12034, 12000, Content.Shared.Mobs.MobState.Critical);
+        var healed = new TraceVitals(6551, 13500, Content.Shared.Mobs.MobState.Alive);
+        var spawn = new TraceFact(Epoch, 1, TraceKind.Spawn, Subject: 7, Map: 1, Count: (int)TraceShape.Person);
+        var health = TraceFact.Health(Epoch + 500, 2, 7, crit);
+        Assert.That((health.TargetEntity, health.SourceEntity), Is.EqualTo((0, 0)));
+        await using (var archive = Open())
+        {
+            Write(archive, 92, spawn, new(Epoch, 1, TraceKind.Checkpoint), health,
+                TraceFact.Health(Epoch + 600, 3, 7, healed), new(Epoch + 800, 4, TraceKind.End, Subject: 7));
+        }
+        var reader = new TraceReader(Root);
+        TraceFrame At(int ms) => reader.Read(new TraceRequest(TraceAction.Seek) { Round = 92, Selected = 7, At = Epoch + ms });
+        Assert.That(At(0).Vitals, Is.Empty);
+        Assert.That(At(500).Vitals[7].Remaining, Is.Zero);
+        Assert.That(At(600).Vitals[7].Remaining, Is.EqualTo(6949));
+        Assert.That(At(600).Scene.Any(r => r.Kind == TraceKind.Vitals), Is.False);
+        Assert.That(At(800).Vitals, Is.Empty);
+        Assert.That(At(550).Vitals[7], Is.EqualTo(crit));
+        Assert.That(At(499).Vitals, Is.Empty);
+
+        var world = new TraceWorld();
+        world.Apply(spawn);
+        world.Apply(health);
+        var restored = new TraceWorld();
+        foreach (var fact in TraceCodec.Decode(TraceCodec.Encode(world.Snapshot(Epoch + 500), Epoch)))
+            restored.Apply(fact);
+        Assert.That(restored.TryVitals(7, out var saved), Is.True);
+        Assert.That(saved.Vitals, Is.EqualTo(crit));
+        restored.Apply(new(Epoch + 550, 3, TraceKind.Gap));
+        Assert.That(restored.TryVitals(7, out _), Is.False);
+    }
+
+    [Test]
+    public async Task NearbyImpactKeepsTheOffscreenShotAndItsWeaponThroughDenseTraffic()
+    {
+        await using (var archive = Open())
+        {
+            Write(archive, 93,
+                new(Epoch, 1, TraceKind.Spawn, Subject: 7, Map: 1, X: 40, Count: (int)TraceShape.Person, Detail: "Стрелок"),
+                new(Epoch, 1, TraceKind.Spawn, Subject: 8, Map: 1, Count: (int)TraceShape.Person, Detail: "Цель"),
+                new(Epoch, 1, TraceKind.Spawn, Subject: 9, Map: 1, X: 40, Count: (int)TraceShape.Item, Detail: "Оружие"),
+                new(Epoch, 1, TraceKind.Checkpoint),
+                new(Epoch, 1, TraceKind.Shot, Actor: 7, Subject: 9, Target: 81, Map: 1, X: 40, Link: 12),
+                new(Epoch + 200, 2, TraceKind.Damage, Actor: 7, Subject: 10, Target: 8, Source: 9, Map: 1, Link: 12, Value: 7.91f),
+                new(Epoch + 250, 2, TraceKind.End, Subject: 9));
+            Write(archive, 93, Enumerable.Range(0, 520).Select(i =>
+                new TraceFact(Epoch + 500, 3, TraceKind.Action, Subject: 8, Map: 1)).ToArray());
+        }
+        var reader = new TraceReader(Root);
+        var frame = reader.Read(new TraceRequest(TraceAction.Search) { Round = 93, Selected = 8, Query = "Цель" });
+        Assert.That(frame.Truncated, Is.True);
+        Assert.That(frame.Scene.Single(r => r.Kind == TraceKind.Shot).Subject, Is.EqualTo(9));
+        Assert.That(frame.CombatNames[9], Is.EqualTo("Оружие"));
+        Assert.That(frame.CombatNames[7], Is.EqualTo("Стрелок"));
+        Assert.That(frame.Damage[frame.Scene.Single(r => r.Kind == TraceKind.Damage)], Is.EqualTo(7.91f));
+        Assert.That(frame.Vitals, Is.Empty);
+    }
+
+    [Test]
     public async Task PlaybackTracksOwnersAcrossMapsAndKeepsHistoricalSlotsSeparateFromSearch()
     {
         await using (var archive = Open())

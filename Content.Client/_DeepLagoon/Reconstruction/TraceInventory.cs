@@ -4,9 +4,14 @@ using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Shared.Inventory;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
+using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Prototypes;
+using Robust.Shared.Serialization.Markdown.Mapping;
+using Robust.Shared.Serialization.Markdown.Sequence;
+using Robust.Shared.Serialization.Markdown.Value;
+using Robust.Shared.Serialization.TypeSerializers.Implementations;
 
 namespace Content.Client._DeepLagoon.Reconstruction;
 
@@ -17,7 +22,8 @@ internal sealed class TraceIcon
 
     internal TraceIcon(string? id)
     {
-        if (string.IsNullOrEmpty(id) || !IoCManager.Resolve<IPrototypeManager>().TryIndex<EntityPrototype>(id, out var proto))
+        var prototypes = IoCManager.Resolve<IPrototypeManager>();
+        if (string.IsNullOrEmpty(id) || !prototypes.TryIndex<EntityPrototype>(id, out var proto))
             return;
         var factory = IoCManager.Resolve<IComponentFactory>();
         if (proto.TryComp<IconComponent>(out var icon, factory))
@@ -33,7 +39,39 @@ internal sealed class TraceIcon
                     texture = state.Frame0;
                 if (texture != null) _layers.Add((texture, layer.Color * sprite.Color));
             }
+            // With sprite preloading disabled prototype components have no runtime
+            // layers. Read their composed resource data without spawning the item.
+            if (_layers.Count == 0 && prototypes.GetPrototypeData(proto).TryGetValue("Sprite", out var data))
+                LoadStaticIcon(data, sprite.Color);
         }
+    }
+
+    private void LoadStaticIcon(MappingDataNode data, Color tint)
+    {
+        var cache = IoCManager.Resolve<IResourceCache>();
+        var path = Value(data, "sprite");
+        if (data.TryGet<SequenceDataNode>("layers", out var layers))
+        {
+            foreach (var node in layers)
+            {
+                if (node is not MappingDataNode layer || bool.TryParse(Value(layer, "visible"), out var visible) && !visible)
+                    continue;
+                if (Value(layer, "state") is { } state)
+                    Add(Value(layer, "sprite") ?? path, state);
+            }
+        }
+        if (_layers.Count == 0) Add(path, Value(data, "state") ?? "icon");
+
+        void Add(string? source, string state)
+        {
+            if (!string.IsNullOrWhiteSpace(source) &&
+                cache.TryGetResource<RSIResource>(SpriteSpecifierSerializer.TextureRoot / source, out var resource) &&
+                resource.RSI.TryGetState(state, out var frame))
+                _layers.Add((frame.Frame0, tint));
+        }
+
+        static string? Value(MappingDataNode node, string key) =>
+            node.TryGet<ValueDataNode>(key, out var field) ? field.Value : null;
     }
 
     internal void Draw(DrawingHandleScreen h, Vector2 center, float size, float opacity = 1)

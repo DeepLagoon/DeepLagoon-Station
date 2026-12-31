@@ -1,4 +1,5 @@
 using Content.Shared.Eui;
+using Content.Shared.Mobs;
 using Robust.Shared.Serialization;
 
 namespace Content.Shared._DeepLagoon.Reconstruction;
@@ -6,7 +7,7 @@ namespace Content.Shared._DeepLagoon.Reconstruction;
 public enum TraceAction : byte
 {
     Seek, Follow, Search, History, Take, Pass, Preview, Share, Revoke, Return, Play, Pause, More, Chain, Area,
-    BeginPan, Pan, CancelPan, Zoom, Advance
+    BeginPan, Pan, CancelPan, Zoom, Advance, InspectShot
 }
 
 [Serializable, NetSerializable]
@@ -28,6 +29,13 @@ public sealed record TraceRow(long Time, uint Tick, TraceKind Kind, int Actor, i
     int Map, float X, float Y, float EndX, float EndY, string Text, long Link, long Related);
 
 // Private review payload only. Entity IDs are archive keys, never live NetEntities.
+public readonly record struct TraceVitals(int Damage, int Critical, MobState State)
+{
+    // FixedPoint2 hundredths throughout, including after a checkpoint or seek.
+    public bool Known => Critical > 0;
+    public int Remaining => Math.Max(0, Critical - Damage);
+}
+
 public sealed record TraceSlot(int Id, int Parent, string Slot, string Label);
 
 [Serializable, NetSerializable]
@@ -50,6 +58,9 @@ public sealed class TraceFrame : EuiStateBase
     [NonSerialized] public int[] InventoryIds = [];
     [NonSerialized] public TraceSlot[] Slots = [];
     [NonSerialized] public Dictionary<int, string> Prototypes = new();
+    [NonSerialized] public Dictionary<int, TraceVitals> Vitals = new();
+    [NonSerialized] public Dictionary<int, string> CombatNames = new();
+    [NonSerialized] public Dictionary<TraceRow, float> Damage = new();
     [NonSerialized] public TraceRow[]? MapEvents;
     public TraceRow[] Scene => MapEvents ?? Events;
     public TraceFrame Copy() => (TraceFrame)MemberwiseClone();

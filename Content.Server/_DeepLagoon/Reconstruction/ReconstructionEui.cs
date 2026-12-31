@@ -291,8 +291,9 @@ public sealed partial class ReconstructionSystem
             if (q.Round <= 0) q.Round = _ticker.RoundId;
             q.Radius = Math.Clamp(q.Radius, 4, 100);
             if (q.At < 0 || q.Map < 0 || q.Selected < 0) return;
+            if (q.Action == TraceAction.InspectShot) _manualPause = true;
             q.Inspecting = q.Action == TraceAction.Pan ||
-                (_frame.Inspecting && q.Selected == _frame.Selected && q.Round == _frame.Round && q.Action != TraceAction.Follow);
+                (_frame.Inspecting && q.Selected == _frame.Selected && q.Round == _frame.Round && q.Action is not (TraceAction.Follow or TraceAction.InspectShot));
         }
         if (_clock.RealTime >= _auditAt || q.Action != TraceAction.Seek)
         {

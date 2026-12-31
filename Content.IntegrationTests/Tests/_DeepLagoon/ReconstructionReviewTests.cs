@@ -10,6 +10,9 @@ using Content.Server.EUI;
 using Content.Server.GameTicking;
 using Content.Shared.Administration.Logs;
 using Content.Shared.Database;
+using Content.Shared.Damage;
+using Content.Shared.Mobs;
+using Content.Shared.Mobs.Systems;
 using Content.Client.Administration.UI.Logs;
 using Content.Client.Administration.UI.CustomControls;
 using Robust.Shared.Timing;
@@ -147,6 +150,48 @@ public sealed class ReconstructionReviewTests
     }
 
     [Test]
+    public async Task CaptureUsesActualCriticalThresholdAndRecordsHealing()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = false });
+        var server = pair.Server;
+        var map = await pair.CreateTestMap();
+        var directory = Directory.CreateTempSubdirectory("dl-vitals-");
+        EntityUid body = default;
+        var trace = server.EntMan.System<ReconstructionSystem>();
+        try
+        {
+            await server.WaitAssertion(() =>
+            {
+                trace.StartRecording(directory.FullName, Round, () => true);
+                var em = server.EntMan;
+                trace.Observe(map.GridCoords.EntityId); // The recording starts after the test map was made.
+                body = em.SpawnAttachedTo("MobHuman", map.GridCoords);
+                trace.Record(TraceKind.Action, actor: body);
+                var thresholds = em.System<MobThresholdSystem>();
+                thresholds.SetMobStateThreshold(body, 123, MobState.Critical);
+                var damage = em.System<DamageableSystem>();
+                var component = em.GetComponent<DamageableComponent>(body);
+                damage.SetDamage(body, component, new DamageSpecifier { DamageDict = { ["Blunt"] = 10 } });
+                damage.SetDamage(body, component, new DamageSpecifier { DamageDict = { ["Blunt"] = 4 } });
+                trace.StopRecording();
+            });
+            var frame = new TraceReader(directory.FullName).Read(
+                new TraceRequest(TraceAction.History) { Round = Round, Selected = (int)body });
+            Assert.That(frame.Vitals.ContainsKey((int)body), Is.True,
+                $"shape={frame.SelectedShape} map={frame.Map} markers={frame.Markers.Length} " +
+                string.Join(" / ", frame.Events.Take(20).Select(e => $"{e.Kind} {e.Text}")));
+            Assert.That(frame.Vitals[(int)body].Remaining, Is.EqualTo(11900));
+            Assert.That(frame.Events.Any(e => e.Kind == TraceKind.Vitals && e.Text.Contains("113/123")), Is.True);
+        }
+        finally
+        {
+            await server.WaitPost(() => { if (trace.Journal != null) trace.StopRecording(); });
+            directory.Delete(true);
+        }
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
     public async Task PlaybackPanAndReadOnlyInventoryUseTheRecordedFrame()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
@@ -182,11 +227,18 @@ public sealed class ReconstructionReviewTests
                 Add(new TraceFact(Start, 1, TraceKind.Spawn, Subject: 7, Map: 1, X: 2, Count: (int)TraceShape.Person, Detail: "Свидетель") { Prototype = "MobHuman" });
                 Add(new TraceFact(Start, 1, TraceKind.Spawn, Subject: 8, Map: 1, Count: (int)TraceShape.Item, Detail: "Рюкзак") { Prototype = "ClothingBackpack" });
                 Add(new TraceFact(Start, 1, TraceKind.Spawn, Subject: 9, Map: 1, Count: (int)TraceShape.Item, Detail: "Маркер") { Prototype = "Pen" });
+                Add(new TraceFact(Start, 1, TraceKind.Spawn, Subject: 10, Map: 1, Count: (int)TraceShape.Item,
+                    Detail: "Скафандр") { Prototype = "ClothingOuterHardsuitM86" });
+                Add(new(Start, 1, TraceKind.Insert, Subject: 10, Target: 7, Detail: "outerClothing"));
                 Add(new(Start, 1, TraceKind.Insert, Subject: 8, Target: 7, Detail: "back"));
                 Add(new(Start, 1, TraceKind.Insert, Subject: 9, Target: 7, Detail: "body_part_slot_left hand"));
                 Add(new(Start, 1, TraceKind.Checkpoint));
                 Add(new(Start + 1000, 2, TraceKind.Move, Subject: 7, Map: 1, X: 5));
                 Add(new(Start + 1100, 3, TraceKind.Chat, Actor: 7, Map: 1, X: 5, Detail: "Речь · Свидетель · Проверка"));
+                Add(TraceFact.Health(Start + 1199, 3, 7, new TraceVitals(0, 12000, Content.Shared.Mobs.MobState.Alive)));
+                Add(new(Start + 1200, 3, TraceKind.Shot, Actor: 17, Subject: 18, Map: 1, X: 4, Link: 24));
+                Add(new(Start + 1210, 4, TraceKind.Damage, Actor: 17, Subject: 19, Target: 7, Source: 18, Map: 1, X: 5, Value: 7, Link: 24));
+                Add(TraceFact.Health(Start + 1210, 4, 7, new TraceVitals(700, 12000, Content.Shared.Mobs.MobState.Alive)));
                 Add(new(Start + 1300, 3, TraceKind.Pickup, Actor: 7, Subject: 9, Map: 1, X: 5));
                 Add(new(Start + 1400, 3, TraceKind.Insert, Subject: 9, Target: 8, Detail: "bag"));
                 Add(new(Start + 2000, 4, TraceKind.Move, Subject: 7, Map: 1, X: 8));
@@ -211,6 +263,10 @@ public sealed class ReconstructionReviewTests
                 Assert.That(frame.Playing, Is.True);
                 Assert.That(frame.X, Is.EqualTo(8));
                 Assert.That(frame.Prototypes[9], Is.EqualTo("Pen"));
+                Assert.That(frame.Prototypes[10], Is.EqualTo("ClothingOuterHardsuitM86"));
+                var suit = Descendants(ui.WindowRoot).OfType<BaseButton>().Single(b => b.Name == "ReviewSlot_outerClothing");
+                var art = suit.GetType().GetField("_icon", Private)!.GetValue(suit)!;
+                Assert.That(art.GetType().GetField("_layers", Private)!.GetValue(art), Is.Not.Empty);
                 Assert.That(typeof(TraceMap).GetField("_bubbles", Private)!.GetValue(Screen()), Has.Count.EqualTo(1));
                 Assert.That(typeof(TraceMap).GetField("_items", Private)!.GetValue(Screen()), Has.Count.EqualTo(1));
                 var bag = Descendants(ui.WindowRoot).OfType<BaseButton>().Single(b => b.Name == "ReviewSlot_back");
@@ -270,6 +326,18 @@ public sealed class ReconstructionReviewTests
             await WaitFor(f => f.At == Start + 1000 && f.Paused);
             await pair.Client.WaitPost(() => Press(ui.WindowRoot, "К концу"));
             await WaitFor(f => f.At == Start + 2000 && !f.Playing);
+            await pair.Client.WaitAssertion(() =>
+            {
+                var history = Screen().Frame!;
+                Assert.That(history.Vitals[7].Remaining, Is.EqualTo(11300));
+                Assert.That(history.Damage.Single().Value, Is.EqualTo(7));
+                Press(ui.WindowRoot, "Бой · 1");
+                var hit = Descendants(ui.WindowRoot).OfType<Button>().Single(b => b.Text?.Contains("→ Свидетель") == true);
+                Press(hit);
+            });
+            await WaitFor(f => f.Selected == 7 && f.At == Start + 1210 && f.Paused);
+            await pair.Client.WaitPost(() => Press(ui.WindowRoot, "Назад"));
+            await WaitFor(f => f.At == Start + 2000 && f.Paused);
             await server.WaitPost(() => Room().Close());
             await pair.RunTicksSync(8);
         }

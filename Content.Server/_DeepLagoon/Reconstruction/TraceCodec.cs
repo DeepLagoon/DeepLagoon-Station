@@ -15,8 +15,8 @@ public readonly record struct TraceFact(long Time, uint Tick, TraceKind Kind, in
     public string? Prototype { get; init; }
 
     // Spawn/position payloads store grid ids and door states in these columns.
-    public int TargetEntity => Kind is TraceKind.Spawn or TraceKind.Relocate or TraceKind.Grid or TraceKind.Move ? 0 : Target;
-    public int SourceEntity => Kind is TraceKind.Spawn or TraceKind.Grid ? 0 : Source;
+    public int TargetEntity => Kind is TraceKind.Spawn or TraceKind.Relocate or TraceKind.Grid or TraceKind.Move or TraceKind.Vitals ? 0 : Target;
+    public int SourceEntity => Kind is TraceKind.Spawn or TraceKind.Grid or TraceKind.Vitals ? 0 : Source;
     public bool WorldEvent => Map > 0 && !Geometry && Kind is not
         (TraceKind.Move or TraceKind.Relocate or TraceKind.Spawn or TraceKind.Grid);
     internal static int Region(float coordinate) => (int)MathF.Floor(coordinate / 32);
@@ -24,7 +24,13 @@ public readonly record struct TraceFact(long Time, uint Tick, TraceKind Kind, in
     public bool Geometry => Kind is TraceKind.Floor or TraceKind.GridCell;
     public bool State => Kind is TraceKind.Spawn or TraceKind.End or TraceKind.Grid or TraceKind.Door or
         TraceKind.Move or TraceKind.Relocate or TraceKind.Attach or TraceKind.Detach or TraceKind.Insert or TraceKind.Remove
-        or TraceKind.Stack or TraceKind.Ammo or TraceKind.Alias or TraceKind.Gap or TraceKind.Resume or TraceKind.Checkpoint || Geometry;
+        or TraceKind.Stack or TraceKind.Ammo or TraceKind.Alias or TraceKind.Gap or TraceKind.Resume or TraceKind.Checkpoint or TraceKind.Vitals || Geometry;
+
+    // Vitals reuses the non-entity columns of the original block format.
+    public TraceVitals Vitals => new(Count, Target, (Content.Shared.Mobs.MobState)Source);
+    public static TraceFact Health(long time, uint tick, int subject, TraceVitals vitals) =>
+        new(time, tick, TraceKind.Vitals, Subject: subject, Count: vitals.Damage,
+            Target: vitals.Critical, Source: (int)vitals.State);
 }
 
 public static class TraceCodec

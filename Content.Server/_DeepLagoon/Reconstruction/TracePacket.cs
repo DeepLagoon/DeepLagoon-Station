@@ -51,6 +51,30 @@ public static class TracePacket
                 writer.Write(id);
                 writer.Write(prototype);
             }
+
+            // Optional private extension after the original packet. No new fields
+            // in the web clip, public markers or serialized event rows.
+            if (!frame.Preview)
+            {
+                writer.Write((byte)1);
+                writer.Write(frame.Vitals.Count);
+                foreach (var (id, v) in frame.Vitals)
+                {
+                    writer.Write(id);
+                    writer.Write(v.Damage);
+                    writer.Write(v.Critical);
+                    writer.Write((byte)v.State);
+                }
+                writer.Write(frame.CombatNames.Count);
+                foreach (var (id, name) in frame.CombatNames)
+                {
+                    writer.Write(id);
+                    writer.Write(name);
+                }
+                foreach (var row in frame.Scene)
+                    if (row.Kind == TraceKind.Damage)
+                        writer.Write(frame.Damage.GetValueOrDefault(row, float.NaN));
+            }
         }
 
         return buffer.ToArray();
