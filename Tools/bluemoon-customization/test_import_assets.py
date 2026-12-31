@@ -8,6 +8,20 @@ from import_assets import candidates, definitions, digest, frame_layout, frames_
 
 
 class ImportTests(unittest.TestCase):
+    def test_import_does_not_recreate_xeno_overlays_owned_by_the_editor(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            info = PngImagePlugin.PngInfo()
+            info.add_text('Description', 'width = 32\nheight = 32\nstate = "xeno_head"\ndirs = 4\nframes = 1\n')
+            Image.new('RGBA', (128, 32), 'white').save(root / 'heads.dmi', format='PNG', pnginfo=info)
+            data = {'name': '"Xeno"', 'icon_state': '"xeno"', 'icon': "'heads.dmi'",
+                    '_source': 'body_markings.dm', 'covered_limbs': 'list("Head")'}
+            prefix = '/datum/sprite_accessory/mam_body_markings/'
+            self.assertEqual(len(list(candidates(root, prefix + 'other', data))), 1)
+            for path in ('xeno', 'tertiary/xeno'):
+                self.assertEqual(list(candidates(root, prefix + path, data)), [])
+            read_dmi.cache_clear()
+
     def test_tail_front_uses_native_tail_layer_and_rear_stays_behind_body(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

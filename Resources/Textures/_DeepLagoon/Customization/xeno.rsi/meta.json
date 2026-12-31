@@ -1,0 +1,446 @@
+{
+  "version": 1,
+  "license": "CC-BY-SA-3.0",
+  "copyright": "Converted to RSI; frames reordered and states renamed. icon: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi (state \u0027xeno_f-torso\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno-torso: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi (state \u0027xeno-torso\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno-r_leg: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi (state \u0027xeno-r_leg\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno-l_leg: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi (state \u0027xeno-l_leg\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xenotail_fullcolour: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/sprite_accessories/tails/tails_exotic.dmi (state \u0027xenotail_fullcolour\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno_queen: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/sprite_accessories/wings.dmi (state \u0027xeno_queen\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno_queen_new: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/sprite_accessories/wings.dmi (state \u0027xeno_queen_new\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xenotail_fullcolouralt: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/sprite_accessories/tails/tails_exotic.dmi (state \u0027xenotail_fullcolouralt\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xenotail_fullcolouralt_w: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/sprite_accessories/tails/tails_exotic.dmi (state \u0027xenotail_fullcolouralt_w\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno_royal-head: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi (state \u0027xeno_royal-head\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno_queen_striped-head: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi (state \u0027xeno_queen_striped-head\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno_queen-head: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi (state \u0027xeno_queen-head\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno_drone-head: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi (state \u0027xeno_drone-head\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno_hollywood-head: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi (state \u0027xeno_hollywood-head\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno_warrior-head: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi (state \u0027xeno_warrior-head\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno-r_arm: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi (state \u0027xeno-r_arm\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno-l_arm: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi (state \u0027xeno-l_arm\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno_digi-r_leg: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_digi.dmi (state \u0027xeno_digi-r_leg\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | xeno_digi-l_leg: CHOMPStation2/CHOMPStation2 contributors, https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_digi.dmi (state \u0027xeno_digi-l_leg\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/",
+  "size": {
+    "x": 32,
+    "y": 32
+  },
+  "states": [
+    {
+      "name": "icon",
+      "directions": 4
+    },
+    {
+      "name": "xeno-torso",
+      "directions": 4
+    },
+    {
+      "name": "xeno-r_leg",
+      "directions": 4
+    },
+    {
+      "name": "xeno-l_leg",
+      "directions": 4
+    },
+    {
+      "name": "xenotail_fullcolour",
+      "directions": 4
+    },
+    {
+      "name": "xeno_queen",
+      "directions": 4
+    },
+    {
+      "name": "xeno_queen_new",
+      "directions": 4
+    },
+    {
+      "name": "xenotail_fullcolouralt",
+      "directions": 4
+    },
+    {
+      "name": "xenotail_fullcolouralt_w",
+      "directions": 4,
+      "delays": [
+        [
+          0.1,
+          0.1,
+          0.1,
+          0.35,
+          0.1,
+          0.1
+        ],
+        [
+          0.1,
+          0.1,
+          0.1,
+          0.35,
+          0.1,
+          0.1
+        ],
+        [
+          0.1,
+          0.1,
+          0.1,
+          0.35,
+          0.1,
+          0.1
+        ],
+        [
+          0.1,
+          0.1,
+          0.1,
+          0.35,
+          0.1,
+          0.1
+        ]
+      ]
+    },
+    {
+      "name": "xeno_royal-head",
+      "directions": 4
+    },
+    {
+      "name": "xeno_queen_striped-head",
+      "directions": 4
+    },
+    {
+      "name": "xeno_queen-head",
+      "directions": 4
+    },
+    {
+      "name": "xeno_drone-head",
+      "directions": 4
+    },
+    {
+      "name": "xeno_hollywood-head",
+      "directions": 4
+    },
+    {
+      "name": "xeno_warrior-head",
+      "directions": 4
+    },
+    {
+      "name": "xeno-r_arm",
+      "directions": 4
+    },
+    {
+      "name": "xeno-l_arm",
+      "directions": 4
+    },
+    {
+      "name": "xeno_digi-r_leg",
+      "directions": 4
+    },
+    {
+      "name": "xeno_digi-l_leg",
+      "directions": 4
+    }
+  ],
+  "provenance": [
+    {
+      "name": "icon",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_ch.dmi",
+      "state": "xeno_f-torso",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1C3BAC868E76284809594A690FE31EB55AE07D62904076979D5BC3003DAA1DAD",
+      "offset": 1340,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno-torso",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_ch.dmi",
+      "state": "xeno-torso",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1C3BAC868E76284809594A690FE31EB55AE07D62904076979D5BC3003DAA1DAD",
+      "offset": 1336,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno-r_leg",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_ch.dmi",
+      "state": "xeno-r_leg",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1C3BAC868E76284809594A690FE31EB55AE07D62904076979D5BC3003DAA1DAD",
+      "offset": 1344,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno-l_leg",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_ch.dmi",
+      "state": "xeno-l_leg",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1C3BAC868E76284809594A690FE31EB55AE07D62904076979D5BC3003DAA1DAD",
+      "offset": 1348,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xenotail_fullcolour",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/sprite_accessories/tails/tails_exotic.dmi",
+      "state": "xenotail_fullcolour",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/sprite_accessories/tails/tails_exotic.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "9B448623709B314326010E5EB77AE6D5C487893DC591DED44AF8C233D6CD6DDE",
+      "offset": 104,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno_queen",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/sprite_accessories/wings.dmi",
+      "state": "xeno_queen",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/sprite_accessories/wings.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "32162AFFF68068975AFECE712B02F964055B8ECD6243E2B791568A87739ED8D2",
+      "offset": 353,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno_queen_new",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/sprite_accessories/wings.dmi",
+      "state": "xeno_queen_new",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/sprite_accessories/wings.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "32162AFFF68068975AFECE712B02F964055B8ECD6243E2B791568A87739ED8D2",
+      "offset": 469,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xenotail_fullcolouralt",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/sprite_accessories/tails/tails_exotic.dmi",
+      "state": "xenotail_fullcolouralt",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/sprite_accessories/tails/tails_exotic.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "9B448623709B314326010E5EB77AE6D5C487893DC591DED44AF8C233D6CD6DDE",
+      "offset": 52,
+      "movement": false,
+      "rewind": true,
+      "loop": 0
+    },
+    {
+      "name": "xenotail_fullcolouralt_w",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/sprite_accessories/tails/tails_exotic.dmi",
+      "state": "xenotail_fullcolouralt_w",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/sprite_accessories/tails/tails_exotic.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "9B448623709B314326010E5EB77AE6D5C487893DC591DED44AF8C233D6CD6DDE",
+      "offset": 56,
+      "movement": false,
+      "rewind": true,
+      "loop": 0
+    },
+    {
+      "name": "xeno_royal-head",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_ch.dmi",
+      "state": "xeno_royal-head",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1C3BAC868E76284809594A690FE31EB55AE07D62904076979D5BC3003DAA1DAD",
+      "offset": 1356,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno_queen_striped-head",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_ch.dmi",
+      "state": "xeno_queen_striped-head",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1C3BAC868E76284809594A690FE31EB55AE07D62904076979D5BC3003DAA1DAD",
+      "offset": 1392,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno_queen-head",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_ch.dmi",
+      "state": "xeno_queen-head",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1C3BAC868E76284809594A690FE31EB55AE07D62904076979D5BC3003DAA1DAD",
+      "offset": 1396,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno_drone-head",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_ch.dmi",
+      "state": "xeno_drone-head",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1C3BAC868E76284809594A690FE31EB55AE07D62904076979D5BC3003DAA1DAD",
+      "offset": 1352,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno_hollywood-head",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_ch.dmi",
+      "state": "xeno_hollywood-head",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1C3BAC868E76284809594A690FE31EB55AE07D62904076979D5BC3003DAA1DAD",
+      "offset": 1360,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno_warrior-head",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_ch.dmi",
+      "state": "xeno_warrior-head",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1C3BAC868E76284809594A690FE31EB55AE07D62904076979D5BC3003DAA1DAD",
+      "offset": 1364,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno-r_arm",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_ch.dmi",
+      "state": "xeno-r_arm",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1C3BAC868E76284809594A690FE31EB55AE07D62904076979D5BC3003DAA1DAD",
+      "offset": 1328,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno-l_arm",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_ch.dmi",
+      "state": "xeno-l_arm",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_ch.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1C3BAC868E76284809594A690FE31EB55AE07D62904076979D5BC3003DAA1DAD",
+      "offset": 1332,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno_digi-r_leg",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_digi.dmi",
+      "state": "xeno_digi-r_leg",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_digi.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1FD8A3198278BB8C30EDCD8C5BF47DC32B421FFB1E3560E7D11D8027DE7013B1",
+      "offset": 328,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "xeno_digi-l_leg",
+      "ss13": "CHOMPStation2/CHOMPStation2",
+      "commit": "458695bad6c6a5c4248afa4b4b68bef3537431d7",
+      "path": "icons/mob/human_races/markings_digi.dmi",
+      "state": "xeno_digi-l_leg",
+      "author": "CHOMPStation2/CHOMPStation2 contributors",
+      "url": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/icons/mob/human_races/markings_digi.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/CHOMPStation2/CHOMPStation2/blob/458695bad6c6a5c4248afa4b4b68bef3537431d7/README.md",
+      "sha256": "1FD8A3198278BB8C30EDCD8C5BF47DC32B421FFB1E3560E7D11D8027DE7013B1",
+      "offset": 332,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    }
+  ]
+}

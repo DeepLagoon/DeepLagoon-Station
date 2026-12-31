@@ -2696,57 +2696,6 @@
   - sprite: _DeepLagoon/Customization/BlueMoon/mam_body_markings_wolf_rleg.rsi
     state: wolf_r_leg_tertiary_1
 - type: marking
-  id: BlueMoonMam_body_markingsXenoHead
-  bodyPart: Head
-  markingCategory: Head
-  sprites:
-  - sprite: _DeepLagoon/Customization/BlueMoon/mam_body_markings_xeno_head.rsi
-    state: xeno_head_tertiary_0
-- type: marking
-  id: BlueMoonMam_body_markingsXenoChestMale
-  bodyPart: Chest
-  markingCategory: Chest
-  sexRestriction: Male
-  sprites:
-  - sprite: _DeepLagoon/Customization/BlueMoon/mam_body_markings_xeno_chestmale.rsi
-    state: xeno_chest_m_secondary_0
-- type: marking
-  id: BlueMoonMam_body_markingsXenoChestFemale
-  bodyPart: Chest
-  markingCategory: Chest
-  sexRestriction: Female
-  sprites:
-  - sprite: _DeepLagoon/Customization/BlueMoon/mam_body_markings_xeno_chestfemale.rsi
-    state: xeno_chest_f_secondary_0
-- type: marking
-  id: BlueMoonMam_body_markingsXenoLArm
-  bodyPart: LArm
-  markingCategory: Arms
-  sprites:
-  - sprite: _DeepLagoon/Customization/BlueMoon/mam_body_markings_xeno_larm.rsi
-    state: xeno_l_arm_secondary_0
-- type: marking
-  id: BlueMoonMam_body_markingsXenoRArm
-  bodyPart: RArm
-  markingCategory: Arms
-  sprites:
-  - sprite: _DeepLagoon/Customization/BlueMoon/mam_body_markings_xeno_rarm.rsi
-    state: xeno_r_arm_secondary_0
-- type: marking
-  id: BlueMoonMam_body_markingsXenoLLeg
-  bodyPart: LLeg
-  markingCategory: Legs
-  sprites:
-  - sprite: _DeepLagoon/Customization/BlueMoon/mam_body_markings_xeno_lleg.rsi
-    state: xeno_l_leg_secondary_0
-- type: marking
-  id: BlueMoonMam_body_markingsXenoRLeg
-  bodyPart: RLeg
-  markingCategory: Legs
-  sprites:
-  - sprite: _DeepLagoon/Customization/BlueMoon/mam_body_markings_xeno_rleg.rsi
-    state: xeno_r_leg_secondary_0
-- type: marking
   id: BlueMoonMam_body_markingsDtigerChestMale
   bodyPart: Chest
   markingCategory: Chest
@@ -13678,13 +13627,6 @@
   sprites:
   - sprite: _DeepLagoon/Customization/BlueMoon/mam_body_markings_tertiary_guilmon_hands_rhand.rsi
     state: guilmon_hands_r_hand_primary_0
-- type: marking
-  id: BlueMoonMam_body_markingsTertiaryXenoHead
-  bodyPart: Head
-  markingCategory: Head
-  sprites:
-  - sprite: _DeepLagoon/Customization/BlueMoon/mam_body_markings_tertiary_xeno_head.rsi
-    state: xeno_head_primary_0
 - type: marking
   id: BlueMoonMam_body_markingsTertiaryDtigerChestMale
   bodyPart: Chest

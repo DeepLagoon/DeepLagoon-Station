@@ -1,0 +1,173 @@
+# The BlueMoon IDs keep saved markings and their single tint/glow slot. Their access
+# comes from geneticOnly in species_rules.yml. New IDs use an empty species list.
+# All parts are overlays. Only the alternate tail has a wagging state.
+- type: marking
+  id: BlueMoonMam_body_markingsXenoHead
+  bodyPart: Head
+  markingCategory: Head
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno_drone-head
+
+- type: marking
+  id: BlueMoonMam_body_markingsTertiaryXenoHead
+  bodyPart: Head
+  markingCategory: Head
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno_warrior-head
+
+- type: marking
+  id: XenomorphHollywoodHead
+  bodyPart: Head
+  markingCategory: Head
+  speciesRestriction: []
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno_hollywood-head
+
+- type: marking
+  id: XenomorphRoyalHead
+  bodyPart: Head
+  markingCategory: Head
+  speciesRestriction: []
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno_royal-head
+
+- type: marking
+  id: XenomorphQueenHead
+  bodyPart: Head
+  markingCategory: Head
+  speciesRestriction: []
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno_queen-head
+
+- type: marking
+  id: XenomorphStripedQueenHead
+  bodyPart: Head
+  markingCategory: Head
+  speciesRestriction: []
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno_queen_striped-head
+
+- type: marking
+  id: BlueMoonMam_body_markingsXenoChestMale
+  bodyPart: Chest
+  markingCategory: Chest
+  sexRestriction: Male
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno-torso
+
+# The archive names the female torso (xeno_f-torso) "icon".
+- type: marking
+  id: BlueMoonMam_body_markingsXenoChestFemale
+  bodyPart: Chest
+  markingCategory: Chest
+  sexRestriction: Female
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: icon
+
+- type: marking
+  id: BlueMoonMam_body_markingsXenoLArm
+  bodyPart: LArm
+  markingCategory: Arms
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno-l_arm
+
+- type: marking
+  id: BlueMoonMam_body_markingsXenoRArm
+  bodyPart: RArm
+  markingCategory: Arms
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno-r_arm
+
+- type: marking
+  id: BlueMoonMam_body_markingsXenoLLeg
+  bodyPart: LLeg
+  markingCategory: Legs
+  digitigrade: false
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno-l_leg
+
+- type: marking
+  id: BlueMoonMam_body_markingsXenoRLeg
+  bodyPart: RLeg
+  markingCategory: Legs
+  digitigrade: false
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno-r_leg
+
+- type: marking
+  id: XenomorphDigitigradeLLeg
+  bodyPart: LLeg
+  markingCategory: Legs
+  speciesRestriction: []
+  digitigrade: true
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno_digi-l_leg
+
+- type: marking
+  id: XenomorphDigitigradeRLeg
+  bodyPart: RLeg
+  markingCategory: Legs
+  speciesRestriction: []
+  digitigrade: true
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno_digi-r_leg
+
+- type: marking
+  id: XenomorphQueenBackplate
+  bodyPart: Chest
+  markingCategory: Wings
+  speciesRestriction: []
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno_queen
+
+- type: marking
+  id: XenomorphQueenBackplateAlt
+  bodyPart: Chest
+  markingCategory: Wings
+  speciesRestriction: []
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xeno_queen_new
+
+- type: marking
+  id: XenomorphTail
+  bodyPart: Tail
+  markingCategory: Tail
+  speciesRestriction: []
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xenotail_fullcolour
+
+- type: marking
+  id: XenomorphTailAlt
+  bodyPart: Tail
+  markingCategory: Tail
+  speciesRestriction: []
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xenotail_fullcolouralt
+
+- type: marking
+  id: XenomorphTailAltAnimated
+  bodyPart: Tail
+  markingCategory: Tail
+  speciesRestriction: []
+  editorHidden: true
+  sprites:
+  - sprite: _DeepLagoon/Customization/xeno.rsi
+    state: xenotail_fullcolouralt_w

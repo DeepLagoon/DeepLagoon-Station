@@ -33,6 +33,9 @@ CATEGORIES = {
     'mam_body_markings': ('Chest', 'Chest'),
 }
 SOURCE_FIXUPS = {
+    # These are isolated palette highlights. xeno.yml owns their saved IDs and complete art.
+    '/mam_body_markings/xeno': {'ignore': 'TRUE'},
+    '/mam_body_markings/tertiary/xeno': {'ignore': 'TRUE'},
     '/mam_body_markings/shark/datashark': {'icon': "'modular_citadel/icons/mob/markings_notmammals.dmi'"},
     '/ears/human/jellyfish': {'icon': "'modular_citadel/icons/mob/mam_ears.dmi'"},
     '/tails/mam_tail/takahiro_kitsune': {'icon': "'modular_citadel/icons/mob/mam_tails.dmi'"},

@@ -100,7 +100,7 @@ public sealed class WaggingTests
             Assert.That(wagging.TryToggleWagging(uid), Is.False);
             Assert.That(component.Wagging, Is.False);
 
-            foreach (var id in new[] { "LizardTailSmooth", "VulpTail", "VoxTail", "SnakeLargeTail" })
+            foreach (var id in new[] { "LizardTailSmooth", "VulpTail", "VoxTail", "SnakeLargeTail", "XenomorphTailAlt" })
             {
                 SetTail(id);
                 Assert.That(HasAction(), Is.True, id);
