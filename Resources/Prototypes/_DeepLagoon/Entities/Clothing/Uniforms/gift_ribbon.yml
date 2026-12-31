@@ -1,0 +1,11 @@
+- type: entity
+  parent: ClothingUniformBase
+  id: DLClothingUniformGiftRibbon
+  name: gift ribbon
+  description: A red satin ribbon. All that's missing is a gift tag.
+  components:
+  - type: Sprite
+    sprite: _DeepLagoon/Clothing/Uniforms/gift_ribbon.rsi
+  - type: Clothing
+    sprite: _DeepLagoon/Clothing/Uniforms/gift_ribbon.rsi
+    bodyFit: Partial

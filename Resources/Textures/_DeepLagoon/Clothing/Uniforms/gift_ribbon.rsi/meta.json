@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "license": "CC-BY-SA-3.0",
+  "copyright": "Converted to RSI; frames reordered and states renamed. icon: BlueMoon-Labs/BlueMoon-Station contributors, https://github.com/BlueMoon-Labs/BlueMoon-Station/blob/babf0960bccdef36055deb8dd9704b1d134e8358/modular_bluemoon/icons/obj/clothing/uniforms.dmi (state \u0027gift_ribbon\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/ | equipped-INNERCLOTHING: BlueMoon-Labs/BlueMoon-Station contributors, https://github.com/BlueMoon-Labs/BlueMoon-Station/blob/babf0960bccdef36055deb8dd9704b1d134e8358/modular_bluemoon/icons/mob/clothing/uniforms.dmi (state \u0027gift_ribbon\u0027), CC-BY-SA-3.0 https://creativecommons.org/licenses/by-sa/3.0/",
+  "size": {
+    "x": 32,
+    "y": 32
+  },
+  "states": [
+    {
+      "name": "icon"
+    },
+    {
+      "name": "equipped-INNERCLOTHING",
+      "directions": 4
+    }
+  ],
+  "provenance": [
+    {
+      "name": "icon",
+      "ss13": "BlueMoon-Labs/BlueMoon-Station",
+      "commit": "babf0960bccdef36055deb8dd9704b1d134e8358",
+      "path": "modular_bluemoon/icons/obj/clothing/uniforms.dmi",
+      "state": "gift_ribbon",
+      "author": "BlueMoon-Labs/BlueMoon-Station contributors",
+      "url": "https://github.com/BlueMoon-Labs/BlueMoon-Station/blob/babf0960bccdef36055deb8dd9704b1d134e8358/modular_bluemoon/icons/obj/clothing/uniforms.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/BlueMoon-Labs/BlueMoon-Station/blob/babf0960bccdef36055deb8dd9704b1d134e8358/README.md",
+      "sha256": "A6603522A1F704AC678763AD4304C09E41D902A695EA93EFBF329E68734054E1",
+      "offset": 8,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    },
+    {
+      "name": "equipped-INNERCLOTHING",
+      "ss13": "BlueMoon-Labs/BlueMoon-Station",
+      "commit": "babf0960bccdef36055deb8dd9704b1d134e8358",
+      "path": "modular_bluemoon/icons/mob/clothing/uniforms.dmi",
+      "state": "gift_ribbon",
+      "author": "BlueMoon-Labs/BlueMoon-Station contributors",
+      "url": "https://github.com/BlueMoon-Labs/BlueMoon-Station/blob/babf0960bccdef36055deb8dd9704b1d134e8358/modular_bluemoon/icons/mob/clothing/uniforms.dmi",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licenseSource": "https://github.com/BlueMoon-Labs/BlueMoon-Station/blob/babf0960bccdef36055deb8dd9704b1d134e8358/README.md",
+      "sha256": "9E04B062280C716582DC0C9346E719276B9610DE505A28711D6D02F04B826D08",
+      "offset": 76,
+      "movement": false,
+      "rewind": false,
+      "loop": 0
+    }
+  ]
+}
