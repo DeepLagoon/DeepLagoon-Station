@@ -31,6 +31,13 @@ PREVIOUS_SOURCE_SHA256 = {
 }
 
 REVIEWED_SOURCE_SHA256 = {
+    # Full-grid PVS writer and regression tests for payloads and ECS growth.
+    "Robust.Server.IntegrationTests/GameStates/PvsGridPayloadTest.cs":
+        "f52e6360bb95169942144e9df16e0a9437fd8be320cf3e381a7974a20e52d14c",
+    "Robust.Server/GameStates/PvsGridPayload.cs":
+        "04949924ff7ef65925df3b68d99b0e2f6c378727ed951dc17b64c852c437ebd2",
+    "Robust.Shared.IntegrationTests/GameObjects/ComponentTableGrowthTests.cs":
+        "4a9930167b9390061c95c89bf1ef4a9b4e0fb6eaf22bddbf858d30b055801613",
     # Server tests for delayed full-state acknowledgements and history retention.
     "Robust.Server.IntegrationTests/GameStates/PvsFullHistoryTest.cs":
         "d474892d0379136f56d73f0ee34c0d696720110cdd5a6152ae3409c4173280a3",

@@ -1,5 +1,6 @@
 using Content.Server._DeepLagoon.Cleanup;
 using Content.Server._DeepLagoon.CrashRecovery;
+using Content.Server._DeepLagoon.ShuttleParking;
 using Content.Server._NF.Bank;
 using Content.Server.StationEvents.Components;
 using Content.Shared._NF.Shipyard.Components;
@@ -427,10 +428,10 @@ public sealed partial class StagedMapDeletionSystem
             _priorityRetries.Enqueue(node, removal.RetryAt);
         else
             _waiting.AddLast(node);
-        // A real surface must wake for a returning crew. A private, pre-init map
-        // cannot run: waking its devices creates sounds whose timers remain paused.
+        // Return a live surface to its crew. The incremental loader also runs MapInit
+        // on private parking drafts, which must stay paused while protected.
         if (TryComp<MapComponent>(removal.Root, out var map) && map.MapInitialized)
-            _maps.SetPaused((removal.Root, map), false);
+            _maps.SetPaused((removal.Root, map), HasComp<ParkingStagingSnapshotComponent>(removal.Root));
         if (TryComp<FTLDestinationComponent>(removal.Root, out var destination) && destination.Enabled)
         {
             destination.Enabled = false;
@@ -439,7 +440,9 @@ public sealed partial class StagedMapDeletionSystem
         var lane = _lanes[(int)removal.Kind];
         // Do not turn arbitrary exception messages and entity IDs into metric keys.
         var detail = reason.IndexOf(':');
-        lane.Block(detail < 0 ? reason : reason[..detail]);
+        var category = detail < 0 ? reason : reason[..detail];
+        removal.DeferredReason = category;
+        lane.Block(category);
         if (_deferredRoots.Add(removal.Root))
         {
             lane.Deferred++;

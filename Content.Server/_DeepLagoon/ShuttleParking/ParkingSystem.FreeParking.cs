@@ -283,7 +283,8 @@ public sealed partial class ParkingSystem
                 await WaitFreeParkingPublicationTurn();
                 if (generation != _freeParkingGeneration || GetContext(context.Console, context.Actor)?.Card != context.Card) throw new InvalidOperationException("Доступ к парковке изменился.");
                 ValidateParkingOrigin(context.Actor, Comp<ParkingShuttleComponent>(live));
-                Deliver(context, live, dock);
+                DockParkingShip(context, live, dock);
+                PublishParkingShip(context, live);
                 if (snapshot != null) CompleteFreeParkingPublication(snapshot);
                 if (loaded != null && snapshot != null)
                     _items.Published(snapshot.Revision, "бесплатная парковка", live, loaded, context.Actor, context.Console);

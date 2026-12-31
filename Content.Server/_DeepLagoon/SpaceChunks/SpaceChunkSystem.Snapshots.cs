@@ -83,11 +83,32 @@ public sealed partial class SpaceChunkSystem
             if (!TryComp(child, out TransformComponent? childTransform) || childTransform.ChildCount != 0 ||
                 HasSpaceGraphLinks(child) || !HasComp<ContainedSolutionComponent>(child) ||
                 !TryComp<SolutionComponent>(child, out var solution) || solution.Solution.Name is not { } name ||
-                !EntityManager.System<SharedContainerSystem>().TryGetContainer(uid, $"solution@{name}", out var container) ||
+                !TryComp(uid, out ContainerManagerComponent? manager) ||
+                !EntityManager.System<SharedContainerSystem>().TryGetContainer(uid,
+                    MaterialSolutionContainerId(manager, name), out var container, manager) ||
                 container is not ContainerSlot slot || slot.ContainedEntity != child)
                 return false;
         }
         return true;
+    }
+
+    private static string MaterialSolutionContainerId(ContainerManagerComponent manager, string name)
+    {
+        const string prefix = "solution@";
+        // Reuse the exact existing key for ordinary stacks. Other layouts and
+        // custom comparers still go through the normal named container lookup.
+        if (manager.Containers.Count == 1)
+        {
+            foreach (var entry in manager.Containers)
+            {
+                var key = entry.Key;
+                if (key.StartsWith(prefix, StringComparison.Ordinal) &&
+                    key.AsSpan(prefix.Length).SequenceEqual(name.AsSpan()))
+                    return key;
+            }
+        }
+
+        return prefix + name;
     }
 
     private bool HasSpaceGraphLinks(EntityUid uid) =>

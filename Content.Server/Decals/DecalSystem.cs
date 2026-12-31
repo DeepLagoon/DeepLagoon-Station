@@ -601,11 +601,36 @@ namespace Content.Server.Decals
                 }
 
                 if (_sessions.Count > 0)
-                    _parMan.ProcessNow(_updateJob, _sessions.Count);
+                    ProcessViewers(_updateJob, _sessions.Count);
                 _restoreVisible.Clear();
             }
 
             _dirtyChunks.Clear();
+        }
+
+        private void ProcessViewers(IParallelRobustJob job, int count)
+        {
+            // Keep the normal path for small and mass updates. Regular buckets
+            // also run on the caller, without a thread-pool completion barrier.
+            if (count > 32 || count <= job.BatchSize * job.MinimumBatchParallel)
+            {
+                _parMan.ProcessNow(job, count);
+                return;
+            }
+
+            // Preserve the parallel manager's exception boundary for each
+            // range so a failure cannot strand every subsequent recipient.
+            for (var start = 0; start < count; start += job.BatchSize)
+            {
+                try
+                {
+                    job.ExecuteRange(start, Math.Min(start + job.BatchSize, count));
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"Error processing decal visibility range: {ex}");
+                }
+            }
         }
 
         // A dirty chunk must reach both previous observers and viewers that

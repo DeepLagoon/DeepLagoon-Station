@@ -10,6 +10,7 @@ public sealed class PerformanceMonitorEui(PerformanceMonitorSystem monitor) : Ba
 {
     private double _lastSample = -1;
     private long _lastMemory;
+    private double _lastWorld;
     private const string WaitingStatus = "Ожидание первой секундной выборки.";
     private string _status = WaitingStatus;
     private Task<PerformanceJournalHistory>? _read;
@@ -63,7 +64,14 @@ public sealed class PerformanceMonitorEui(PerformanceMonitorSystem monitor) : Ba
         if (_replay != null && (_replace || _at > 0))
         {
             var replay = _replay;
-            if (!_replace) replay.Samples = [];
+            replay.WorldUnchanged = !_replace;
+            if (!_replace)
+            {
+                replay.Samples = [];
+                replay.World = null;
+            }
+            else
+                _lastWorld = replay.World?.Finished ?? 0;
             replay.ResetHistory = _replace;
             replay.Status = _status;
             _replace = false;
@@ -71,6 +79,13 @@ public sealed class PerformanceMonitorEui(PerformanceMonitorSystem monitor) : Ba
         }
         var state = monitor.State(_lastSample, _status, Player, _lastMemory);
         state.HistorySeconds = _seconds;
+        if (!_replace && state.World?.Finished == _lastWorld)
+        {
+            state.World = null;
+            state.WorldUnchanged = true;
+        }
+        else
+            _lastWorld = state.World?.Finished ?? 0;
         state.ResetHistory = _replace;
         _replace = false;
         _lastMemory = state.MemorySequence;
