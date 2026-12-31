@@ -6,6 +6,7 @@ using Content.Shared.Cuffs.Components;
 using Content.Shared.Database;
 using Content.Shared.DoAfter;
 using Content.Shared.DragDrop;
+using Content.Shared.Ghost;
 using Content.Shared.Hands.Components;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.IdentityManagement;
@@ -14,6 +15,7 @@ using Content.Shared.Interaction.Components;
 using Content.Shared.Interaction.Events;
 using Content.Shared.Inventory;
 using Content.Shared.Inventory.VirtualItem;
+using Content.Shared.Mobs.Systems;
 using Content.Shared.Popups;
 using Content.Shared.Strip.Components;
 using Content.Shared.Verbs;
@@ -30,6 +32,7 @@ public abstract partial class SharedStrippableSystem : EntitySystem
     [Dependency] private SharedCuffableSystem _cuffableSystem = default!;
     [Dependency] private SharedDoAfterSystem _doAfterSystem = default!;
     [Dependency] private SharedHandsSystem _handsSystem = default!;
+    [Dependency] private MobStateSystem _mobState = default!;
     [Dependency] private SharedPopupSystem _popupSystem = default!;
 
     [Dependency] private ISharedAdminLogManager _adminLogger = default!;
@@ -307,21 +310,7 @@ public abstract partial class SharedStrippableSystem : EntitySystem
                 _popupSystem.PopupEntity(Loc.GetString("strippable-component-alert-owner", ("user", Identity.Entity(user, EntityManager)), ("item", item)), target, target, PopupType.Large);
         }
 
-        var prefix = stealth ? "stealthily " : "";
-        _adminLogger.Add(LogType.Stripping, LogImpact.Low, $"{ToPrettyString(user):actor} is trying to {prefix}strip the item {ToPrettyString(item):item} from {ToPrettyString(target):target}'s {slot} slot");
-
-        var doAfterArgs = new DoAfterArgs(EntityManager, user, time, new StrippableDoAfterEvent(false, true, slot), user, target, item)
-        {
-            Hidden = stealth,
-            AttemptFrequency = AttemptFrequency.EveryTick,
-            BreakOnDamage = true,
-            BreakOnMove = true,
-            NeedHand = true,
-            BreakOnHandChange = false, // Allow simultaneously removing multiple items.
-            DuplicateCondition = DuplicateConditions.SameTool
-        };
-
-        _doAfterSystem.TryStartDoAfter(doAfterArgs);
+        StartStripRemoval(user, target, item, time, stealth, new StrippableDoAfterEvent(false, true, slot));
     }
 
     /// <summary>
@@ -512,21 +501,57 @@ public abstract partial class SharedStrippableSystem : EntitySystem
         if (!stealth)
             _popupSystem.PopupEntity(Loc.GetString("strippable-component-alert-owner", ("user", Identity.Entity(user, EntityManager)), ("item", item)), target, target);
 
-        var prefix = stealth ? "stealthily " : "";
-        _adminLogger.Add(LogType.Stripping, LogImpact.Low, $"{ToPrettyString(user):actor} is trying to {prefix}strip the item {ToPrettyString(item):item} from {ToPrettyString(target):target}'s hands");
+        StartStripRemoval(user, target, item, time, stealth, new StrippableDoAfterEvent(false, false, handName));
+    }
 
-        var doAfterArgs = new DoAfterArgs(EntityManager, user, time, new StrippableDoAfterEvent(false, false, handName), user, target, item)
+    private void StartStripRemoval(EntityUid user, EntityUid target, EntityUid item, TimeSpan time, bool stealth,
+        StrippableDoAfterEvent ev)
+    {
+        var theft = stealth && user != target && !HasComp<GhostComponent>(user) && IsLivingTarget(target);
+        if (theft && HasOtherTheftInProgress(user, item))
+            return;
+
+        var prefix = stealth ? "stealthily " : "";
+        var source = ev.InventoryOrHand ? $"{ev.SlotOrHandName} slot" : "hands";
+        _adminLogger.Add(LogType.Stripping, LogImpact.Low, $"{ToPrettyString(user):actor} is trying to {prefix}strip the item {ToPrettyString(item):item} from {ToPrettyString(target):target}'s {source}");
+
+        var doAfterArgs = new DoAfterArgs(EntityManager, user, time, ev, user, target, item)
         {
             Hidden = stealth,
             AttemptFrequency = AttemptFrequency.EveryTick,
             BreakOnDamage = true,
             BreakOnMove = true,
             NeedHand = true,
-            BreakOnHandChange = false, // Allow simultaneously removing multiple items.
+            BreakOnHandChange = false,
             DuplicateCondition = DuplicateConditions.SameTool
         };
 
-        _doAfterSystem.TryStartDoAfter(doAfterArgs);
+        if (_doAfterSystem.TryStartDoAfter(doAfterArgs, out _, minimumDelay: theft ? TimeSpan.FromSeconds(1) : null) && theft)
+            NotifyTheftAttempt(target, item);
+    }
+
+    private bool IsLivingTarget(EntityUid target) => _mobState.IsAlive(target) || _mobState.IsCritical(target);
+
+    private bool HasOtherTheftInProgress(EntityUid user, EntityUid item)
+    {
+        if (!TryComp<DoAfterComponent>(user, out var actions))
+            return false;
+
+        // Let the normal duplicate handling cancel a second click on the same item.
+        foreach (var action in actions.DoAfters.Values)
+        {
+            var args = action.Args;
+            if (!action.Completed && !action.Cancelled && args.Used != item && args.Hidden &&
+                args.Event is StrippableDoAfterEvent { InsertOrRemove: false } &&
+                args.Target is { } target && target != user && IsLivingTarget(target))
+                return true;
+        }
+
+        return false;
+    }
+
+    protected virtual void NotifyTheftAttempt(EntityUid target, EntityUid item)
+    {
     }
 
     /// <summary>
