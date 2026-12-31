@@ -9,9 +9,19 @@ chat-speech-verb-ariral-3 = рычит
 chat-speech-verb-ariral-4 = урчит
 
 marking-AriralEars = Арирал Уши
+marking-AriralEarsLong = Длинные уши арирала
 marking-AriralTail = Арирал Хвост
 marking-AriralTailFluff = Арирал Хвост (Пушистый)
 marking-AriralTailBigFluff = Арирал Хвост (Большой Пушистый)
+marking-AriralEarsLong-ears_long = Уши
+marking-AriralTailAnimated = Хвост арирала (анимированный)
+marking-AriralTailAnimated-tail_wagging = Хвост
+marking-AriralTailFluffAnimated = Пушистый хвост арирала (анимированный)
+marking-AriralTailFluffAnimated-tail_wagging = Хвост
+marking-AriralTailFluffAnimated-tail_overlay_wagging = Узор на хвосте
+marking-AriralTailBigFluffAnimated = Большой пушистый хвост арирала (анимированный)
+marking-AriralTailBigFluffAnimated-tail_wagging = Хвост
+marking-AriralTailBigFluffAnimated-tail_long_wagging = Пушистый кончик хвоста
 
 reagent-name-ariral-blood = кровь арирала
 reagent-desc-ariral-blood = Как нечто столь токсичное может быть таким жизненно важным?

@@ -1,11 +1,15 @@
 {
     "version": 1,
     "license": "CC-BY-SA-3.0",
-    "copyright": "by marteeno on discord for ShibaStation",
+    "copyright": "Created by melissandravov (Ariral_sprites.zip, Customization/ariral_ears.rsi). Previous sprites by marteeno on discord for ShibaStation.",
     "size": {"x": 32, "y": 32},
     "states": [
       {
         "name": "ears",
+        "directions": 4
+      },
+      {
+        "name": "ears_long",
         "directions": 4
       }
     ]

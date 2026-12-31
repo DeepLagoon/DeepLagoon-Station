@@ -10,6 +10,17 @@
     state: ears
 
 - type: marking
+  id: AriralEarsLong
+  bodyPart: HeadTop
+  markingCategory: HeadTop
+  editorType: Ears
+  followSkinColor: true
+  speciesRestriction: [Ariral]
+  sprites:
+  - sprite: _ShibaStation/Mobs/Customization/Ariral/ear_markings.rsi
+    state: ears_long
+
+- type: marking
   id: AriralTail
   bodyPart: Tail
   markingCategory: Tail
@@ -40,3 +51,39 @@
     state: tail
   - sprite: _ShibaStation/Mobs/Customization/Ariral/tail_markings.rsi
     state: tail_long
+
+# Runtime counterparts for WaggingMarkings. Keep color slots in the same order.
+- type: marking
+  id: AriralTailAnimated
+  bodyPart: Tail
+  markingCategory: Tail
+  followSkinColor: true
+  speciesRestriction: []
+  editorHidden: true
+  sprites:
+  - sprite: _ShibaStation/Mobs/Customization/Ariral/tail_markings.rsi
+    state: tail_wagging
+
+- type: marking
+  id: AriralTailFluffAnimated
+  bodyPart: Tail
+  markingCategory: Tail
+  speciesRestriction: []
+  editorHidden: true
+  sprites:
+  - sprite: _ShibaStation/Mobs/Customization/Ariral/tail_markings.rsi
+    state: tail_wagging
+  - sprite: _ShibaStation/Mobs/Customization/Ariral/tail_markings.rsi
+    state: tail_overlay_wagging
+
+- type: marking
+  id: AriralTailBigFluffAnimated
+  bodyPart: Tail
+  markingCategory: Tail
+  speciesRestriction: []
+  editorHidden: true
+  sprites:
+  - sprite: _ShibaStation/Mobs/Customization/Ariral/tail_markings.rsi
+    state: tail_wagging
+  - sprite: _ShibaStation/Mobs/Customization/Ariral/tail_markings.rsi
+    state: tail_long_wagging
