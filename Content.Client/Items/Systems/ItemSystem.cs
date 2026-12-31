@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using Content.Shared._DeepLagoon.ItemRepaint;
 using Content.Shared.Hands;
 using Content.Shared.Inventory.Events;
 using Content.Shared.Item;
@@ -88,8 +89,9 @@ public sealed partial class ItemSystem : SharedItemSystem
 
         RSI? rsi = null;
 
-        if (item.RsiPath != null)
-            rsi = _resCache.GetResource<RSIResource>(SpriteSpecifierSerializer.TextureRoot / item.RsiPath).RSI;
+        var path = CompOrNull<ItemRepaintComponent>(uid)?.SelectedVariant?.EquipmentSprite ?? item.RsiPath;
+        if (path != null)
+            rsi = _resCache.GetResource<RSIResource>(SpriteSpecifierSerializer.TextureRoot / path).RSI;
         else if (TryComp(uid, out SpriteComponent? sprite))
             rsi = sprite.BaseRSI;
 

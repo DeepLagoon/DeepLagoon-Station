@@ -5,19 +5,27 @@
   description: The precision support weapon chambered in 7.62x51mm and fits simple ammo box and all kind of magazines. Based on the Vulcan and made with higher quality materials, A label on the side that seems to have been tampered with reads "FOR MILI-CENARY USE ONLY". An Erebus railmount is present on the reciever for optics.
   components:
   - type: Sprite
-    sprite: _Mono/Objects/Weapons/Guns/LMGs/ratel/Ratel-icon.rsi
+    sprite: _DeepLagoon/Objects/Weapons/Guns/LMGs/Ratel/Ratel-icon.rsi
     layers:
       - state: base
         map: ["enum.GunVisualLayers.Base"]
-      - state: mag-0
+      - state: mag-3
         map: ["enum.GunVisualLayers.Mag"]
       - map: ["opticAttachment"]
   - type: Item
-    sprite: _Mono/Objects/Weapons/Guns/LMGs/ratel/Ratel-inhands.rsi
+    sprite: _DeepLagoon/Objects/Weapons/Guns/LMGs/Ratel/Ratel-inhands.rsi
     shape:
     - 0,0,5,2
   - type: Clothing
-    sprite: _Mono/Objects/Weapons/Guns/LMGs/ratel/Ratel-inhands.rsi
+    sprite: _DeepLagoon/Objects/Weapons/Guns/LMGs/Ratel/Ratel-inhands.rsi
+  - type: ItemRepaint
+    requiresSubscription: false
+    variants:
+    - name: dl-item-repaint-modern
+      sprite: _DeepLagoon/Objects/Weapons/Guns/LMGs/Ratel/Ratel-icon.rsi
+    - name: dl-item-repaint-classic
+      sprite: _Mono/Objects/Weapons/Guns/LMGs/ratel/Ratel-icon.rsi
+      equipmentSprite: _Mono/Objects/Weapons/Guns/LMGs/ratel/Ratel-inhands.rsi
   - type: GunWieldBonus
     minAngle: -25
     maxAngle: -45
@@ -72,7 +80,7 @@
       attachment_optic: !type:ContainerSlot
   - type: MagazineVisuals
     magState: mag
-    steps: 1
+    steps: 4
     zeroVisible: true
   - type: Appearance
   - type: StaticPrice
@@ -98,6 +106,8 @@
     verbText: es-gun-attachments-verb-text
   - type: UserInterface
     interfaces:
+      enum.ItemRepaintUiKey.Key:
+        type: AnchoredRadialBoundUserInterface
       enum.ESAttachableGunUiKey.Key:
         type: ESGunAttachmentBui
   - type: ESItemMapper

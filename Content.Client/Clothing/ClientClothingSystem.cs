@@ -4,6 +4,7 @@ using System.Numerics;
 using Content.Client.DisplacementMap;
 using Content.Client._DeepLagoon.BodyCustomization;
 using Content.Client.Inventory;
+using Content.Shared._DeepLagoon.ItemRepaint;
 using Content.Shared._Goobstation.Clothing.Components;
 using Content.Shared.Clothing;
 using Content.Shared.Clothing.Components;
@@ -182,8 +183,9 @@ public sealed partial class ClientClothingSystem : ClothingSystem
 
         RSI? rsi = null;
 
-        if (clothing.RsiPath != null)
-            rsi = _cache.GetResource<RSIResource>(SpriteSpecifierSerializer.TextureRoot / clothing.RsiPath).RSI;
+        var path = CompOrNull<ItemRepaintComponent>(uid)?.SelectedVariant?.EquipmentSprite ?? clothing.RsiPath;
+        if (path != null)
+            rsi = _cache.GetResource<RSIResource>(SpriteSpecifierSerializer.TextureRoot / path).RSI;
         else if (TryComp(uid, out SpriteComponent? sprite))
             rsi = sprite.BaseRSI;
 

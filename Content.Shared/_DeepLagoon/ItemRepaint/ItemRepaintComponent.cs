@@ -12,8 +12,14 @@ public sealed partial class ItemRepaintComponent : Component
     [DataField(required: true)]
     public List<ItemRepaintVariant> Variants = new();
 
+    [DataField]
+    public bool RequiresSubscription = true;
+
     [DataField, AutoNetworkedField]
     public int Selected;
+
+    public ItemRepaintVariant? SelectedVariant =>
+        Selected >= 0 && Selected < Variants.Count ? Variants[Selected] : null;
 }
 
 [DataDefinition]
@@ -24,6 +30,10 @@ public sealed partial class ItemRepaintVariant
 
     [DataField(required: true)]
     public ResPath Sprite;
+
+    /// <summary>Optional separate RSI for in-hand and equipped states.</summary>
+    [DataField]
+    public string? EquipmentSprite;
 }
 
 [Serializable, NetSerializable]

@@ -47,7 +47,8 @@ public sealed partial class ItemRepaintSystem : EntitySystem
         // Radiance is product tier 3, corresponding to game feature tier 2.
         return item.Comp.Variants.Count > 1 && _hands.IsHolding(user, item.Owner) &&
                TryComp<ActorComponent>(user, out var actor) &&
-               (HasMk32Grant(item.Owner, actor.PlayerSession) || _supporters.GetSupporterTier(actor.PlayerSession) >= 2) &&
+               (!item.Comp.RequiresSubscription || HasMk32Grant(item.Owner, actor.PlayerSession) ||
+                _supporters.GetSupporterTier(actor.PlayerSession) >= 2) &&
                _blocker.CanInteract(user, item.Owner);
     }
 

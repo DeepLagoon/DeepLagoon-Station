@@ -21,11 +21,11 @@ public sealed partial class ItemRepaintSystem : EntitySystem
 
     private void OnState(Entity<ItemRepaintComponent> item, ref AfterAutoHandleStateEvent args)
     {
-        if (item.Comp.Selected < 0 || item.Comp.Selected >= item.Comp.Variants.Count ||
+        if (item.Comp.SelectedVariant is not { } variant ||
             !TryComp<SpriteComponent>(item, out var sprite))
             return;
 
-        var path = SpriteSpecifierSerializer.TextureRoot / item.Comp.Variants[item.Comp.Selected].Sprite;
+        var path = SpriteSpecifierSerializer.TextureRoot / variant.Sprite;
         var rsi = _resources.GetResource<RSIResource>(path).RSI;
         if (sprite.BaseRSI == rsi)
             return;
