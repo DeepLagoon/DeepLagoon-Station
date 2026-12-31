@@ -24,6 +24,9 @@ namespace Content.Server.Shuttles.Components
         /// </summary>
         public bool IsOn;
 
+        /// <summary>Runtime clearance of the active nozzle. Never bake this penalty into parts or saved thrust.</summary>
+        [ViewVariables] public bool ExhaustBlocked;
+
         // Need to serialize this because RefreshParts isn't called on Init and this will break post-mapinit maps!
         [ViewVariables(VVAccess.ReadWrite), DataField("thrust")]
         public float Thrust = 100f;
