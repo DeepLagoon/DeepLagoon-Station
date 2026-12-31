@@ -1,4 +1,6 @@
+using Content.Client.Administration.Managers;
 using Content.Client.Gameplay;
+using Content.Shared.Administration;
 using Content.Client.Ghost;
 using Content.Client.UserInterface.Systems.Gameplay;
 using Content.Client.UserInterface.Systems.Ghost.Widgets;
@@ -19,6 +21,7 @@ namespace Content.Client.UserInterface.Systems.Ghost;
 // TODO hud refactor BEFORE MERGE fix ghost gui being too far up
 public sealed partial class GhostUIController : UIController, IOnSystemChanged<GhostSystem>, IOnSystemChanged<RespawnSystem>
 {
+    [Dependency] private IClientAdminManager _admins = default!;
     [Dependency] private IEntityNetworkManager _net = default!;
     [Dependency] private IConsoleHost _consoleHost = default!;
     [Dependency] private IConfigurationManager _cfg = default!;
@@ -27,6 +30,7 @@ public sealed partial class GhostUIController : UIController, IOnSystemChanged<G
     [UISystemDependency] private readonly RespawnSystem? _respawn = default;
 
     private GhostGui? Gui => UIManager.GetActiveUIWidgetOrNull<GhostGui>();
+    private bool CanWarp => _system?.IsGhost == true && _admins.HasFlag(AdminFlags.Admin);
     private bool _canUncryo = true; // Frontier. TODO: find a reliable way to update this, for now it just stays active all the time
 
     public override void Initialize()
@@ -92,6 +96,7 @@ public sealed partial class GhostUIController : UIController, IOnSystemChanged<G
         }
 
         Gui.Visible = _system?.IsGhost ?? false;
+        Gui.SetWarpAccess(CanWarp);
         Gui.Update(_system?.AvailableGhostRoleCount, _system?.Player?.CanReturnToBody,
             _canUncryo && _cfg.GetCVar(NFCCVars.CryoReturnEnabled));
     }
@@ -130,11 +135,10 @@ public sealed partial class GhostUIController : UIController, IOnSystemChanged<G
 
     private void OnWarpsResponse(GhostWarpsResponseEvent msg)
     {
-        if (Gui?.TargetWindow is not { } window)
+        if (!CanWarp || Gui?.TargetWindow is not { IsOpen: true } window)
             return;
 
         window.UpdateWarps(msg.Warps);
-        window.Populate();
     }
 
     private void OnRoleCountUpdated(GhostUpdateGhostRoleCountEvent msg)
@@ -144,12 +148,14 @@ public sealed partial class GhostUIController : UIController, IOnSystemChanged<G
 
     private void OnWarpClicked(NetEntity player)
     {
+        if (!CanWarp) return;
         var msg = new GhostWarpToTargetRequestEvent(player);
         _net.SendSystemNetworkMessage(msg);
     }
 
     private void OnGhostnadoClicked()
     {
+        if (!CanWarp) return;
         var msg = new GhostnadoRequestEvent();
         _net.SendSystemNetworkMessage(msg);
     }
@@ -159,6 +165,8 @@ public sealed partial class GhostUIController : UIController, IOnSystemChanged<G
         if (Gui == null)
             return;
 
+        _admins.AdminStatusUpdated += UpdateGui;
+        Gui.TargetWindow.RefreshRequested += RefreshWarps;
         Gui.RequestWarpsPressed += RequestWarps;
         Gui.ReturnToBodyPressed += ReturnToBody;
         Gui.GhostRolesPressed += GhostRolesPressed;
@@ -175,9 +183,12 @@ public sealed partial class GhostUIController : UIController, IOnSystemChanged<G
 
     public void UnloadGui()
     {
+        _admins.AdminStatusUpdated -= UpdateGui;
         if (Gui == null)
             return;
 
+        Gui.TargetWindow.RefreshRequested -= RefreshWarps;
+        Gui.TargetWindow.OnGhostnadoClicked -= OnGhostnadoClicked;
         Gui.RequestWarpsPressed -= RequestWarps;
         Gui.ReturnToBodyPressed -= ReturnToBody;
         Gui.GhostRolesPressed -= GhostRolesPressed;
@@ -194,9 +205,16 @@ public sealed partial class GhostUIController : UIController, IOnSystemChanged<G
 
     private void RequestWarps()
     {
-        _system?.RequestWarps();
-        Gui?.TargetWindow.Populate();
-        Gui?.TargetWindow.OpenCentered();
+        if (!CanWarp || Gui == null) return;
+        if (!Gui.TargetWindow.IsOpen)
+            Gui.TargetWindow.OpenCentered();
+        RefreshWarps();
+    }
+
+    private void RefreshWarps()
+    {
+        if (CanWarp && Gui?.TargetWindow.IsOpen == true)
+            _system?.RequestWarps();
     }
 
     private void GhostRolesPressed()

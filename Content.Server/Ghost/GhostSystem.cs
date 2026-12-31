@@ -1,6 +1,8 @@
 using System.Linq;
 using System.Numerics;
 using Content.Server._DeepLagoon.Performance;
+using Content.Server._NF.Bank;
+using Content.Server._NF.CryoSleep;
 using Content.Server.Administration.Logs;
 using Content.Server.Administration.Managers; // Frontier
 using Content.Server.Cargo.Systems; // Frontier
@@ -11,6 +13,7 @@ using Content.Server.Mind;
 using Content.Server.Roles.Jobs;
 using Content.Server.Warps;
 using Content.Shared.Actions;
+using Content.Shared.Administration;
 using Content.Shared.CCVar;
 using Content.Shared.Damage;
 using Content.Shared.Damage.Prototypes;
@@ -35,6 +38,7 @@ using Robust.Server.GameObjects;
 using Robust.Server.Player;
 using Robust.Shared.Configuration;
 using Robust.Shared.Map;
+using Robust.Shared.Network;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Systems;
 using Robust.Shared.Player;
@@ -293,67 +297,45 @@ namespace Content.Server.Ghost
 
         #region Warp
 
+        private bool CanWarp(ICommonSession session, out EntityUid ghost)
+        {
+            ghost = session.AttachedEntity ?? EntityUid.Invalid;
+            return _ghostQuery.HasComp(ghost) && !TerminatingOrDeleted(ghost) &&
+                   _admin.GetAdminData(session)?.HasFlag(AdminFlags.Admin) == true;
+        }
+
         private void OnGhostWarpsRequest(GhostWarpsRequestEvent msg, EntitySessionEventArgs args)
         {
-            if (args.SenderSession.AttachedEntity is not {Valid: true} entity
-                || !_ghostQuery.HasComp(entity))
-            {
-                Log.Warning($"User {args.SenderSession.Name} sent a {nameof(GhostWarpsRequestEvent)} without being a ghost.");
+            if (!CanWarp(args.SenderSession, out var ghost))
                 return;
-            }
 
-            if (!_admin.IsAdmin(entity))
-            {
-                RaiseNetworkEvent(new GhostWarpsResponseEvent([]), args.SenderSession.Channel);
-                return;
-            }
-
-            var warps = GetPlayerWarps(entity)
-                .Concat(GetLocationWarps())
-                .Concat(GetAdminGhostWarps(entity))
-                .Concat(GetRegularGhostWarps(entity));
-
-            var response = new GhostWarpsResponseEvent(warps.ToList());
-            RaiseNetworkEvent(response, args.SenderSession.Channel);
+            RaiseNetworkEvent(new GhostWarpsResponseEvent(CollectWarps(ghost)), args.SenderSession.Channel);
         }
 
         private void OnGhostWarpToTargetRequest(GhostWarpToTargetRequestEvent msg, EntitySessionEventArgs args)
         {
-            if (args.SenderSession.AttachedEntity is not {Valid: true} attached
-                || !_ghostQuery.HasComp(attached))
-            {
-                Log.Warning($"User {args.SenderSession.Name} tried to warp to {msg.Target} without being a ghost.");
-                return;
-            }
-
-            if (!_admin.IsAdmin(attached))
+            if (!CanWarp(args.SenderSession, out var ghost))
                 return;
 
             var target = GetEntity(msg.Target);
-
-            if (!Exists(target))
-            {
-                Log.Warning($"User {args.SenderSession.Name} tried to warp to an invalid entity id: {msg.Target}");
+            if (target == ghost || !IsWarpDestination(target))
                 return;
-            }
 
-            WarpTo(attached, target);
+            WarpTo(ghost, target);
         }
 
         private void OnGhostnadoRequest(GhostnadoRequestEvent msg, EntitySessionEventArgs args)
         {
-            if (args.SenderSession.AttachedEntity is not {} uid
-                || !_ghostQuery.HasComp(uid))
-            {
-                Log.Warning($"User {args.SenderSession.Name} tried to ghostnado without being a ghost.");
-                return;
-            }
-
-            if (!_admin.IsAdmin(uid) || _followerSystem.GetMostGhostFollowed() is not {} target)
+            if (!CanWarp(args.SenderSession, out var ghost) ||
+                _followerSystem.GetMostGhostFollowed() is not { } target ||
+                target == ghost || !IsWarpDestination(target))
                 return;
 
-            WarpTo(uid, target);
+            WarpTo(ghost, target);
         }
+
+        private bool IsWarpDestination(EntityUid uid) =>
+            !TerminatingOrDeleted(uid) && Transform(uid).MapID != MapId.Nullspace;
 
         private void WarpTo(EntityUid uid, EntityUid target)
         {
@@ -372,79 +354,89 @@ namespace Content.Server.Ghost
                 _physics.SetLinearVelocity(uid, Vector2.Zero, body: physics);
         }
 
-        private IEnumerable<GhostWarp> GetLocationWarps()
+        internal List<GhostWarp> CollectWarps(EntityUid except)
         {
-            var allQuery = AllEntityQuery<WarpPointComponent>();
+            var warps = new List<GhostWarp>();
+            var seen = new HashSet<EntityUid> { except };
 
-            while (allQuery.MoveNext(out var uid, out var warp))
+            void AddBody(EntityUid body, EntityUid? mind, bool disconnected)
             {
-                yield return new GhostWarp(GetNetEntity(uid), warp.Location ?? Name(uid), true);
-            }
-        }
+                if (seen.Contains(body) || !IsWarpDestination(body) || _ghostQuery.HasComp(body) ||
+                    !TryComp<MobStateComponent>(body, out var mob))
+                    return;
 
-        private IEnumerable<GhostWarp> GetPlayerWarps(EntityUid except)
-        {
+                seen.Add(body);
+                var kind = mob.CurrentState switch
+                {
+                    MobState.Dead => GhostWarpKind.Dead,
+                    MobState.Critical => GhostWarpKind.Critical,
+                    _ => GhostWarpKind.Alive,
+                };
+                warps.Add(new GhostWarp(GetNetEntity(body), Name(body), kind, WarpJob(body, mind), disconnected));
+            }
+
+            // A ghost may be visiting while its mind still owns the body.
             foreach (var player in _player.Sessions)
             {
-                if (player.AttachedEntity is not {Valid: true} attached)
+                if (player.AttachedEntity is not { Valid: true } attached || !IsWarpDestination(attached))
                     continue;
 
-                if (attached == except) continue;
+                _mind.TryGetMind(player.UserId, out var mindId, out var mind);
+                if (!_ghostQuery.HasComp(attached))
+                {
+                    AddBody(attached, mindId, false);
+                    continue;
+                }
 
-                TryComp<MindContainerComponent>(attached, out var mind);
+                if (!seen.Add(attached))
+                    continue;
 
-                var jobName = _jobs.MindTryGetJobName(mind?.Mind);
-                var playerInfo = $"{Comp<MetaDataComponent>(attached).EntityName} ({jobName})";
-
-                if (_mobState.IsAlive(attached) || _mobState.IsCritical(attached))
-                    yield return new GhostWarp(GetNetEntity(attached), playerInfo, false);
+                var kind = _admin.IsAdmin(player) ? GhostWarpKind.AdminGhost : GhostWarpKind.Ghost;
+                warps.Add(new GhostWarp(GetNetEntity(attached), Name(attached), kind,
+                    WarpJob(mind?.OwnedEntity ?? attached, mindId)));
             }
+
+            // Includes paused maps, disconnected minds and player-controlled roles without a bank account.
+            var minds = AllEntityQuery<MindComponent>();
+            while (minds.MoveNext(out var mindId, out var mind))
+            {
+                if (mind.UserId is not { } user || mind.OwnedEntity is not { } owned)
+                    continue;
+
+                var disconnected = !_player.TryGetSessionById(user, out _);
+                AddBody(owned, mindId, disconnected);
+                if (mind.OriginalOwnedEntity is { } original && TryGetEntity(original, out var body) &&
+                    body != owned && _mobState.IsDead(body.Value))
+                    AddBody(body.Value, null, disconnected);
+            }
+
+            // Respawning or transferring a mind can leave a body without a mind at all.
+            // PlayerJobComponent retains the assigned role even if the ID card is gone.
+            var bodies = AllEntityQuery<BankCharacterComponent, MobStateComponent>();
+            while (bodies.MoveNext(out var uid, out var owner, out _))
+            {
+                if (owner.User == Guid.Empty || seen.Contains(uid))
+                    continue;
+
+                AddBody(uid, null, !_player.TryGetSessionById(new NetUserId(owner.User), out _));
+            }
+
+            var points = AllEntityQuery<WarpPointComponent>();
+            while (points.MoveNext(out var uid, out var point))
+            {
+                if (seen.Add(uid) && IsWarpDestination(uid))
+                    warps.Add(new GhostWarp(GetNetEntity(uid), point.Location ?? Name(uid), GhostWarpKind.Point));
+            }
+
+            return warps;
         }
 
-        private IEnumerable<GhostWarp> GetAdminGhostWarps(EntityUid except)
+        private string? WarpJob(EntityUid body, EntityUid? mind)
         {
-            foreach (var player in _player.Sessions)
-            {
-                if (player.AttachedEntity is not {Valid: true} attached)
-                    continue;
+            if (_jobs.MindTryGetJob(mind, out var job))
+                return job.ID;
 
-                if (attached == except) continue;
-
-                // Skip if not a ghost or not an admin
-                if (!_ghostQuery.HasComp(attached) || !_admin.IsAdmin(attached))
-                    continue;
-
-                TryComp<MindContainerComponent>(attached, out var mind);
-                var jobName = _jobs.MindTryGetJobName(mind?.Mind);
-
-                // Add "(Admin Ghost)" suffix to the display name
-                var playerInfo = $"{Comp<MetaDataComponent>(attached).EntityName} (Admin Ghost)";
-
-                yield return new GhostWarp(GetNetEntity(attached), playerInfo, false);
-            }
-        }
-
-        private IEnumerable<GhostWarp> GetRegularGhostWarps(EntityUid except)
-        {
-            foreach (var player in _player.Sessions)
-            {
-                if (player.AttachedEntity is not {Valid: true} attached)
-                    continue;
-
-                if (attached == except) continue;
-
-                // Skip if not a ghost or if it's an admin
-                if (!_ghostQuery.HasComp(attached) || _admin.IsAdmin(attached))
-                    continue;
-
-                TryComp<MindContainerComponent>(attached, out var mind);
-                var jobName = _jobs.MindTryGetJobName(mind?.Mind);
-
-                // Add "(Ghost)" suffix to the display name
-                var playerInfo = $"{Comp<MetaDataComponent>(attached).EntityName} (Ghost)";
-
-                yield return new GhostWarp(GetNetEntity(attached), playerInfo, false);
-            }
+            return TryComp<PlayerJobComponent>(body, out var stored) ? stored.JobPrototype?.Id : null;
         }
 
         #endregion

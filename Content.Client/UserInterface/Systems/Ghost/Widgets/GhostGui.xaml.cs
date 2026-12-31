@@ -50,6 +50,13 @@ public sealed partial class GhostGui : UIWidget
         Visible = false;
     }
 
+    public void SetWarpAccess(bool allowed)
+    {
+        GhostWarpButton.Visible = allowed;
+        if (!allowed && TargetWindow.IsOpen)
+            TargetWindow.Close();
+    }
+
     public void UpdateRespawn(TimeSpan? respawnTime)
     {
         _respawnTime = respawnTime;
@@ -71,8 +78,6 @@ public sealed partial class GhostGui : UIWidget
                 GhostRolesButton.StyleClasses.Remove(StyleBase.ButtonCaution);
             }
         }
-
-        TargetWindow.Populate();
 
         CryosleepReturnButton.Disabled = !canUncryo;
     }

@@ -114,42 +114,28 @@ namespace Content.Shared.Ghost
     {
     }
 
-    /// <summary>
-    /// An individual place a ghost can warp to.
-    /// This is used as part of <see cref="GhostWarpsResponseEvent"/>
-    /// </summary>
     [Serializable, NetSerializable]
-    public struct GhostWarp
+    public enum GhostWarpKind : byte
     {
-        public GhostWarp(NetEntity entity, string displayName, bool isWarpPoint)
-        {
-            Entity = entity;
-            DisplayName = displayName;
-            IsWarpPoint = isWarpPoint;
-        }
+        Alive,
+        Critical,
+        Dead,
+        Ghost,
+        AdminGhost,
+        Point,
+    }
 
-        /// <summary>
-        /// The entity representing the warp point.
-        /// This is passed back to the server in <see cref="GhostWarpToTargetRequestEvent"/>
-        /// </summary>
-        public NetEntity Entity { get; }
-
-        /// <summary>
-        /// The display name to be surfaced in the ghost warps menu
-        /// </summary>
-        public string DisplayName { get; }
-
-        /// <summary>
-        /// Whether this warp represents a warp point or a player
-        /// </summary>
-        public bool IsWarpPoint { get;  }
-
-        // Frontier: warp point hiding
-        /// <summary>
-        /// Whether this warp requires admin access to warp to
-        /// </summary>
-        public bool AdminOnly { get; }
-        // End Frontier
+    /// <summary>One destination, not one account. A body and its visiting ghost are distinct.</summary>
+    [Serializable, NetSerializable]
+    public readonly record struct GhostWarp(
+        NetEntity Entity,
+        string DisplayName,
+        GhostWarpKind Kind,
+        string? JobId = null,
+        bool Disconnected = false)
+    {
+        public bool IsWarpPoint => Kind == GhostWarpKind.Point;
+        public bool IsGhost => Kind is GhostWarpKind.Ghost or GhostWarpKind.AdminGhost;
     }
 
     /// <summary>
