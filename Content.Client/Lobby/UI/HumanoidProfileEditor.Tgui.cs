@@ -68,6 +68,7 @@ public sealed partial class HumanoidProfileEditor
     }
     private int _publishedSupporterBonus = -1;
     private bool _publishedSpeechBubbleAccess;
+    private bool _publishedNameAccess;
     private float _tguiRefresh;
     private bool _tguiPublishPending;
     private static TguiSpriteImages _tguiImages => TguiSpriteImages.Shared;
@@ -457,11 +458,12 @@ public sealed partial class HumanoidProfileEditor
         if (_tguiRefresh > 0) return;
         _tguiRefresh = 0.2f;
         var bubbleAccess = CanCustomizeSpeechBubble();
-        if (_speechBubbleRow is { } row && row.Visible != bubbleAccess)
+        var nameAccess = CanCustomizeChatName();
+        if (_speechBubbleRow is { } row && row.Visible != bubbleAccess || _nameControls?.Visible != nameAccess)
             UpdateSpeechBarkControls();
         if (_profileWeb == null || !_profileWeb.VisibleInTree) return;
         var bonus = _entManager.System<Content.Shared._DeepLagoon.DiscordLink.SharedDiscordBoostSystem>().GetLoadoutPointBonus(_playerManager.LocalSession);
-        if (!ReferenceEquals(Profile, _publishedTguiProfile) || IsDirty != _publishedTguiDirty || ShowClothes.Pressed != _publishedTguiClothes || bonus != _publishedSupporterBonus || bubbleAccess != _publishedSpeechBubbleAccess || _requirements.TattoosBanned != _publishedTattoosBanned
+        if (!ReferenceEquals(Profile, _publishedTguiProfile) || IsDirty != _publishedTguiDirty || ShowClothes.Pressed != _publishedTguiClothes || bonus != _publishedSupporterBonus || bubbleAccess != _publishedSpeechBubbleAccess || nameAccess != _publishedNameAccess || _requirements.TattoosBanned != _publishedTattoosBanned
             || (Profile != null && _personalLoadoutEditor.PreviewSettingsChanged()))
             PublishTguiProfile();
     }
@@ -495,6 +497,7 @@ public sealed partial class HumanoidProfileEditor
         _publishedTguiClothes = ShowClothes.Pressed;
         _publishedSupporterBonus = _entManager.System<Content.Shared._DeepLagoon.DiscordLink.SharedDiscordBoostSystem>().GetLoadoutPointBonus(_playerManager.LocalSession);
         _publishedSpeechBubbleAccess = CanCustomizeSpeechBubble();
+        _publishedNameAccess = CanCustomizeChatName();
         if (_tguiMode != "native")
         {
             var catalogKey = $"{_tguiMode}|{Profile?.Species.Id}|{Profile?.Sex}|{Profile?.UnrestrictedMarkings}|{TabContainer.ChildCount}|{_publishedSupporterBonus}|{IoCManager.Resolve<ILocalizationManager>().DefaultCulture?.Name}";
@@ -996,6 +999,10 @@ public sealed partial class HumanoidProfileEditor
                 ReloadProfilePreview();
                 break;
             case "body-feature": return HandleBodyCustomizationAction(args);
+            case "speech-name-color":
+                if (_tguiMode != "voice" || args.String("value") == null || !ChangeChatNameColor(value))
+                    return false;
+                break;
             case "speech-bubble-select":
                 if (_tguiMode != "voice" || !args.TryInt("value", out var bubbleStyle) || !ChangeSpeechBubbleStyle(bubbleStyle))
                     return false;

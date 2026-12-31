@@ -1,4 +1,5 @@
 import { AriralSpriteChoice } from './character/AriralSpriteChoice';
+import { ChatNameColor } from './character/ChatNameColor';
 import { ClassicEditor } from './classic/CharacterEditor';
 import { Action } from './character/Controls';
 import { EditorFrame, usePages } from './character/EditorFrame';
@@ -105,6 +106,7 @@ const SpeechBarkEditor = ({ settings, voices, act, query, setQuery }) => {
         onChange={value => act('speech-typing-select', { value })} />
       <Action icon="eye" onClick={() => act('speech-typing-preview')}>{settings.typingPreview}</Action>
     </div>
+    <ChatNameColor settings={settings} act={act} />
     {settings.canCustomizeBubble ? <div className="CharacterEditor__bubbleSettings">
       <Select label={settings.bubbleLabel} value={settings.bubbleStyle} options={settings.bubbleStyles}
         onChange={value => act('speech-bubble-select', { value })} />

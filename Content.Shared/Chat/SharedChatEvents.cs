@@ -12,14 +12,28 @@ public sealed class TransformSpeakerNameEvent : EntityEventArgs, IInventoryRelay
 {
     public SlotFlags TargetSlots { get; } = SlotFlags.WITHOUT_POCKET;
     public EntityUid Sender;
-    public string VoiceName;
+    // A replacement may even use the same name. Only a rank is a purely decorative change.
+    private string _voiceName;
+    public bool VoiceOverridden { get; private set; }
+    public string VoiceName
+    {
+        get => _voiceName;
+        set
+        {
+            VoiceOverridden = true;
+            _voiceName = value;
+        }
+    }
+
+    public void SetRankedName(string value) => _voiceName = value;
+
     public ProtoId<SpeechVerbPrototype>? SpeechVerb;
     public bool FromRadio = false; // Mono/Crescent - Chatranks
 
     public TransformSpeakerNameEvent(EntityUid sender, string name)
     {
         Sender = sender;
-        VoiceName = name;
+        _voiceName = name;
         SpeechVerb = null;
     }
 }

@@ -927,8 +927,13 @@ public sealed partial class ChatUIController : UIController
 
     public void ProcessChatMessage(ChatMessage msg, bool speechBubble = true)
     {
-        // color the name unless it's something like "the old man"
-        if ((msg.Channel == ChatChannel.Local || msg.Channel == ChatChannel.Whisper) && _chatNameColorsEnabled)
+        // Custom names also work without a visible sender (radio). Local highlights are applied inside.
+        if (ChatNameMarkup.HasColor(msg.WrappedMessage))
+        {
+            if (!_chatNameColorsEnabled)
+                msg.WrappedMessage = ChatNameMarkup.Render(msg.WrappedMessage, null);
+        }
+        else if ((msg.Channel == ChatChannel.Local || msg.Channel == ChatChannel.Whisper) && _chatNameColorsEnabled)
         {
             var grammar = _ent.GetComponentOrNull<GrammarComponent>(_ent.GetEntity(msg.SenderEntity));
             if (grammar != null && grammar.ProperNoun == true)

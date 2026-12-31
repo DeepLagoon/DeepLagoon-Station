@@ -38,6 +38,8 @@ public sealed class NativeChatBackground : Control
         _orbitBounds = default;
     }
 
+    public event Action<Color>? BackgroundChanged;
+
     public void Configure(string payload)
     {
         if (!TguiActionData.TryParse(payload, out var data) ||
@@ -53,6 +55,7 @@ public sealed class NativeChatBackground : Control
         _reduced = reduced != 0;
         _base = baseColor;
         _background = background;
+        BackgroundChanged?.Invoke(Color.InterpolateBetween(baseColor.WithAlpha(1f), background.WithAlpha(1f), background.A));
         _bounds = new Vector4(Math.Clamp(left, 0, 1), Math.Clamp(top, 0, 1),
             Math.Clamp(width, 0, 1), Math.Clamp(height, 0, 1));
         _shaderSettingsDirty = true;

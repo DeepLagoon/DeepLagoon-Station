@@ -8,6 +8,17 @@ public sealed class WebChatMessageCache
     private readonly Dictionary<ChatMessage, (ChatChannel Channel, string Markup, Color? Color, string Payload)> _payloads = new();
 
     private string[]? _lastHistory;
+    private Color? _background;
+
+    public bool SetBackground(Color background)
+    {
+        if (_background == background)
+            return false;
+
+        _background = background;
+        _payloads.Clear();
+        return true;
+    }
 
     // Retain references to the individual cached strings, not another full copy of the chat.
     public void InvalidateHistory() => _lastHistory = null;
@@ -34,7 +45,7 @@ public sealed class WebChatMessageCache
             cached.Markup == message.WrappedMessage && cached.Color == message.MessageColorOverride)
             return cached.Payload;
         if (_payloads.Count >= 5000) _payloads.Clear();
-        var payload = WebChatMessageFormatter.BuildPayload(message);
+        var payload = WebChatMessageFormatter.BuildPayload(message, _background);
         _payloads[message] = (message.Channel, message.WrappedMessage, message.MessageColorOverride, payload);
         return payload;
     }

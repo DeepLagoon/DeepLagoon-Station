@@ -41,6 +41,11 @@ public partial class ChatBox
         };
         _webPreferences = IoCManager.Resolve<IClientPreferencesManager>();
         _webPreferences.OnServerDataLoaded += LoadWebProfile;
+        _webChat.ChatBackground.BackgroundChanged += background =>
+        {
+            if (_webPayloads.SetBackground(background))
+                PublishWebHistory();
+        };
         _webChat.Message += (type, payload) =>
         {
             if (type == "act/compose") { Focus(); return; }

@@ -139,6 +139,7 @@ public sealed partial class RadioSystem : EntitySystem
         RaiseLocalEvent(messageSource, evt);
 
         // Frontier: add name transform event
+        var originalSource = messageSource;
         var transformEv = new RadioTransformMessageEvent(channel, radioSource, evt.VoiceName, message, messageSource);
         RaiseLocalEvent(radioSource, ref transformEv);
         message = transformEv.Message;
@@ -170,7 +171,10 @@ public sealed partial class RadioSystem : EntitySystem
         //     ("channel", channelText), // Frontier: $"\\[{channel.LocalizedName}\\]"<channelText
         //     ("name", name),
         //     ("message", content));
-        var wrappedMessage = WrapRadioMessage(messageSource, channel, name, content, language, speechOverride);
+        var displayName = messageSource == originalSource && transformEv.Name == evt.VoiceName
+            ? _chat.ColorSpeaker(messageSource, name, evt)
+            : name;
+        var wrappedMessage = WrapRadioMessage(messageSource, channel, displayName, content, language, speechOverride);
 
         // most radios are relayed to chat, so lets parse the chat message beforehand
         // var chat = new ChatMessage(
@@ -186,7 +190,7 @@ public sealed partial class RadioSystem : EntitySystem
 
         // Einstein Engines - Language begin
         var obfuscated = _language.ObfuscateSpeech(content, language);
-        var obfuscatedWrapped = WrapRadioMessage(messageSource, channel, name, obfuscated, language, speechOverride);
+        var obfuscatedWrapped = WrapRadioMessage(messageSource, channel, displayName, obfuscated, language, speechOverride);
         var notUdsMsg = new ChatMessage(ChatChannel.Radio, obfuscated, obfuscatedWrapped, NetEntity.Invalid, null);
         var ev = new RadioReceiveEvent(messageSource, channel, msg, notUdsMsg, language, radioSource);
         // Einstein Engines - Language end

@@ -122,12 +122,17 @@ namespace Content.Server.Preferences.Managers
             // Mono
             if (!authoritative && profile is HumanoidCharacterProfile humanoid)
             {
-                if (!_entityManager.System<Content.Shared._DeepLagoon.DiscordLink.SharedDiscordBoostSystem>().CanCustomizeSpeechBubble(session))
-                {
-                    var bubble = curPrefs.Characters.TryGetValue(slot, out var saved) && saved is HumanoidCharacterProfile old
-                        ? old.SpeechBarks.BubbleStyle : Content.Shared._DeepLagoon.Speech.SpeechBubbleStyle.Default;
-                    humanoid = humanoid.WithSpeechBarks(humanoid.SpeechBarks with { BubbleStyle = bubble });
-                }
+                var access = _entityManager.System<Content.Shared._DeepLagoon.DiscordLink.SharedDiscordBoostSystem>();
+                // Preserve locked settings even when editing other fields or importing a profile.
+                var previousSpeech = curPrefs.Characters.TryGetValue(slot, out var saved) && saved is HumanoidCharacterProfile old
+                    ? old.SpeechBarks : null;
+                var speech = humanoid.SpeechBarks;
+                if (!access.CanCustomizeChatName(session))
+                    speech = speech with { ChatNameColor = previousSpeech?.ChatNameColor ?? "" };
+                if (!access.CanCustomizeSpeechBubble(session))
+                    speech = speech with { BubbleStyle = previousSpeech?.BubbleStyle ?? default };
+                if (speech != humanoid.SpeechBarks)
+                    humanoid = humanoid.WithSpeechBarks(speech);
                 if (_entityManager.System<Content.Server._DeepLagoon.Tattoos.TattooArtworkSystem>().IsBanned(userId))
                 {
                     var appearance = humanoid.Appearance.Clone();

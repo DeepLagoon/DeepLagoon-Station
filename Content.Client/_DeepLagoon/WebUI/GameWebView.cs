@@ -53,6 +53,7 @@ public sealed class GameWebView : Control
     private readonly bool _suspendWhenHidden;
     private readonly bool _captureKeyboard;
     private readonly NativeChatBackground _background;
+    internal NativeChatBackground ChatBackground => _background;
     private readonly PanelContainer? _presentationCover;
     public int Presentation { get; private set; } = 1;
 

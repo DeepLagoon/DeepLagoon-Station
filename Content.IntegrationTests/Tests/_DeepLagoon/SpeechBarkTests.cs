@@ -7,7 +7,15 @@ using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Content.Client.Lobby;
+using Content.Client.UserInterface.Systems.Chat;
+using Content.Server.Radio.EntitySystems;
+using Content.Server.VoiceMask;
+using Content.Shared.Inventory;
+using Content.Shared.Mind;
+using Content.Shared.Radio;
+using Content.Shared.Radio.Components;
 using Content.Client.Lobby.UI;
+using Content.Server.Administration.Managers;
 using Content.Server.Chat.Systems;
 using Content.Server.Database;
 using Content.Server.Preferences.Managers;
@@ -236,6 +244,7 @@ public sealed class SpeechBarkTests
         var draft = HumanoidCharacterProfile.DefaultWithSpecies("Human").WithSpeechBarks(new SpeechBarkSettings
         {
             BubbleStyle = SpeechBubbleStyle.Green,
+            ChatNameColor = "#FFC041",
             TypingIndicator = "moth",
         });
         await pair.Server.WaitAssertion(() =>
@@ -247,6 +256,7 @@ public sealed class SpeechBarkTests
             preferences.SetProfile(player.UserId, slot, draft, authoritative: false, persist: false).GetAwaiter().GetResult();
             var saved = (HumanoidCharacterProfile) preferences.GetPreferences(player.UserId).SelectedCharacter;
             Assert.That(saved.SpeechBarks.BubbleStyle, Is.EqualTo(SpeechBubbleStyle.Default));
+            Assert.That(saved.SpeechBarks.ChatNameColor, Is.Empty);
             Assert.That(saved.SpeechBarks.TypingIndicator, Is.EqualTo("moth"));
         });
         await pair.RunTicksSync(5);
@@ -277,9 +287,21 @@ public sealed class SpeechBarkTests
         await pair.RunTicksSync(5);
         await pair.Client.WaitAssertion(() =>
         {
-            var ui = pair.Client.ResolveDependency<IUserInterfaceManager>();
             Assert.That(editor.HandleTguiProfileAction("speech-bubble-select", "{\"value\":257}"), Is.False);
             Assert.That(editor.HandleTguiProfileAction("speech-bubble-select", "{\"value\":2}"), Is.True);
+            Assert.That(editor.HandleTguiProfileAction("speech-name-color", """{"value":"#ffc041"}"""), Is.False);
+        });
+        await pair.Server.WaitAssertion(() => SetTestPass(pair.Server.EntMan, pair.Player!, 3));
+        await pair.RunTicksSync(5);
+        await pair.Client.WaitAssertion(() =>
+        {
+            var ui = pair.Client.ResolveDependency<IUserInterfaceManager>();
+            Assert.That(editor.HandleTguiProfileAction("speech-name-color", """{"value":"#ffc04100"}"""), Is.False);
+            Assert.That(editor.HandleTguiProfileAction("speech-name-color", """{"value":"#ffc041"}"""), Is.True);
+            Assert.That(editor.Profile!.SpeechBarks.ChatNameColor, Is.EqualTo("#FFC041"));
+            Assert.That(editor.HandleTguiProfileAction("speech-name-color", """{"value":""}"""), Is.True);
+            Assert.That(editor.Profile!.SpeechBarks.ChatNameColor, Is.Empty);
+            Assert.That(editor.HandleTguiProfileAction("speech-name-color", """{"value":"#ffc041"}"""), Is.True);
             Assert.That(editor.HandleTguiProfileAction("speech-bubble-preview", "{}"), Is.True);
 
             var previewField = typeof(HumanoidProfileEditor).GetField("_speechBubblePreview", fields)!;
@@ -291,6 +313,7 @@ public sealed class SpeechBarkTests
             Assert.That(editor.Profile!.SpeechBarks.BubbleStyle, Is.EqualTo(SpeechBubbleStyle.Violet));
             Assert.That(editor.HandleTguiProfileAction("speech-bark-reset", "{}"), Is.True);
             Assert.That(editor.Profile!.SpeechBarks.UseSpeciesSpeech, Is.True);
+            Assert.That(editor.Profile.SpeechBarks.ChatNameColor, Is.EqualTo("#FFC041"));
             Assert.That(editor.Profile.SpeechBarks.BubbleStyle, Is.EqualTo(SpeechBubbleStyle.Violet));
             Assert.That(editor.Profile.SpeechBarks.TypingIndicator, Is.EqualTo("moth"));
 
@@ -309,6 +332,13 @@ public sealed class SpeechBarkTests
             preferences.SetProfile(player.UserId, slot, draft, authoritative: false, persist: false).GetAwaiter().GetResult();
             var profile = (HumanoidCharacterProfile) preferences.GetPreferences(player.UserId).SelectedCharacter;
             Assert.That(profile.SpeechBarks.BubbleStyle, Is.EqualTo(SpeechBubbleStyle.Green));
+            Assert.That(profile.SpeechBarks.ChatNameColor, Is.EqualTo("#FFC041"));
+            SetTestPass(entities, player, 2);
+            var forged = draft.WithSpeechBarks(draft.SpeechBarks with { ChatNameColor = "#FF00FF", Pause = 150 });
+            preferences.SetProfile(player.UserId, slot, forged, authoritative: false, persist: false).GetAwaiter().GetResult();
+            var locked = (HumanoidCharacterProfile) preferences.GetPreferences(player.UserId).SelectedCharacter;
+            Assert.That(locked.SpeechBarks.ChatNameColor, Is.EqualTo("#FFC041"));
+            Assert.That(locked.SpeechBarks.Pause, Is.EqualTo(150));
             var character = entities.SpawnEntity("MobHuman", map.GridCoords);
             entities.System<SharedHumanoidAppearanceSystem>().LoadProfile(character, profile);
             pair.Server.PlayerMan.SetAttachedEntity(player, character);
@@ -316,6 +346,123 @@ public sealed class SpeechBarkTests
             Assert.That(speech.BubbleStyle, Is.EqualTo(SpeechBubbleStyle.Green));
             SetTestPass(entities, player, 1);
             Assert.That(speech.BubbleStyle, Is.EqualTo(SpeechBubbleStyle.Default));
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task CharacterNameColorFollowsMindAndAccessAcrossChannels()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, Destructive = true });
+        var server = pair.Server;
+        var client = pair.Client;
+        var player = pair.Player!;
+        var map = await pair.CreateTestMap();
+        var entities = server.EntMan;
+        var minds = server.System<SharedMindSystem>();
+        var chat = server.System<ChatSystem>();
+        var channel = new ProtoId<RadioChannelPrototype>("CentCom");
+        var ui = client.ResolveDependency<IUserInterfaceManager>().GetUIController<ChatUIController>();
+        const string marker = "[ChatName=#FFC041]";
+        EntityUid body = default;
+        EntityUid mind = default;
+        string name = "";
+        await server.WaitAssertion(() =>
+        {
+            body = entities.SpawnEntity("MobHuman", map.GridCoords);
+            name = entities.GetComponent<MetaDataComponent>(body).EntityName;
+            mind = minds.CreateMind(player.UserId, name);
+            minds.TransferTo(mind, body);
+            var profile = HumanoidCharacterProfile.DefaultWithSpecies("Human").WithName(name)
+                .WithSpeechBarks(new SpeechBarkSettings { ChatNameColor = "#FFC041" });
+            chat.CaptureChatName(mind, player.UserId, profile);
+            entities.AddComponent<ActiveRadioComponent>(body).Channels.Add(channel);
+            entities.AddComponent<IntrinsicRadioReceiverComponent>(body);
+            SetTestPass(entities, player, 3);
+        });
+        await pair.RunTicksSync(6);
+        await client.WaitPost(() => client.ResolveDependency<IConfigurationManager>().SetCVar(CCVars.ChatEnableColorName, true));
+        await server.WaitAssertion(() =>
+        {
+            var ranked = new TransformSpeakerNameEvent(body, name);
+            ranked.SetRankedName("Rank " + name);
+            Assert.That(chat.ColorSpeaker(body, ranked.VoiceName, ranked), Is.EqualTo($"Rank {marker}{name}[/ChatName]"));
+            ranked.VoiceName = name;
+            Assert.That(chat.ColorSpeaker(body, name, ranked), Is.EqualTo(name));
+            chat.TrySendInGameICMessage(body, "Alpha.", InGameICChatType.Speak, false);
+            chat.TrySendInGameICMessage(body, "Bravo.", InGameICChatType.Whisper, false);
+            chat.TrySendInGameICMessage(body, "waves.", InGameICChatType.Emote, false);
+            server.System<RadioSystem>().SendRadioMessage(body, "Delta.", channel, body);
+        });
+        await pair.RunTicksSync(8);
+        await client.WaitAssertion(() =>
+        {
+            // The test map can emit unrelated pressure warnings in the Emotes channel.
+            foreach (var (type, text) in new[]
+                     {
+                         (ChatChannel.Local, "Alpha"), (ChatChannel.Whisper, "Bravo"),
+                         (ChatChannel.Emotes, "waves"), (ChatChannel.Radio, "Delta"),
+                     })
+            {
+                var msg = ui.History.Select(entry => entry.Msg).Single(m => m.Channel == type &&
+                    m.Message.Contains(text, StringComparison.OrdinalIgnoreCase));
+                Assert.That(msg.WrappedMessage, Does.Contain(marker), type.ToString());
+                Assert.That(msg.Message, Does.Not.Contain(marker));
+                if (type is ChatChannel.Local or ChatChannel.Whisper)
+                    Assert.That(SharedChatSystem.GetStringInsideTag(msg, "BubbleHeader"), Does.Contain(marker));
+            }
+            client.ResolveDependency<IConfigurationManager>().SetCVar(CCVars.ChatEnableColorName, false);
+        });
+        await server.WaitPost(() => chat.TrySendInGameICMessage(body, "Echo.", InGameICChatType.Speak, false));
+        await pair.RunTicksSync(5);
+        await client.WaitAssertion(() =>
+        {
+            var last = ui.History.Single(entry => entry.Msg.Channel == ChatChannel.Local &&
+                entry.Msg.Message.Contains("Echo", StringComparison.OrdinalIgnoreCase)).Msg;
+            Assert.That(last.WrappedMessage, Does.Contain("Echo").And.Not.Contain(marker));
+            client.ResolveDependency<IConfigurationManager>().SetCVar(CCVars.ChatEnableColorName, true);
+        });
+        await server.WaitAssertion(() =>
+        {
+            var mask = entities.SpawnEntity("ClothingMaskGasVoiceChameleon", map.GridCoords);
+            Assert.That(server.System<InventorySystem>().TryEquip(body, mask, "mask"), Is.True);
+            entities.GetComponent<VoiceMaskComponent>(mask).VoiceMaskName = "Alias";
+            chat.TrySendInGameICMessage(body, "Masked.", InGameICChatType.Speak, false);
+            server.System<RadioSystem>().SendRadioMessage(body, "Masked.", channel, body);
+            Assert.That(server.System<InventorySystem>().TryUnequip(body, "mask"), Is.True);
+        });
+        await pair.RunTicksSync(5);
+        await client.WaitAssertion(() =>
+        {
+            foreach (var type in new[] { ChatChannel.Local, ChatChannel.Radio })
+            {
+                var masked = ui.History.Single(entry => entry.Msg.Channel == type &&
+                    entry.Msg.Message.Contains("Masked", StringComparison.OrdinalIgnoreCase)).Msg;
+                Assert.That(masked.WrappedMessage, Does.Contain("Alias").And.Not.Contain(marker));
+            }
+        });
+        await server.WaitAssertion(() =>
+        {
+            SetTestPass(entities, player, 2);
+            Assert.That(chat.ColorSpeaker(body, name), Is.EqualTo(name));
+            SetTestPass(entities, player, 4);
+            Assert.That(chat.ColorSpeaker(body, name), Does.Contain(marker));
+            var ghost = entities.SpawnEntity("MobObserver", map.GridCoords);
+            server.System<MetaDataSystem>().SetEntityName(ghost, name);
+            minds.TransferTo(mind, ghost);
+            var admins = server.ResolveDependency<IAdminManager>();
+            admins.PromoteHost(player);
+            chat.TrySendInGameOOCMessage(ghost, "Admin message.", InGameOOCChatType.Dead, false, player: player);
+            admins.DeAdmin(player);
+            chat.TrySendInGameOOCMessage(ghost, "Foxtrot.", InGameOOCChatType.Dead, false, player: player);
+        });
+        await pair.RunTicksSync(6);
+        await client.WaitAssertion(() =>
+        {
+            var messages = ui.History.Select(entry => entry.Msg).Where(m => m.Channel == ChatChannel.Dead).ToArray();
+            Assert.That(messages.Single(m => m.Message.Contains("Admin message")).WrappedMessage, Does.Not.Contain(marker));
+            var dead = messages.Single(m => m.Message.Contains("Foxtrot"));
+            Assert.That(SharedChatSystem.GetStringInsideTag(dead, "BubbleHeader"), Does.Contain(marker));
         });
         await pair.CleanReturnAsync();
     }

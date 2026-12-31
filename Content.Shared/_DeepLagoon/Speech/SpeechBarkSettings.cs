@@ -17,11 +17,26 @@ public sealed partial record SpeechBarkSettings
     [DataField] public int VariancePercent { get; set; } = 20;
     [DataField] public int Pause { get; set; } = 100;
     [DataField] public bool UseSpeciesSpeech { get; set; }
+    /// <summary>Empty selects the original channel formatting.</summary>
+    [DataField] public string ChatNameColor { get; set; } = "";
     [DataField] public SpeechBubbleStyle BubbleStyle { get; set; }
     [DataField] public string TypingIndicator { get; set; } = "default";
 
+    public static bool IsNameColor(string? value)
+    {
+        if (value is not { Length: 7 } || value[0] != '#')
+            return false;
+
+        for (var i = 1; i < value.Length; i++)
+            if (value[i] is not (>= '0' and <= '9' or >= 'A' and <= 'F' or >= 'a' and <= 'f'))
+                return false;
+
+        return true;
+    }
+
     public SpeechBarkSettings Sanitize() => this with
     {
+        ChatNameColor = IsNameColor(ChatNameColor) ? ChatNameColor.ToUpperInvariant() : "",
         Voice = Voice is { Length: <= 64 } ? Voice : "",
         Speed = Math.Clamp(Speed, 1, 100),
         PitchPercent = Math.Clamp(PitchPercent, 1, 400),

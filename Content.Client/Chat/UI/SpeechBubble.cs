@@ -224,7 +224,7 @@ namespace Content.Client.Chat.UI
                 MaxWidth = SpeechMaxWidth,
             };
 
-            label.SetMessage(FormatSpeech(message.WrappedMessage, fontColor));
+            label.SetMessage(FormatSpeech(ChatNameMarkup.Render(message.WrappedMessage, ChatNameMarkup.DefaultBackground), fontColor));
 
             var panel = new PanelContainer
             {
@@ -248,9 +248,11 @@ namespace Content.Client.Chat.UI
         protected override Control BuildBubble(ChatMessage message, string speechStyleClass, Color? fontColor, bool showSpeaker,
             SpeechBubbleStyle style) => BuildContent(message, speechStyleClass, fontColor, showSpeaker, style, ConfigManager);
 
-        internal static Control BuildPreview(string name, string phrase, SpeechBubbleStyle style, bool whisper = false)
+        internal static Control BuildPreview(string name, string phrase, SpeechBubbleStyle style, bool whisper = false, string nameColor = "")
         {
             var speaker = FormattedMessage.EscapeText(name);
+            if (SpeechBarkSettings.IsNameColor(nameColor))
+                speaker = $"[ChatName={nameColor}]{speaker}[/ChatName]";
             var text = FormattedMessage.EscapeText(phrase);
             var message = new ChatMessage(whisper ? ChatChannel.Whisper : ChatChannel.Local, phrase,
                 $"[BubbleHeader]{speaker}[/BubbleHeader] [BubbleContent]{text}[/BubbleContent]", NetEntity.Invalid, null);
@@ -341,7 +343,10 @@ namespace Content.Client.Chat.UI
                 ModulateSelfOverride = Color.White.WithAlpha(configuration.GetCVar(CCVars.SpeechBubbleSpeakerOpacity)),
                 Margin = new Thickness(1, 1, 1, 1),
             };
-            bubbleHeader.SetMessage(ExtractAndFormatSpeechSubstring(message, "BubbleHeader", fontColor));
+            var header = SharedChatSystem.GetStringInsideTag(message, "BubbleHeader");
+            var backdrop = StyleColors(style).Background;
+            bubbleHeader.SetMessage(FormatSpeech(ChatNameMarkup.Render(header,
+                backdrop == null ? ChatNameMarkup.DefaultBackground : Color.FromHex(backdrop)), fontColor));
 
             var headerPanel = new PanelContainer
             {
@@ -361,9 +366,8 @@ namespace Content.Client.Chat.UI
             return panel;
         }
 
-        private static void ApplyStyle(PanelContainer panel, SpeechBubbleStyle style)
-        {
-            var (background, border) = style switch
+        private static (string? Background, string? Border) StyleColors(SpeechBubbleStyle style) =>
+            style switch
             {
                 SpeechBubbleStyle.Blue => ("#172d46", "#6da3d1"),
                 SpeechBubbleStyle.Green => ("#153929", "#74b697"),
@@ -371,6 +375,10 @@ namespace Content.Client.Chat.UI
                 SpeechBubbleStyle.Violet => ("#322344", "#a891ce"),
                 _ => (null, null),
             };
+
+        private static void ApplyStyle(PanelContainer panel, SpeechBubbleStyle style)
+        {
+            var (background, border) = StyleColors(style);
             if (background == null || border == null)
                 return;
 

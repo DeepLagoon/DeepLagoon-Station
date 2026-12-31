@@ -1,4 +1,5 @@
 using System.Text;
+using Content.Client.Chat;
 using Content.Shared.Chat;
 using Robust.Shared.Utility;
 
@@ -31,10 +32,11 @@ public static class WebChatMessageFormatter
         _ => ("unknown", "infoplain"),
     };
 
-    public static string BuildPayload(ChatMessage message)
+    public static string BuildPayload(ChatMessage message, Color? background = null)
     {
         var (type, cssClass) = DescribeChannel(message.Channel);
-        var markup = FormattedMessage.FromMarkupPermissive(message.WrappedMessage);
+        var markup = FormattedMessage.FromMarkupPermissive(
+            ChatNameMarkup.Render(message.WrappedMessage, background ?? ChatNameMarkup.DefaultBackground));
         var color = message.MessageColorOverride is { } custom
             ? " style=\"color:" + custom.ToHex() + "\"" : "";
         var html = "<span class=\"" + cssClass + "\"" + color + ">" + ToHtml(markup) + "</span>";

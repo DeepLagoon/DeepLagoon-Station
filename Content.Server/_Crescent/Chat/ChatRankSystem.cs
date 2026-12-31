@@ -18,6 +18,6 @@ public sealed class ChatRankSystem : EntitySystem
 
         var name = Loc.GetString("rank-ordering", ("rank", Loc.GetString(component.Rank)), ("name", args.VoiceName));
 
-        args.VoiceName = name;
+        args.SetRankedName(name);
     }
 }

@@ -573,6 +573,7 @@ public sealed partial class ChatSystem : SharedChatSystem
         SpeechVerbPrototype? speechOverride = null;
 
         // get the entity's apparent name (if no override provided).
+        TransformSpeakerNameEvent? nameEv = null;
         string name;
         if (nameOverride != null)
         {
@@ -580,7 +581,7 @@ public sealed partial class ChatSystem : SharedChatSystem
         }
         else
         {
-            var nameEv = new TransformSpeakerNameEvent(source, Name(source));
+            nameEv = new TransformSpeakerNameEvent(source, Name(source));
             nameEv.FromRadio = true; //Mono
             RaiseLocalEvent(source, nameEv);
             name = nameEv.VoiceName;
@@ -599,13 +600,14 @@ public sealed partial class ChatSystem : SharedChatSystem
         // The chat message wrapped in a "x says y" string.
 
         // The chat message wrapped in a "x says y" string.
-        var wrappedMessage = WrapPublicMessage(source, name, message, language, speechOverride);
+        var displayName = nameEv == null ? name : ColorSpeaker(source, name, nameEv);
+        var wrappedMessage = WrapPublicMessage(source, displayName, message, language, speechOverride);
         // The chat message obfuscated via language obfuscation.
         var obfuscated = SanitizeInGameICMessage(source, _language.ObfuscateSpeech(message, language), out var emoteStr, true, _configurationManager.GetCVar(CCVars.ChatPunctuation),
             (!CultureInfo.CurrentCulture.IsNeutralCulture && CultureInfo.CurrentCulture.Parent.Name == "en")
             || (CultureInfo.CurrentCulture.IsNeutralCulture && CultureInfo.CurrentCulture.Name == "en"));
         // The language-obfuscated message wrapped in a "x says y" string.
-        var wrappedObfuscated = WrapPublicMessage(source, name, obfuscated, language, speechOverride);
+        var wrappedObfuscated = WrapPublicMessage(source, displayName, obfuscated, language, speechOverride);
         // Einstein Engines - Language end
 
         var barkListeners = _speechBarks.ShouldPlay(source, language) ? Filter.Empty() : null;
@@ -669,6 +671,7 @@ public sealed partial class ChatSystem : SharedChatSystem
         // get the entity's name by visual identity (if no override provided).
         string nameIdentity = FormattedMessage.EscapeText(nameOverride ?? Identity.Name(source, EntityManager));
         // get the entity's name by voice (if no override provided).
+        TransformSpeakerNameEvent? nameEv = null;
         string name;
         if (nameOverride != null)
         {
@@ -676,11 +679,14 @@ public sealed partial class ChatSystem : SharedChatSystem
         }
         else
         {
-            var nameEv = new TransformSpeakerNameEvent(source, Name(source));
+            nameEv = new TransformSpeakerNameEvent(source, Name(source));
             RaiseLocalEvent(source, nameEv);
             name = nameEv.VoiceName;
         }
         name = FormattedMessage.EscapeText(name);
+
+        var displayName = nameEv == null ? name : ColorSpeaker(source, name, nameEv);
+        var displayIdentity = nameIdentity == name ? displayName : nameIdentity;
 
         var languageObfuscatedMessage = SanitizeInGameICMessage(source, _language.ObfuscateSpeech(message, language), out var emoteStr, true, _configurationManager.GetCVar(CCVars.ChatPunctuation),
             (!CultureInfo.CurrentCulture.IsNeutralCulture && CultureInfo.CurrentCulture.Parent.Name == "en")
@@ -710,7 +716,7 @@ public sealed partial class ChatSystem : SharedChatSystem
             {
                 // Scenario 1: the listener can clearly understand the message
                 result = perceivedMessage;
-                wrappedMessage = WrapWhisperMessage(source, "chat-manager-entity-whisper-wrap-message", name, result, language);
+                wrappedMessage = WrapWhisperMessage(source, "chat-manager-entity-whisper-wrap-message", displayName, result, language);
                 if (data.Range >= 0)
                     _speechBarks.AddListener(barkListeners, source, session, listener, WhisperClearRange);
             }
@@ -718,7 +724,7 @@ public sealed partial class ChatSystem : SharedChatSystem
             {
                 // Scenario 2: if the listener is too far, they only hear fragments of the message
                 result = ObfuscateMessageReadability(perceivedMessage);
-                wrappedMessage = WrapWhisperMessage(source, "chat-manager-entity-whisper-wrap-message", nameIdentity, result, language);
+                wrappedMessage = WrapWhisperMessage(source, "chat-manager-entity-whisper-wrap-message", displayIdentity, result, language);
                 _speechBarks.AddListener(barkListeners, source, session, listener, WhisperMuffledRange);
             }
             else
@@ -731,7 +737,7 @@ public sealed partial class ChatSystem : SharedChatSystem
             _chatManager.ChatMessageToOne(ChatChannel.Whisper, result, wrappedMessage, source, false, session.Channel);
         }
 
-        var replayWrap = WrapWhisperMessage(source, "chat-manager-entity-whisper-wrap-message", name, message, language);
+        var replayWrap = WrapWhisperMessage(source, "chat-manager-entity-whisper-wrap-message", displayName, message, language);
         _replay.RecordServerMessage(new ChatMessage(ChatChannel.Whisper, message, replayWrap, GetNetEntity(source), null, MessageRangeHideChatForReplay(range)));
         // Einstein Engines - Languages end
 
@@ -855,7 +861,7 @@ public sealed partial class ChatSystem : SharedChatSystem
 
         // Emotes use Identity.Name, since it doesn't actually involve your voice at all.
         var wrappedMessage = Loc.GetString("chat-manager-entity-me-wrap-message",
-            ("entityName", name),
+            ("entityName", nameOverride == null ? ColorSpeaker(source, name) : name),
             ("entity", ent),
             ("message", FormattedMessage.RemoveMarkupOrThrow(action)));
 
@@ -921,7 +927,7 @@ public sealed partial class ChatSystem : SharedChatSystem
         {
             wrappedMessage = Loc.GetString("chat-manager-send-dead-chat-wrap-message",
                 ("deadChannelName", Loc.GetString("chat-manager-dead-channel-name")),
-                ("playerName", (playerName)),
+                ("playerName", ColorSpeaker(source, FormattedMessage.EscapeText(playerName))),
                 ("message", FormattedMessage.EscapeText(message)));
             _adminLogger.Add(LogType.Chat, LogImpact.Low, $"Dead chat from {player:Player}: {message}");
         }

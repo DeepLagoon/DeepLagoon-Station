@@ -27,11 +27,13 @@ public sealed class SpeechBarkSettingsTests
             Voice = new string('x', 100), PitchPercent = -900, Speed = 200, Pause = 0, VariancePercent = 400,
             UseSpeciesSpeech = true, BubbleStyle = (SpeechBubbleStyle) byte.MaxValue,
             TypingIndicator = new string('x', 100),
+            ChatNameColor = "#FFC04100",
         };
         var edited = profile.WithSpeechBarks(voice);
         Assert.Multiple(() =>
         {
             Assert.That(edited.SpeechBarks.Voice, Is.Empty);
+            Assert.That(edited.SpeechBarks.ChatNameColor, Is.Empty);
             Assert.That(edited.SpeechBarks.PitchPercent, Is.EqualTo(1));
             Assert.That(edited.SpeechBarks.Speed, Is.EqualTo(100));
             Assert.That(edited.SpeechBarks.Pause, Is.EqualTo(SpeechBarkSettings.MinPause));
@@ -67,7 +69,7 @@ public sealed class SpeechBarkSettingsTests
         {
             Voice = "bottalk2", PitchPercent = 75, Speed = 3, Pause = 142, VariancePercent = 37,
             UseSpeciesSpeech = true, BubbleStyle = SpeechBubbleStyle.Green,
-            TypingIndicator = "moth",
+            TypingIndicator = "moth", ChatNameColor = "#FFC041",
         };
         await database.SaveCharacterSlotAsync(user, profile.WithSpeechBarks(voice), 0);
         await database.SaveCharacterSlotAsync(user, profile, 1);
@@ -82,7 +84,7 @@ public sealed class SpeechBarkSettingsTests
         var upgraded = await database.GetPlayerPreferencesAsync(user);
         Assert.That(((HumanoidCharacterProfile) upgraded!.Characters[1]).SpeechBarks, Is.EqualTo(voice with
         {
-            UseSpeciesSpeech = false, BubbleStyle = SpeechBubbleStyle.Default, TypingIndicator = "default",
+            UseSpeciesSpeech = false, ChatNameColor = "", BubbleStyle = SpeechBubbleStyle.Default, TypingIndicator = "default",
         }));
     }
 

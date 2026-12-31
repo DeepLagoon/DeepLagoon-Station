@@ -217,10 +217,38 @@ const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
     await details.waitFor({ state: 'detached' });
     await companySearch.fill('TEST');
     await details.waitFor();
-    await publish({ ...state, mode: 'voice', speechBarks: {
+    const voiceState = { ...state, mode: 'voice', speechBarks: {
       title: 'Голос', search: 'Поиск голоса', voice: 'string', timbreLabel: 'Тембр', preview: 'Прослушать голос',
       typingLabel: 'Индикатор', parameters: [], random: 'Случайный голос', reset: 'Сбросить голос',
-    }, speechBarkVoices: [{ name: 'Muted String', id: 'string' }, { name: 'Cat', id: 'cat' }] });
+    }, speechBarkVoices: [{ name: 'Muted String', id: 'string' }, { name: 'Cat', id: 'cat' }] };
+    const nameSettings = {
+      ...voiceState.speechBarks, canCustomizeName: true, nameColor: '#FFC041',
+      nameLabel: 'Цвет имени в чате', nameAuto: 'Авто', previewName: 'Баззи',
+      nameLocked: 'Свой цвет имени доступен с уровня «Сияние».',
+      nameHint: 'После сохранения цвет применится при следующем появлении персонажа. Оттенок зависит от фона чата у читателя.',
+      pickerColor: '#FFC041', previewColor: '#FFC041', previewPhrase: 'говорит, «Проверка связи!»',
+    };
+    for (const classicEditor of [true, false]) {
+      const renderVoice = speechBarks => publish({ ...voiceState, classicEditor, speechBarks });
+      await renderVoice({ ...nameSettings, canCustomizeName: false });
+      await page.getByText(nameSettings.nameLocked).waitFor();
+      assert.equal(await page.locator('.CharacterChatName').count(), 0);
+      await renderVoice(nameSettings);
+      const group = page.locator('.CharacterChatName');
+      await group.waitFor();
+      assert.equal(await group.locator('strong').evaluate(node => getComputedStyle(node).color), 'rgb(255, 192, 65)');
+      assert.ok(await group.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+      await page.evaluate(() => { window.__sent = []; });
+      await group.getByRole('button', { name: nameSettings.nameAuto }).click();
+      await page.waitForFunction(() => window.__sent.some(m => m.type === 'act/speech-name-color' && m.payload.value === ''));
+      await group.getByRole('button', { name: nameSettings.nameLabel }).click();
+      await page.waitForFunction(() => window.__sent.some(m => m.type === 'act/color-picker-open'));
+      const id = await page.evaluate(() => window.__sent.find(m => m.type === 'act/color-picker-open').payload.id);
+      await publish({ ...voiceState, classicEditor, speechBarks: nameSettings, colorPickerOpen: true,
+        colorPickerResult: { id, sequence: 10, value: '#AABBCC' } });
+      await page.waitForFunction(() => window.__sent.some(m => m.type === 'act/speech-name-color' && m.payload.value === '#AABBCC'));
+    }
+    await publish(voiceState);
     const voices = page.locator('.GraphiteVoices button');
     const voiceField = page.getByRole('searchbox', { name: 'Поиск голоса' });
     await voiceField.fill('неттакогоголоса');

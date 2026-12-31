@@ -1,3 +1,4 @@
+using Content.Client.Chat;
 using Content.Client.UserInterface.Systems.Chat.Controls;
 using Content.Shared.CCVar;
 using Content.Shared.Chat;
@@ -204,6 +205,9 @@ public partial class ChatBox : UIWidget
     {
         var formatted = new FormattedMessage(4); // WD EDIT // specifying size beforehand smells like a useless microoptimisation, but i'll give them the benefit of doubt
         formatted.PushColor(color);
+        if (ChatNameMarkup.HasColor(message))
+            message = ChatNameMarkup.Render(message, _tabs != null && !_useVanillaChat
+                ? Color.FromHex(_tabs.Appearance.ChatColor) : ChatNameMarkup.DefaultBackground);
         var source = FormattedMessage.FromMarkupPermissive(message);
         formatted.AddMessage(_tabs != null && !_useVanillaChat
             ? ChatHighlight.Apply(source, _tabs.Appearance.HighlightWords, _tabs.Appearance.WholeWords,

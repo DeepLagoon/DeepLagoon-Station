@@ -2,6 +2,7 @@ using System.Linq;
 using System.Numerics;
 using Content.Client._DeepLagoon.Speech;
 using Content.Client._DeepLagoon.WebUI;
+using Content.Client.Chat;
 using Content.Client.Chat.UI;
 using Content.Shared._DeepLagoon.DiscordLink;
 using Content.Shared._DeepLagoon.Speech;
@@ -80,6 +81,8 @@ public sealed partial class HumanoidProfileEditor
         content.AddChild(bubbleRow);
         _speechBubbleSupporter = new Label { Text = Loc.GetString("speech-bubble-supporter") };
         content.AddChild(_speechBubbleSupporter);
+
+        AddChatNameControls(content);
 
         var legacySpeech = new CheckBox { Text = Loc.GetString("speech-bark-use-species") };
         _legacySpeech = legacySpeech;
@@ -163,6 +166,16 @@ public sealed partial class HumanoidProfileEditor
             .String("typingIndicator", settings.TypingIndicator)
             .Array("typingIndicators", _typingIndicators.Select(indicator => new TguiData()
                 .String("id", indicator.ID).String("name", Loc.GetString(indicator.CharacterEditorName!.Value))))
+            .Bool("canCustomizeName", CanCustomizeChatName())
+            .String("nameColor", settings.ChatNameColor)
+            .String("nameLabel", Loc.GetString("speech-name-color"))
+            .String("nameAuto", Loc.GetString("speech-name-auto"))
+            .String("nameLocked", Loc.GetString("speech-name-supporter"))
+            .String("nameHint", Loc.GetString("speech-name-hint"))
+            .String("previewName", Profile?.Name ?? "")
+            .String("previewColor", ChatNameMarkup.Readable(PreviewNameColor(settings), ChatNameMarkup.DefaultBackground).ToHexNoAlpha())
+            .String("pickerColor", PreviewNameColor(settings).ToHexNoAlpha())
+            .String("previewPhrase", Loc.GetString("speech-name-example"))
             .Bool("canCustomizeBubble", CanCustomizeSpeechBubble())
             .String("bubbleSupporter", Loc.GetString("speech-bubble-supporter"))
             .String("bubbleLabel", Loc.GetString("speech-bubble-style"))
@@ -193,6 +206,7 @@ public sealed partial class HumanoidProfileEditor
         var selected = settings.Voice == voice.ID ? Array.FindIndex(_speechBarkVoices, entry => entry.ID == voice.ID) + 1 : 0;
         _speechBarkVoice.SelectId(selected);
         _speechBarkVoice.Disabled = settings.UseSpeciesSpeech;
+        UpdateChatNameControls(settings);
         var bubbleAccess = CanCustomizeSpeechBubble();
         if (_speechBubbleRow != null) _speechBubbleRow.Visible = bubbleAccess;
         if (_speechBubbleSupporter != null) _speechBubbleSupporter.Visible = !bubbleAccess;
@@ -325,6 +339,7 @@ public sealed partial class HumanoidProfileEditor
         ApplySpeechBarks(new SpeechBarkSettings
         {
             UseSpeciesSpeech = Profile.SpeechBarks.UseSpeciesSpeech,
+            ChatNameColor = Profile.SpeechBarks.ChatNameColor,
             BubbleStyle = Profile.SpeechBarks.BubbleStyle,
             TypingIndicator = Profile.SpeechBarks.TypingIndicator,
         });
@@ -382,8 +397,10 @@ public sealed partial class HumanoidProfileEditor
 
         window.Contents.DisposeAllChildren();
         var samples = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical, SeparationOverride = 12, Margin = new Thickness(10) };
-        samples.AddChild(FancyTextSpeechBubble.BuildPreview(Profile.Name, Loc.GetString("speech-bark-preview-phrase"), Profile.SpeechBarks.BubbleStyle));
-        samples.AddChild(FancyTextSpeechBubble.BuildPreview(Profile.Name, Loc.GetString("speech-bubble-preview-whisper"), Profile.SpeechBarks.BubbleStyle, whisper: true));
+        var nameColor = PreviewNameColor(Profile.SpeechBarks).ToHexNoAlpha();
+        samples.AddChild(FancyTextSpeechBubble.BuildPreview(Profile.Name, Loc.GetString("speech-bark-preview-phrase"),
+            Profile.SpeechBarks.BubbleStyle, nameColor: nameColor));
+        samples.AddChild(FancyTextSpeechBubble.BuildPreview(Profile.Name, Loc.GetString("speech-bubble-preview-whisper"), Profile.SpeechBarks.BubbleStyle, whisper: true, nameColor: nameColor));
         window.Contents.AddChild(samples);
     }
 

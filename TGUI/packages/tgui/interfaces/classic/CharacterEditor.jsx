@@ -1,4 +1,5 @@
 import { AriralSpriteChoice } from '../character/AriralSpriteChoice';
+import { ChatNameColor } from '../character/ChatNameColor';
 import { LazySprite } from '../../components/LazySprite';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { recoverCyrillicEl } from '../../components/recoverCyrillicEl';
@@ -81,6 +82,7 @@ const SpeechBarkEditor = ({ settings, voices, act }) => {
         onChange={value => act('speech-typing-select', { value })} />
       <Button role="button" icon="comment" onClick={() => act('speech-typing-preview')}>{settings.typingPreview}</Button>
     </div>
+    <ChatNameColor settings={settings} act={act} />
     {settings.canCustomizeBubble ? <div className="CharacterEditor__bubbleSettings">
       <Select label={settings.bubbleLabel} value={settings.bubbleStyle} options={settings.bubbleStyles}
         onChange={value => act('speech-bubble-select', { value })} />

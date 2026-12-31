@@ -16,7 +16,8 @@ public sealed partial class VoiceOverrideSystem : EntitySystem
         if (!entity.Comp.Enabled)
             return;
 
-        args.VoiceName = entity.Comp.NameOverride ?? args.VoiceName;
+        if (entity.Comp.NameOverride is { } name)
+            args.VoiceName = name;
         args.SpeechVerb = entity.Comp.SpeechVerbOverride ?? args.SpeechVerb;
     }
 }

@@ -287,6 +287,7 @@ namespace Content.Server.GameTicking
             var data = player.ContentData();
             DebugTools.AssertNotNull(data);
             var newMind = _mind.CreateMind(data!.UserId, character.Name);
+            _chatSystem.CaptureChatName(newMind, player.UserId, character);
             _mind.SetUserId(newMind, data.UserId);
             _playTimeTrackings.PlayerRolesChanged(player);
 
@@ -465,8 +466,9 @@ namespace Content.Server.GameTicking
             Entity<MindComponent?>? mind = player.GetMind();
             if (mind == null)
             {
-                var name = GetPlayerProfile(player).Name;
-                var (mindId, mindComp) = _mind.CreateMind(player.UserId, name);
+                var profile = GetPlayerProfile(player);
+                var (mindId, mindComp) = _mind.CreateMind(player.UserId, profile.Name);
+                _chatSystem.CaptureChatName(mindId, player.UserId, profile);
                 mind = (mindId, mindComp);
                 _mind.SetUserId(mind.Value, player.UserId);
                 makeObserver = true;
