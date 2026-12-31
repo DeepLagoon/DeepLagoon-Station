@@ -80,7 +80,7 @@ public partial class ShuttleNavControl
 
         var main = name;
         string? affiliation = null;
-        var coordinates = ShowIFFDetailed ? $"({worldPosition.X:0.0}, {worldPosition.Y:0.0})" : null;
+        var coordinates = _showSignatureCoordinates ? $"({worldPosition.X:0.0}, {worldPosition.Y:0.0})" : null;
         var track = ShowIFFDetailed && !beacon && iff != null ? Loc.GetString("shuttle-console-track-label") + iff.Address : null;
         if (IsMechRadar)
         {
@@ -88,9 +88,13 @@ public partial class ShuttleNavControl
             if (ShowIFFDetailed)
                 affiliation = hidden ? Loc.GetString("shuttle-console-company-unknown") :
                     newline >= 0 ? ShortenMechLabel(label[(newline + 1)..], 26) : null;
-            if (track != null && !string.IsNullOrWhiteSpace(iff?.Address))
-                coordinates += $" · {ShortenMechLabel(track, 22)}";
-            track = null;
+            if (track != null)
+                track = string.IsNullOrWhiteSpace(iff?.Address) ? null : ShortenMechLabel(track, 22);
+            if (coordinates != null && track != null)
+            {
+                coordinates += $" · {track}";
+                track = null;
+            }
             name = main;
         }
         else

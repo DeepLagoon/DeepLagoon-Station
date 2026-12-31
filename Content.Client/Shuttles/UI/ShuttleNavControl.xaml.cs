@@ -1,4 +1,6 @@
 using Content.Client._Mono.Radar;
+using Content.Client.Administration.Managers;
+using Content.Client.Ghost;
 using Content.Client.Mech;
 using Content.Client.Shuttles.Systems;
 using Content.Client.Station; // Frontier
@@ -37,6 +39,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
 {
     private SharedMapSystem _mapManager => Robust.Shared.IoC.IoCManager.Resolve<Robust.Shared.GameObjects.IEntityManager>().System<SharedMapSystem>();
     [Dependency] private IUserInterfaceManager _uiManager = default!;
+    [Dependency] private IClientAdminManager _admin = default!;
     private readonly DetectionSystem _detection; // Mono
     private readonly StationSystem _station; // Frontier
     private readonly ShuttleSystem _shuttles;
@@ -71,6 +74,8 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
 
     public bool ShowIFF { get; set; } = true;
     public bool ShowIFFDetailed { get; set; } = true;
+    private bool _hideCoords;
+    private bool _showSignatureCoordinates;
     public bool ShowDocks { get; set; } = true;
 
     public float MaximumIFFDistance { get; set; } = 3000f; // Frontier // Mono - 3000 by default to not gigaclutter
@@ -654,6 +659,7 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
         ActualRadarRange = Math.Clamp(ActualRadarRange, WorldMinRange, WorldMaxRange);
 
         // Frontier
+        _hideCoords = state.HideCoords;
         if (state.MaxIffRange != null)
             MaximumIFFDistance = state.MaxIffRange.Value;
         // End Frontier
@@ -675,6 +681,9 @@ public partial class ShuttleNavControl : BaseShuttleControl // Mono
         if (tacticalRadar)
             DrawTacticalBacking(handle);
 
+        // Following a target or changing admin status need not refresh the console state.
+        _showSignatureCoordinates = ShowIFFDetailed &&
+            (_admin.IsActive() || (!_hideCoords && !EntManager.System<GhostSystem>().IsGhost));
         _signatures.Clear();
         _offscreenSignatures.Clear();
         _mechAimContacts.Clear();

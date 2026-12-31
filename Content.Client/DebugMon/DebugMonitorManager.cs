@@ -1,4 +1,5 @@
 ﻿using Content.Client.Administration.Managers;
+using Content.Client.Ghost;
 using Content.Shared.CCVar;
 using Robust.Client;
 using Robust.Client.UserInterface;
@@ -15,14 +16,26 @@ internal sealed partial class DebugMonitorManager
     [Dependency] private IClientAdminManager _admin = default!;
     [Dependency] private IUserInterfaceManager _userInterface = default!;
     [Dependency] private IBaseClient _baseClient = default!;
+    [Dependency] private IEntityManager _entities = default!;
+
+    private bool _hiddenForGhost;
 
     public void FrameUpdate()
     {
-        if (_baseClient.RunLevel == ClientRunLevel.InGame
-            && !_admin.IsActive()
-            && _cfg.GetCVar(CCVars.DebugCoordinatesAdminOnly))
+        var level = _baseClient.RunLevel;
+        if (!level.IsInGameLike() || _admin.IsActive())
         {
-            _userInterface.DebugMonitors.SetMonitor(DebugMonitor.Coords, false);
+            // ClientAdminManager restores the panel when admin rights become active.
+            _hiddenForGhost = false;
+            return;
         }
+
+        var ghost = _entities.System<GhostSystem>().IsGhost;
+        var hide = ghost || (level == ClientRunLevel.InGame && _cfg.GetCVar(CCVars.DebugCoordinatesAdminOnly));
+        // Reapply even after "monitor +all", but restore only once on returning to a body.
+        if (hide || _hiddenForGhost)
+            _userInterface.DebugMonitors.SetMonitor(DebugMonitor.Coords, !hide);
+
+        _hiddenForGhost = ghost;
     }
 }
