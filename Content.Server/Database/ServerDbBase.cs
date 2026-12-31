@@ -2114,6 +2114,52 @@ INSERT INTO player_round (players_id, rounds_id) VALUES ({players[player]}, {id}
         // Mono
         #region Company
 
+        /// <summary>Use the exact account name only for the first binding. Never follow a recycled name.</summary>
+        public async Task<CompanyMemberRecord?> BindPersonalCompany(ProtoId<CompanyPrototype> company, string username)
+        {
+            await using var db = await GetDb();
+            var context = db.DbContext;
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            // Two servers can start against the same DB. SQLite already holds the writer lock.
+            if (context.Database.IsNpgsql())
+                await context.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock(hashtext('personal_company'), hashtext({company.Id}))");
+
+            var members = await context.CompanyMembers
+                .Where(m => m.CompanyId == company.Id)
+                .Select(m => new { m.Player.UserId, m.Player.LastSeenUserName })
+                .Take(2)
+                .ToListAsync();
+            if (members.Count == 0)
+            {
+                members = await context.Player
+                    .Where(p => p.LastSeenUserName == username)
+                    .Select(p => new { p.UserId, p.LastSeenUserName })
+                    .Take(2)
+                    .ToListAsync();
+                if (members.Count == 1)
+                {
+                    context.CompanyMembers.Add(new CompanyMember
+                    {
+                        CompanyId = company.Id,
+                        PlayerUserId = members[0].UserId,
+                    });
+                    await context.SaveChangesAsync();
+                }
+            }
+
+            if (members.Count != 1)
+                return null;
+
+            await transaction.CommitAsync();
+            return new CompanyMemberRecord
+            {
+                Company = company,
+                PlayerUserId = members[0].UserId,
+                LastSeenUserName = members[0].LastSeenUserName,
+            };
+        }
+
         public async Task<bool> AddCompanyMember(Guid player, ProtoId<CompanyPrototype> company)
         {
             await using var db = await GetDb();

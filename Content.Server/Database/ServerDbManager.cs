@@ -371,6 +371,7 @@ namespace Content.Server.Database
 
         // Mono
         #region Company
+        Task<CompanyMemberRecord?> BindPersonalCompany(ProtoId<CompanyPrototype> company, string username);
         Task AddCompanyMember(Guid player, ProtoId<CompanyPrototype> company);
 
         Task<List<string>> GetPlayerCompanies(Guid player, CancellationToken cancel = default);
@@ -1160,6 +1161,12 @@ namespace Content.Server.Database
         }
 
         // Mono-Start
+        public Task<CompanyMemberRecord?> BindPersonalCompany(ProtoId<CompanyPrototype> company, string username)
+        {
+            DbWriteOpsMetric.Inc();
+            return RunDbCommand(() => _db.BindPersonalCompany(company, username));
+        }
+
         public Task AddCompanyMember(Guid player, ProtoId<CompanyPrototype> company)
         {
             DbWriteOpsMetric.Inc();

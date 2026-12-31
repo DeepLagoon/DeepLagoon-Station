@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Content.Server.Database;
 using Content.Shared._Mono.CCVar;
@@ -13,8 +14,11 @@ using Robust.Shared.Utility;
 
 namespace Content.Server._Mono.Company;
 
-public sealed partial class CompanyManager
+public sealed partial class CompanyManager : ICompanyMembership
 {
+    private static readonly ProtoId<CompanyPrototype> Limenor = "Limenor";
+
+    [Dependency] private UserDbDataManager _userDb = default!;
     [Dependency] private IConfigurationManager _config = default!;
     [Dependency] private IServerDbManager _db = default!;
     [Dependency] private INetManager _net = default!;
@@ -23,6 +27,7 @@ public sealed partial class CompanyManager
     [Dependency] private ILogManager _log = default!;
 
     private ISawmill _sawmill = default!;
+    private Task _loaded = Task.CompletedTask;
 
     private readonly Dictionary<ProtoId<CompanyPrototype>, HashSet<CompanyMemberRecord>> _companies = new();
 
@@ -31,29 +36,60 @@ public sealed partial class CompanyManager
         _sawmill = _log.GetSawmill("company.manager");
 
         _net.RegisterNetMessage<MsgCompanyWhitelist>();
-        _net.Connected += OnConnected;
-
-        _ = LoadCompaniesData();
+        _loaded = LoadCompaniesData();
+        _userDb.AddOnLoadPlayer(LoadPlayer);
     }
 
-    private async Task LoadCompaniesData()
+    internal async Task LoadCompaniesData()
     {
         var sw = new Stopwatch();
         sw.Start();
 
-        var members = await _db.GetAllCompanyMembers();
+        IEnumerable<CompanyMemberRecord> members;
+        try
+        {
+            members = await _db.GetAllCompanyMembers();
+        }
+        catch (Exception e)
+        {
+            // Waiting for company access must not prevent everyone from logging in.
+            _sawmill.Error($"Could not load company memberships: {e}");
+            members = [];
+        }
+
+        var byCompany = members.ToLookup(m => m.Company);
         foreach (var proto in _proto.EnumeratePrototypes<CompanyPrototype>())
         {
-            _companies.Add(proto.ID, new());
-            _companies[proto.ID].UnionWith(members.Where(m => m.Company == proto.ID).ToHashSet());
+            _companies[proto.ID] = proto.Personal
+                ? new()
+                : byCompany[proto.ID].ToHashSet();
+        }
+
+        // Keep the initial account lookup server-side. Personal companies never use ordinary grants.
+        if (_proto.TryIndex(Limenor, out var limenor) && limenor.Personal)
+        {
+            try
+            {
+                if (await _db.BindPersonalCompany(limenor.ID, "Malamo") is { } member)
+                    _companies[limenor.ID].Add(member);
+                else
+                    _sawmill.Warning($"No unique account for {limenor.ID}. Personal company access is disabled.");
+            }
+            catch (Exception e)
+            {
+                _sawmill.Error($"Could not bind {limenor.ID}. Personal company access is disabled: {e}");
+            }
         }
 
         _sawmill.Info($"All company members data loaded in {sw.Elapsed.TotalSeconds:.2}s");
     }
 
-    private void OnConnected(object? sender, NetChannelArgs e)
+    private async Task LoadPlayer(ICommonSession session, CancellationToken cancel)
     {
-        SendCompanyWhitelist(e.Channel);
+        // A fast join must see the binding before preferences are validated and sent to the editor.
+        await _loaded.WaitAsync(cancel);
+        cancel.ThrowIfCancellationRequested();
+        SendCompanyWhitelist(session.Channel);
     }
 
     private async Task<HashSet<CompanyMemberRecord>> QueryCompanyMembers(ProtoId<CompanyPrototype> company)
@@ -83,6 +119,9 @@ public sealed partial class CompanyManager
 
     public async void AddMember(NetUserId player, ProtoId<CompanyPrototype> company)
     {
+        if (_proto.Index(company).Personal)
+            return;
+
         await _db.AddCompanyMember(player, company);
 
         var member = await _db.GetCompanyMember(company, player);
@@ -94,18 +133,8 @@ public sealed partial class CompanyManager
     }
 
     public bool IsAllowed(ICommonSession session, ProtoId<CompanyPrototype> company)
-    {
-        if (!_config.GetCVar(MonoCVars.CompanyWhitelist))
-            return true;
-
-        if (!_proto.TryIndex(company, out var companyPrototype) ||
-            !companyPrototype.Whitelisted)
-        {
-            return true;
-        }
-
-        return IsMember(session.UserId, company);
-    }
+        => _proto.TryIndex(company, out var prototype) &&
+           (!prototype.RequiresMembership(_config.GetCVar(MonoCVars.CompanyWhitelist)) || IsMember(session.UserId, company));
 
     public bool IsOwner(ICommonSession session, ProtoId<CompanyPrototype> company)
     {
@@ -119,6 +148,9 @@ public sealed partial class CompanyManager
 
     public bool SetOwner(ProtoId<CompanyPrototype> company, NetUserId userId, bool owner)
     {
+        if (_proto.Index(company).Personal)
+            return false;
+
         var cached = GetCompanyMember(company, userId);
 
         if (cached is not { } member)
@@ -143,6 +175,9 @@ public sealed partial class CompanyManager
 
     public async Task RemoveMember(NetUserId player, ProtoId<CompanyPrototype> company)
     {
+        if (_proto.Index(company).Personal)
+            return;
+
         _companies[company].RemoveWhere(w => w.PlayerUserId == player);
 
         await _db.RemoveCompanyMember(player, company);

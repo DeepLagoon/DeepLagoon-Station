@@ -70,6 +70,7 @@ namespace Content.Client.IoC
             collection.Register<SharedPlayerRateLimitManager, PlayerRateLimitManager>();
             collection.Register<TitleWindowManager>();
             collection.Register<CompanyManager>(); // Mono
+            collection.Register<Content.Shared._Mono.Company.ICompanyMembership, CompanyManager>();
         }
     }
 }

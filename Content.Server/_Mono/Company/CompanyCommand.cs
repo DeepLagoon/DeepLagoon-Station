@@ -30,7 +30,7 @@ public sealed partial class CompanyCommand : ToolshedCommand
             return;
         }
 
-        if (ctx.Session == null
+        if (companyPrototype.Personal || ctx.Session == null
             || !_admin.HasAdminFlag(ctx.Session, AdminFlags.Whitelist)
                 && !_company.IsOwner(ctx.Session, company)) // owner can add members
         {
@@ -133,7 +133,7 @@ public sealed partial class CompanyCommand : ToolshedCommand
         }
 
         // only admins can set owner
-        if (ctx.Session == null
+        if (companyPrototype.Personal || ctx.Session == null
             || !_admin.HasAdminFlag(ctx.Session, AdminFlags.Whitelist))
         {
 
@@ -174,7 +174,7 @@ public sealed partial class CompanyCommand : ToolshedCommand
             return;
         }
 
-        if (ctx.Session == null
+        if (companyPrototype.Personal || ctx.Session == null
             || !_admin.HasAdminFlag(ctx.Session, AdminFlags.Whitelist)
                 && !_company.IsOwner(ctx.Session, company)) // owner can remove members
         {

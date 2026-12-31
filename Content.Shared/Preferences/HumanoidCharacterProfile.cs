@@ -746,13 +746,7 @@ namespace Content.Shared.Preferences
             Appearance = appearance;
             SpawnPriority = spawnPriority;
 
-            // Check if the company exists, if not set to "None"
-            if (!string.IsNullOrEmpty(Company) &&
-                Company != "None" &&
-                !prototypeManager.HasIndex<CompanyPrototype>(Company))
-            {
-                Company = "None";
-            }
+            EnsureValidCompany(session, collection);
 
             _jobPriorities.Clear();
 
@@ -798,6 +792,16 @@ namespace Content.Shared.Preferences
             // The server checks the complete budget and requirements before applying any effects.
             return traits.Where(id => protoManager.TryIndex(id, out var trait) && !trait.Disabled)
                 .Distinct().ToList();
+        }
+
+        public void EnsureValidCompany(ICommonSession session, IDependencyCollection collection)
+        {
+            if (string.IsNullOrEmpty(Company) || Company == "None")
+                return;
+
+            if (!collection.Resolve<IPrototypeManager>().TryIndex<CompanyPrototype>(Company, out var company) ||
+                company.Personal && !collection.Resolve<ICompanyMembership>().IsMember(session.UserId, company.ID))
+                Company = "None";
         }
 
         public ICharacterProfile Validated(ICommonSession session, IDependencyCollection collection)

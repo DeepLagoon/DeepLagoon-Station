@@ -43,6 +43,12 @@ public sealed partial class CompanyPrototype : IPrototype
     [DataField]
     public bool Whitelisted { get; private set; } = false;
 
+    /// <summary>A single account, managed by the server even when normal whitelists are disabled.</summary>
+    [DataField]
+    public bool Personal { get; private set; }
+
+    public bool RequiresMembership(bool whitelistEnabled) => Personal || Whitelisted && whitelistEnabled;
+
     /// <summary>
     /// The image to display for this company in the UI.
     /// </summary>

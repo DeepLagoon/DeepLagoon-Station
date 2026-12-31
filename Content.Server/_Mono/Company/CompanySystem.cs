@@ -74,7 +74,7 @@ public sealed partial class CompanySystem : EntitySystem
             {
                 foreach (var companyProto in _prototypeManager.EnumeratePrototypes<CompanyPrototype>())
                 {
-                    if (_manager.IsAllowed(args.Player, companyProto))
+                    if (!companyProto.Personal && _manager.IsAllowed(args.Player, companyProto))
                     {
                         companyComp.CompanyName = companyProto.ID;
                         loginFound = true;
@@ -94,6 +94,11 @@ public sealed partial class CompanySystem : EntitySystem
                 companyComp.CompanyName = profileCompany;
             }
         }
+
+        // Recheck even for a stale profile or a job assignment, before updating the card.
+        if (_prototypeManager.TryIndex(companyComp.CompanyName, out var company) &&
+            company.Personal && !_manager.IsMember(args.Player.UserId, company.ID))
+            companyComp.CompanyName = "None";
 
         // Ensure the component is networked to clients
         Dirty(args.Mob, companyComp);

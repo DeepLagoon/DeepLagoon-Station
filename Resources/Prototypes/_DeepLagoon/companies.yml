@@ -1,0 +1,5 @@
+- type: company
+  id: Limenor
+  name: "Лименор"
+  color: "#800080"
+  personal: true

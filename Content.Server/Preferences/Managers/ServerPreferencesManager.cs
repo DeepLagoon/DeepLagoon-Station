@@ -446,7 +446,10 @@ namespace Content.Server.Preferences.Managers
                 if (prefs != null)
                 {
                     foreach (var profile in prefs.Characters.Values.OfType<HumanoidCharacterProfile>())
+                    {
+                        profile.EnsureValidCompany(session, _dependencies);
                         _entityManager.System<PersonalLoadoutSystem>().RemoveInaccessible(profile, session);
+                    }
                     prefsData.Prefs = prefs;
                     prefsData.PrefsLoaded = true;
 
