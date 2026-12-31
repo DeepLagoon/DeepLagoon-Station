@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Content.Shared.Database;
 using Microsoft.EntityFrameworkCore;
 
 namespace Content.Server.Database;
@@ -18,6 +19,9 @@ public static partial class EconomyOperations
     private const string DeliveryPrefix = "economy:delivery:";
     private const string DeliveryItemPrefix = ItemPrefix + "delivery-";
     private const string DeliveredPrefix = "economy:delivered:";
+    private static int AccountOfferLimit(TradeCycle? cycle, Guid user) =>
+        LagoonEconomyRules.MarketOfferLimit(cycle?.MarketTiers.GetValueOrDefault(user) ?? 0);
+
     private static void ValidateItem(TradeItem item)
     {
         if (item.Prototype.Length is < 1 or > 160 || item.Name.Length > 200 || item.Snapshot.Length is < 1 or > 2000000 ||
@@ -70,12 +74,15 @@ public static partial class EconomyOperations
         await LockUsers(db, [request.User], cancel);
         var fingerprint = Fingerprint(request);
         if (await PriorTrade(db, request.Operation, fingerprint, cancel) is { } prior) return prior;
-        await RequireTradeCycle(db, request.Cycle, cancel);
+        var cycle = await RequireTradeCycle(db, request.Cycle, cancel);
         var profile = await Profile(db, request.User, request.Profile, cancel);
         var mine = await db.LagoonEconomyRecords.Where(r => r.UserId == request.User && r.Id.StartsWith(OfferPrefix)).Select(r => r.Data).ToListAsync(cancel);
-        if (mine.Count(s => !JsonSerializer.Deserialize<TradeOffer>(s)!.Closed) >= 50 ||
-            await db.LagoonEconomyRecords.CountAsync(r => r.Id.StartsWith(OfferPrefix), cancel) >= 2000)
-            throw new InvalidOperationException("offer_limit");
+        var active = mine.Count(s => !JsonSerializer.Deserialize<TradeOffer>(s)!.Closed);
+        var limit = AccountOfferLimit(cycle, request.User);
+        if (active >= limit)
+            throw new TradeOfferLimitException("account_offer_limit", active, limit);
+        if (await db.LagoonEconomyRecords.CountAsync(r => r.Id.StartsWith(OfferPrefix), cancel) >= LagoonEconomyRules.MarketServerLimit)
+            throw new TradeOfferLimitException("server_offer_limit", active, limit);
         var reserved = request.BuyOrder ? checked(request.Price * request.Quantity) : 0;
         var currency = request.Currency ?? "spessos";
         if (currency != "spessos")
@@ -226,7 +233,11 @@ public static partial class EconomyOperations
     public static async Task ExpireOffers(ServerDbContext db, long now, CancellationToken cancel = default)
     {
         await DiscardUnclaimedDeliveries(db, cancel);
-        var rows = await db.LagoonEconomyRecords.AsNoTracking().Where(r => r.Id.StartsWith(OfferPrefix)).Select(r => r.Data).ToListAsync(cancel);
+        var listings = db.LagoonEconomyRecords.AsNoTracking().Where(r => r.Id.StartsWith(OfferPrefix));
+        // CloseTradeCycle expires every listing. Avoid reloading up to 8000 rows for each batch of 20.
+        if (await ReadTradeCycle(db, cancel) is { Closed: true })
+            listings = listings.OrderBy(r => r.Id).Take(20);
+        var rows = await listings.Select(r => r.Data).ToListAsync(cancel);
         foreach (var offer in rows.Select(s => JsonSerializer.Deserialize<TradeOffer>(s)!).Where(o => !o.Closed && o.Expires <= now).Take(20))
             await ExpireOffer(db, offer, now, cancel);
     }
@@ -260,16 +271,22 @@ public static partial class EconomyOperations
     public static async Task<TradeBoard> Board(ServerDbContext db, Guid user, int profileId, CancellationToken cancel = default)
     {
         var profile = await Profile(db, user, profileId, cancel);
-        if (await ReadTradeCycle(db, cancel) is { Closed: true })
+        var cycle = await ReadTradeCycle(db, cancel);
+        if (cycle is { Closed: true })
             return new([], [], profile.BankBalance, profileId);
 
         var offers = await db.LagoonEconomyRecords.AsNoTracking().Where(r => r.Id.StartsWith(OfferPrefix)).OrderBy(r => r.Id)
-            .Take(2000).Select(r => r.Data).ToListAsync(cancel);
+            .Take(LagoonEconomyRules.MarketServerLimit).Select(r => r.Data).ToListAsync(cancel);
         var deliveries = await db.LagoonEconomyRecords.AsNoTracking().Where(r => r.Id.StartsWith(DeliveryPrefix) && r.UserId == user)
             .Select(r => r.Data).ToListAsync(cancel);
-        return new(offers.Select(s => JsonSerializer.Deserialize<TradeOffer>(s)!).Where(o => !o.Closed).ToArray(),
+        var active = offers.Select(s => JsonSerializer.Deserialize<TradeOffer>(s)!).Where(o => !o.Closed).ToArray();
+        return new(active,
             deliveries.Select(s => JsonSerializer.Deserialize<TradeDelivery>(s)!).Where(d => !d.Delivered && d.Profile == profileId).ToArray(),
-            profile.BankBalance, profileId);
+            profile.BankBalance, profileId)
+        {
+            ActiveOffers = active.Count(o => o.User == user),
+            OfferLimit = AccountOfferLimit(cycle, user)
+        };
     }
 
     public static async Task<TradeDelivery> ClaimDelivery(ServerDbContext db, Guid user, int profileId, Guid id, Guid lease,

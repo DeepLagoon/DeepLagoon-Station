@@ -24,6 +24,8 @@ public static class LagoonShopCatalog
 
     public static object Benefits(LagoonEconomyState state, DateTime now)
     {
+        static string Offers(int productTier) =>
+            LagoonEconomyRules.MarketOfferLimit(LagoonEconomyRules.GameTier(productTier)).ToString();
         var streak = state.BoostySeries?.MonthAt(now) ?? 0;
         var moscow = now.AddHours(3);
         var day = (int)(moscow.Ticks / TimeSpan.TicksPerDay);
@@ -41,6 +43,7 @@ public static class LagoonShopCatalog
             saved = usage.Sum(b => b.DecorSaved),
             rows = new[]
             {
+                new { title = "Рынок · активные объявления на аккаунт", free = Offers(0), spark = Offers(1), impulse = Offers(2), shine = Offers(3), nova = Offers(4) },
                 new { title = "Lagoon OS · акцентные цвета", free = "2", spark = "10", impulse = "20", shine = "24", nova = "24" },
                 new { title = "Lagoon OS · свои значки", free = "—", spark = "—", impulse = "—", shine = "Да", nova = "Да" },
                 new { title = "DLChat · звуки уведомлений", free = "1", spark = "3", impulse = "6", shine = "6", nova = "6" },

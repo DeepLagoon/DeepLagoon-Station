@@ -4,6 +4,7 @@ using Content.Client._DeepLagoon.WebUI;
 using Content.Client.UserInterface.Controls;
 using Content.Shared._DeepLagoon.Economy;
 using Content.Shared._DeepLagoon.WebUI;
+using Content.Shared.Database;
 using Robust.Client.GameObjects;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Configuration;
@@ -58,6 +59,16 @@ public sealed partial class TradeWindow : FancyWindow
     private TradeItemView? Item => _itemIndex >= 0 && _itemIndex < _state.Items.Length ? _state.Items[_itemIndex] : null;
     private TradeOfferView? Selected => _section == "catalog" && GroupLoading ? null : _state.Offers.FirstOrDefault(o => o.Id == _selected);
     private static string L(string key) => Loc.GetString("dl-trade-" + key);
+    private string OfferCount => $"{L("active-offers")} {_state.ActiveOffers}/{_state.OfferLimit}";
+    private static string ServerLimitText(string key) =>
+        Loc.GetString("dl-trade-" + key, ("limit", LagoonEconomyRules.MarketServerLimit));
+    private string StatusText() => _localError.Length > 0 ? _localError : _statusKey switch
+    {
+        "account_offer_limit" => Loc.GetString("dl-trade-status-account_offer_limit",
+            ("active", _state.ActiveOffers), ("limit", _state.OfferLimit)),
+        "server_offer_limit" => ServerLimitText("status-server_offer_limit"),
+        _ => L("status-" + _statusKey),
+    };
     private static string Money(long value, string currency = TradeCurrency.Spessos) => currency == TradeCurrency.Spessos
         ? Loc.GetString("dl-trade-money", ("amount", value)) : TradeCurrency.Format(value, currency);
     private string Currency => TradeCurrency.All[_currency.SelectedId];
@@ -207,7 +218,16 @@ public sealed partial class TradeWindow : FancyWindow
             if (!state.Offers.Any(o => o.Id == _selected)) { _selected = state.Offers.FirstOrDefault()?.Id; _lotAmount = Selected?.StackUnits.ToString() ?? "1"; }
             if (_confirmation != null && !state.Offers.Contains(_confirmation)) _confirmation = null;
         }
-        else if (!_pending && state.Status != "processing") { _basketQuote = null; _basketSubmitting = false; }
+        else if (!_pending && state.Status != "processing")
+        {
+            // A limit rejection carries fresh account totals, but no replacement catalogue.
+            if (state.OfferLimit > 0)
+            {
+                _state.ActiveOffers = state.ActiveOffers;
+                _state.OfferLimit = state.OfferLimit;
+            }
+            _basketQuote = null; _basketSubmitting = false;
+        }
         _localError = ""; SyncChoices(); RenderNative(); Publish();
     }
 

@@ -13,7 +13,21 @@
   h1 { font-size:19px; } h2 { font-size:17px; } strong { font-weight:600; } small { display:block; color:var(--market-muted); font-size:12px; }
   .SectorMarket__primary { background:var(--market-accent); color:#19222a; border-color:var(--market-accent); }
   .SectorMarket__primary:hover:not(:disabled) { background:#f3b686; }
-  &__header { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--market-border); flex-shrink:0; }
+  &__header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--market-border); flex-shrink:0; }
+  button.SectorMarket__limit {
+    display:flex; align-items:center; gap:7px; padding:5px 9px; font-size:13px;
+    strong { font-variant-numeric:tabular-nums; }
+    span { width:15px; height:15px; border:1px solid currentColor; border-radius:50%; font:bold 12px/14px Georgia, serif; }
+    &[data-full=true] { border-color:var(--market-accent); color:var(--market-accent); }
+  }
+  &__limit-help {
+    line-height:1.45;
+    p { margin:12px 0; }
+    dl { margin:14px 0; background:var(--market-bg); border-radius:5px; }
+    dl > div { display:flex; justify-content:space-between; gap:12px; padding:7px 12px; }
+    [data-current=true] { color:var(--market-accent); background:#e9a06b12; box-shadow:inset 3px 0 var(--market-accent); }
+    dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; }
+  }
   &__currency { display:flex; align-items:center; gap:8px; margin-left:auto; .EmbeddedSelect { width:110px; padding:4px 8px; } }
   &__wallet { text-align:right; font-variant-numeric:tabular-nums; }
   &__nav { display:flex; flex-wrap:wrap; gap:4px; padding:6px 12px; border-bottom:1px solid var(--market-border); flex-shrink:0;

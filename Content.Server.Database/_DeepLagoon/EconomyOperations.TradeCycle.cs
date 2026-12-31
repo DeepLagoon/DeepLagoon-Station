@@ -105,16 +105,38 @@ public static partial class EconomyOperations
         return json == null ? null : JsonSerializer.Deserialize<TradeCycle>(json);
     }
 
-    private static async Task RequireTradeCycle(ServerDbContext db, Guid expected, CancellationToken cancel)
+    // Persist upgrades independently of a listing. Even a failed purchase order or a
+    // read-only visit from a PDA can establish the entitlement for this cycle.
+    public static async Task RememberMarketTier(ServerDbContext db, Guid expected, Guid user, int tier, CancellationToken cancel = default)
+    {
+        if (expected == Guid.Empty || user == Guid.Empty || tier is < 1 or > 3)
+            throw new ArgumentException("invalid_order");
+
+        await using var tx = await db.Database.BeginTransactionAsync(cancel);
+        await Lock(db, cancel);
+        var (row, cycle) = await Load<TradeCycle>(db, TradeCycleId, Guid.Empty, cancel);
+        if (cycle.Id != expected || cycle.Closed)
+            throw new InvalidOperationException("round_closed");
+        if (tier <= cycle.MarketTiers.GetValueOrDefault(user))
+            return;
+
+        cycle.MarketTiers[user] = tier;
+        row.Data = JsonSerializer.Serialize(cycle);
+        await db.SaveChangesAsync(cancel);
+        await tx.CommitAsync(cancel);
+    }
+
+    private static async Task<TradeCycle?> RequireTradeCycle(ServerDbContext db, Guid expected, CancellationToken cancel)
     {
         var cycle = await ReadTradeCycle(db, cancel);
         if (cycle == null)
         {
             if (expected != Guid.Empty) throw new InvalidOperationException("round_closed");
-            return; // Compatibility with existing standalone database callers.
+            return null; // Compatibility with existing standalone database callers.
         }
         if (cycle.Closed || expected != Guid.Empty && cycle.Id != expected)
             throw new InvalidOperationException("round_closed");
+        return cycle;
     }
 
     private static async Task DiscardUnclaimedDeliveries(ServerDbContext db, CancellationToken cancel)

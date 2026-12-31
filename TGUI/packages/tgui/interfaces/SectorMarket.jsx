@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useBackend } from '../backend';
 import { EmbeddedSelect } from '../components/EmbeddedSelect';
 import { TintedSprite } from '../components/PlayerTheme';
@@ -25,6 +25,9 @@ export const SectorMarket = () => {
   const confirmation = offers.find(o => o.id === data.confirm), own = offers.filter(o => o.mine);
   const item = items.find(i => i.id === data.item), desired = draft.prototypes?.find(p => p.id === draft.prototype);
   const busy = !!data.busy, available = !!data.ready && !busy;
+  const [showLimits, setShowLimits] = useState(false);
+  const hasLimit = section !== 'local' && data.offerLimit > 0;
+  const full = data.activeOffers >= data.offerLimit;
   const field = name => event => act(name, { value: event.target.value });
   const scroll = useRef(null), previousPage = useRef(data.page);
   useEffect(() => { if (previousPage.current !== data.page) { scroll.current?.scrollTo(0, 0); previousPage.current = data.page; } }, [data.page]);
@@ -60,7 +63,26 @@ export const SectorMarket = () => {
   </> : <p className="SectorMarket__muted">{t['select-offer']}</p>;
 
   return <div className="SectorMarket">
-    <header className="SectorMarket__header"><h1>{data.readOnly ? t.marketplace : t.title}</h1><label className="SectorMarket__currency">{t.currency}<EmbeddedSelect value={data.currency || 'spessos'} onChange={field('currency')}>{(data.currencies || []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</EmbeddedSelect></label><div className="SectorMarket__wallet"><small>{data.currency === 'spessos' ? t['balance-label'] : `${t.wallet} ${data.wallet || '—'}`}</small><strong>{data.currency === 'spessos' ? data.bank : data.cryptoBalance}</strong></div></header>
+    <header className="SectorMarket__header">
+      <h1>{data.readOnly ? t.marketplace : t.title}</h1>
+      {hasLimit && <button className="SectorMarket__limit" data-full={full} aria-haspopup="dialog"
+        title={t['limits-title']} onClick={() => setShowLimits(true)}>
+        {t['active-offers']} <strong>{data.activeOffers}/{data.offerLimit}</strong><span aria-hidden="true">i</span>
+      </button>}
+      <label className="SectorMarket__currency">{t.currency}<EmbeddedSelect value={data.currency || 'spessos'} onChange={field('currency')}>{(data.currencies || []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</EmbeddedSelect></label>
+      <div className="SectorMarket__wallet"><small>{data.currency === 'spessos' ? t['balance-label'] : `${t.wallet} ${data.wallet || '—'}`}</small><strong>{data.currency === 'spessos' ? data.bank : data.cryptoBalance}</strong></div>
+    </header>
+    {hasLimit && showLimits && <StoreDialog title={t['limits-title']} onCancel={() => setShowLimits(false)}>
+      <div className="SectorMarket__limit-help">
+        <p>{t['limits-counting']}</p>
+        <dl>{t.limits?.map(row => <div key={row.limit} data-current={row.limit === data.offerLimit}>
+          <dt>{row.name}</dt><dd>{row.limit}</dd>
+        </div>)}</dl>
+        <p>{t['limits-round']}</p>
+        <p className="SectorMarket__muted">{t['limits-server']}</p>
+      </div>
+      <div className="SectorMarket__dialog-actions"><button className="SectorMarket__primary" onClick={() => setShowLimits(false)}>{t['limits-close']}</button></div>
+    </StoreDialog>}
     <nav className="SectorMarket__nav" role="tablist" aria-label={t.title}>
       {[['catalog', t.board], ['create', t.create], ['mine', t.mine], ['delivery', `${t.deliveries || ''} (${deliveries.length})`], ...(local.available ? [['local', t.local]] : []), ['basket', t.basket]].filter(([key]) => !data.readOnly || key === 'catalog').map(([key, name]) =>
         <button key={key} role="tab" aria-selected={section === key} onClick={() => act('section', { value: key })}>{name}</button>)}

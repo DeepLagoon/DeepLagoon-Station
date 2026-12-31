@@ -1,11 +1,15 @@
 using System.Threading;
 using System.Threading.Tasks;
+using Content.Server._DeepLagoon.Currency;
 using Content.Server._DeepLagoon.Persistence;
 using Content.Server.Database;
 using Content.Server.GameTicking;
+using Content.Shared._DeepLagoon.DiscordLink;
 using Content.Shared.GameTicking;
 using Robust.Shared.Asynchronous;
 using Robust.Shared.Configuration;
+using Robust.Shared.Network;
+using Robust.Shared.Player;
 
 namespace Content.Server._DeepLagoon.Economy;
 
@@ -13,6 +17,8 @@ public sealed partial class PlayerTradeSystem
 {
     [Dependency] private ITaskManager _tradeTasks = default!;
     [Dependency] private IConfigurationManager _tradeConfig = default!;
+    [Dependency] private SharedDiscordBoostSystem _marketSupporters = default!;
+    private Dictionary<Guid, int> _marketTiers = new();
     private Guid _tradeCycle;
     private int _tradeGeneration;
     private bool _tradeReady, _tradeLifecycleBusy, _tradeClosePending, _tradeSettling;
@@ -22,6 +28,26 @@ public sealed partial class PlayerTradeSystem
     private TimeSpan _tradeLifecycleRetry;
     internal Guid TradeCycleIdentity => _tradeCycle;
     internal bool TradeLifecycleReady => _tradeReady;
+
+    private async Task RememberMarketTier(ICommonSession session)
+    {
+        var cycle = _tradeCycle;
+        var user = session.UserId.UserId;
+        // A newly connected player may open the PDA before the periodic subscription refresh.
+        var economy = EntityManager.System<LagoonEconomySystem>();
+        if (session.Channel.AuthType == LoginType.LoggedIn && economy.Cached(session.UserId) == null)
+            await economy.Current(session);
+        if (!_tradeReady || cycle != _tradeCycle)
+            throw new InvalidOperationException("round_closed");
+        var tier = _marketSupporters.GetSupporterTier(session);
+        if (tier <= _marketTiers.GetValueOrDefault(user))
+            return;
+
+        await _db.RememberMarketTierAsync(cycle, user, tier);
+        if (!_tradeReady || cycle != _tradeCycle)
+            throw new InvalidOperationException("round_closed");
+        _marketTiers[user] = Math.Max(tier, _marketTiers.GetValueOrDefault(user));
+    }
 
     private void InitializeTradeLifecycle()
     {
@@ -132,6 +158,7 @@ public sealed partial class PlayerTradeSystem
             }
             if (generation != _tradeGeneration) return;
             _tradeCycle = cycle.Id;
+            _marketTiers = cycle.MarketTiers;
             _tradeReady = !cycle.Closed && _allowNewTradeCycle;
             _tradeSettling = cycle.Closed && cycle.PendingSettlement;
             if (_tradeSettling)
