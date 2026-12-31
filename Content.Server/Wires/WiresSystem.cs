@@ -20,6 +20,10 @@ using Robust.Shared.Random;
 
 namespace Content.Server.Wires;
 
+/// <summary>Raised after tool and wire validation, before the operation can complete.</summary>
+[ByRefEvent]
+public readonly record struct WireActionStartedEvent(EntityUid User, WiresAction Action);
+
 public sealed partial class WiresSystem : SharedWiresSystem
 {
     [Dependency] private IPrototypeManager _protoMan = default!;
@@ -675,12 +679,18 @@ public sealed partial class WiresSystem : SharedWiresSystem
                 BreakOnMove = true
             };
 
-            _doAfter.TryStartDoAfter(args);
+            if (!_doAfter.TryStartDoAfter(args))
+            {
+                wires.WiresQueue.Remove(id);
+                return;
+            }
         }
-        else
-        {
+
+        var started = new WireActionStartedEvent(user, action);
+        RaiseLocalEvent(target, ref started);
+
+        if (_toolTime <= 0f)
             UpdateWires(target, user, toolEntity, id, action, wires);
-        }
     }
 
     private void UpdateWires(EntityUid used, EntityUid user, EntityUid toolEntity, int id, WiresAction action, WiresComponent? wires = null, ToolComponent? tool = null)

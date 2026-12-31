@@ -1,0 +1,140 @@
+- type: entity
+  id: BulletDLGuardTaser
+  parent: BulletTaser
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Projectile
+    damage:
+      types:
+        Heat: 0
+
+# No faction AI or additional ammo providers. GuardTurret handles both modes.
+- type: entity
+  id: BaseDLGuardTurret
+  abstract: true
+  parent: BaseStructure
+  name: heavy security turret
+  description: Guards airlocks and shutters with a taser. Returns fire with armor-piercing rounds.
+  components:
+  - type: GuardTurret
+  - type: TelecomExempt
+  - type: InteractionOutline
+  - type: NoRotateOnInteract
+  - type: NoRotateOnMove
+  - type: Sprite
+    sprite: _Mono/Objects/Weapons/Turrets/heavy_turret_RIP.rsi
+    drawdepth: Mobs
+    layers:
+    - state: syndie_lethal_RIP
+  - type: Fixtures
+    fixtures:
+      fix1:
+        shape: !type:PhysShapeAabb
+          bounds: "-0.45,-0.45,0.45,0.45"
+        density: 60
+        mask: [ MachineMask ]
+        layer: [ MachineLayer ]
+  - type: Damageable
+    damageContainer: Inorganic
+  - type: Repairable
+    fuelCost: 20
+    doAfterDelay: 15
+    qualities: [ Welding, Applicating ]
+  - type: Gun
+    fireRate: 4.5
+    projectileSpeed: 50
+    minAngle: 0
+    maxAngle: 0
+    selectedMode: FullAuto
+    availableModes: [ FullAuto ]
+    soundGunshot: /Audio/Weapons/Guns/Gunshots/gun_sentry.ogg
+
+- type: entity
+  id: WeaponTurretDLGuardPOI
+  parent: BaseDLGuardTurret
+  suffix: POI
+  components:
+  - type: GuardTurret
+    infinite: true
+  - type: Destructible
+    thresholds:
+    - trigger: !type:DamageTrigger
+        damage: 2250
+      behaviors:
+      - !type:PlaySoundBehavior
+        sound:
+          collection: MetalGlassBreak
+      - !type:DoActsBehavior
+        acts: [ Destruction ]
+
+- type: entity
+  id: WeaponTurretDLGuardStandart
+  parent: BaseDLGuardTurret
+  suffix: Standart
+  components:
+  - type: Anchorable
+  - type: Battery
+    maxCharge: 1000
+    startingCharge: 1000
+  - type: BatterySelfRecharger
+    autoRecharge: false # Switched by GuardTurretSystem only while anchored and powered.
+    autoRechargeRate: 40
+  - type: ApcPowerReceiver
+    powerLoad: 40
+  - type: ExtensionCableReceiver
+  - type: ContainerContainer
+    containers:
+      gun_magazine: !type:ContainerSlot
+  - type: ItemSlots
+    slots:
+      gun_magazine:
+        name: dl-guard-turret-magazine
+        whitelist:
+          tags: [ Magazine762x51mmFMJ ]
+        insertSound: /Audio/Weapons/Guns/MagIn/smg_magin.ogg
+        ejectSound: /Audio/Weapons/Guns/MagOut/smg_magout.ogg
+  - type: Destructible
+    thresholds:
+    - trigger: !type:DamageTrigger
+        damage: 750
+      behaviors:
+      - !type:PlaySoundBehavior
+        sound:
+          collection: MetalGlassBreak
+      - !type:DoActsBehavior
+        acts: [ Destruction ]
+
+- type: entity
+  id: WeaponTurretDLGuardStandartPreloaded
+  parent: WeaponTurretDLGuardStandart
+  suffix: StandartPreloaded
+  components:
+  - type: ItemSlots
+    slots:
+      gun_magazine:
+        name: dl-guard-turret-magazine
+        startingItem: Magazine762x51mmPlasteelAP
+        whitelist:
+          tags: [ Magazine762x51mmFMJ ]
+        insertSound: /Audio/Weapons/Guns/MagIn/smg_magin.ogg
+        ejectSound: /Audio/Weapons/Guns/MagOut/smg_magout.ogg
+
+- type: entity
+  id: WeaponTurretDLGuardStandartPacked
+  parent: BaseItem
+  name: packed heavy security turret
+  description: Place it on a clear floor tile and use a multitool to deploy it. The installer is registered as its owner.
+  suffix: Standart, Packed
+  components:
+  - type: PackedGuardTurret
+    turret: WeaponTurretDLGuardStandart
+  - type: WeaponCaseInsertable
+  - type: MultiHandedItem
+  - type: Sprite
+    sprite: _NF/Objects/Weapons/Guns/Turrets/magazinefed.rsi
+    state: packed
+  - type: Item
+    size: Ginormous
+    shape:
+    - 0,0,3,3
+    sprite: _NF/Objects/Weapons/Guns/Turrets/magazinefed.rsi

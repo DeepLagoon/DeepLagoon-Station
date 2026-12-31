@@ -1,0 +1,24 @@
+ent-BaseDLGuardTurret = тяжёлая охранная турель
+    .desc = Охраняет шлюзы и створки. При взломе бьёт тазером, при нападении отвечает бронебойными патронами.
+ent-WeaponTurretDLGuardPOI = { ent-BaseDLGuardTurret }
+    .desc = { ent-BaseDLGuardTurret.desc }
+    .suffix = POI
+ent-WeaponTurretDLGuardStandart = { ent-BaseDLGuardTurret }
+    .desc = { ent-BaseDLGuardTurret.desc } Принимает магазин с бронебойными патронами 7,62×51 мм. Тазер заряжается от электросети.
+    .suffix = Standart
+ent-WeaponTurretDLGuardStandartPreloaded = { ent-BaseDLGuardTurret }
+    .desc = { ent-WeaponTurretDLGuardStandart.desc }
+    .suffix = StandartPreloaded
+ent-WeaponTurretDLGuardStandartPacked = упакованная тяжёлая охранная турель
+    .desc = Положите комплект на свободный участок пола и разверните мультитулом. Турель запомнит установившего её персонажа и не будет брать его на прицел.
+    .suffix = Standart, упакованная
+ent-BulletDLGuardTaser = разряд тазера охранной турели
+
+dl-guard-turret-intrusion = Обнаружена попытка взлома, произвожу задержание подозреваемого { $target }
+dl-guard-turret-lethal = Единица атакована, произвожу летальное задержание нарушителя { $target }
+dl-guard-turret-fallback = Единица атакована, произвожу нелетальное задержание нарушителя { $target }
+dl-guard-turret-critical = Нарушитель введён в критическое состояние, ожидание авторизированного персонала для задержания
+dl-guard-turret-magazine = магазин 7,62×51 мм (бронебойные)
+dl-guard-turret-floor = Положите комплект на свободную клетку пола.
+dl-guard-turret-installed = Турель развёрнута. Вы зарегистрированы как владелец.
+dl-guard-turret-ammo = В магазине { $rounds } патр. Зарядов тазера осталось { $charges }.
