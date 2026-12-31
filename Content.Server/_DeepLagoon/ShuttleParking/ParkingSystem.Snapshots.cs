@@ -92,10 +92,10 @@ public sealed partial class ParkingSystem
         "Stunprod", "RitualDagger", "EldritchBlade", "UnholyHalberd", "Gohei", "Chainsaw",
     ];
     private bool HasNamed(EntityUid entity, string name) => _components.TryGetRegistration(name, out var type) && EntityManager.HasComponent(entity, type.Type);
-    private bool Original(EntityUid entity, EntityUid grid)
+    internal bool IsOriginal(EntityUid entity, EntityUid grid)
     {
-        var ship = Comp<ParkingShuttleComponent>(grid);
-        return TryComp<ParkingOriginalComponent>(entity, out var original) && original.Shuttle == ship.Identity
+        return TryComp<ParkingShuttleComponent>(grid, out var ship)
+            && TryComp<ParkingOriginalComponent>(entity, out var original) && original.Shuttle == ship.Identity
             && ship.OriginalItems.TryGetValue(original.Identity, out var registered) && registered == entity;
     }
     private bool IsParkingAudio(EntityUid entity) => HasComp<AudioComponent>(entity)
@@ -200,7 +200,7 @@ public sealed partial class ParkingSystem
                 excluded.Add(entity);
                 continue;
             }
-            if (Original(entity, grid)) continue;
+            if (IsOriginal(entity, grid)) continue;
             var parent = Transform(entity).ParentUid;
             var depth = 0;
             var inherited = false;
@@ -657,7 +657,7 @@ public sealed partial class ParkingSystem
     {
         foreach (var entity in Descendants(grid).ToArray())
         {
-            if (!Original(entity, grid) || !HasExcludedParent(entity, excluded, grid)) continue;
+            if (!IsOriginal(entity, grid) || !HasExcludedParent(entity, excluded, grid)) continue;
             var position = Vector2.Transform(_transform.GetWorldPosition(entity), _transform.GetInvWorldMatrix(grid));
             var rotation = _transform.GetWorldRotation(entity) - _transform.GetWorldRotation(grid);
             _containers.TryRemoveFromContainer(entity);
@@ -669,10 +669,10 @@ public sealed partial class ParkingSystem
     private void ReportOriginalEquipmentMismatch(EntityUid source, EntityUid restored)
     {
         var expected = Descendants(source, IsParkingAudio)
-            .Where(entity => IsSnapshotEntity(entity) && Original(entity, source))
+            .Where(entity => IsSnapshotEntity(entity) && IsOriginal(entity, source))
             .ToDictionary(entity => Comp<ParkingOriginalComponent>(entity).Identity);
         var actual = Descendants(restored)
-            .Where(entity => Original(entity, restored))
+            .Where(entity => IsOriginal(entity, restored))
             .Select(entity => Comp<ParkingOriginalComponent>(entity).Identity)
             .ToHashSet();
         if (actual.SetEquals(expected.Keys))

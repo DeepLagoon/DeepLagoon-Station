@@ -7,14 +7,17 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Content.Client._DeepLagoon.Economy;
 using Content.Client._DeepLagoon.WebUI;
+using Content.Server._DeepLagoon.Currency;
 using Content.Server._DeepLagoon.Economy;
 using Content.Server._NF.Bank;
+using Content.Server.Administration.Managers;
 using Content.Server.Database;
 using Content.Server.Preferences.Managers;
 using Content.Shared._DeepLagoon.Economy;
 using Content.Shared._DeepLagoon.WebUI;
 using Content.Shared._NF.Bank.Components;
 using Content.Shared.Access.Components;
+using Content.Shared.Administration;
 using Content.Shared.CartridgeLoader;
 using Content.Shared.Containers.ItemSlots;
 using Content.Shared.PDA;
@@ -90,8 +93,37 @@ public sealed class MarketplacePdaTests
         {
             Assert.That((bool)typeof(PlayerTradeSystem).GetMethod("CanUse", Private)!.Invoke(system, [player, pda])!, Is.True);
             Assert.That(e.System<BankSystem>().IsCharacter(player, account.Slot), Is.True);
-            Await((Task)typeof(PlayerTradeSystem).GetMethod("Board", Private)!.Invoke(system,
-                [player, pda, account.Slot, "", 0, TradeFilter.All, TradeSort.Newest, "", "", 0, null, false, offer, TradeCurrency.Spessos])!);
+            void SetTier(int tier) => e.System<LagoonEconomySystem>().Remember(player,
+                new LagoonEconomySnapshot(0, new LagoonEconomyState
+                {
+                    Revision = long.MaxValue, PassTier = tier, PassTicks = TimeSpan.FromHours(1).Ticks
+                }));
+            void OpenMarket() => Await((Task)typeof(PlayerTradeSystem).GetMethod("Board", Private)!.Invoke(system,
+                [player, pda, account.Slot, "", 0, TradeFilter.All, TradeSort.Newest, "", "", 0, null, false, offer, TradeCurrency.Spessos, "ready"])!);
+            int Limit() => Complete(db.ReadTradeBoardAsync(player.UserId.UserId, account.Profile)).OfferLimit;
+            var admin = server.ResolveDependency<IAdminManager>().GetAdminData(player, true);
+            if (admin != null)
+                admin.Flags &= ~AdminFlags.Host;
+            SetTier(4);
+            Assert.That(Limit(), Is.EqualTo(50), "Subscription alone must not lock in a tier before opening the market.");
+            SetTier(2);
+            OpenMarket();
+            Assert.That(Limit(), Is.EqualTo(100));
+            SetTier(3);
+            OpenMarket();
+            Assert.That(Limit(), Is.EqualTo(150));
+            SetTier(0);
+            OpenMarket();
+            Assert.That(Limit(), Is.EqualTo(150));
+            if (admin != null)
+            {
+                admin.Flags |= AdminFlags.Host;
+                OpenMarket();
+                Assert.That(Limit(), Is.EqualTo(300));
+                admin.Flags &= ~AdminFlags.Host;
+                OpenMarket();
+                Assert.That(Limit(), Is.EqualTo(300));
+            }
         });
         foreach (var action in Enum.GetValues<TradeAction>().Where(a => a is not (TradeAction.Refresh or TradeAction.Comment))) await Request(action);
         await Request(TradeAction.Comment, "<b>Есть в наличии?</b>");

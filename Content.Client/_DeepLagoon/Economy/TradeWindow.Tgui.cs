@@ -1,6 +1,7 @@
 using System.Linq;
 using Content.Client._DeepLagoon.WebUI;
 using Content.Shared._DeepLagoon.Economy;
+using Content.Shared.Database;
 using Robust.Shared.Prototypes;
 
 namespace Content.Client._DeepLagoon.Economy;
@@ -9,6 +10,7 @@ public sealed partial class TradeWindow
 {
     private static readonly string[] Labels =
     [
+        "active-offers", "limits-title", "limits-counting", "limits-round", "limits-close",
         "currency", "wallet", "comments", "comment-send", "comment-id", "title", "board", "create", "mine", "deliveries", "cards", "list", "search", "refresh", "all",
         "selling-short", "wanted-short", "sort-new", "sort-cheap", "sort-expensive", "category-all", "category-materials",
         "category-equipment", "category-weapons", "category-food", "category-clothing", "category-other", "per-lot", "per-delivery",
@@ -23,6 +25,9 @@ public sealed partial class TradeWindow
     private void Publish()
     {
         var labels = new TguiData().String("marketplace", Loc.GetString("dl-marketplace-program-name")); foreach (var key in Labels) labels.String(key, L(key));
+        labels.String("limits-server", ServerLimitText("limits-server"));
+        labels.Array("limits", Enumerable.Range(0, 4).Select(tier =>
+            new TguiData().String("name", L("limits-tier-" + tier)).Number("limit", LagoonEconomyRules.MarketOfferLimit(tier))));
         var icons = new TguiData();
         foreach (var id in _state.Offers.Select(o => o.Prototype).Concat(_state.Groups.Select(g => g.Prototype))
                      .Concat(_cart.Values.Select(e => e.Offer.Prototype)).Concat((_basketQuote?.Lines ?? []).Select(l => l.Prototype)).Concat(_state.Items.Select(i => i.Prototype))
@@ -37,7 +42,8 @@ public sealed partial class TradeWindow
             .Array("comments", _state.Comments.Select(c => new TguiData().String("author", c.Author).String("text", c.Text).String("time", CommentTime(c.Time))))
             .Bool("hasError", _localError.Length > 0)
             .Bool("ready", _state.Token != Guid.Empty && _statusKey != "disabled").String("statusKey", _statusKey)
-            .String("status", _localError.Length > 0 ? _localError : L("status-" + _statusKey))
+            .String("status", StatusText())
+            .Number("activeOffers", _state.ActiveOffers).Number("offerLimit", _state.OfferLimit)
             .String("currency", Currency).String("wallet", _state.WalletAddress)
             .Array("currencies", TradeCurrency.All.Select(c => new TguiData().String("id", c).String("name", TradeCurrency.Symbol(c))))
             .String("cryptoBalance", Money(Balance(Currency), Currency))

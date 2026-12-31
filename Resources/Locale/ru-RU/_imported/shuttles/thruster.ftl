@@ -9,3 +9,5 @@ thruster-comp-nozzle-direction = Сопло направлено на [color=yel
 thruster-comp-nozzle-exposed = Сопло [color=green]расправлено[/color] в космос.
 
 thruster-comp-nozzle-not-exposed = Сопло [color=red]не расправлено[/color] в космос.
+
+thruster-comp-exhaust-blocked = Выхлоп перекрыт. Доступна [color=orange]1/3 тяги[/color].

@@ -15,6 +15,8 @@ public static class LagoonEconomyRules
     public static readonly TimeSpan PassDuration = TimeSpan.FromDays(PassDays);
     public static int ProductTier(int gameTier, bool spark, bool discordBooster = false) => Math.Max(discordBooster ? 2 : 0, gameTier > 0 ? Math.Clamp(gameTier, 1, 3) + 1 : spark ? 1 : 0);
     public static int GameTier(int productTier) => Math.Clamp(productTier - 1, 0, 3);
+    public const int MarketServerLimit = 8000;
+    public static int MarketOfferLimit(int gameTier) => gameTier switch { 1 => 100, 2 => 150, 3 => 300, _ => 50 };
     public static int HourlyRate(int productTier) => productTier switch { 2 => 4, 3 => 5, 4 => MaximumSupporterHourlyRate, _ => BaseHourlyRate };
     public static int PassPrice(int productTier) => productTier switch { 1 => 25, 2 => 600, 3 => 1500, 4 => 6000, _ => throw new ArgumentOutOfRangeException(nameof(productTier)) };
     public static long PassQuote(int productTier, int passTier, long remainingTicks)

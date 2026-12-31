@@ -168,8 +168,9 @@ public sealed class ShuttleMotionRegressionTests
             {
                 var maps = entities.System<SharedMapSystem>();
                 var tiles = new List<(Vector2i, Tile)>();
+                // Keep the test engine at the edge, with the exhaust facing space.
                 for (var x = 0; x < 12; x++)
-                for (var y = 0; y < 10; y++)
+                for (var y = -9; y <= 0; y++)
                     tiles.Add((new Vector2i(x, y), map.Tile.Tile));
                 maps.SetTiles(map.Grid, tiles);
             }
@@ -202,6 +203,20 @@ public sealed class ShuttleMotionRegressionTests
                 physics.SetLinearVelocity(map.Grid, -Vector2.UnitY * 65f, body: body);
                 Assert.That(mover.GetDirectionAccel(-Vector2.UnitY, shuttle, body, xform).Length(),
                     Is.EqualTo(initialAcceleration * 0.6f).Within(0.001));
+
+                // Obstruction applies after the acceleration tier cap, without changing the speed tier.
+                var maps = entities.System<SharedMapSystem>();
+                var full = shuttle.LinearThrust[0];
+                var capped = shuttle.AccelerationLinearThrust[0];
+                maps.SetTile(map.Grid, new Vector2i(0, 1), map.Tile.Tile);
+                thrusters.Update(0f);
+                Assert.That(shuttle.LinearThrust[0], Is.EqualTo(full / 3).Within(0.001));
+                Assert.That(shuttle.AccelerationLinearThrust[0], Is.EqualTo(capped / 3).Within(0.001));
+                Assert.That(ShuttleFlightLimits.GridMaxSpeed(shuttle, body.FixturesMass), Is.EqualTo(speedLimit).Within(0.001));
+                maps.SetTile(map.Grid, new Vector2i(0, 1), Tile.Empty);
+                thrusters.Update(0f);
+                Assert.That(shuttle.LinearThrust[0], Is.EqualTo(full).Within(0.001));
+                Assert.That(shuttle.AccelerationLinearThrust[0], Is.EqualTo(capped).Within(0.001));
             }
 
             // Cooldown is normal flight and must not be a way to evade the limit.

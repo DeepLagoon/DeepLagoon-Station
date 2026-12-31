@@ -55,7 +55,33 @@ const root = path.resolve(__dirname, '../../Resources/Web/DeepLagoon');
     const price = page.getByLabel('Цена', { exact: true });
     await price.fill('0.007');
     assert.equal((await actions('price')).at(-1).value, '0.007');
+    const locale = fs.readFileSync(path.resolve(root, '../../Locale/ru-RU/_DeepLagoon/economy.ftl'), 'utf8');
+    for (const [, key, text] of locale.matchAll(/^dl-trade-(active-offers|limits-[\w-]+)\s*=\s*(.+)$/gm))
+      labels[key] = text.trim().replace('{ $limit }', '8 000');
+    labels.limits = [50, 100, 150, 300].map((limit, i) => ({ name: labels['limits-tier-' + i], limit }));
+    labels.marketplace = 'Маркетплейс';
+    const counter = page.locator('.SectorMarket__limit');
+    for (const [width, readOnly, activeOffers, offerLimit] of [[1100, false, 47, 150], [440, true, 300, 300]]) {
+      await page.setViewportSize({ width, height: 610 });
+      Object.assign(data, { section: 'catalog', readOnly, activeOffers, offerLimit, total: 1 });
+      await publish();
+      await counter.waitFor();
+      assert.ok((await counter.innerText()).includes(activeOffers + '/' + offerLimit));
+      assert.equal(await counter.getAttribute('data-full'), String(activeOffers === offerLimit));
+      assert.ok(await counter.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+      const marketActions = () => page.evaluate(() => window.__sent.filter(message => message.type.startsWith('act/')).length);
+      const before = await marketActions();
+      await counter.click();
+      const dialog = page.getByRole('dialog', { name: labels['limits-title'] });
+      assert.equal(await dialog.locator('dd').count(), 4);
+      assert.equal(await dialog.locator('[data-current=true] dd').innerText(), String(offerLimit));
+      assert.ok((await dialog.innerText()).includes('8 000'));
+      assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+      await dialog.getByRole('button', { name: labels['limits-close'] }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(await marketActions(), before, 'Limit details are local and must not submit actions.');
+    }
     assert.deepEqual(errors, []);
-    console.log('SectorMarket currency selection, authenticated wallet display, explicit crypto price confirmation and exact decimal input passed.');
+    console.log('SectorMarket currency, price confirmation, decimal input and listing limits on the console and PDA passed.');
   } finally { if (browser) await browser.close(); await new Promise(resolve => server.close(resolve)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

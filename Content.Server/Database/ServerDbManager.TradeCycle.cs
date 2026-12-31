@@ -6,12 +6,15 @@ namespace Content.Server.Database;
 public partial interface IServerDbManager
 {
     Task<TradeCycle> BeginTradeCycleAsync(bool allowNew, CancellationToken cancel = default);
+    Task RememberMarketTierAsync(Guid cycle, Guid user, int tier, CancellationToken cancel = default);
     Task<TradeCycle> CloseTradeCycleAsync(Guid expected, CancellationToken cancel = default);
     Task ExpireRestoredTradeSalesAsync(Func<TradeItem, bool> expired, long now, CancellationToken cancel = default);
 }
 
 public sealed partial class ServerDbManager
 {
+    public Task RememberMarketTierAsync(Guid cycle, Guid user, int tier, CancellationToken cancel = default)
+        => RunDbCommand(() => _db.RememberMarketTierAsync(cycle, user, tier, cancel));
     public Task<TradeCycle> BeginTradeCycleAsync(bool allowNew, CancellationToken cancel = default)
         => RunDbCommand(() => _db.BeginTradeCycleAsync(allowNew, cancel));
     public Task<TradeCycle> CloseTradeCycleAsync(Guid expected, CancellationToken cancel = default)
@@ -22,6 +25,12 @@ public sealed partial class ServerDbManager
 
 public abstract partial class ServerDbBase
 {
+    public async Task RememberMarketTierAsync(Guid cycle, Guid user, int tier, CancellationToken cancel = default)
+    {
+        await using var db = await GetDb(cancel);
+        await EconomyOperations.RememberMarketTier(db.DbContext, cycle, user, tier, cancel);
+    }
+
     public async Task<TradeCycle> BeginTradeCycleAsync(bool allowNew, CancellationToken cancel = default)
     {
         await using var db = await GetDb(cancel);

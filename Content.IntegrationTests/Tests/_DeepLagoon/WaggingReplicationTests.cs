@@ -17,9 +17,10 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture]
 public sealed class WaggingReplicationTests
 {
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task ReplicatedWaggingDoesNotLeaveOldTailLayers(bool reenterPvs)
+    [TestCase(false, "MobReptilian")]
+    [TestCase(true, "MobReptilian")]
+    [TestCase(true, "MobAriral")]
+    public async Task ReplicatedWaggingDoesNotLeaveOldTailLayers(bool reenterPvs, string mob)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = true });
         var map = await pair.CreateTestMap();
@@ -29,17 +30,20 @@ public sealed class WaggingReplicationTests
         {
             var entities = pair.Server.EntMan;
             pair.Server.CfgMan.SetCVar(Robust.Shared.CVars.NetPVS, true);
-            var uid = entities.SpawnEntity("MobReptilian", map.GridCoords);
+            var uid = entities.SpawnAttachedTo(mob, map.GridCoords);
             var humanoid = entities.GetComponent<HumanoidAppearanceComponent>(uid);
             humanoid.MarkingSet.Clear();
-            entities.System<ServerAppearance>().AddMarking(uid, "VulpTail", Color.Red, forced: true, humanoid: humanoid);
+            entities.System<ServerAppearance>().AddMarking(uid, mob == "MobAriral" ? "AriralTail" : "VulpTail", Color.Red, forced: true, humanoid: humanoid);
             netEntity = entities.GetNetEntity(uid);
             observer = entities.SpawnEntity("MobObserver", map.GridCoords);
             pair.Server.PlayerMan.SetAttachedEntity(pair.Server.PlayerMan.Sessions.Single(), observer);
         });
         await pair.RunTicksSync(15);
 
-        foreach (var id in new[] { "LizardTailSmooth", "VulpTail", "VulpTailFox", "VoxTail", "SnakeLargeTail" })
+        var tails = mob == "MobAriral"
+            ? new[] { "AriralTail", "AriralTailFluff", "AriralTailBigFluff" }
+            : new[] { "LizardTailSmooth", "VulpTail", "VulpTailFox", "VoxTail", "SnakeLargeTail" };
+        foreach (var id in tails)
         {
             await pair.Server.WaitAssertion(() =>
             {
@@ -98,7 +102,7 @@ public sealed class WaggingReplicationTests
             var entities = pair.Client.EntMan;
             var humanoid = entities.GetComponent<HumanoidAppearanceComponent>(entities.GetEntity(netEntity));
             Assert.That(humanoid.MarkingSet.Markings[MarkingCategories.Tail].Select(m => m.MarkingId),
-                Is.EqualTo(new[] { "SnakeLargeTail" }), "Client appearance must match the server after every PVS/toggle cycle");
+                Is.EqualTo(new[] { tails[^1] }), "Client appearance must match the server after every PVS/toggle cycle");
         });
         await pair.CleanReturnAsync();
     }

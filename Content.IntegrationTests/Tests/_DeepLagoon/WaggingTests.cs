@@ -17,6 +17,40 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 public sealed class WaggingTests
 {
     [Test]
+    public async Task AriralTailTogglePreservesAllColorSlots()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
+        var map = await pair.CreateTestMap();
+        await pair.Server.WaitAssertion(() =>
+        {
+            var entities = pair.Server.EntMan;
+            var uid = entities.SpawnAttachedTo("MobAriral", map.GridCoords);
+            var humanoid = entities.GetComponent<HumanoidAppearanceComponent>(uid);
+            var wagging = entities.System<WaggingSystem>();
+            foreach (var id in new[] { "AriralTail", "AriralTailFluff", "AriralTailBigFluff" })
+            {
+                var colors = id == "AriralTail" ? new[] { Color.Red } : new[] { Color.Red, Color.Blue };
+                humanoid.MarkingSet.Clear();
+                entities.System<HumanoidAppearanceSystem>().AddMarking(uid, id, colors, humanoid: humanoid);
+                wagging.Update(1);
+                var component = entities.GetComponent<WaggingComponent>(uid);
+                Assert.That(entities.System<ActionsSystem>().TryGetActionData(component.ActionEntity, out var action)
+                            && action.AttachedEntity == uid, Is.True, id);
+                foreach (var expected in new[] { id + "Animated", id })
+                {
+                    Assert.That(wagging.TryToggleWagging(uid), Is.True, expected);
+                    var tails = humanoid.MarkingSet.Markings[MarkingCategories.Tail];
+                    Assert.That(tails, Has.Count.EqualTo(1));
+                    Assert.That(tails[0].MarkingId, Is.EqualTo(expected));
+                    Assert.That(tails[0].MarkingColors, Is.EqualTo(colors), expected);
+                }
+            }
+            entities.DeleteEntity(uid);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
     public async Task OnlyAnimatedTailsGrantAndPerformWagging()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });

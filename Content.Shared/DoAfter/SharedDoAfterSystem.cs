@@ -189,8 +189,10 @@ public abstract partial class SharedDoAfterSystem : EntitySystem
     /// <param name="args">The DoAfter arguments</param>
     /// <param name="id">The Id of the newly started DoAfter</param>
     /// <param name="comp">The user's DoAfter component</param>
+    /// <param name="minimumDelay">Optional lower bound after all action speed modifiers.</param>
     /// <returns></returns>
-    public bool TryStartDoAfter(DoAfterArgs args, [NotNullWhen(true)] out DoAfterId? id, DoAfterComponent? comp = null)
+    public bool TryStartDoAfter(DoAfterArgs args, [NotNullWhen(true)] out DoAfterId? id, DoAfterComponent? comp = null,
+        TimeSpan? minimumDelay = null)
     {
         DebugTools.Assert(args.Broadcast || Exists(args.EventTarget) || args.Event.GetType() == typeof(AwaitedDoAfterEvent));
         DebugTools.Assert(args.Event.GetType().HasCustomAttribute<NetSerializableAttribute>()
@@ -219,6 +221,9 @@ public abstract partial class SharedDoAfterSystem : EntitySystem
             args.Delay *= delayMultiplierEv.Multiplier;
         }
         // Goobstation end
+
+        if (minimumDelay is { } minimum && args.Delay < minimum)
+            args.Delay = minimum;
 
         id = new DoAfterId(args.User, comp.NextId++);
         var doAfter = new DoAfter(id.Value.Index, args, GameTiming.CurTime);

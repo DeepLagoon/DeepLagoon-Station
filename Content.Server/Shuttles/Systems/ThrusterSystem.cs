@@ -1,4 +1,6 @@
 using System.Numerics;
+using Content.Server._DeepLagoon.ShuttleParking;
+using Content.Server.Atmos.EntitySystems;
 using Content.Server.Audio;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
@@ -6,7 +8,9 @@ using Content.Server.Shuttles.Components;
 using Content.Shared.Damage;
 using Content.Shared.Examine;
 using Content.Shared.Interaction;
+using Content.Shared.Item;
 using Content.Shared.Maps;
+using Content.Shared.Mobs.Components;
 using Content.Shared.Shuttles.Components;
 using Content.Shared.SubFloor;
 using Content.Shared.Temperature;
@@ -52,10 +56,12 @@ public sealed partial class ThrusterSystem : EntitySystem
         SubscribeLocalEvent<ThrusterComponent, MoveEvent>(OnRotate);
         SubscribeLocalEvent<ThrusterComponent, IsHotEvent>(OnIsHotEvent);
         SubscribeLocalEvent<ThrusterExhaustImmuneComponent, BeforeDamageChangedEvent>(OnExhaustImmuneDamaged);
+        SubscribeLocalEvent<ParkingOriginalComponent, BeforeDamageChangedEvent>(OnOriginalDamaged);
 
         SubscribeLocalEvent<ThrusterComponent, ExaminedEvent>(OnThrusterExamine);
 
         SubscribeLocalEvent<ShuttleComponent, TileChangedEvent>(OnShuttleTileChange);
+        SubscribeLocalEvent<AirtightChanged>(OnAirtightChanged);
 
         SubscribeLocalEvent<ThrusterComponent, RefreshPartsEvent>(OnRefreshParts);
         SubscribeLocalEvent<ThrusterComponent, UpgradeExamineEvent>(OnUpgradeExamine);
@@ -108,6 +114,9 @@ public sealed partial class ThrusterSystem : EntitySystem
 
                 args.PushMarkup(nozzleDir);
 
+                if (IsExhaustBlocked(uid, component, xform))
+                    args.PushMarkup(Loc.GetString("thruster-comp-exhaust-blocked"));
+
                 if (!component.RequireSpace)
                     return;
 
@@ -128,6 +137,7 @@ public sealed partial class ThrusterSystem : EntitySystem
 
     private void OnShuttleTileChange(EntityUid uid, ShuttleComponent component, ref TileChangedEvent args)
     {
+        _dirtyExhaustGrids.Add(uid);
         foreach (var change in args.Changes)
         {
             // If the old tile was space but the new one isn't then disable all adjacent thrusters
@@ -251,16 +261,15 @@ public sealed partial class ThrusterSystem : EntitySystem
 
         if (component.Type == ThrusterType.Linear)
         {
-            AdjustLinearThrust(oldShuttleComponent, oldDirection, component, -1f);
             DebugTools.Assert(oldShuttleComponent.LinearThrusters[oldDirection].Contains(uid));
             oldShuttleComponent.LinearThrusters[oldDirection].Remove(uid);
 
-            AdjustLinearThrust(shuttleComponent, direction, component, 1f);
+            component.ExhaustBlocked = IsExhaustBlocked(uid, component, xform);
             DebugTools.Assert(!shuttleComponent.LinearThrusters[direction].Contains(uid));
             shuttleComponent.LinearThrusters[direction].Add(uid);
-            RefreshCenter(uid, oldShuttleComponent);
-            if (oldShuttleComponent != shuttleComponent)
-                RefreshCenter(uid, shuttleComponent);
+            if (oldShuttleComponent != shuttleComponent || oldDirection != direction)
+                RefreshLinearThrust(oldShuttleComponent, oldDirection);
+            RefreshLinearThrust(shuttleComponent, direction);
         }
     }
 
@@ -343,9 +352,10 @@ public sealed partial class ThrusterSystem : EntitySystem
             case ThrusterType.Linear:
                 var direction = (int)xform.LocalRotation.GetCardinalDir() / 2;
 
-                AdjustLinearThrust(shuttleComponent, direction, component, 1f);
+                component.ExhaustBlocked = IsExhaustBlocked(uid, component, xform);
                 DebugTools.Assert(!shuttleComponent.LinearThrusters[direction].Contains(uid));
                 shuttleComponent.LinearThrusters[direction].Add(uid);
+                RefreshLinearThrust(shuttleComponent, direction);
 
                 break;
             case ThrusterType.Angular:
@@ -368,37 +378,48 @@ public sealed partial class ThrusterSystem : EntitySystem
         }
 
         _ambient.SetAmbience(uid, true);
-        RefreshCenter(uid, shuttleComponent);
     }
 
     /// <summary>
-    /// Refreshes the center of thrust for movement calculations.
+    /// Rebuild one direction from installed engines so repeatedly blocking/unblocking a nozzle
+    /// cannot accumulate rounding errors. Clearance affects force and its center, not part tiers.
     /// </summary>
-    private void RefreshCenter(EntityUid uid, ShuttleComponent shuttle)
+    private void RefreshLinearThrust(ShuttleComponent shuttle, int index)
     {
-        // TODO: Only refresh relevant directions.
         var thrustQuery = GetEntityQuery<ThrusterComponent>();
         var xformQuery = GetEntityQuery<TransformComponent>();
-
-        foreach (var dir in new[]
-                     { Direction.South, Direction.East, Direction.North, Direction.West })
+        var center = Vector2.Zero;
+        var total = 0f;
+        var acceleration = 0f;
+        var baseThrust = 0f;
+        var ratedBase = 0f;
+        var accelerationRatedBase = 0f;
+        foreach (var ent in shuttle.LinearThrusters[index])
         {
-            var index = (int)dir / 2;
-            var pop = shuttle.LinearThrusters[index];
-            var totalThrust = 0f;
-            var center = Vector2.Zero;
+            if (!thrustQuery.TryGetComponent(ent, out var thruster) || !xformQuery.TryGetComponent(ent, out var xform))
+                continue;
 
-            foreach (var ent in pop)
-            {
-                if (!thrustQuery.TryGetComponent(ent, out var thruster) || !xformQuery.TryGetComponent(ent, out var xform))
-                    continue;
-
-                center += xform.LocalPosition * thruster.Thrust;
-                totalThrust += thruster.Thrust;
-            }
-
-            shuttle.CenterOfThrust[index] = totalThrust > 0f ? center / totalThrust : Vector2.Zero;
+            var tier = ShuttleFlightLimits.PartTier(thruster.BaseThrust, thruster.Thrust, thruster.PartRatingThrustMultiplier);
+            var accelerationTier = MathF.Min(tier, ShuttleFlightLimits.MaximumAccelerationTier);
+            var accelerationThrust = tier > accelerationTier
+                ? thruster.BaseThrust * MathF.Pow(thruster.PartRatingThrustMultiplier, accelerationTier - 1f)
+                : thruster.Thrust;
+            var factor = thruster.ExhaustBlocked ? 1f / 3f : 1f;
+            var thrust = thruster.Thrust * factor;
+            center += xform.LocalPosition * thrust;
+            total += thrust;
+            acceleration += accelerationThrust * factor;
+            baseThrust += thruster.BaseThrust;
+            ratedBase += thruster.BaseThrust * tier;
+            accelerationRatedBase += thruster.BaseThrust * accelerationTier;
         }
+
+        shuttle.CenterOfThrust[index] = total > 0f ? center / total : Vector2.Zero;
+        shuttle.LinearThrust[index] = total;
+        shuttle.AccelerationLinearThrust[index] = acceleration;
+        shuttle.BaseLinearThrust[index] = baseThrust;
+        shuttle.RatedBaseLinearThrust[index] = ratedBase;
+        shuttle.AccelerationRatedBaseLinearThrust[index] = accelerationRatedBase;
     }
 
     public void DisableThruster(EntityUid uid, ThrusterComponent component, TransformComponent? xform = null, Angle? angle = null)
@@ -431,9 +452,10 @@ public sealed partial class ThrusterSystem : EntitySystem
                 angle ??= xform.LocalRotation;
                 var direction = (int)angle.Value.GetCardinalDir() / 2;
 
-                AdjustLinearThrust(shuttleComponent, direction, component, -1f);
                 DebugTools.Assert(shuttleComponent.LinearThrusters[direction].Contains(uid));
                 shuttleComponent.LinearThrusters[direction].Remove(uid);
+                component.ExhaustBlocked = false;
+                RefreshLinearThrust(shuttleComponent, direction);
                 break;
             case ThrusterType.Angular:
                 shuttleComponent.AngularThrust -= component.Thrust;
@@ -455,8 +477,6 @@ public sealed partial class ThrusterSystem : EntitySystem
         }
 
         _ambient.SetAmbience(uid, false);
-
-        RefreshCenter(uid, shuttleComponent);
     }
 
     public bool CanEnable(EntityUid uid, ThrusterComponent component)
@@ -494,6 +514,26 @@ public sealed partial class ThrusterSystem : EntitySystem
 
     #region Burning
 
+    private bool IsProtectedStock(EntityUid target, EntityUid? sourceGrid)
+    {
+        if (sourceGrid is not { } grid || !HasComp<ParkingOriginalComponent>(target))
+            return false;
+
+        var xform = Transform(target);
+        return xform.GridUid == grid && xform.Anchored &&
+               !HasComp<MobStateComponent>(target) && !HasComp<ItemComponent>(target) &&
+               EntityManager.System<ParkingSystem>().IsOriginal(target, grid);
+    }
+
+    private void OnOriginalDamaged(EntityUid uid, ParkingOriginalComponent component, ref BeforeDamageChangedEvent args)
+    {
+        // A hit on a player-built support can be forwarded to a shipyard fitting.
+        if (_activeExhaustOrigin is { } source && args.Origin == source &&
+            args.OriginFlag != DamageableSystem.DamageOriginFlag.Explosion &&
+            IsProtectedStock(uid, Transform(source).GridUid))
+            args.Cancelled = true;
+    }
+
     private void OnExhaustImmuneDamaged(EntityUid uid, ThrusterExhaustImmuneComponent component, ref BeforeDamageChangedEvent args)
     {
         // A support wall can forward exhaust damage to attached armor/decorations.
@@ -506,6 +546,7 @@ public sealed partial class ThrusterSystem : EntitySystem
     public override void Update(float frameTime)
     {
         base.Update(frameTime);
+        RefreshExhaustClearance();
 
         var query = EntityQueryEnumerator<ThrusterComponent, TransformComponent>();
         var curTime = _timing.CurTime;
@@ -533,7 +574,8 @@ public sealed partial class ThrusterSystem : EntitySystem
 
             foreach (var target in _burnTargets)
             {
-                if (target == uid || Deleted(target) || HasComp<ThrusterExhaustImmuneComponent>(target))
+                if (target == uid || Deleted(target) || HasComp<ThrusterExhaustImmuneComponent>(target) ||
+                    IsProtectedStock(target, xform.GridUid))
                     continue;
 
                 // Pipes and cables are below the exhaust plane, including beneath
@@ -674,21 +716,6 @@ public sealed partial class ThrusterSystem : EntitySystem
         if (wasOn) DisableThruster(uid, component);
         component.Thrust *= current / Math.Clamp(previous, .8f, 1);
         if (wasOn && component.Enabled && CanEnable(uid, component)) EnableThruster(uid, component);
-    }
-
-    private static void AdjustLinearThrust(ShuttleComponent shuttle, int direction, ThrusterComponent thruster, float sign)
-    {
-        var tier = ShuttleFlightLimits.PartTier(thruster.BaseThrust, thruster.Thrust, thruster.PartRatingThrustMultiplier);
-        var accelerationTier = MathF.Min(tier, ShuttleFlightLimits.MaximumAccelerationTier);
-        var accelerationThrust = tier > accelerationTier
-            ? thruster.BaseThrust * MathF.Pow(thruster.PartRatingThrustMultiplier, accelerationTier - 1f)
-            : thruster.Thrust;
-
-        shuttle.LinearThrust[direction] += sign * thruster.Thrust;
-        shuttle.BaseLinearThrust[direction] += sign * thruster.BaseThrust;
-        shuttle.RatedBaseLinearThrust[direction] += sign * thruster.BaseThrust * tier;
-        shuttle.AccelerationLinearThrust[direction] += sign * accelerationThrust;
-        shuttle.AccelerationRatedBaseLinearThrust[direction] += sign * thruster.BaseThrust * accelerationTier;
     }
 
     private void OnUpgradeExamine(EntityUid uid, ThrusterComponent component, UpgradeExamineEvent args)

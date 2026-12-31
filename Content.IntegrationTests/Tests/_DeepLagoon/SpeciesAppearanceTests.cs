@@ -135,6 +135,49 @@ public sealed class SpeciesAppearanceTests
         }
     }
 
+    [Test]
+    public async Task AriralPreviewUsesSexSpecificBodyAndSelectableEars()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { InLobby = true });
+        await pair.Client.WaitAssertion(() =>
+        {
+            using var editor = Editor(pair.Client);
+            foreach (var (sex, suffix) in new[] { (Sex.Male, "m"), (Sex.Female, "f") })
+            {
+                editor.SetProfile(HumanoidCharacterProfile.DefaultWithSpecies("Ariral").WithSex(sex), 0);
+                using var state = JsonDocument.Parse(editor.CreateTguiProfileState("markings").ToString());
+                var options = state.RootElement.GetProperty("markingOptions").EnumerateArray()
+                    .Where(item => item.GetProperty("id").GetString()!.StartsWith("Ariral", StringComparison.Ordinal))
+                    .ToDictionary(item => item.GetProperty("id").GetString()!);
+                Assert.That(options["AriralEarsLong"].GetProperty("typeId").GetString(), Is.EqualTo("Ears"));
+                Assert.That(options.Keys.Where(id => id.StartsWith("AriralTail", StringComparison.Ordinal)),
+                    Is.EquivalentTo(new[] { "AriralTail", "AriralTailFluff", "AriralTailBigFluff" }));
+
+                AssertLayer(HumanoidVisualLayers.Head, "head_" + suffix);
+                AssertLayer(HumanoidVisualLayers.Chest, "torso_" + suffix);
+                AssertLayer("AriralEars-ears", "ears");
+                Assert.That(editor.HandleTguiProfileAction("marking-add", JsonSerializer.Serialize(new { value = "AriralEarsLong" })), Is.True);
+                AssertLayer("AriralEarsLong-ears_long", "ears_long");
+                Assert.That(editor.Profile!.Appearance.Markings.Select(m => m.MarkingId), Does.Not.Contain("AriralEars"));
+            }
+
+            void AssertLayer(object key, string name)
+            {
+                var uid = editor.PreviewDummy;
+                var sprite = pair.Client.EntMan.GetComponent<SpriteComponent>(uid);
+                var sprites = pair.Client.EntMan.System<SpriteSystem>();
+                var index = key is Enum part
+                    ? sprites.LayerMapGet((uid, sprite), part)
+                    : sprites.LayerMapGet((uid, sprite), (string) key);
+                var layer = (SpriteComponent.Layer) sprite[index];
+                Assert.That(layer.Visible, Is.True, name);
+                Assert.That(layer.ActualState!.StateId.Name, Is.EqualTo(name));
+                Assert.That(layer.ActualState.RsiDirections, Is.EqualTo(Robust.Shared.Graphics.RSI.RsiDirectionType.Dir4));
+            }
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [TestCase("MobArachnid", "/Audio/Voice/Arachnid/arachnid_scream.ogg")]
     [TestCase("MobHuman", "/Audio/Voice/Human/malescream_guardian.ogg")]
     public async Task GuardianHostDeathUsesExpectedScream(string species, string expected)

@@ -4,7 +4,7 @@ namespace Content.Server._DeepLagoon.Economy;
 
 internal sealed class TradeMallQuotaStore : IDisposable
 {
-    internal const int DailyLimit = 50;
+    internal const int DailyLimit = 250;
 
     private readonly SqliteConnection _connection;
 

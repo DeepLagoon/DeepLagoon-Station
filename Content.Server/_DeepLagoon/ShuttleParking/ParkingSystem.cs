@@ -529,7 +529,8 @@ public sealed partial class ParkingSystem : EntitySystem
                 return config;
         return null;
     }
-    private void Deliver(Context context, EntityUid grid, NetEntity? selected, bool legacyRecovery = false)
+    private void Deliver(Context context, EntityUid grid, NetEntity? selected, bool legacyRecovery = false,
+        ShuttleCompensationSlot? compensation = null)
     {
         var ship = Comp<ParkingShuttleComponent>(grid);
         ValidateRecoveryDeliveryOrigin(context, ship, legacyRecovery);
@@ -545,17 +546,25 @@ public sealed partial class ParkingSystem : EntitySystem
         EntityManager.System<Content.Server._DeepLagoon.Cleanup.LooseItemCleanupSystem>().OnRecall(grid);
         ship.AutoParkingNoticePending = false;
         ship.ParkingCharacter = context.Character;
-        if (ship.ReturnStation is { } former && Exists(former) && HasComp<StationDataComponent>(former))
-            _stations.AddGridToStation(former, grid);
-        else
-            _shipyard.RegisterParkingStation(grid);
-        _salvage.RestoreGridExpeditions(grid, ship.ExpeditionsEnabled);
-        ship.ReturnStation = null;
+        RestoreStationMembership((grid, ship), compensation);
         _ownership.RegisterShipOwnership(grid, context.Session);
         if (_parkingMaps.Remove(grid, out var parking) && Exists(parking)) Del(parking);
         if (AutoParkingDebugEnabled)
             Log.Info($"Shuttle {ToPrettyString(grid)} recalled through the parking console at {ToPrettyString(_stations.GetOwningStation(context.Console))}.");
     }
+
+    internal void RestoreStationMembership(Entity<ParkingShuttleComponent> shuttle, ShuttleCompensationSlot? compensation)
+    {
+        var (grid, ship) = shuttle;
+        if (ship.ReturnStation is { } former && Exists(former) && HasComp<StationDataComponent>(former))
+            _stations.AddGridToStation(former, grid);
+        else
+            // Temporary compensation slots use the same dock, but are separate from regular parking returns.
+            _shipyard.RegisterParkingStation(grid, restored: compensation == null);
+        _salvage.RestoreGridExpeditions(grid, ship.ExpeditionsEnabled);
+        ship.ReturnStation = null;
+    }
+
     private async Task RedeemStored(Context context, Guid slotId, NetEntity? dock, bool preserveUpgrades, Guid shift)
     {
         if (OwnedShip(context) != null) throw new InvalidOperationException("Сначала сохраните действующий шаттл с ID-карты.");
@@ -622,7 +631,7 @@ public sealed partial class ParkingSystem : EntitySystem
                     : "Условия изменились. Оплата учтена; повторите выкуп тем же персонажем.");
             restored.OwnerName = Name(context.Actor);
             _shipyard.BindParkingDeed(grid, context.Card, snapshot.Name, restored.OwnerName);
-            Deliver(context, grid, dock, recovery.Legacy);
+            Deliver(context, grid, dock, recovery.Legacy, compensation);
             // Restore voucher restrictions in the same main-thread publication, not on a later timer tick.
             if (compensation?.Voucher == true)
             {

@@ -41,6 +41,8 @@
   id: BasicTrashVariationPass
   parent: BaseVariationPass
   components:
+  - type: StationVariationPassRule
+    skipOnRestore: true
   - type: EntitySpawnVariationPass
     tilesPerEntityAverage: 35
     tilesPerEntityStdDev: 4
@@ -144,6 +146,8 @@
   id: BasicPuddleMessVariationPass
   parent: BaseVariationPass
   components:
+  - type: StationVariationPassRule
+    skipOnRestore: true
   - type: PuddleMessVariationPass
     randomPuddleSolutionFill: RandomFillTrashPuddle
 

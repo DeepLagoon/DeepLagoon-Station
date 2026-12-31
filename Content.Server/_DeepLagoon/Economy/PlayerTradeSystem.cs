@@ -117,11 +117,12 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         _interaction.InRangeUnobstructed(actor, console) && _ui.IsUiOpen(console, MarketConsoleUiKey.Default, actor));
     private bool SameCharacter(Work work) => work.Session.AttachedEntity is { } &&
         _bank.IsCharacter(work.Session, work.Access.Slot);
-    private void Status(ICommonSession session, EntityUid console, string key)
+    private void Status(ICommonSession session, EntityUid console, string key, TradeOfferLimitException? limit = null)
     {
         if (!CanUse(session, console)) return;
         if (key is "telepad_unavailable" or "telepad_busy") TelepadErrorSound(console);
-        RaiseNetworkEvent(new TradeSnapshot { Console = GetNetEntity(console), Enabled = true, Status = key }, session);
+        RaiseNetworkEvent(new TradeSnapshot { Console = GetNetEntity(console), Enabled = true, Status = key,
+            ActiveOffers = limit?.Active ?? 0, OfferLimit = limit?.Limit ?? 0 }, session);
     }
     private async void OnRequest(TradeRequest request, EntitySessionEventArgs args)
     {
@@ -185,6 +186,13 @@ public sealed partial class PlayerTradeSystem : EntitySystem
                 await Board(session, console, slot, request.Search, request.Page, request.Filter, request.Sort, request.Category, request.Group, request.SellerPage,
                     new(plan.Id, plan.Rows.Sum(r => r.Price), plan.Rows.Select(r => new TradeQuoteLineView(r.Offer, r.Prototype, r.Name, r.Character, r.Units, r.Price)).ToArray()) { Currency = plan.Currency }, currency: request.Currency);
                 return;
+            }
+            if (request.Action is TradeAction.Sell or TradeAction.BuyOrder)
+            {
+                await RememberMarketTier(session);
+                if (!CanUse(session, console) || !_bank.IsCharacter(session, slot) ||
+                    !_access.TryGetValue(session.UserId, out var current) || current != access)
+                    return;
             }
             // Claiming already owned goods does not move money. A stalled delivery must not lock the bank.
             if (request.Action != TradeAction.Claim)
@@ -330,6 +338,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         string status = "ready")
     {
         var generation = _tradeGeneration;
+        await RememberMarketTier(session);
         var account = await _db.ReadEconomyAccountAsync(session.UserId.UserId, slot);
         var board = await _db.ReadTradeBoardAsync(session.UserId.UserId, account.Profile);
         if (generation != _tradeGeneration || !_tradeReady) return;
@@ -379,6 +388,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         RaiseNetworkEvent(new TradeSnapshot { Console = GetNetEntity(console), Token = access.Token, Enabled = true, Bank = board.Bank,
             WalletAddress = balance?.Address ?? "", Crypto = balance?.Wallet ?? new(),
             Page = page, Pages = pages, Total = offers.Length, Status = status, Items = items.ToArray(),
+            ActiveOffers = board.ActiveOffers, OfferLimit = board.OfferLimit,
             ReadOnly = readOnly, CanComment = author.Length > 0, CommentAuthor = author, CommentOffer = commentOffer,
             Comments = comments.Select(c => new TradeCommentView(c.Author, c.Text, c.Time)).ToArray(),
             Groups = pageGroups, Group = group, SellerPage = sellerPage, SellerPages = sellerPages, Quote = quote, BasketPurchased = purchased,
@@ -529,7 +539,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         {
             // Only explicit authoritative business rejections release the original item.
             TraceRejected(work, e.Message);
-            Restore(work); Finish(work); Status(work.Session, work.Access.Console, e.Message);
+            Restore(work); Finish(work); Status(work.Session, work.Access.Console, e.Message, e as TradeOfferLimitException);
         }
         catch (Exception e)
         {
@@ -539,7 +549,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
         finally { work.Busy = false; }
     }
     private static bool IsRejection(Exception e) => (e is InvalidOperationException or ArgumentException) && e.Message is
-        "invalid_item" or "invalid_offer" or "invalid_order" or "offer_limit" or "offer_missing" or "offer_closed" or
+        "invalid_item" or "invalid_offer" or "invalid_order" or "account_offer_limit" or "server_offer_limit" or "offer_missing" or "offer_closed" or
         "own_offer" or "self_trade" or "item_mismatch" or "supply_item" or "insufficient_spessos" or "character_missing" or
         "delivery_missing" or "delivery_busy" or "delivery_unavailable" or "recovery_unavailable" or "invalid_snapshot" or "busy" or "not_owner" or "round_closed" or
         "invalid_currency" or "mixed_currency" or "wallet_locked" or "wallet_missing" or "insufficient_crypto" or "invalid_basket" or "basket_changed" or "basket_stock" or "basket_limit" or "quote_expired" or "telepad_unavailable" or "telepad_busy" or "comment_id" or "comment_rate" or "invalid_comment";

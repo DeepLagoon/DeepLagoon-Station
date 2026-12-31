@@ -1,14 +1,15 @@
 {
     "version": 1,
     "license": "CC-BY-SA-3.0",
-    "copyright": "by marteeno on discord for ShibaStation, head_f head_m resprite HacksLua",
+    "copyright": "Created by melissandravov (Ariral_sprites.zip, Species/Ariral/parts.rsi). Previous sprites by marteeno on discord for ShibaStation, head_f head_m resprite HacksLua.",
     "size": {
       "x": 32,
       "y": 32
     },
     "states": [
       {
-        "name": "full"
+        "name": "full",
+        "directions": 4
       },
       {
         "name": "head_f",

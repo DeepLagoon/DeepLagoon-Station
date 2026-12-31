@@ -1,5 +1,6 @@
 using System.Linq;
 using Content.Shared._DeepLagoon.Economy;
+using Content.Shared.Database;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 
@@ -8,6 +9,8 @@ namespace Content.Client._DeepLagoon.Economy;
 public sealed partial class TradeWindow
 {
     private readonly Label _bank = new(), _pages = new();
+    private readonly Button _offerCount = new() { ToggleMode = true };
+    private readonly RichTextLabel _offerHelp = new() { HorizontalExpand = true };
     private readonly RichTextLabel _status = new(), _validation = new(), _draftName = new(), _draftValue = new();
     private readonly LineEdit _search = new(), _prototypeSearch = new(), _price = new() { Text = "1000" },
         _quantity = new() { Text = "1" }, _units = new() { Text = "1" }, _description = new();
@@ -42,7 +45,13 @@ public sealed partial class TradeWindow
     private void BuildNative()
     {
         var wallet = Row(); _bank.HorizontalExpand = true; wallet.AddChild(_bank); wallet.AddChild(_currency);
-        _native.AddChild(wallet); _native.AddChild(_status);
+        _offerCount.ToolTip = L("limits-title");
+        _offerCount.OnToggled += _ => _offerHelp.Visible = _offerCount.Pressed;
+        wallet.AddChild(_offerCount);
+        var tiers = string.Join("  ·  ", Enumerable.Range(0, 4).Select(tier =>
+            $"{L("limits-tier-" + tier)} — {LagoonEconomyRules.MarketOfferLimit(tier)}"));
+        _offerHelp.Text = string.Join("\n", new[] { L("limits-counting"), tiers, L("limits-round"), ServerLimitText("limits-server") });
+        _native.AddChild(wallet); _native.AddChild(_offerHelp); _native.AddChild(_status);
         for (var i = 0; i < TradeCurrency.All.Length; i++) _currency.AddItem(TradeCurrency.Symbol(TradeCurrency.All[i]), i);
         _currency.SelectId(0); _currency.OnItemSelected += args => ChangeCurrency(args.Id);
         var search = Row(); _native.AddChild(search); _search.HorizontalExpand = true; _search.PlaceHolder = L("search"); search.AddChild(_search);
@@ -109,8 +118,11 @@ public sealed partial class TradeWindow
         if (Currency != TradeCurrency.Spessos && _section != "local")
             _bank.Text = (_state.WalletAddress.Length > 0 ? L("wallet") + " " + _state.WalletAddress + ": " + Money(Balance(Currency), Currency) : L("status-wallet_locked"));
         _currency.Visible = _section != "local";
+        _offerCount.Visible = _section != "local" && _state.OfferLimit > 0;
+        _offerCount.Text = OfferCount + "  ⓘ";
+        _offerHelp.Visible = _offerCount.Visible && _offerCount.Pressed;
         _status.Visible = _section != "local" && (!_readOnly || _statusKey != "ready" || _localError.Length > 0);
-        _status.Text = _localError.Length > 0 ? _localError : L("status-" + _statusKey);
+        _status.Text = StatusText();
         _search.Parent!.Visible = _section == "catalog";
         _filter.Parent!.Visible = _section == "catalog";
         _cardsButton.Pressed = _cards; _listButton.Pressed = !_cards;
@@ -195,7 +207,7 @@ public sealed partial class TradeWindow
         if (Item == null || _localError != L("status-pallet_item_gone"))
             return;
         _localError = "";
-        _status.Text = L("status-" + _statusKey);
+        _status.Text = StatusText();
     }
 
     private void RenderNativeDetails()

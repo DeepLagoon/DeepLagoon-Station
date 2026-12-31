@@ -28,6 +28,8 @@ public sealed class TradeMallQuotaTests
     [Test]
     public async Task MachinesApplySeparateQuotasToThePlayerAndDiscountOnlyCraftedCrates()
     {
+        const int dailyLimit = 250;
+
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
         var server = pair.Server;
         var map = await pair.CreateTestMap();
@@ -57,7 +59,7 @@ public sealed class TradeMallQuotaTests
             {
                 var text = examine.GetExamineText(target, user).ToString();
                 var expected = loc.GetString("trade-mall-examine-remaining",
-                    ("purchases", purchases), ("sales", sales), ("limit", 50));
+                    ("purchases", purchases), ("sales", sales), ("limit", dailyLimit));
                 Assert.That(text, Does.Contain(expected));
                 Assert.That(text, Does.Contain(loc.GetString("trade-mall-examine-reset")));
                 Assert.That(text, Does.Contain("00:00"));
@@ -97,9 +99,9 @@ public sealed class TradeMallQuotaTests
                 PrepareVendor("VendingMachineTraderDepotAlt", "TradeGoodSupplies"),
             };
 
-            // A request that cannot eject must leave room for all 50 successful purchases.
+            // A request that cannot eject must leave the full purchase quota available.
             var (vendor, vendorComponent, equipment) = vendors[0];
-            CheckRemaining(vendor, buyer, 50, 50);
+            CheckRemaining(vendor, buyer, dailyLimit, dailyLimit);
             var coffee = e.SpawnEntity("VendingMachineCoffee", map.GridCoords);
             Assert.That(examine.GetExamineText(coffee, buyer).ToString(), Does.Not.Contain("00:00"));
             Assert.That(examine.GetExamineText(vendor, coffee).ToString(), Does.Not.Contain("00:00"));
@@ -111,7 +113,7 @@ public sealed class TradeMallQuotaTests
             power.NeedsPower = false;
             power.Powered = true;
 
-            for (var i = 0; i < 50; i++)
+            for (var i = 0; i < dailyLimit; i++)
             {
                 var (machine, component, item) = vendors[i % vendors.Length];
                 var before = CountSpawned(item);
@@ -124,7 +126,7 @@ public sealed class TradeMallQuotaTests
                     var balance = cash.GetCashBalance(machine);
                     vending.AuthorizedVend(machine, buyer, InventoryType.Regular, item, component);
                     Assert.That(cash.GetCashBalance(machine), Is.EqualTo(balance));
-                    CheckRemaining(machine, buyer, 49, 50);
+                    CheckRemaining(machine, buyer, dailyLimit - 1, dailyLimit);
                 }
                 vending.Update(component.EjectDelay + 0.1f);
                 Assert.That(component.Ejecting, Is.False);
@@ -137,7 +139,7 @@ public sealed class TradeMallQuotaTests
             foreach (var (machine, component, item) in vendors)
             {
                 var beforeDenial = cash.GetCashBalance(machine);
-                CheckRemaining(machine, seller, 0, 50);
+                CheckRemaining(machine, seller, 0, dailyLimit);
                 vending.AuthorizedVend(machine, seller, InventoryType.Regular, item, component);
                 Assert.That(component.Ejecting, Is.False);
                 Assert.That(cash.GetCashBalance(machine), Is.EqualTo(beforeDenial));
@@ -229,11 +231,11 @@ public sealed class TradeMallQuotaTests
                 Assert.That(CountSpawned($"SpaceCash{price}"), Is.Zero);
             }
 
-            for (var i = 0; i < 50; i++)
+            for (var i = 0; i < dailyLimit; i++)
             {
                 var (chute, product, price) = offers[i % offers.Length];
                 if (i < offers.Length)
-                    CheckRemaining(chute, seller, 0, 50 - i);
+                    CheckRemaining(chute, seller, 0, dailyLimit - i);
                 var crate = e.SpawnEntity(product, map.GridCoords);
                 Offer(chute, seller, crate);
                 Assert.That(e.IsQueuedForDeletion(crate), Is.True);
@@ -242,7 +244,7 @@ public sealed class TradeMallQuotaTests
                     var blocked = e.SpawnEntity(product, map.GridCoords);
                     Offer(chute, seller, blocked);
                     Assert.That(e.IsQueuedForDeletion(blocked), Is.False);
-                    CheckRemaining(chute, seller, 0, 49);
+                    CheckRemaining(chute, seller, 0, dailyLimit - 1);
                 }
                 CheckPayout(chute, price, price);
             }
@@ -277,13 +279,13 @@ public sealed class TradeMallQuotaTests
 
             CheckRemaining(depot, seller, 0, 0);
             CheckRemaining(secondVendor, seller, 0, 0);
-            CheckRemaining(depot, otherBuyer, 49, 50);
+            CheckRemaining(depot, otherBuyer, dailyLimit - 1, dailyLimit);
             var otherCrate = e.SpawnEntity(chemicals, map.GridCoords);
             Offer(depot, otherBuyer, otherCrate);
             Assert.That(e.IsQueuedForDeletion(otherCrate), Is.True);
             CheckPayout(depot, 2000, 2000);
-            CheckRemaining(secondVendor, otherBuyer, 49, 49);
-            CheckRemaining(depot, otherBuyer, 49, 49);
+            CheckRemaining(secondVendor, otherBuyer, dailyLimit - 1, dailyLimit - 1);
+            CheckRemaining(depot, otherBuyer, dailyLimit - 1, dailyLimit - 1);
 
             // Removing a machine during its cooldown cannot lose or duplicate either delivery.
             var (temporary, temporaryComponent, supplies) = PrepareVendor("VendingMachineTraderDepotAlt", "TradeGoodSupplies");
@@ -303,7 +305,7 @@ public sealed class TradeMallQuotaTests
             e.DeleteEntity(temporaryChute);
             dispenser.Update(1f);
             Assert.That(stacks.GetCount(FindOutput<StackComponent>("SpaceCash5000")), Is.EqualTo(5000));
-            CheckRemaining(depot, otherBuyer, 48, 48);
+            CheckRemaining(depot, otherBuyer, dailyLimit - 2, dailyLimit - 2);
             CheckRemaining(depot, seller, 0, 0);
         });
         await server.RemoveDummySession(player);

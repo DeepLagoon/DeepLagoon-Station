@@ -251,6 +251,8 @@ public sealed class TradeCycle
 {
     public Guid Id { get; set; }
     public bool Closed { get; set; }
+    // Only accounts that opened this market with a higher entitlement need an entry.
+    public Dictionary<Guid, int> MarketTiers { get; set; } = new();
     // Missing on cycles closed before unclaimed deliveries began expiring.
     public bool DiscardUnclaimed { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
@@ -275,4 +277,14 @@ public sealed record TradeResult(Guid Operation, bool Applied, long Bank, Guid O
 {
     public string Currency { get; init; } = "spessos";
 }
-public sealed record TradeBoard(TradeOffer[] Offers, TradeDelivery[] Deliveries, long Bank, int Profile);
+public sealed record TradeBoard(TradeOffer[] Offers, TradeDelivery[] Deliveries, long Bank, int Profile)
+{
+    public int ActiveOffers { get; init; }
+    public int OfferLimit { get; init; }
+}
+
+public sealed class TradeOfferLimitException(string status, int active, int limit) : InvalidOperationException(status)
+{
+    public int Active { get; } = active;
+    public int Limit { get; } = limit;
+}

@@ -3,5 +3,6 @@ thruster-comp-disabled = The thruster is turned [color=red]off[/color].
 thruster-comp-nozzle-direction = The nozzle is facing [color=yellow]{$direction}[/color].
 thruster-comp-nozzle-exposed = The nozzle [color=green]exposed[/color] to space.
 thruster-comp-nozzle-not-exposed = The nozzle [color=red]is not exposed[/color] to space.
+thruster-comp-exhaust-blocked = Exhaust obstructed. Only [color=orange]1/3 thrust[/color] available.
 
 thruster-comp-upgrade-thrust = Thrust strength

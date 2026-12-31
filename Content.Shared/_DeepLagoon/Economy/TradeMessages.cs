@@ -82,6 +82,7 @@ public sealed class TradeSnapshot : EntityEventArgs
     public Dictionary<string, long> Crypto = new();
     public int Page, Pages;
     public int Total;
+    public int ActiveOffers, OfferLimit;
     public TradeOfferView[] Offers = [];
     public TradeItemView[] Items = [];
     public TradeDeliveryView[] Deliveries = [];
