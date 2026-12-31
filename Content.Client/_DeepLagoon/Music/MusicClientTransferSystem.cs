@@ -45,6 +45,10 @@ public sealed partial class MusicClientTransferSystem : EntitySystem
         {
             await using var stream = ev.DataStream;
 
+            var formatByte = new byte[1];
+            await stream.ReadExactlyAsync(formatByte);
+            var format = formatByte[0];
+
             var lengthBytes = new byte[4];
             await stream.ReadExactlyAsync(lengthBytes);
             var channelLength = BinaryPrimitives.ReadInt32LittleEndian(lengthBytes);
@@ -86,7 +90,7 @@ public sealed partial class MusicClientTransferSystem : EntitySystem
                     _audio.Begin(channel, id);
                     _audio.Append(channel, id, bytes, bytes.Length);
 
-                    if (!_audio.Complete(channel, id))
+                    if (!_audio.Complete(channel, id, format == MusicFraming.FormatOgg))
                         _sawmill.Warning("Music track {Id} on {Channel} could not be decoded", id, channel);
                 }
                 catch (Exception e)

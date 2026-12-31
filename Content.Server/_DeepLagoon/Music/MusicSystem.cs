@@ -190,10 +190,6 @@ public sealed class MusicSystem : EntitySystem
         if (decoded == null || run != channel.RunId)
             return false;
 
-        var wav = await Task.Run(() => MusicTranscoder.WrapWav(decoded.Pcm, decoded.SampleRate, decoded.Channels));
-        if (run != channel.RunId)
-            return false;
-
         var meta = Describe(id);
         var shownTitle = MusicRules.Clean(title, MusicConstants.MaxTitleLength);
         var shownArtist = MusicRules.Clean(artist, MusicConstants.MaxArtistLength);
@@ -203,7 +199,8 @@ public sealed class MusicSystem : EntitySystem
             shownArtist.Length > 0 ? shownArtist : meta.Artist,
             decoded.Duration);
 
-        var frame = MusicFraming.Wrap(channelName, id, wav);
+        var frame = MusicFraming.Wrap(channelName, id, decoded.Data,
+            decoded.Ogg ? MusicFraming.FormatOgg : MusicFraming.FormatWav);
 
         channel.Frame = frame;
         channel.Current = track;
@@ -222,7 +219,7 @@ public sealed class MusicSystem : EntitySystem
         foreach (var session in candidates)
             channel.Pending.Add(session);
 
-        _broadcast.SendPrepare(candidates, channelName, id, wav.Length, delay, channel.Gain, sourceNetEntity,
+        _broadcast.SendPrepare(candidates, channelName, id, decoded.Data.Length, delay, channel.Gain, sourceNetEntity,
             channel.MaxDistance);
 
         var delivered = await _broadcast.SendTrackAsync(candidates, frame);
