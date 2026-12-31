@@ -31,6 +31,13 @@ PREVIOUS_SOURCE_SHA256 = {
 }
 
 REVIEWED_SOURCE_SHA256 = {
+    # Manual grid library, server-only paths and tests. No shared loader or wire changes.
+    "Robust.Server/Console/Commands/MapCommands.cs":
+        "66c754e964ced148a0a2cfc2ba0c9e0704bb6057aaa63c57305eb87e5fdd15b2",
+    "Robust.Server/Console/Commands/GridLibrary.cs":
+        "57b77e48d94f37df0a9d4dce0a38442ac87208f873b10e3b03d1dac481d5833f",
+    "Robust.Server.IntegrationTests/Console/GridLibraryTest.cs":
+        "8a81971a81423406ff376a5796e4cf1c757d19a79483b0833cc4962ce1d72f12",
     # Full-grid PVS writer and regression tests for payloads and ECS growth.
     "Robust.Server.IntegrationTests/GameStates/PvsGridPayloadTest.cs":
         "f52e6360bb95169942144e9df16e0a9437fd8be320cf3e381a7974a20e52d14c",
