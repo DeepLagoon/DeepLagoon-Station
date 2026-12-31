@@ -6,6 +6,8 @@ using Content.Shared.Hands;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.UserInterface;
 using Content.Shared.Verbs;
+using Robust.Shared.Configuration;
+using Robust.Shared.Network;
 using Robust.Shared.Player;
 using Robust.Shared.Utility;
 
@@ -14,15 +16,23 @@ namespace Content.Server._DeepLagoon.ItemRepaint;
 public sealed partial class ItemRepaintSystem : EntitySystem
 {
     [Dependency] private ActionBlockerSystem _blocker = default!;
+    [Dependency] private IConfigurationManager _config = default!;
     [Dependency] private SharedHandsSystem _hands = default!;
     [Dependency] private SharedDiscordBoostSystem _supporters = default!;
     [Dependency] private SharedUserInterfaceSystem _ui = default!;
 
     private const ItemRepaintUiKey Key = ItemRepaintUiKey.Key;
+    private NetUserId? _mk32Account;
 
     public override void Initialize()
     {
         base.Initialize();
+        Subs.CVar(_config, ItemRepaintCVars.Mk32Account, value =>
+        {
+            _mk32Account = Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty
+                ? new NetUserId(id)
+                : null;
+        }, invokeImmediately: true);
         SubscribeLocalEvent<ItemRepaintComponent, GetVerbsEvent<Verb>>(OnVerbs);
         SubscribeLocalEvent<ItemRepaintComponent, GotUnequippedHandEvent>(OnRemovedFromHand);
         Subs.BuiEvents<ItemRepaintComponent>(Key, subs =>
@@ -36,9 +46,14 @@ public sealed partial class ItemRepaintSystem : EntitySystem
     {
         // Radiance is product tier 3, corresponding to game feature tier 2.
         return item.Comp.Variants.Count > 1 && _hands.IsHolding(user, item.Owner) &&
-               TryComp<ActorComponent>(user, out var actor) && _supporters.GetSupporterTier(actor.PlayerSession) >= 2 &&
+               TryComp<ActorComponent>(user, out var actor) &&
+               (HasMk32Grant(item.Owner, actor.PlayerSession) || _supporters.GetSupporterTier(actor.PlayerSession) >= 2) &&
                _blocker.CanInteract(user, item.Owner);
     }
+
+    private bool HasMk32Grant(EntityUid item, ICommonSession session)
+        => session.AuthType == LoginType.LoggedIn && session.UserId == _mk32Account &&
+           MetaData(item).EntityPrototype?.ID == "WeaponPistolMk32";
 
     private void OnVerbs(Entity<ItemRepaintComponent> item, ref GetVerbsEvent<Verb> args)
     {

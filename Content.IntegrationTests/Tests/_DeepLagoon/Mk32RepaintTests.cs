@@ -2,8 +2,10 @@ using System.Linq;
 using Content.Client.UserInterface.Controls;
 using Content.Client.Weapons.Ranged.Components;
 using Content.Server._DeepLagoon.Currency;
+using Content.Server._DeepLagoon.ItemRepaint;
 using Content.Server.Administration.Managers;
 using Content.Server.Database;
+using Content.Shared._DeepLagoon.DiscordLink;
 using Content.Shared._DeepLagoon.ItemRepaint;
 using Content.Shared._DeepLagoon.Radial;
 using Content.Shared.Administration;
@@ -15,8 +17,10 @@ using Content.Shared.Verbs;
 using Content.Shared.Weapons.Ranged.Components;
 using Content.Shared.Weapons.Ranged.Systems;
 using Robust.Client.GameObjects;
+using Robust.Shared.Enums;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Localization;
+using Robust.Shared.Network;
 using Robust.Shared.Utility;
 
 namespace Content.IntegrationTests.Tests._DeepLagoon;
@@ -25,6 +29,85 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 public sealed class Mk32RepaintTests
 {
     private const ItemRepaintUiKey Key = ItemRepaintUiKey.Key;
+
+    [Test]
+    public async Task PersonalGrantOnlyAppliesToAuthenticatedAccountHoldingStandardMk32()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
+        var map = await pair.CreateTestMap();
+        var server = pair.Server;
+        var session = await server.AddDummySession();
+        await PoolManager.WaitUntil(server, () => session.Status == SessionStatus.InGame, 600);
+        await server.WaitAssertion(() =>
+        {
+            var em = server.EntMan;
+            var hands = em.System<SharedHandsSystem>();
+            var ui = em.System<SharedUserInterfaceSystem>();
+            var grant = ItemRepaintCVars.Mk32Account;
+            var account = session.UserId.ToString();
+            var user = em.SpawnAtPosition("MobHuman", map.GridCoords);
+            server.PlayerMan.SetAttachedEntity(session, user);
+            if (server.ResolveDependency<IAdminManager>().GetAdminData(session, true) is { } admin)
+                admin.Flags &= ~AdminFlags.Host;
+            em.System<LagoonEconomySystem>().Remember(session, new LagoonEconomySnapshot(0,
+                new LagoonEconomyState { Revision = long.MaxValue, PassTier = 0 }));
+            var gun = em.SpawnAtPosition("WeaponPistolMk32", map.GridCoords);
+            var paint = em.GetComponent<ItemRepaintComponent>(gun);
+            Verb Repaint(EntityUid item) => em.System<SharedVerbSystem>().GetLocalVerbs(item, user, typeof(Verb))
+                .SingleOrDefault(v => v.Text == Loc.GetString("dl-item-repaint-verb"));
+            void Select(int id) => em.EventBus.RaiseLocalEvent(gun, new RadialSelection(id) { Actor = user, UiKey = Key });
+
+            Assert.That(hands.TryPickup(user, gun), Is.True);
+            server.CfgMan.SetCVar(grant, account);
+            Assert.That(Repaint(gun), Is.Null, "Guest with the same ID");
+            session.GetType().GetProperty("AuthType")!.SetValue(session, LoginType.LoggedIn);
+            foreach (var invalid in new[] { "", session.Name, Guid.Empty.ToString(), Guid.NewGuid().ToString() })
+            {
+                server.CfgMan.SetCVar(grant, invalid);
+                Assert.That(Repaint(gun), Is.Null);
+            }
+
+            server.CfgMan.SetCVar(grant, account);
+            Assert.That(em.System<SharedDiscordBoostSystem>().GetSupporterTier(session), Is.Zero);
+            foreach (var variant in new[] { 1, 2, 0 })
+            {
+                var verb = Repaint(gun);
+                Assert.That(verb, Is.Not.Null);
+                verb.Act();
+                Assert.That(ui.IsUiOpen(gun, Key, user), Is.True);
+                Select(variant);
+                Assert.That(paint.Selected, Is.EqualTo(variant));
+            }
+
+            var staleVerb = Repaint(gun);
+            staleVerb.Act();
+            Assert.That(ui.IsUiOpen(gun, Key, user), Is.True);
+            server.CfgMan.SetCVar(grant, "");
+            Select(2);
+            Assert.That(paint.Selected, Is.Zero, "Revoked while choosing");
+            Assert.That(Repaint(gun), Is.Null);
+            staleVerb.Act();
+            Assert.That(ui.IsUiOpen(gun, Key, user), Is.False, "Revoked before opening");
+            server.CfgMan.SetCVar(grant, account);
+            Assert.That(hands.TryDrop(user, gun), Is.True);
+            Assert.That(Repaint(gun), Is.Null, "On the ground");
+            user = em.SpawnAtPosition("MobHuman", map.GridCoords);
+            server.PlayerMan.SetAttachedEntity(session, user);
+            Assert.That(hands.TryPickup(user, gun), Is.True);
+            Assert.That(Repaint(gun), Is.Not.Null, "Same account, new character");
+            Assert.That(hands.TryDrop(user, gun), Is.True);
+            var expedition = em.SpawnAtPosition("WeaponPistolUniversalExpedition", map.GridCoords);
+            Assert.That(hands.TryPickup(user, expedition), Is.True);
+            Assert.That(Repaint(expedition), Is.Null, "Inherited variants do not include the grant");
+            em.System<LagoonEconomySystem>().Remember(session, new LagoonEconomySnapshot(0,
+                new LagoonEconomyState { Revision = long.MaxValue, PassTier = 3, PassTicks = TimeSpan.TicksPerHour }));
+            Assert.That(Repaint(expedition), Is.Not.Null, "Normal subscription still applies");
+            server.CfgMan.SetCVar(grant, "");
+            session.GetType().GetProperty("AuthType")!.SetValue(session, LoginType.GuestAssigned);
+        });
+        await server.RemoveDummySession(session);
+        await pair.CleanReturnAsync();
+    }
 
     [Test]
     public async Task RepaintUsesTheHeldPistolAndKeepsItsAmmunitionAndVisuals()
