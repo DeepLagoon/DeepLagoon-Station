@@ -8,6 +8,7 @@ using Content.Client._DeepLagoon.Economy;
 using Content.Client._DeepLagoon.WebUI;
 using Content.Shared._DeepLagoon.Economy;
 using Content.Shared._DeepLagoon.WebUI;
+using Content.Shared.Database;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Configuration;
@@ -92,9 +93,11 @@ public sealed class MarketplacePalletSelectionTests
         await pair.CleanReturnAsync();
     }
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public async Task NativePalletReselectionClearsOnlyMissingItemError(bool buyOrder)
+    [TestCase(true, null)]
+    [TestCase(false, null)]
+    [TestCase(false, "account_offer_limit")]
+    [TestCase(true, "server_offer_limit")]
+    public async Task NativePalletReselectionClearsOnlyMissingItemError(bool buyOrder, string? quotaStatus)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
         var client = pair.Client;
@@ -106,7 +109,7 @@ public sealed class MarketplacePalletSelectionTests
         var prized = ordinary with { Entity = new NetEntity(124) };
         var offer = new TradeOfferView(Guid.NewGuid(), false, true, "Crew", "Tomato", "Ordinary food", 20,
             20, 100, 0, 1, long.MaxValue) { Prototype = "FoodTomato" };
-        string gone = string.Empty, otherError = string.Empty, ready = string.Empty;
+        string gone = string.Empty, otherError = string.Empty, recoveredStatus = string.Empty;
         try
         {
             await client.WaitAssertion(() =>
@@ -119,7 +122,7 @@ public sealed class MarketplacePalletSelectionTests
                 window.Update(State(ordinary, prized));
                 gone = L("status-pallet_item_gone");
                 otherError = L("status-wallet_locked");
-                ready = L("status-ready");
+                recoveredStatus = L("status-ready");
                 Assert.That(Field<BoxContainer>("_native").Visible, Is.True);
                 Assert.That(Selected()?.Entity, Is.EqualTo(ordinary.Entity));
 
@@ -151,7 +154,18 @@ public sealed class MarketplacePalletSelectionTests
                 // Reordering preserves the exact physical UID.
                 window.Update(State(prized, ordinary));
                 Assert.That(Selected()?.Entity, Is.EqualTo(ordinary.Entity));
-                window.Update(State(prized));
+                var board = State(prized);
+                if (quotaStatus != null)
+                {
+                    // A snapshot may carry both a board and a status. Removing the
+                    // chosen UID masks the status only until an intentional selection.
+                    board.Status = quotaStatus;
+                    board.ActiveOffers = board.OfferLimit = 150;
+                    recoveredStatus = quotaStatus == "account_offer_limit"
+                        ? Loc.GetString("dl-trade-status-account_offer_limit", ("active", 150), ("limit", 150))
+                        : Loc.GetString("dl-trade-status-server_offer_limit", ("limit", LagoonEconomyRules.MarketServerLimit));
+                }
+                window.Update(board);
                 Assert.That(Selected(), Is.Null, "Disappearing UID must never silently select the remaining fruit.");
                 Assert.That(Field<string>("_localError"), Is.EqualTo(gone));
                 Assert.That(Field<RichTextLabel>("_status").Text, Is.EqualTo(gone));
@@ -190,7 +204,7 @@ public sealed class MarketplacePalletSelectionTests
                 Assert.That(Selected()?.Entity, Is.EqualTo(prized.Entity));
                 Assert.That(Field<string>("_localError"), Is.Empty,
                     "Explicit native selection of a valid pallet item must clear the obsolete missing-item error.");
-                Assert.That(Field<RichTextLabel>("_status").Text, Is.EqualTo(ready),
+                Assert.That(Field<RichTextLabel>("_status").Text, Is.EqualTo(recoveredStatus),
                     "The visible top status must recover immediately, not on the next network refresh.");
                 if (buyOrder)
                     Assert.That(Descendants(Field<BoxContainer>("_detail")).OfType<RichTextLabel>()
@@ -201,6 +215,21 @@ public sealed class MarketplacePalletSelectionTests
                     Assert.That(Field<Button>("_publish").Disabled, Is.False);
                 }
                 AssertNoMutation();
+
+                if (quotaStatus != null)
+                {
+                    // A real tokenless quota rejection carries totals but no pallet
+                    // entries. It must update the status without dropping the new UID.
+                    window.Update(new TradeSnapshot
+                    {
+                        Status = "account_offer_limit", ActiveOffers = 100, OfferLimit = 100,
+                    });
+                    Assert.That(Selected()?.Entity, Is.EqualTo(prized.Entity));
+                    Assert.That(Field<Button>("_offerCount").Text, Does.Contain("100/100"));
+                    Assert.That(Field<RichTextLabel>("_status").Text,
+                        Is.EqualTo(Loc.GetString("dl-trade-status-account_offer_limit", ("active", 100), ("limit", 100))));
+                    AssertNoMutation();
+                }
             });
             if (buyOrder)
             {
