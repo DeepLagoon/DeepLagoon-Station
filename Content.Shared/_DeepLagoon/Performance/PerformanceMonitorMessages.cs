@@ -17,7 +17,23 @@ public sealed record PerformanceMonitorSample(double Time, double WindowSeconds,
     public int Online { get; init; } = -1;
     public int Entities { get; init; } = -1;
     public int CleanupCandidates { get; init; }
+    // Missing from older journals and, for the contact counters, older engines.
+    public int? AwakeBodies { get; init; }
+    public int? ActiveContacts { get; init; }
+    public int? DormantContacts { get; init; }
 }
+
+[Serializable, NetSerializable]
+public sealed record PerformanceWorldRow(string Name, int Entities, int? Change, int Physics,
+    int Awake, long ContactEnds, string? Deferred);
+
+[Serializable, NetSerializable]
+public sealed record PerformanceWorldGroup(int Total, bool Limited, PerformanceWorldRow[] Rows);
+
+[Serializable, NetSerializable]
+public sealed record PerformanceWorldSnapshot(double Started, double Finished, double? Previous,
+    int Counted, int AtStart, int AtEnd, PerformanceWorldGroup Maps, PerformanceWorldGroup Grids,
+    PerformanceWorldGroup Prototypes);
 
 [Serializable, NetSerializable]
 public sealed record PerformanceMonitorPhase(string Name, double TotalMs, int Calls, int Count);
@@ -82,6 +98,8 @@ public sealed class PerformanceMonitorState(PerformanceMonitorSample[] samples, 
     public PerformanceMetric[] TickMetrics = [];
     public PerformanceMetric[] ContextMetrics = [];
     public PerformancePvsComponent[] PvsComponents = [];
+    public PerformanceWorldSnapshot? World;
+    public bool WorldUnchanged;
     public bool ResetHistory;
     public bool Historical;
     public double SelectedTime;

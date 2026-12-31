@@ -109,6 +109,7 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
         _observedGcIndex = GC.GetGCMemoryInfo().Index;
         _previousCollections = GC.CollectionCount(0);
         _lastObservedPause = _previousPause = GC.GetTotalPauseDuration();
+        InitializeWorld();
         Subs.CVar(_configuration, PerformanceMonitorCVars.SampleInterval, value =>
         { _sampleInterval = float.IsFinite(value) ? Math.Clamp(value, 1, 60) : 5; _nextSample = _clock.RealTime + TimeSpan.FromSeconds(_sampleInterval); }, true);
         Subs.CVar(_configuration, PerformanceMonitorCVars.JournalEnabled, value =>
@@ -125,6 +126,7 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
     {
         _shuttingDown = true;
         _listening = false;
+        ShutdownWorld();
         _journal.Complete();
         _admins.OnPermsChanged -= OnPermissionsChanged;
         _tickLog.RemoveHandler(_logHandler);
@@ -169,7 +171,7 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
         {
             _listening = enabled;
             if (enabled) { _tickLog.AddHandler(_logHandler); _memoryLog.AddHandler(_logHandler); }
-            else { _tickLog.RemoveHandler(_logHandler); _memoryLog.RemoveHandler(_logHandler); }
+            else { _tickLog.RemoveHandler(_logHandler); _memoryLog.RemoveHandler(_logHandler); ResetWorld(); }
         }
         RefreshDiagnosticSubscription();
     }
@@ -205,6 +207,7 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
         foreach (var viewer in _viewers.ToArray()) viewer.PollHistory();
         if (_listening)
         {
+            UpdateWorld();
             var total = GC.GetTotalPauseDuration();
             if (total != _lastObservedPause)
             {
@@ -242,6 +245,7 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
         if (_round != _ticker.RoundId)
         {
             _round = _ticker.RoundId;
+            ResetWorld();
             _history.Clear(); _phases.Clear(); _latestPhases = []; _summary.Clear(); _systems = [];
             _summaryAt = 0; _memorySummary.Clear(); _memoryAt = 0; _detailedSystems.Clear(); _pvsComponents.Clear(); _context.Clear();
             foreach (var viewer in _viewers) viewer.ResetRound();
@@ -279,6 +283,8 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
             durations.Physics, durations.GameState, summaryWindow, double.IsFinite(summaryAge) ? summaryAge : -1)
         { GcCollections = collectionCount, MaxObservedGcPauseMs = _maxObservedPause > 0 ? _maxObservedPause : null,
             PvsWaitMs = Pvs("pvs_wait_previous_avg_ms"), PvsSerializeMs = Pvs("pvs_serialize_avg_ms"), PvsSendMs = Pvs("pvs_send_avg_ms"),
+            AwakeBodies = _worldPhysics.AwakeBodies.Count,
+            ActiveContacts = _activeContacts?.Invoke(), DormantContacts = _dormantContacts?.Invoke(),
             Online = _samplePlayers.PlayerCount, Entities = EntityManager.EntityCount, CleanupCandidates = _cleanup.TrackedCount };
         _history.Enqueue(sample);
         while (_history.Count > 720) _history.Dequeue();
@@ -351,6 +357,7 @@ public sealed partial class PerformanceMonitorSystem : EntitySystem
             EntityManager.EntityCount, _cleanup.TrackedCount, _detailLevel > 0, status)
         {
             RoundId = _ticker.RoundId,
+            World = _round == CurrentRound ? _world : null,
             CanDelete = player != null && _admins.HasAdminFlag(player, AdminFlags.Server),
             Controls = DiagnosticState(player),
             Systems = fresh ? _systems : [],

@@ -157,6 +157,7 @@ public sealed partial class PerformanceMonitorEui : BaseEui
         cleanup.AddChild(_delete);
         _candidateRows = Column(3);
         cleanup.AddChild(_candidateRows);
+        AddWorldTab();
         _window.OnClose += OnClose;
         UpdateActions();
     }
@@ -234,7 +235,7 @@ public sealed partial class PerformanceMonitorEui : BaseEui
     {
         if (state is not PerformanceMonitorState data) return;
         if (_lastRound != data.RoundId || data.ResetHistory) _samples.Clear();
-        if (_lastRound != data.RoundId) { _memoryValues.Clear(); _selected.Clear(); }
+        if (_lastRound != data.RoundId) { _memoryValues.Clear(); _selected.Clear(); _world = null; }
         _lastRound = data.RoundId;
         _lastState = data;
         _seconds = data.HistorySeconds;
@@ -245,6 +246,7 @@ public sealed partial class PerformanceMonitorEui : BaseEui
             if (_samples.Count == 0 || sample.Time > _samples[^1].Time) _samples.Add(sample);
                 if (_samples.Count > 2500) _samples.RemoveRange(0, _samples.Count - 2500);
         RefreshGraphs();
+        UpdateWorld(data);
         _overview.SetMessage($"Раунд #{data.RoundId}  ·  ECS {data.Entities:N0}  ·  кандидаты {data.TrackedCandidates}");
         _values["entities"].Text = data.Entities >= 0 ? data.Entities.ToString("N0") : "N/A";
         if (_samples.LastOrDefault() is { } latest)
@@ -287,6 +289,8 @@ public sealed partial class PerformanceMonitorEui : BaseEui
         _status.SetMessage(data.Status);
         _candidateTitle.SetMessage(data.Historical ? "Исторический срез · очистка недоступна"
             : $"Кандидаты на очистку · показано {data.Candidates.Length} из {data.TrackedCandidates}");
+        if (!data.CanDelete || data.Historical)
+            _selected.Clear();
         _selected.IntersectWith(data.Candidates.Where(candidate => !candidate.Paused && candidate.RemainingSeconds == 0).Select(candidate => candidate.Entity));
         _candidateRows.DisposeAllChildren();
         _candidateChecks.Clear();
@@ -294,7 +298,7 @@ public sealed partial class PerformanceMonitorEui : BaseEui
         {
             var row = Column(1);
             var check = new CheckBox { Text = $"{candidate.Reason} · ×{candidate.Units} · {candidate.Entity}", Pressed = _selected.Contains(candidate.Entity),
-                Disabled = !data.CanDelete || candidate.Paused || candidate.RemainingSeconds > 0 };
+                Disabled = !data.CanDelete || data.Historical || candidate.Paused || candidate.RemainingSeconds != 0 };
             check.OnToggled += args =>
             {
                 if (args.Pressed && _selected.Count < 32) _selected.Add(candidate.Entity);

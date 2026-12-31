@@ -11,14 +11,17 @@ using Microsoft.Data.Sqlite;
 namespace Content.Server._DeepLagoon.Diagnostics;
 
 public sealed record PerformanceJournalReport(double At, string Line);
-public sealed record PerformanceJournalHistory(PerformanceMonitorSample[] Samples, PerformanceJournalReport[] Reports, long Count, bool Truncated);
+public sealed record PerformanceJournalHistory(PerformanceMonitorSample[] Samples, PerformanceJournalReport[] Reports, long Count, bool Truncated)
+{
+    public PerformanceWorldSnapshot? World { get; init; }
+}
 
 /// <summary>Independent round journal. Immutable snapshots only; all SQLite and JSON work runs on one background worker.</summary>
 public sealed class PerformanceJournal : IAsyncDisposable
 {
     private sealed record Entry(int Round, double At, PerformanceMonitorSample? Sample = null, string? Kind = null, string? Text = null,
         int Seconds = 0, TaskCompletionSource<PerformanceJournalHistory>? Read = null, TaskCompletionSource? Barrier = null,
-        PerformanceMonitorPhase[]? Phases = null);
+        PerformanceMonitorPhase[]? Phases = null, PerformanceWorldSnapshot? World = null);
     private readonly Channel<Entry> _queue = Channel.CreateBounded<Entry>(new BoundedChannelOptions(256)
         { SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.Wait });
     private readonly Task _worker;
@@ -41,6 +44,8 @@ public sealed class PerformanceJournal : IAsyncDisposable
         Interlocked.Increment(ref _dropped); return false;
     }
     public bool Record(int round, PerformanceMonitorSample sample) => Enqueue(new(round, sample.Time, Sample: sample));
+    internal bool World(int round, PerformanceWorldSnapshot world)
+        => Enqueue(new(round, world.Finished, Kind: "world", World: world));
     public bool Phases(int round, double at, PerformanceMonitorPhase[] phases)
         => phases.Length == 0 || Enqueue(new(round, at, Phases: phases));
     public bool Report(int round, double at, string kind, string text)
@@ -79,6 +84,7 @@ public sealed class PerformanceJournal : IAsyncDisposable
             CREATE INDEX IF NOT EXISTS sample_time ON samples(utc);
             CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY,utc REAL NOT NULL,run TEXT NOT NULL,kind TEXT NOT NULL,line TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS report_time ON reports(utc);
+            CREATE INDEX IF NOT EXISTS world_time ON reports(run,utc) WHERE kind='world';
             CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             INSERT OR IGNORE INTO metadata VALUES('schema','1');
             INSERT OR IGNORE INTO metadata VALUES('time','utc seconds since unix epoch');
@@ -113,7 +119,9 @@ public sealed class PerformanceJournal : IAsyncDisposable
                     {
                         command.CommandText = "INSERT INTO reports(utc,run,kind,line) VALUES($at,$run,$kind,$line)";
                         command.Parameters.AddWithValue("$kind", item.Phases == null ? item.Kind! : "phases");
-                        command.Parameters.AddWithValue("$line", item.Phases == null ? item.Text! : "Monitor phases: " + JsonSerializer.Serialize(item.Phases));
+                        var line = item.World != null ? JsonSerializer.Serialize(item.World)
+                            : item.Phases != null ? "Monitor phases: " + JsonSerializer.Serialize(item.Phases) : item.Text!;
+                        command.Parameters.AddWithValue("$line", line);
                     }
                     command.Parameters.AddWithValue("$at", item.At);
                     command.Parameters.AddWithValue("$run", _run);
@@ -172,12 +180,30 @@ public sealed class PerformanceJournal : IAsyncDisposable
         using (var reader = query.ExecuteReader()) while (reader.Read())
             if (JsonSerializer.Deserialize<PerformanceMonitorSample>(reader.GetString(0)) is { } sample) samples.Add(sample);
         using var reports = db.CreateCommand();
-        reports.CommandText = "SELECT utc,line FROM (SELECT id,utc,line FROM reports WHERE utc<=$end ORDER BY utc DESC,id DESC LIMIT 512) ORDER BY utc,id";
+        reports.CommandText = "SELECT utc,line FROM (SELECT id,utc,line FROM reports WHERE utc<=$end AND kind!='world' ORDER BY utc DESC,id DESC LIMIT 512) ORDER BY utc,id";
         reports.Parameters.AddWithValue("$end", end);
         var lines = new List<PerformanceJournalReport>();
         using (var reader = reports.ExecuteReader()) while (reader.Read()) lines.Add(new(reader.GetDouble(0), reader.GetString(1)));
+        PerformanceWorldSnapshot? world = null;
+        if (at > 0 && samples.Count > 0)
+        {
+            // A busy server can write hundreds of phase reports a minute. Look
+            // up the last completed census separately and match the process run.
+            using var census = db.CreateCommand();
+            census.CommandText = """
+                SELECT line FROM reports WHERE kind='world' AND utc <= $at
+                    AND run=(SELECT run FROM samples WHERE utc <= $at ORDER BY utc DESC,id DESC LIMIT 1)
+                ORDER BY utc DESC,id DESC LIMIT 1;
+                """;
+            census.Parameters.AddWithValue("$at", samples[^1].Time);
+            if (census.ExecuteScalar() is string line)
+            {
+                try { world = JsonSerializer.Deserialize<PerformanceWorldSnapshot>(line); }
+                catch (JsonException) { /* A damaged census must not hide the rest of the journal. */ }
+            }
+        }
         using var retention = db.CreateCommand();
         retention.CommandText = "SELECT EXISTS(SELECT 1 FROM metadata WHERE key IN ('truncated_samples','truncated_reports') AND value='1')";
-        return new(samples.ToArray(), lines.ToArray(), count, Convert.ToInt64(retention.ExecuteScalar()) != 0);
+        return new(samples.ToArray(), lines.ToArray(), count, Convert.ToInt64(retention.ExecuteScalar()) != 0) { World = world };
     }
 }

@@ -25,6 +25,7 @@ using Content.Shared.Access.Components;
 using Content.Shared.Interaction;
 using Content.Shared.Roles;
 using Content.Shared.Station.Components;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Robust.Shared.Asynchronous;
 using Robust.Shared.Containers;
@@ -43,9 +44,10 @@ public sealed class CrashShipVoucherRuntimeTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     private static T Complete<T>(ITaskManager tasks, Task<T> task) { tasks.BlockWaitOnTask(task); return task.GetAwaiter().GetResult(); }
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public async Task CrashCreatesNoAutomaticShipsAndManualRequestUsesFreeNativeConsole(bool insurance)
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public async Task CrashCreatesNoAutomaticShipsAndManualRequestUsesFreeNativeConsole(bool insurance, bool rejectFirstCommit)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, Connected = false, InLobby = true });
         var server = pair.Server; var e = server.EntMan; var world = await pair.CreateTestMap();
@@ -123,6 +125,32 @@ public sealed class CrashShipVoucherRuntimeTests
         Task<object> reserve = null!;
         await server.WaitAssertion(() => reserve = parking.ReserveShuttleCompensation(session.UserId.UserId, backup));
         await PoolManager.WaitUntil(server, () => reserve.IsCompleted, 3600);
+        // Reject exactly the final slot transition after docking. Keep the durable
+        // snapshot intact so the same player can retry on the same console.
+        void SetCommitFailure(bool reject)
+        {
+            var connection = (SqliteConnection)typeof(ParkingStore).GetField("_db", Private)!.GetValue(store)!;
+            using var command = connection.CreateCommand();
+            command.CommandText = reject
+                ? """
+                  CREATE TEMP TRIGGER reject_parking_commit BEFORE UPDATE OF phase ON parking_slots
+                  WHEN NEW.phase='empty' AND OLD.ship IS NOT NULL
+                  BEGIN SELECT RAISE(ABORT, 'parking test rollback'); END;
+                  """
+                : "DROP TRIGGER reject_parking_commit";
+            command.ExecuteNonQuery();
+        }
+
+        Task Redeem()
+        {
+            var slot = store.Slots(session.UserId.UserId).Single();
+            var context = typeof(ParkingSystem).GetMethod("GetContext", Private)!.Invoke(parking, [console, actor]);
+            Assert.That(context, Is.Not.Null);
+            var shift = (Guid)typeof(ParkingSystem).GetField("_shift", Private)!.GetValue(parking)!;
+            return (Task)typeof(ParkingSystem).GetMethod("RedeemStored", Private)!
+                .Invoke(parking, [context, slot.Id, (NetEntity?)e.GetNetEntity(dock), false, shift])!;
+        }
+
         Task redeem = null!;
         await server.WaitAssertion(() =>
         {
@@ -130,16 +158,36 @@ public sealed class CrashShipVoucherRuntimeTests
             Assert.That(result.RootElement.GetProperty("state").GetString(), Is.EqualTo("reserved"));
             Assert.That(result.RootElement.GetProperty("kind").GetString(), Is.EqualTo("model"));
             Assert.That(e.EntityQuery<ParkingShuttleComponent>(true).Any(ship => ship.Identity == identity), Is.False, "The command prepares data only.");
-            var slot = store.Slots(session.UserId.UserId).Single();
-            var context = typeof(ParkingSystem).GetMethod("GetContext", Private)!.Invoke(parking, [console, actor]); Assert.That(context, Is.Not.Null);
-            var shift = (Guid)typeof(ParkingSystem).GetField("_shift", Private)!.GetValue(parking)!;
-            redeem = (Task)typeof(ParkingSystem).GetMethod("RedeemStored", Private)!.Invoke(parking, [context, slot.Id, (NetEntity?)e.GetNetEntity(dock), false, shift])!;
+            if (rejectFirstCommit)
+                SetCommitFailure(true);
+            redeem = Redeem();
         });
         await PoolManager.WaitUntil(server, () => redeem.IsCompleted, 7200);
+        if (rejectFirstCommit)
+        {
+            await server.WaitAssertion(() =>
+            {
+                SetCommitFailure(false);
+                var error = Assert.Throws<SqliteException>(() => redeem.GetAwaiter().GetResult());
+                Assert.That(error!.Message, Does.Contain("parking test rollback"));
+                Assert.That(store.Slots(session.UserId.UserId).Single().Ship!.Identity, Is.EqualTo(identity));
+                Assert.That(e.HasComponent<ShuttleDeedComponent>(card), Is.False);
+                foreach (var copy in e.EntityQuery<ParkingShuttleComponent>(true).Where(ship => ship.Identity == identity))
+                {
+                    Assert.That(e.HasComponent<ShipOwnershipComponent>(copy.Owner), Is.False);
+                    Assert.That(e.IsPaused(copy.Owner), Is.True);
+                }
+            });
+            await PoolManager.WaitUntil(server, () =>
+                !e.EntityQuery<ParkingShuttleComponent>(true).Any(ship => ship.Identity == identity), 720);
+            await server.WaitAssertion(() => redeem = Redeem());
+            await PoolManager.WaitUntil(server, () => redeem.IsCompleted, 7200);
+        }
         await server.WaitAssertion(() =>
         {
             redeem.GetAwaiter().GetResult();
             var restored = e.EntityQuery<ParkingShuttleComponent>(true).Single(ship => ship.Identity == identity);
+            Assert.That(e.GetComponent<ShipOwnershipComponent>(restored.Owner).OwnerUserId, Is.EqualTo(session.UserId));
             Assert.That(restored.OwnerAccount, Is.EqualTo(session.UserId.UserId)); Assert.That(restored.ParkingProfile, Is.EqualTo(account.Profile));
             Assert.That(restored.PurchasedWithVoucher, Is.True); Assert.That(e.GetComponent<ShuttleDeedComponent>(card).PurchasedWithVoucher, Is.True);
             var price = server.ResolveDependency<IPrototypeManager>().Index<VesselPrototype>("Wyvern_mini").Price;

@@ -26,7 +26,7 @@ The schema is intentionally usable without the game:
 | Table | Columns | Meaning |
 | --- | --- | --- |
 | `samples` | `id`, `utc`, `run`, `tick`, `gc`, `payload` | Actual base measurement and JSON of `PerformanceMonitorSample` |
-| `reports` | `id`, `utc`, `run`, `kind`, `line` | Original engine summary, slow-tick/PVS warning, system/phase/component report, or monitor phase sample |
+| `reports` | `id`, `utc`, `run`, `kind`, `line` | Original engine summary, slow-tick/PVS warning, system/phase/component report, monitor phase sample or world census |
 | `metadata` | `key`, `value` | Schema version and timestamp units |
 
 `utc` is Unix seconds in UTC, `run` identifies the recording process. The base
@@ -41,6 +41,28 @@ At the default 5-second base interval, the sample limit covers over 11 days.
 Extremely verbose diagnostics can reach the report quota sooner; oldest records
 are pruned. Completed rounds are not erased by a normal round restart. Old round
 files can be archived or removed by the server operator.
+
+## World composition
+
+F7 → **Состав ECS** shows `AwakeBodies`, `ActiveContacts` and `DormantContacts`
+from each base sample. Older samples can lack these counters. An active pair
+is on the regular physics work list even when both bodies are asleep.
+
+The monitor starts a census approximately once per minute. The server visits
+live IDs incrementally with a target of 0.25 ms and at most 4,096 probes per
+tick. Changes during the scan are possible. Compare `Started`, `Finished`,
+`AtStart`, `AtEnd` and `Counted` before attributing a difference to gameplay.
+Use `reports.kind = 'world'` to read the JSON snapshots. Match the sample's
+`run` and choose the latest completed census at or before its timestamp.
+
+`Maps`, `Grids` and `Prototypes` each describe the same population. Each group
+combines the eight leaders by size, growth, decline, contact endpoints,
+awake bodies and deferred retirement. Missing rows may fall outside these
+rankings. A disappearing group can still appear in the decline ranking.
+`Change` compares consecutive completed scans in the same round. It is null
+if either scan exceeded the group limit or there is no previous scan.
+`ContactEnds` counts both sides of each pair. The deferred category comes
+from the retirement queue and omits exception details.
 
 ## Offline export
 

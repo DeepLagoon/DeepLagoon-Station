@@ -529,7 +529,7 @@ public sealed partial class ParkingSystem : EntitySystem
                 return config;
         return null;
     }
-    private void Deliver(Context context, EntityUid grid, NetEntity? selected, bool legacyRecovery = false,
+    private void DockParkingShip(Context context, EntityUid grid, NetEntity? selected, bool legacyRecovery = false,
         ShuttleCompensationSlot? compensation = null)
     {
         var ship = Comp<ParkingShuttleComponent>(grid);
@@ -547,10 +547,6 @@ public sealed partial class ParkingSystem : EntitySystem
         ship.AutoParkingNoticePending = false;
         ship.ParkingCharacter = context.Character;
         RestoreStationMembership((grid, ship), compensation);
-        _ownership.RegisterShipOwnership(grid, context.Session);
-        if (_parkingMaps.Remove(grid, out var parking) && Exists(parking)) Del(parking);
-        if (AutoParkingDebugEnabled)
-            Log.Info($"Shuttle {ToPrettyString(grid)} recalled through the parking console at {ToPrettyString(_stations.GetOwningStation(context.Console))}.");
     }
 
     internal void RestoreStationMembership(Entity<ParkingShuttleComponent> shuttle, ShuttleCompensationSlot? compensation)
@@ -565,6 +561,13 @@ public sealed partial class ParkingSystem : EntitySystem
         ship.ReturnStation = null;
     }
 
+    private void PublishParkingShip(Context context, EntityUid grid)
+    {
+        _ownership.RegisterShipOwnership(grid, context.Session);
+        if (_parkingMaps.Remove(grid, out var parking) && Exists(parking)) Del(parking);
+        if (AutoParkingDebugEnabled)
+            Log.Info($"Shuttle {ToPrettyString(grid)} recalled through the parking console at {ToPrettyString(_stations.GetOwningStation(context.Console))}.");
+    }
     private async Task RedeemStored(Context context, Guid slotId, NetEntity? dock, bool preserveUpgrades, Guid shift)
     {
         if (OwnedShip(context) != null) throw new InvalidOperationException("Сначала сохраните действующий шаттл с ID-карты.");
@@ -631,29 +634,41 @@ public sealed partial class ParkingSystem : EntitySystem
                     : "Условия изменились. Оплата учтена; повторите выкуп тем же персонажем.");
             restored.OwnerName = Name(context.Actor);
             _shipyard.BindParkingDeed(grid, context.Card, snapshot.Name, restored.OwnerName);
-            Deliver(context, grid, dock, recovery.Legacy, compensation);
+            DockParkingShip(context, grid, dock, recovery.Legacy, compensation);
             // Restore voucher restrictions in the same main-thread publication, not on a later timer tick.
             if (compensation?.Voucher == true)
             {
                 restored.PurchasedWithVoucher = true;
                 _shipyard.MarkParkingVoucher(grid, context.Card);
-                EntityManager.System<Content.Server._DeepLagoon.PersonalStorage.CrashShipRecoverySystem>().Register(grid, context.Actor);
             }
             // Synchronous transition before the next game tick can expose the restored grid to clients.
             if (freeReturn)
                 _store.CompleteFreeReturn(user, slotId, snapshot, shift, _timing.RealTime);
             else
                 _store.CompleteRedeem(user, slotId);
-            _activeShips[snapshot.Identity] = grid;
-            _items.Published(snapshot.Identity, "платная парковка", grid, restoration.Load.Entities,
-                context.Actor, context.Console);
-            EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(restoration.Map);
         }
         catch
         {
             if (TryComp<ShuttleDeedComponent>(context.Card, out var deed) && deed.ShuttleUid == grid) RemComp<ShuttleDeedComponent>(context.Card);
             DiscardStoredRestoration(restoration);
             throw;
+        }
+
+        // Do not register a disposable copy as a player's ship. The synchronous store
+        // transition above is the point of no return. A later callback failure must
+        // never hide or retire the only remaining copy.
+        try
+        {
+            _activeShips[snapshot.Identity] = grid;
+            PublishParkingShip(context, grid);
+            if (compensation?.Voucher == true)
+                EntityManager.System<Content.Server._DeepLagoon.PersonalStorage.CrashShipRecoverySystem>().Register(grid, context.Actor);
+            _items.Published(snapshot.Identity, "платная парковка", grid, restoration.Load.Entities,
+                context.Actor, context.Console);
+        }
+        finally
+        {
+            EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().Queue(restoration.Map);
         }
     }
 }

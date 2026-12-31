@@ -64,6 +64,30 @@ public sealed class PerformanceJournalTests
     }
 
     [Test]
+    public async Task CensusNeverLeaksAcrossTimesOrServerProcesses()
+    {
+        var groups = new PerformanceWorldGroup(0, false, []);
+        var world = new PerformanceWorldSnapshot(1700000012, 1700000015, null, 2, 1, 3, groups, groups, groups);
+        await using (var writer = new PerformanceJournal(_directory))
+        {
+            writer.Record(256, Sample(10));
+            writer.World(256, world);
+            writer.Record(256, Sample(20) with { AwakeBodies = 14, ActiveContacts = 25, DormantContacts = 3 });
+            writer.World(256, world with { Finished = 1700000030 });
+            Assert.That((await writer.Read(256, 60, 1700000010)).World, Is.Null);
+            var completed = await writer.Read(256, 60, 1700000020);
+            Assert.That(completed.World?.Finished, Is.EqualTo(1700000015));
+            Assert.That(completed.Reports, Is.Empty);
+            Assert.That(completed.Samples[^1].ActiveContacts, Is.EqualTo(25));
+            Assert.That(completed.Samples[0].ActiveContacts, Is.Null);
+        }
+        await using var reopened = new PerformanceJournal(_directory);
+        reopened.Record(256, Sample(40));
+        Assert.That((await reopened.Read(256, 60, 1700000040)).World, Is.Null);
+        Assert.That((await reopened.Read(256, 60, 1700000020)).World?.Finished, Is.EqualTo(1700000015));
+    }
+
+    [Test]
     public async Task DiskFailureStaysOnTheWorkerAndIsVisibleInsteadOfCrashingTheTick()
     {
         Directory.CreateDirectory(_directory);

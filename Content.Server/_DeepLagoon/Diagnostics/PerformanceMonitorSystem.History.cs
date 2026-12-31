@@ -43,6 +43,7 @@ public sealed partial class PerformanceMonitorSystem
         state.HistorySeconds = seconds;
         state.JournalStatus += $" · строк выборок: {history.Count:N0}" + (history.Truncated ? " · достигнут предел хранения" : "");
         if (at <= 0) return state;
+        state.World = history.World;
         state.Entities = history.Samples.LastOrDefault()?.Entities ?? -1;
         state.TrackedCandidates = history.Samples.LastOrDefault()?.CleanupCandidates ?? 0;
         state.Candidates = []; // Cleanup targets are world entities now, never historical journal entities.
