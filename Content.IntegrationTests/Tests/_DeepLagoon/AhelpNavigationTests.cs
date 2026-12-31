@@ -11,9 +11,11 @@ using Content.Shared.Ghost;
 using Content.Shared.Mind;
 using Content.Shared._NF.Shipyard.Components;
 using Content.Shared._DeepLagoon.Ahelp;
+using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Server.Player;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Input;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
 
@@ -22,6 +24,49 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture]
 public sealed class AhelpNavigationTests
 {
+    [Test]
+    public async Task AdminPlayerFilterIsClickableInsideSidebar()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        await pair.Client.WaitAssertion(() =>
+        {
+            var ui = pair.Client.ResolveDependency<IUserInterfaceManager>();
+            using var window = new AhelpWindow(pair.Client.EntMan.System<BwoinkSystem>(), Guid.NewGuid(), true);
+            window.OpenCentered();
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            object Field(string name) => typeof(AhelpWindow).GetField(name, flags)!.GetValue(window);
+            var sidebar = (Control) Field("_sidebar");
+            var buttons = sidebar.Children.First().Children.OfType<Button>().ToArray();
+            Assert.That(buttons.Select(b => b.Text), Is.EqualTo(new[] { "Новые", "Мои", "В работе", "Игроки" }));
+            foreach (var button in buttons)
+                button.MinWidth = 85;
+
+            void Input(string name, params object[] args) => ui.GetType().GetMethod(name)!.Invoke(ui, args);
+            foreach (var size in new[] { window.SetSize, window.MinSize, new Vector2(1500, 700) })
+            {
+                window.SetSize = size;
+                window.Measure(size);
+                window.Arrange(UIBox2.FromDimensions(Vector2.Zero, size));
+                Assert.That(buttons[2].Position.Y, Is.GreaterThanOrEqualTo(buttons[0].Height));
+                Assert.That(buttons[3].Position.Y, Is.EqualTo(buttons[2].Position.Y));
+                foreach (var index in new[] { 0, 1, 2, 3 })
+                {
+                    var button = buttons[index];
+                    Assert.That(button.GlobalPixelPosition.X + button.PixelSize.X,
+                        Is.LessThanOrEqualTo(sidebar.GlobalPixelPosition.X + sidebar.PixelSize.X));
+                    var point = new ScreenCoordinates(button.GlobalPixelPosition + button.PixelSize / 2, window.Window!.Id);
+                    Input("HandleCanFocusDown", point, null);
+                    Input("KeyBindDown", new BoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Down, point, true));
+                    Input("KeyBindUp", new BoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Up, point, true));
+                    Input("HandleCanFocusUp");
+                    Assert.That(Field("_filter"), Is.EqualTo(index), button.Text);
+                }
+            }
+            window.Close();
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task HistoryReturnsToCurrentConversationAndIgnoresLateReplies(bool admin)

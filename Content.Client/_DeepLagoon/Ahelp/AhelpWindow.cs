@@ -168,11 +168,15 @@ public sealed partial class AhelpWindow : FancyWindow
                 _body.AddChild(_mentorPanel);
             }
             else _body.AddChild(side);
-            var filters = ActionRow();
+            Container filters = _isAdmin
+                ? new GridContainer { Columns = 2, HSeparationOverride = 3, VSeparationOverride = 3 }
+                : ActionRow();
             foreach (var (label, index) in new[] { ("Новые", 0), ("Мои", 1), ("В работе", 2), ("Игроки", 3) })
             {
                 if (mentor && index >= 2) continue;
-                filters.AddChild(Button(label, () => { _filter = index; PopulateQueue(); }));
+                var filter = Button(label, () => { _filter = index; PopulateQueue(); });
+                filter.HorizontalExpand = _isAdmin;
+                filters.AddChild(filter);
             }
             if (mentor)
             {
