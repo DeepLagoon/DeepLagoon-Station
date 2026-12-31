@@ -11,11 +11,14 @@ namespace Content.Server._NF.GameRule;
 
 public sealed partial class PointOfInterestSystem
 {
-    private static readonly ProtoId<PointOfInterestPrototype> CoinRelay = "LagoonNetworkRelayCoin";
-    private static readonly ProtoId<PointOfInterestPrototype> TriadRelay = "LagoonNetworkRelayTriad";
+    private static readonly (ProtoId<PointOfInterestPrototype> Prototype, string NameKey, int Count)[] RelayVariants =
+    [
+        ("LagoonNetworkRelayCoin", "lagoon-network-relay-coin", 6),
+        ("LagoonNetworkRelayTriad", "lagoon-network-relay-triad", 2),
+        ("LagoonNetworkRelayCascade", "lagoon-network-relay-cascade", 2),
+    ];
 
-    internal const int CoinRelayCount = 8;
-    internal const int RelayCount = 10;
+    internal static readonly int RelayCount = RelayVariants.Sum(variant => variant.Count);
     internal const float RelayPoiClearance = 1000f;
 
     [Dependency] private SharedTransformSystem _transform = default!;
@@ -52,17 +55,18 @@ public sealed partial class PointOfInterestSystem
                 return;
             }
 
-            var coin = _proto.Index(CoinRelay);
-            var triad = _proto.Index(TriadRelay);
-            for (var index = 0; index < positions.Length; index++)
+            var index = 0;
+            foreach (var (prototype, nameKey, count) in RelayVariants)
             {
-                var isCoin = index < CoinRelayCount;
-                var proto = isCoin ? coin : triad;
-                var name = Loc.GetString(isCoin ? "lagoon-network-relay-coin" : "lagoon-network-relay-triad",
-                    ("number", isCoin ? index + 1 : index - CoinRelayCount + 1));
+                var proto = _proto.Index(prototype);
+                for (var number = 1; number <= count; number++)
+                {
+                    var name = Loc.GetString(nameKey, ("number", number));
+                    if (!TrySpawnPoiGrid(map, proto, positions[index], out _, name))
+                        Log.Error($"Could not load LagoonNet relay platform {proto.ID} at slot {index + 1}.");
 
-                if (!TrySpawnPoiGrid(map, proto, positions[index], out _, name))
-                    Log.Error($"Could not load LagoonNet relay platform {proto.ID} at slot {index + 1}.");
+                    index++;
+                }
             }
 
             return;
@@ -74,7 +78,7 @@ public sealed partial class PointOfInterestSystem
     {
         const int orientationAttempts = 64;
         const int candidatesPerSector = 32;
-        const float sector = MathF.Tau / RelayCount;
+        var sector = MathF.Tau / RelayCount;
         const float angularJitter = 5 * MathF.PI / 180;
         // Reserve room for the machine's local offset from the grid origin while keeping it inside 7–8 km.
         const float minimumRadius = 7020f;

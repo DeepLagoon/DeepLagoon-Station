@@ -10,6 +10,7 @@ using Content.Server.Power.SMES;
 using Content.Shared.Radio.Components;
 using Robust.Shared.EntitySerialization.Systems;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Localization;
 using Robust.Shared.Map;
 using Robust.Shared.Utility;
 
@@ -18,14 +19,16 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class LagoonNetworkRelayTests
 {
-    [TestCase("coin", 24, 6)]
-    [TestCase("triad", 15, 2)]
-    public async Task PlatformPowersItsRelayAndRadioFromWiredSolars(string variant, int panels, int radios)
+    [TestCase("coin", 24, 7, 0)]
+    [TestCase("triad", 15, 2, 0)]
+    [TestCase("cascade", 32, 1, 6)]
+    public async Task PlatformPowersItsRelaysAndRadiosFromWiredSolars(string variant, int panels, int transmitters, int radios)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
         var server = pair.Server;
         var entities = server.EntMan;
-        EntityUid platform = default, relay = default, edge = default;
+        EntityUid platform = default, edge = default;
+        List<EntityUid> relays = [];
         var solarSuppliers = new List<PowerSupplierComponent>();
         List<EntityUid> radioServers = [];
 
@@ -39,10 +42,17 @@ public sealed class LagoonNetworkRelayTests
             platform = loaded!.Value.Owner;
             maps.InitializeMap(mapId);
 
-            relay = entities.AllEntities<LagoonNetworkBeaconComponent>()
-                .Single(x => entities.GetComponent<TransformComponent>(x.Owner).GridUid == platform).Owner;
-            Assert.That(entities.GetComponent<TransformComponent>(relay).Anchored, Is.True);
-            Assert.That(entities.GetComponent<LagoonNetworkBeaconComponent>(relay).LongRange, Is.True);
+            relays = entities.AllEntities<LagoonNetworkBeaconComponent>()
+                .Where(x => entities.GetComponent<TransformComponent>(x.Owner).GridUid == platform)
+                .Select(x => x.Owner).ToList();
+            Assert.That(relays, Has.Count.EqualTo(transmitters));
+            foreach (var relay in relays)
+            {
+                var xform = entities.GetComponent<TransformComponent>(relay);
+                Assert.That(xform.Anchored, Is.True);
+                Assert.That(xform.LocalPosition.Length(), Is.LessThanOrEqualTo(6f));
+                Assert.That(entities.GetComponent<LagoonNetworkBeaconComponent>(relay).LongRange, Is.True);
+            }
 
             foreach (var panel in entities.AllEntities<NFSolarPanelComponent>())
             {
@@ -62,14 +72,20 @@ public sealed class LagoonNetworkRelayTests
                     entities.GetComponent<PowerNetworkBatteryComponent>(smes.Owner).CanDischarge = false;
             }
 
-            var relayPosition = transform.GetWorldPosition(relay);
+            // Probe east of the easternmost relay so no other transmitter extends the boundary.
+            var relayPosition = relays.Select(uid => transform.GetWorldPosition(uid)).MaxBy(pos => pos.X);
             edge = entities.SpawnAttachedTo(null, new EntityCoordinates(map, relayPosition + new Vector2(10000, 0)));
         });
 
         await server.WaitRunTicks(8 * server.Timing.TickRate);
         await server.WaitAssertion(() =>
         {
-            Assert.That(entities.GetComponent<PowerConsumerComponent>(relay).ReceivedPower, Is.EqualTo(3000));
+            foreach (var relay in relays)
+            {
+                var power = entities.GetComponent<PowerConsumerComponent>(relay);
+                Assert.That(power.ReceivedPower, Is.EqualTo(3000));
+                Assert.That(entities.GetComponent<LagoonNetworkBeaconComponent>(relay).Online, Is.True);
+            }
             Assert.That(entities.System<LagoonNetworkSystem>().HasCoverage(edge), Is.True);
             Assert.That(radioServers.All(x => entities.GetComponent<ApcPowerReceiverComponent>(x).Powered), Is.True);
 
@@ -86,14 +102,15 @@ public sealed class LagoonNetworkRelayTests
         await server.WaitRunTicks(server.Timing.TickRate);
         await server.WaitAssertion(() =>
         {
-            Assert.That(entities.GetComponent<LagoonNetworkBeaconComponent>(relay).Online, Is.False);
+            foreach (var relay in relays)
+                Assert.That(entities.GetComponent<LagoonNetworkBeaconComponent>(relay).Online, Is.False);
             Assert.That(entities.System<LagoonNetworkSystem>().HasCoverage(edge), Is.False);
         });
         await pair.CleanReturnAsync();
     }
 
     [Test]
-    public async Task SectorGeneratorLoadsEightCoinsAndTwoTriads()
+    public async Task SectorGeneratorLoadsSixCoinsTwoTriadsAndTwoCascades()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
         var testMap = await pair.CreateTestMap();
@@ -115,16 +132,25 @@ public sealed class LagoonNetworkRelayTests
                 if (mapId != xform.MapID || !beacon.LongRange)
                     continue;
                 Assert.That(xform.GridUid, Is.Not.Null);
-                Assert.That(grids.Add(xform.GridUid!.Value), Is.True);
-                Assert.That(Vector2.Distance(transform.GetWorldPosition(uid), center), Is.InRange(7000f,8000f));
+                grids.Add(xform.GridUid!.Value);
+                Assert.That(Vector2.Distance(transform.GetWorldPosition(uid), center), Is.InRange(7000f, 8000f));
             }
 
             var panels = entities.AllEntities<NFSolarPanelComponent>()
                 .Select(x => entities.GetComponent<TransformComponent>(x.Owner).GridUid).ToList();
-            var counts = grids.Select(grid => panels.Count(x => x == grid)).ToArray();
-            Assert.That(counts, Has.Length.EqualTo(10));
-            Assert.That(counts.Count(n => n == 24), Is.EqualTo(8));
-            Assert.That(counts.Count(n => n == 15), Is.EqualTo(2));
+            Assert.That(grids, Has.Count.EqualTo(10));
+            CheckPlatforms(24, "lagoon-network-relay-coin", 6);
+            CheckPlatforms(15, "lagoon-network-relay-triad", 2);
+            CheckPlatforms(32, "lagoon-network-relay-cascade", 2);
+
+            void CheckPlatforms(int panelCount, string nameKey, int expectedCount)
+            {
+                var names = grids.Where(grid => panels.Count(x => x == grid) == panelCount)
+                    .Select(grid => entities.GetComponent<MetaDataComponent>(grid).EntityName);
+                var expected = Enumerable.Range(1, expectedCount)
+                    .Select(number => Loc.GetString(nameKey, ("number", number)));
+                Assert.That(names, Is.EquivalentTo(expected));
+            }
         });
         await pair.CleanReturnAsync();
     }

@@ -7,3 +7,4 @@ ent-DLLagoonNetworkRelay = секторный ретранслятор LagoonNet
     .desc = Стационарный ретранслятор, покрывающий зону радиусом 10 км при получении 3 кВт по высоковольтной линии.
 lagoon-network-relay-coin = Ретранслятор LagoonNet «Монетка» { $number }
 lagoon-network-relay-triad = Ретранслятор LagoonNet «Триада» { $number }
+lagoon-network-relay-cascade = Ретранслятор LagoonNet «Каскад» { $number }

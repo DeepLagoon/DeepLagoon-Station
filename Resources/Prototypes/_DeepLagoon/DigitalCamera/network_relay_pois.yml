@@ -39,3 +39,24 @@
     LagoonNetworkRelayTriad:
       stationProto: RecordsFrontierOutpost
       components: []
+
+- type: pointOfInterest
+  id: LagoonNetworkRelayCascade
+  parent: [BasePOI, BaseRepairablePOI]
+  name: LagoonNet Relay Cascade
+  spawnGroup: LagoonNetworkRelay
+  gridPath: /Maps/_DeepLagoon/POI/lagoon_net_relay_cascade.yml
+  addComponents:
+  - type: IFF
+    color: "#70C6E0"
+
+- type: gameMap
+  id: LagoonNetworkRelayCascade
+  mapName: LagoonNet Relay Cascade
+  mapPath: /Maps/_DeepLagoon/POI/lagoon_net_relay_cascade.yml
+  isGrid: true
+  minPlayers: 0
+  stations:
+    LagoonNetworkRelayCascade:
+      stationProto: RecordsFrontierOutpost
+      components: []

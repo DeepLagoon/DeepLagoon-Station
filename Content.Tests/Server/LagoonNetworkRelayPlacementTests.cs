@@ -35,8 +35,8 @@ public sealed class LagoonNetworkRelayPlacementTests
 
             for (var index = 0; index < positions.Length; index++)
             {
-                // Both authored relay offsets are under 4 m. Include that margin on the outer bounds.
-                Assert.That(spokes[index].Length(), Is.InRange(7004, 7996));
+                // Allow 6 m for the transmitter positions on each platform.
+                Assert.That(spokes[index].Length(), Is.InRange(7006, 7994));
                 Assert.That(obstacles.All(obstacle => Vector2.Distance(positions[index], obstacle.Center) >= obstacle.Radius));
                 var next = spokes[(index + 1) % positions.Length];
                 var gap = MathF.Acos(Vector2.Dot(Vector2.Normalize(spokes[index]), Vector2.Normalize(next))) * 180 / MathF.PI;
@@ -49,7 +49,7 @@ public sealed class LagoonNetworkRelayPlacementTests
                 var angle = step * MathF.Tau / 360;
                 var edge = 16000 * new Vector2(MathF.Cos(angle), MathF.Sin(angle));
                 Assert.That(spokes.Min(spoke => Vector2.Distance(spoke, edge)),
-                    Is.LessThanOrEqualTo(LagoonNetworkBeaconComponent.RelayRadius - 4f));
+                    Is.LessThanOrEqualTo(LagoonNetworkBeaconComponent.RelayRadius - 6f));
             }
         }
 

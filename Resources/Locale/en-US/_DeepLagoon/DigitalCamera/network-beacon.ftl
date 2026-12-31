@@ -7,3 +7,4 @@ ent-DLLagoonNetworkRelay = LagoonNet sector relay
     .desc = A fixed relay that provides LagoonNet coverage within 10 km while receiving 3 kW from its high-voltage line.
 lagoon-network-relay-coin = LagoonNet Relay Coin { $number }
 lagoon-network-relay-triad = LagoonNet Relay Triad { $number }
+lagoon-network-relay-cascade = LagoonNet Relay Cascade { $number }
