@@ -1,3 +1,4 @@
+using Content.Server._Mono.GridClaimer;
 using Content.Server.Shuttles.Components;
 using Content.Server.Shuttles.Systems;
 
@@ -67,6 +68,11 @@ public sealed partial class AgeCleanupSystem
         if (!SalvageEnabled || !drone.CoresInitialized || drone.Defeated || drone.Cores.Count == 0 ||
             HasLinearThrust(grid, drone) || !drone.HadLinearThrusters)
             return false;
+        return HasLiveDroneCore(grid, drone);
+    }
+
+    private bool HasLiveDroneCore(EntityUid grid, NpcDroneCleanupComponent drone)
+    {
         foreach (var core in drone.Cores)
             if (!TerminatingOrDeleted(core) && !EntityManager.IsQueuedForDeletion(core) && Transform(core).GridUid == grid)
                 return true;
@@ -75,6 +81,16 @@ public sealed partial class AgeCleanupSystem
 
     internal static bool IsDroneTimer(AgeCleanupKind kind) =>
         kind is AgeCleanupKind.DefeatedDrone or AgeCleanupKind.StrandedDrone;
+
+    internal bool IsActiveWorldDrone(EntityUid grid, NpcDroneCleanupComponent drone, bool admitting = false)
+    {
+        if (!drone.WorldGenerated || drone.Defeated || !drone.CoresInitialized || !HasLiveDroneCore(grid, drone) ||
+            HasShipClaim(grid) || TryComp<ClaimableGridComponent>(grid, out var claim) && claim.Claimed)
+            return false;
+
+        // Reserve the slot for sibling rolls before power has updated for the first time.
+        return admitting && drone.SpawnTick == _clock.CurTick || !drone.HadLinearThrusters || HasLinearThrust(grid, drone);
+    }
 
     // Grid appraisal and cold storage can run before the next ten-second age
     // pass. Route disabled ships by live capabilities, even with no timer yet.

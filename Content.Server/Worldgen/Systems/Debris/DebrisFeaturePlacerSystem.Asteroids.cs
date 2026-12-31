@@ -45,7 +45,10 @@ public sealed partial class DebrisFeaturePlacerSystem
     }
 
     private void OnPlacerShutdown(EntityUid uid, DebrisFeaturePlacerControllerComponent component, ComponentShutdown args)
-        => CancelDeferredAsteroids(uid);
+    {
+        CancelDeferredAsteroids(uid);
+        _waitingDrones.Remove(uid);
+    }
 
     private void CancelDeferredAsteroids(EntityUid controller)
     {
@@ -88,6 +91,8 @@ public sealed partial class DebrisFeaturePlacerSystem
 
     public override void Update(float frameTime)
     {
+        UpdateDronePopulation();
+
         // At most one delayed placement per tick, including after a large unload.
         if (_waitingControllers.First is not { } node || !CanGenerateAsteroid())
             return;
@@ -149,7 +154,7 @@ public sealed partial class DebrisFeaturePlacerSystem
     private void SpawnDebris(EntityUid controller, DebrisFeaturePlacerControllerComponent placer,
         Vector2 point, EntityCoordinates coordinates, string prototype)
     {
-        var spawned = Spawn(prototype, coordinates);
+        var spawned = SpawnWorldFeature(controller, point, coordinates, prototype);
         foreach (var grid in ResolveSpawnedDebris(spawned))
         {
             RegisterSlot(controller, placer, grid, EnsureComp<OwnedDebrisComponent>(grid), point);

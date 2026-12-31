@@ -22,6 +22,9 @@ public sealed partial class AgeCleanupComponent : Component
 [RegisterComponent]
 public sealed partial class NpcDroneCleanupComponent : Component
 {
+    // Keep provenance when leaving the original chunk, splitting or restoring a snapshot.
+    [DataField] public bool WorldGenerated;
+    public Robust.Shared.Timing.GameTick? SpawnTick;
     [DataField] public bool Defeated;
     [DataField] public Guid StockIdentity;
     // Older snapshots only tagged portable gear. Never infer the ownership of

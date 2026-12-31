@@ -1,5 +1,6 @@
 using Content.Server._DeepLagoon.Cleanup;
 using Content.Server._DeepLagoon.Mapping;
+using Content.Server.Worldgen.Systems.Debris;
 using Content.Shared.Random.Helpers;
 using Robust.Shared.EntitySerialization.Systems;
 using Robust.Shared.Map;
@@ -28,6 +29,13 @@ public sealed partial class GridSpawnerSystem : EntitySystem
     {
         var xform = Transform(ent.Owner);
 
+        // The concrete hull is known here, even behind nested random/table markers.
+        // Only a synchronous worldgen placement can opt in. Manual markers still load normally.
+        var placement = EntityManager.System<DebrisFeaturePlacerSystem>();
+        var worldDrone = ent.Comp.AddComponents.ContainsKey("NpcDroneCleanup") && placement.PlacingWorldFeature;
+        if (worldDrone && !placement.AdmitDrone(ent.Owner, xform))
+            return;
+
         if (_loader.TryLoadGridTracked(xform.MapID, ent.Comp.Path, out var grid, offset: _transform.GetWorldPosition(xform)))
         {
             if (ent.Comp.NameGrid)
@@ -45,7 +53,11 @@ public sealed partial class GridSpawnerSystem : EntitySystem
 
             EntityManager.AddComponents(grid.Value, ent.Comp.AddComponents);
             if (TryComp<NpcDroneCleanupComponent>(grid.Value.Owner, out var drone))
+            {
                 EntityManager.System<AgeCleanupSystem>().RegisterDroneStock(grid.Value.Owner, drone);
+                if (worldDrone)
+                    placement.RegisterWorldDrone(drone);
+            }
             ent.Comp.SpawnedGrid = grid.Value.Owner;
         }
     }

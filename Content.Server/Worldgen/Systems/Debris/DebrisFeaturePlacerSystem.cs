@@ -133,6 +133,7 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
         // On the next load, existing owners and DeferWorldgen prevent duplicates.
         component.DoSpawns = true;
         CancelDeferredAsteroids(uid);
+        _waitingDrones.Remove(uid);
         var chunks = EntityManager.System<Content.Server._DeepLagoon.SpaceChunks.SpaceChunkSystem>();
         if (chunks.RetainWorldgen(args.Chunk)) return;
         foreach (var (_, debris) in component.OwnedDebris) // Mono Re-add

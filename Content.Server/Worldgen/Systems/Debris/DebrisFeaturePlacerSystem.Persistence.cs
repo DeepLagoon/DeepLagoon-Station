@@ -1,4 +1,5 @@
 using System.Numerics;
+using Content.Server._DeepLagoon.Cleanup;
 using Content.Server.Worldgen.Components;
 using Content.Server.Worldgen.Components.Debris;
 using Robust.Shared.EntitySerialization;
@@ -32,6 +33,9 @@ public sealed partial class DebrisFeaturePlacerSystem
             throw new InvalidOperationException("Space chunk already has a live occupant at the saved point.");
         var owned = EnsureComp<OwnedDebrisComponent>(uid); owned.OwningController = controller; owned.LastKey = point;
         placer.OwnedDebris[point] = uid; placer.DoSpawns = false;
+        // Old snapshots predate the provenance flag. Only saved worldgen owners reach this path.
+        if (HasComp<WorldgenDronePopulationComponent>(map) && TryComp<NpcDroneCleanupComponent>(uid, out var drone))
+            drone.WorldGenerated = true;
         ForgetVacancy(map, cell, point);
     }
 

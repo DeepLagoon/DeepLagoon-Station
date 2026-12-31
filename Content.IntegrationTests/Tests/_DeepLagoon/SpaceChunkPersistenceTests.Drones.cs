@@ -227,6 +227,8 @@ public sealed partial class SpaceChunkPersistenceTests
             em.System<BatterySystem>().SetCharge(cell, 123);
             em.System<MetaDataSystem>().SetEntityName(cell, "DL-drone-saved-cell");
             PauseDrone(em, original); // An active, moving drone stays resident; freeze only the fixture.
+            // Simulate an older saved worldgen hull that predates the population marker.
+            em.AddComponent<Content.Server.Worldgen.Systems.Debris.WorldgenDronePopulationComponent>(map.MapUid);
         });
         await WaitForDamageEffects(pair, original);
         for (var cycle = 0; cycle < 2; cycle++)
@@ -246,6 +248,7 @@ public sealed partial class SpaceChunkPersistenceTests
                 Assert.That(em.GetComponent<MetaDataComponent>(restored).EntityName, Is.EqualTo("DL-drone-saved-grid"));
                 Assert.That(em.GetComponent<OwnedDebrisComponent>(restored).OwningController, Is.EqualTo(chunk));
                 var drone = em.GetComponent<NpcDroneCleanupComponent>(restored);
+                Assert.That(drone.WorldGenerated, Is.True);
                 Assert.That(drone.Cores.Count, Is.EqualTo(coreCount));
                 Assert.That(em.GetComponent<GridCleanupGridComponent>(restored).CleanupAccumulator,
                     Is.EqualTo(TimeSpan.FromSeconds(41)), "Ordinary grid cleanup progress must survive hibernation.");

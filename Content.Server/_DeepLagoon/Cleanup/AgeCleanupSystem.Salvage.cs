@@ -182,6 +182,9 @@ public sealed partial class AgeCleanupSystem
         EnsureComp<NpcDroneStockComponent>(product).Identity = stock.Identity;
     }
 
+    internal bool CanDespawnWorldDrone(EntityUid root, NpcDroneCleanupComponent drone) =>
+        drone.WorldGenerated && IsUnclaimedCleanupGrid(root) && InspectDroneCargo(root, drone, null);
+
     // Only the branch that is about to be consumed needs a fresh deletion check.
     private bool InspectDroneCargo(EntityUid root, NpcDroneCleanupComponent drone, EntityUid? branch)
     {

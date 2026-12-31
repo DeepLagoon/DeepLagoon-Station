@@ -98,7 +98,10 @@ public sealed partial class GridCleanupSystem : BaseCleanupSystem<MapGridCompone
             metadata.EntityLifeStage >= EntityLifeStage.Terminating || EntityManager.IsQueuedForDeletion(uid) ||
             !revalidatePending && EntityManager.System<Content.Server._DeepLagoon.Performance.StagedMapDeletionSystem>().IsPending(uid))
             return false;
-        if (!_ageCleanup.IsUnclaimedCleanupGrid(uid) || !TryComp<PhysicsComponent>(uid, out var body))
+        // Active worldgen drones use the 2 km population rule, including EVA players.
+        // The generic grid timer has a shorter radius and would retire them during an encounter.
+        if (TryComp<NpcDroneCleanupComponent>(uid, out var drone) && _ageCleanup.IsActiveWorldDrone(uid, drone) ||
+            !_ageCleanup.IsUnclaimedCleanupGrid(uid) || !TryComp<PhysicsComponent>(uid, out var body))
         {
             if (TryComp<GridCleanupGridComponent>(uid, out var previous))
                 previous.CleanupAccumulator = TimeSpan.Zero;

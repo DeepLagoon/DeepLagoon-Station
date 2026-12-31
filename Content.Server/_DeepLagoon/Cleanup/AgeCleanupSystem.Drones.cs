@@ -137,6 +137,7 @@ public sealed partial class AgeCleanupSystem
             return;
 
         var fragment = EnsureComp<NpcDroneCleanupComponent>(args.Grid);
+        fragment.WorldGenerated = source.Comp.WorldGenerated;
         fragment.StockIdentity = source.Comp.StockIdentity;
         fragment.StructuresRegistered = source.Comp.StructuresRegistered;
         fragment.HadLinearThrusters |= source.Comp.HadLinearThrusters;
