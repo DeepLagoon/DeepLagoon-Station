@@ -204,6 +204,9 @@ public sealed partial class SalvageSystem
 
     private void OnFTLCompleted(ref FTLCompletedEvent args)
     {
+        if (_returningExpeditions.Remove(args.Entity))
+            RefreshExpeditionModes(args.Entity);
+
         if (!TryComp<SalvageExpeditionComponent>(args.MapUid, out var component))
             return;
 
@@ -264,6 +267,10 @@ public sealed partial class SalvageSystem
         {
             return;
         }
+
+        if (expedition.ReturnLocations.ContainsKey(ev.Entity) &&
+            !EntityManager.System<Content.Server._DeepLagoon.Voyages.SectorExpeditionSystem>().HasSectorFlight(ev.Entity))
+            _returningExpeditions.Add(ev.Entity);
 
         station.CanFinish = false; // Frontier
 

@@ -17,12 +17,51 @@ using Content.Server._NF.Salvage; // Frontier
 using Content.Server.Shuttles.Components;
 using Content.Shared.Access.Systems;
 using Content.Server._NF.Shuttles.Components;
+using Content.Server._DeepLagoon.Voyages;
 using Content.Shared.Hands.EntitySystems;
 
 namespace Content.Server.Salvage;
 
 public sealed partial class SalvageSystem
 {
+    // The old mission can be cleaned up while the shuttle is still in hyperspace.
+    private readonly HashSet<EntityUid> _returningExpeditions = new();
+
+    internal bool UsesSectorMode(EntityUid uid, SalvageExpeditionConsoleComponent console)
+    {
+        if (console.DispatchByDisk)
+            return false;
+
+        var sectors = EntityManager.System<SectorExpeditionSystem>();
+        var xform = Transform(uid);
+        if (xform.GridUid is { } ship)
+        {
+            // Sector landings also claim a salvage mission. Check the owner first.
+            if (sectors.HasSectorFlight(ship))
+                return true;
+            if (_returningExpeditions.Contains(ship) || GetOutpostFinishSource(xform) != null)
+                return false;
+        }
+
+        return sectors.Enabled &&
+            (!TryComp<SalvageExpeditionDataComponent>(GetExpeditionSource(uid, console, xform), out var data) ||
+             !data.Claimed);
+    }
+
+    internal void RefreshExpeditionModes(EntityUid? grid = null)
+    {
+        var query = AllEntityQuery<SalvageExpeditionConsoleComponent, UserInterfaceComponent, TransformComponent>();
+        while (query.MoveNext(out var uid, out var console, out var ui, out var xform))
+        {
+            if (console.DispatchByDisk || grid != null && xform.GridUid != grid)
+                continue;
+            if (_ui.TryGetUiState<SalvageExpeditionConsoleState>((uid, ui), SalvageConsoleUiKey.Expedition, out var state) &&
+                state.SectorMode == UsesSectorMode(uid, console))
+                continue;
+            UpdateConsole((uid, console));
+        }
+    }
+
     public static readonly EntProtoId CoordinatesDisk = "CoordinatesDisk";
     private const float ShuttleFTLRange = 256f;
     private const float ShuttleFTLMassThreshold = 100f;
@@ -120,7 +159,7 @@ public sealed partial class SalvageSystem
 
     private void OnSalvageClaimMessage(EntityUid uid, SalvageExpeditionConsoleComponent component, ClaimSalvageMessage args)
     {
-        if (!component.DispatchByDisk && _cfgManager.GetCVar(Content.Shared._DeepLagoon.Voyages.SectorExpeditionCVars.Enabled))
+        if (UsesSectorMode(uid, component))
         {
             _trace.Record(TraceKind.Refusal, args.Actor, uid, detail: "Для экспедиции требуется отдельная заявка");
             return;
@@ -254,6 +293,9 @@ public sealed partial class SalvageSystem
 
     private void OnSalvageFinishMessage(EntityUid entity, SalvageExpeditionConsoleComponent component, FinishSalvageMessage e)
     {
+        if (UsesSectorMode(entity, component))
+            return;
+
         var xform = Transform(entity);
         if (xform.MapUid is not { } map || !TryComp<SalvageExpeditionComponent>(map, out var expedition) ||
             expedition.Stage >= ExpeditionStage.Countdown)
@@ -366,6 +408,7 @@ public sealed partial class SalvageSystem
                 continue;
 
             var state = GetState(component);
+            state.SectorMode = UsesSectorMode(uid, console);
             if (console.DispatchByDisk)
                 state.CanFinish = false;
 
@@ -383,7 +426,8 @@ public sealed partial class SalvageSystem
 
     private void UpdateConsole(Entity<SalvageExpeditionConsoleComponent> component)
     {
-        var station = GetExpeditionSource(component, component.Comp);
+        var outpost = component.Comp.DispatchByDisk ? null : GetOutpostFinishSource(Transform(component.Owner));
+        var station = outpost ?? GetExpeditionSource(component, component.Comp);
         SalvageExpeditionConsoleState state;
 
         if (TryComp<SalvageExpeditionDataComponent>(station, out var dataComponent))
@@ -396,7 +440,10 @@ public sealed partial class SalvageSystem
         }
 
         // Frontier: if we have a lingering FTL component, we cannot start a new mission
-        if (!component.Comp.DispatchByDisk &&
+        state.SectorMode = UsesSectorMode(component.Owner, component.Comp);
+        if (component.Comp.DispatchByDisk)
+            state.CanFinish = false;
+        if (!component.Comp.DispatchByDisk && outpost == null &&
             (station is not { } source || !CanOfferExpeditionDeparture(source)))
         {
             state.Cooldown = true; //Hack: disable buttons

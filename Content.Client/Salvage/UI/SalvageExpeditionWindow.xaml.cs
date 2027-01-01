@@ -43,6 +43,11 @@ public sealed partial class SalvageExpeditionWindow : FancyWindow,
         _timing = IoCManager.Resolve<IGameTiming>();
         _prototype = IoCManager.Resolve<IPrototypeManager>();
         _salvage = IoCManager.Resolve<IEntityManager>().EntitySysManager.GetEntitySystem<SharedSalvageSystem>();
+        Finish.OnPressed += _ =>
+        {
+            Finish.Disabled = true;
+            FinishMission?.Invoke();
+        };
     }
 
     public void UpdateState(SalvageExpeditionConsoleState state)
@@ -280,15 +285,7 @@ public sealed partial class SalvageExpeditionWindow : FancyWindow,
             Container.AddChild(box);
         }
 
-        // Frontier
-        Finish.OnPressed += _ =>
-        {
-            Finish.Disabled = true;
-            FinishMission?.Invoke();
-        };
-
         Finish.Disabled = !state.CanFinish;
-        // Frontier
     }
 
     protected override void FrameUpdate(FrameEventArgs args)

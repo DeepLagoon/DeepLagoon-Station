@@ -21,7 +21,10 @@ public sealed partial class SalvageSystem
         if (data.Claimed || IsExpeditionFtlBusy(ship) || IsExpeditionShuttleDocked(ship))
             throw new InvalidOperationException("Шаттл занят, находится в БСС или пристыкован");
         data.Enabled = true; data.Missions.Clear(); data.Missions[parameters.Index] = parameters;
-        data.ActiveMission = parameters.Index; data.NextOffer = _timing.CurTime + TimeSpan.FromHours(2);
+        // Claimed already blocks new offers during generation and landing. Once the ship
+        // leaves, replace the sector-only mission before it can become a classic offer.
+        data.ActiveMission = parameters.Index;
+        data.NextOffer = _timing.CurTime;
         SpawnMission(parameters, ship, console, null); UpdateConsoles(ship, data);
     }
 }

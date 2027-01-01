@@ -1,7 +1,4 @@
 using Content.Client._DeepLagoon.Voyages;
-using Content.Shared._DeepLagoon.Voyages;
-using Robust.Shared.Configuration;
-using Robust.Shared.IoC;
 using Content.Shared.Salvage.Expeditions;
 using JetBrains.Annotations;
 using Robust.Client.UserInterface;
@@ -19,44 +16,62 @@ public sealed class SalvageExpeditionConsoleBoundUserInterface : BoundUserInterf
     {
     }
 
-    protected override void Open()
+    protected override void UpdateState(BoundUserInterfaceState state)
     {
-        base.Open();
-        if (IoCManager.Resolve<IConfigurationManager>().GetCVar(SectorExpeditionCVars.Enabled) &&
-            !EntMan.GetComponent<SalvageExpeditionConsoleComponent>(Owner).DispatchByDisk)
-        { _sectorWindow = EntMan.System<SectorExpeditionUiSystem>().Open(Owner); _sectorWindow.OnClose += Close; return; }
-        _window = this.CreateWindowCenteredLeft<SalvageExpeditionWindow>(); // Frontier: OfferingWindow<SalvageExpeditionWindow
-        _window.Title = Loc.GetString("salvage-expedition-window-title");
-        // Frontier: handlers
-        _window.ClaimMission += index =>
+        base.UpdateState(state);
+        if (!IsOpened || state is not SalvageExpeditionConsoleState current)
+            return;
+
+        if (current.SectorMode)
         {
-            SendMessage(new ClaimSalvageMessage()
+            if (_sectorWindow != null)
+                return;
+
+            // Swapping the view must not close the underlying server UI session.
+            if (_window != null)
             {
-                Index = index,
-            });
-        };
-        _window.FinishMission += () => SendMessage(new FinishSalvageMessage());
-        // End Frontier
+                _window.OnClose -= Close;
+                _window.Close();
+            }
+
+            _sectorWindow = EntMan.System<SectorExpeditionUiSystem>().Open(Owner);
+            _sectorWindow.OnClose += Close;
+            return;
+        }
+
+        CloseSectorWindow();
+        if (_window == null)
+        {
+            _window = this.CreateWindowCenteredLeft<SalvageExpeditionWindow>();
+            _window.Title = Loc.GetString("salvage-expedition-window-title");
+            _window.ClaimMission += index => SendMessage(new ClaimSalvageMessage { Index = index });
+            _window.FinishMission += () => SendMessage(new FinishSalvageMessage());
+        }
+        else if (!_window.IsOpen)
+        {
+            _window.OnClose += Close;
+            _window.OpenCenteredLeft();
+        }
+
+        _window.UpdateState(current);
+    }
+
+    private void CloseSectorWindow()
+    {
+        if (_sectorWindow == null)
+            return;
+
+        _sectorWindow.OnClose -= Close;
+        var ui = EntMan.System<SectorExpeditionUiSystem>();
+        if (ui.Window == _sectorWindow)
+            ui.Close();
+        _sectorWindow = null;
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing && _sectorWindow != null)
-        {
-            _sectorWindow.OnClose -= Close;
-            if (EntMan.System<SectorExpeditionUiSystem>().Window == _sectorWindow) EntMan.System<SectorExpeditionUiSystem>().Close();
-            _sectorWindow = null;
-        }
+        if (disposing)
+            CloseSectorWindow();
         base.Dispose(disposing);
-    }
-
-    protected override void UpdateState(BoundUserInterfaceState state)
-    {
-        base.UpdateState(state);
-
-        if (state is not SalvageExpeditionConsoleState current)
-            return;
-
-        _window?.UpdateState(current);
     }
 }

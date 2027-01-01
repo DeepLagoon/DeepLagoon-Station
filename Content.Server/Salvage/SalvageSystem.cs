@@ -56,7 +56,11 @@ namespace Content.Server.Salvage
             _xformQuery = GetEntityQuery<TransformComponent>();
 
             InitializeExpeditions();
-            SubscribeLocalEvent<Content.Shared.GameTicking.RoundRestartCleanupEvent>(_ => ResetAdaptiveGenerationQueue());
+            SubscribeLocalEvent<Content.Shared.GameTicking.RoundRestartCleanupEvent>(_ =>
+            {
+                _returningExpeditions.Clear();
+                ResetAdaptiveGenerationQueue();
+            });
             InitializeMagnet();
             InitializeRunner();
         }

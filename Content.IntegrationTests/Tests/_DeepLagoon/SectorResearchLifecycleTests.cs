@@ -3,6 +3,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Content.Server._DeepLagoon.Economy;
 using Content.Server._DeepLagoon.Voyages;
 using Content.Server.Database;
 using Content.Server.GameTicking;
@@ -93,11 +94,12 @@ public sealed class SectorResearchLifecycleTests
         var manager = server.ResolveDependency<IServerDbManager>();
         var tasks = server.ResolveDependency<ITaskManager>();
         var voyages = entities.System<VoyageSystem>();
+        Guid cycle = default;
         void Complete(Task task) { tasks.BlockWaitOnTask(task); task.GetAwaiter().GetResult(); }
         await server.WaitAssertion(() =>
         {
             Complete(voyages.RefreshGalaxy());
-            var cycle = voyages.WorldSnapshot.Cycle;
+            cycle = voyages.WorldSnapshot.Cycle;
             var backend = Field<ServerDbBase>(manager, "_db");
             var options = Field<Func<DbContextOptions<SqliteServerDbContext>>>(backend, "_options")();
             using (var db = new SqliteServerDbContext(options))
@@ -133,8 +135,16 @@ public sealed class SectorResearchLifecycleTests
             entities.EventBus.RaiseEvent(EventSource.Local, new RoundEndedEvent(2, TimeSpan.FromDays(7)));
             Complete(voyages.RefreshGalaxy());
             Assert.That(voyages.WorldSnapshot.Closed, Is.True);
+            server.CfgMan.SetCVar(SectorEconomyCVars.Enabled, false);
+            server.CfgMan.SetCVar(SectorExpeditionCVars.Enabled, true);
             entities.EventBus.RaiseEvent(EventSource.Local, new GameRunLevelChangedEvent(GameRunLevel.PostRound, GameRunLevel.InRound));
-            Complete(voyages.RefreshGalaxy());
+            Assert.That(voyages.Ready, Is.False);
+        });
+        // Only normal updates may reopen the closed world. A manual RefreshGalaxy would mask the regression.
+        await PoolManager.WaitUntil(server, () => voyages.Ready, 1200);
+        await server.WaitAssertion(() =>
+        {
+            Assert.That(voyages.WorldSnapshot.Closed, Is.False);
             Assert.That(voyages.WorldSnapshot.Cycle, Is.Not.EqualTo(cycle));
             Assert.That(voyages.WorldSnapshot.Research, Is.Empty);
         });

@@ -194,7 +194,7 @@ public sealed partial class SectorExpeditionSystem
     private void OnSectorFtlRequest(Entity<SectorExpeditionShipComponent> entity, ref Content.Server.Shuttles.Events.FTLRequestEvent args) => ConfigurePlanetFlight(entity);
     public void ConfigurePlanetFlight(EntityUid ship)
     {
-        if (!Enabled || !_trips.TryGetValue(ship, out var trip) || !TryComp<FTLComponent>(ship, out var ftl)) return;
+        if (!_trips.TryGetValue(ship, out var trip) || !TryComp<FTLComponent>(ship, out var ftl)) return;
         var multiplier = FlightMultiplier(ship);
         ftl.StartupTime = Math.Min(2.5f, Math.Max(1, ftl.StartupTime)) * multiplier;
         ftl.TravelTime = 6.5f * multiplier; ftl.ArrivalTimeOverride = 1.5f * multiplier;
@@ -384,6 +384,7 @@ public sealed partial class SectorExpeditionSystem
                 ReleaseEmergencyCrew(trip);
                 _researchClaims.Remove((trip.User, trip.Profile));
                 _trips.Remove(trip.Ship); RemComp<SectorExpeditionShipComponent>(trip.Ship);
+                if (!Enabled) _salvage.RefreshExpeditionModes(trip.Ship);
                 _hireSettlements[trip.Id] = trip; return;
             }
             if (HasComp<SalvageExpeditionComponent>(map))

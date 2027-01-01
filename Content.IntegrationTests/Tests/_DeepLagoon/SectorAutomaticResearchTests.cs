@@ -18,8 +18,9 @@ namespace Content.IntegrationTests.Tests._DeepLagoon;
 [TestFixture, NonParallelizable]
 public sealed class SectorAutomaticResearchTests
 {
-    [Test]
-    public async Task EveryReachableUnfinishedSectorGetsAGameOrderEvenWithoutAnyFactionBank()
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task EveryReachableUnfinishedSectorGetsAGameOrderEvenWithoutAnyFactionBank(bool economy)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
         var server = pair.Server; var e = server.EntMan;
@@ -30,7 +31,7 @@ public sealed class SectorAutomaticResearchTests
         SectorResearchBoard board = null!;
         await server.WaitAssertion(() =>
         {
-            server.CfgMan.SetCVar(SectorEconomyCVars.Enabled, true);
+            server.CfgMan.SetCVar(SectorEconomyCVars.Enabled, economy);
             server.CfgMan.SetCVar(SectorExpeditionCVars.Enabled, true);
             Assert.That(SectorExpeditionSystem.DebugResearchFunding, Is.True);
         });
@@ -58,6 +59,7 @@ public sealed class SectorAutomaticResearchTests
             Assert.That(expected.Length, Is.GreaterThan(2));
             Assert.That(board.Orders.Where(o => o.Automatic).Select(o => o.Sector), Is.EquivalentTo(expected));
             Assert.That(board.Orders.All(o => o.Remaining > 0 && o.User == Guid.Empty), Is.True);
+            Assert.That(server.CfgMan.GetCVar(SectorEconomyCVars.Enabled), Is.EqualTo(economy));
             var next = (TimeSpan)typeof(SectorExpeditionSystem).GetField("_nextAutoOrders", flags)!.GetValue(system)!;
             var now = server.ResolveDependency<IGameTiming>().RealTime;
             Assert.That((next - now).TotalSeconds, Is.InRange(895, 900));

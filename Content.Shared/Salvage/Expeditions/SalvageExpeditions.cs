@@ -9,6 +9,8 @@ namespace Content.Shared.Salvage.Expeditions;
 [Serializable, NetSerializable]
 public sealed class SalvageExpeditionConsoleState : BoundUserInterfaceState
 {
+    // The active expedition on this shuttle can outlive a change of the global mode.
+    public bool SectorMode;
     public TimeSpan NextOffer;
     public bool Claimed;
     public bool Cooldown;

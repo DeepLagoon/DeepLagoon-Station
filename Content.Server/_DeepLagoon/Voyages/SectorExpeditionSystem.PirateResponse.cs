@@ -35,7 +35,7 @@ public sealed partial class SectorExpeditionSystem
 
     private void OnSectorGunShot(Entity<GunComponent> weapon, ref GunShotEvent args)
     {
-        if (!Enabled || _trips.Count == 0 || args.Ammo.Count == 0 ||
+        if (_trips.Count == 0 || args.Ammo.Count == 0 ||
             Transform(weapon).MapUid is not { } map || !HasComp<SectorExpeditionMapComponent>(map)) return;
         var sourceGrid = Transform(weapon).GridUid;
         foreach (var trip in _trips.Values)

@@ -69,7 +69,11 @@ public sealed partial class SalvageSystem
             if (pending.Job.CoordinatesDisk is { } disk && Exists(disk)) QueueDel(disk);
             found = true;
         }
-        if (found && TryComp<SalvageExpeditionDataComponent>(station, out var data)) data.ActiveMission = 0;
+        if (found && TryComp<SalvageExpeditionDataComponent>(station, out var data))
+        {
+            data.ActiveMission = 0;
+            UpdateConsoles(station, data);
+        }
         if (found) NotifyGenerationQueue();
         return found;
     }

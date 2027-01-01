@@ -58,11 +58,20 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
     [Dependency] private IPrototypeManager _prototypes = default!;
     private readonly Guid _run = Guid.NewGuid();
     private readonly Dictionary<EntityUid, Trip> _trips = new();
+    // Reserve the mode before the first database await, including local planet launches.
+    private readonly HashSet<EntityUid> _preparing = new();
     private readonly Dictionary<string, Orbit> _orbits = new();
     private readonly HashSet<Guid> _busy = new();
     private readonly Dictionary<Guid, TimeSpan> _requests = new();
     private TimeSpan _next;
     public bool Enabled => _config.GetCVar(SectorExpeditionCVars.Enabled);
+    internal bool NeedsWorld => Enabled || _trips.Count != 0 || _preparing.Count != 0 ||
+        _departures.Count != 0 || _completions.Count != 0 || _pendingSettlements.Count != 0 ||
+        _hireSettlements.Count != 0 || _emergencyPending.Count != 0 || _orbits.Count != 0 ||
+        _deferredLandings.Count != 0;
+
+    internal bool HasSectorFlight(EntityUid ship) =>
+        _trips.ContainsKey(ship) || _preparing.Contains(ship) || _departures.ContainsKey(ship);
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     private enum Phase { Orbit, Departing, GeneratingPlanet, Planet, LeavingPlanet, ReturningHome, EmergencyHome }
     private sealed class Trip
@@ -101,6 +110,15 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
     }
     public override void Initialize()
     {
+        Subs.CVar(_config, SectorExpeditionCVars.Enabled, enabled =>
+        {
+            if (enabled)
+            {
+                _nextFrontier = TimeSpan.Zero;
+                RequestResearchRefresh();
+            }
+            _salvage.RefreshExpeditionModes();
+        });
 #if DEBUG
         InitializePirateTestStand();
 #endif
@@ -120,6 +138,7 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
 #endif
             _trips.Clear(); _orbits.Clear(); _requests.Clear(); _busy.Clear(); _visits.Clear(); _completions.Clear(); _emergencyPending.Clear(); _hireSettlements.Clear(); _workProof.Clear(); _planetMaps.Clear(); _planetLaunching.Clear(); _landingOrigins.Clear(); _landingReservations.Clear(); _retainedPlanets.Clear(); _researchClaims.Clear(); _pendingAutoOrders.Clear(); _nextAutoOrders = TimeSpan.Zero;
             _retiringSectors.Clear(); _departures.Clear(); _pendingSettlements.Clear(); _processingSettlements.Clear();
+            _preparing.Clear();
             _nextFrontier = TimeSpan.Zero;
             _createdPlanets.Clear(); _finishedPlanets.Clear(); _planetPauseChecks.Clear();
             _planetReleases.Clear();
@@ -127,8 +146,8 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
             _deferredByMap.Clear();
         });
     }
-    private bool CanUse(ICommonSession session, EntityUid console) => Enabled && Exists(console) &&
-        TryComp<SalvageExpeditionConsoleComponent>(console, out var terminal) && !terminal.DispatchByDisk &&
+    private bool CanUse(ICommonSession session, EntityUid console) => Exists(console) &&
+        TryComp<SalvageExpeditionConsoleComponent>(console, out var terminal) && _salvage.UsesSectorMode(console, terminal) &&
         session.AttachedEntity is { } actor && !HasComp<IronmanComponent>(actor) &&
         TryComp<MobStateComponent>(actor, out var mob) && mob.CurrentState == MobState.Alive &&
         _ui.IsUiOpen(console, SalvageConsoleUiKey.Expedition, actor) && _interaction.InRangeUnobstructed(actor, console);
@@ -159,12 +178,20 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
         if (request.Action != SectorExpeditionAction.Refresh && _requests.TryGetValue(user, out var next) && _timing.RealTime < next || !_busy.Add(user)) return;
         if (request.Action != SectorExpeditionAction.Refresh) _requests[user] = _timing.RealTime + TimeSpan.FromMilliseconds(250);
         var payment = false;
+        EntityUid? preparing = null;
         try
         {
             if (!_bank.TryGetCharacter(session, out _, out _, out var slot)) return;
-            var account = await _db.ReadEconomyAccountAsync(user, slot);
-            if (!CanUse(session, console) || !_bank.IsCharacter(session, slot)) return;
             var ship = GetShip(console);
+            if (request.Action is (SectorExpeditionAction.AcceptResearch or SectorExpeditionAction.Depart or SectorExpeditionAction.Land) &&
+                !_trips.ContainsKey(ship))
+            {
+                if (!Enabled || !CanPilot(session, console) || !_preparing.Add(ship))
+                    throw new InvalidOperationException("Вылет недоступен или уже готовится");
+                preparing = ship;
+            }
+            var account = await _db.ReadEconomyAccountAsync(user, slot);
+            if (!CanUse(session, console) || !_bank.IsCharacter(session, slot) || GetShip(console) != ship) return;
             if (request.Action == SectorExpeditionAction.Refresh) { await Board(session, console, account, request.Sector, ""); return; }
             if (!CanPilot(session, console)) throw new InvalidOperationException("Нет доступа к управлению экспедицией");
             if (request.Action is SectorExpeditionAction.PostResearch or SectorExpeditionAction.CancelResearch or SectorExpeditionAction.HireCrew or SectorExpeditionAction.ConfirmHire or SectorExpeditionAction.CancelHire or SectorExpeditionAction.DeclineHire
@@ -184,13 +211,19 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
             await Board(session, console, await _db.ReadEconomyAccountAsync(user, slot), request.Sector, "");
         }
         catch (Exception e) { Log.Warning($"Sector expedition request rejected/deferred: {e.Message}"); Status(session, request.Console, e is InvalidOperationException ? e.Message : "Операция не завершена. Обновите состояние"); }
-        finally { if (payment) _bank.EndExchangePayment(session.UserId); _busy.Remove(user); }
+        finally
+        {
+            if (payment) _bank.EndExchangePayment(session.UserId);
+            _busy.Remove(user);
+            if (preparing is { } reserved && _preparing.Remove(reserved) && !Enabled && !_trips.ContainsKey(reserved))
+                _salvage.RefreshExpeditionModes(reserved);
+        }
     }
     private void Status(ICommonSession session, NetEntity console, string text) => RaiseNetworkEvent(new SectorExpeditionSnapshot { Console = console, Status = text }, session);
     public override void Update(float frameTime)
     {
         UpdatePlanetPersistence();
-        if (!Enabled || !_voyages.Ready || _timing.RealTime < _next) return;
+        if (!_voyages.Ready || _timing.RealTime < _next || !NeedsWorld) return;
         _next = _timing.RealTime + TimeSpan.FromSeconds(1);
         WakeOccupiedPlanets();
         QueueIdlePlanetSnapshots();
@@ -216,6 +249,7 @@ public sealed partial class SectorExpeditionSystem : EntitySystem
         foreach (var settlement in _pendingSettlements.Values.ToArray())
             if (_processingSettlements.Add(settlement.Trip.Id)) _ = SettlePassage(settlement.Trip, settlement.Failed);
         UnloadEmptyOrbits();
+        if (!Enabled) return;
         UpdateFrontier();
         if (!_autoOrdersBusy && _timing.RealTime >= _nextAutoOrders) _ = EnsureAutomaticOrders();
     }

@@ -55,9 +55,11 @@ public sealed class SectorExpeditionTests
         EntityUid actor = default, console = default, planetMap = default, orbit = default, keptLoot = default, removedLoot = default;
         EconomyAccount before = null!; var published = Guid.NewGuid();
         long researchReward = 0;
+        SalvageMissionParams sectorMission = null!;
         await server.WaitAssertion(() =>
         {
-            server.CfgMan.SetCVar(SectorEconomyCVars.Enabled, true); server.CfgMan.SetCVar(SectorExpeditionCVars.Enabled, true);
+            server.CfgMan.SetCVar(SectorEconomyCVars.Enabled, hasDrive);
+            server.CfgMan.SetCVar(SectorExpeditionCVars.Enabled, true);
             Set(sectors, "_nextAutoOrders", TimeSpan.MaxValue);
             var maps = e.System<SharedMapSystem>(); var tile = new Tile(server.ResolveDependency<ITileDefinitionManager>()["Plating"].TileId);
             for (var x = -3; x < 5; x++) for (var y = -3; y < 5; y++) maps.SetTile(map.Grid, new Vector2i(x, y), tile);
@@ -202,8 +204,18 @@ public sealed class SectorExpeditionTests
             Assert.That(e.HasComponent<ExpeditionRtgSupplyComponent>(planetMap), Is.True,
                 "The native RTG policy must finish before publishing and flying to the surface.");
             var mission = e.GetComponent<SalvageExpeditionComponent>(planetMap);
+            sectorMission = mission.MissionParams;
             Assert.That(mission.Station, Is.EqualTo(map.Grid.Owner));
             Assert.That(mission.ReturnLocations[map.Grid.Owner].Coordinates.EntityId, Is.EqualTo(orbit));
+            if (!hasDrive)
+            {
+                server.CfgMan.SetCVar(SectorExpeditionCVars.Enabled, false);
+                Assert.That(e.System<SharedUserInterfaceSystem>().TryGetUiState<SalvageExpeditionConsoleState>(
+                    console, SalvageConsoleUiKey.Expedition, out var state), Is.True);
+                Assert.That(state!.SectorMode, Is.True, "A sector landing also has a native salvage mission.");
+                e.EventBus.RaiseLocalEvent(console, new FinishSalvageMessage());
+                Assert.That(mission.Stage, Is.EqualTo(ExpeditionStage.Running));
+            }
             // Emulate the native objective system's completion signal, never a client-controlled flag.
             // Debug builds can also publish their own funded order after discovering this sector.
             researchReward = Complete(tasks, db.ReadSectorResearchAsync(voyages.WorldSnapshot.Cycle, Guid.Empty, 0)).Orders
@@ -354,6 +366,15 @@ public sealed class SectorExpeditionTests
             Assert.That(e.GetComponent<MobStateComponent>(actor).CurrentState, Is.EqualTo(hasDrive ? MobState.Dead : MobState.Alive), "Emergency retrieval must not revive or duplicate the character.");
             Assert.That(voyages.PublicFlights(Guid.NewGuid(), 0).Any(f => f.Kind == 4), Is.False);
             Assert.That(sectors.PlayerLocation(actor).Sector, Is.EqualTo(VoyageRouteModel.Home));
+            if (!hasDrive)
+            {
+                Assert.That(e.System<SharedUserInterfaceSystem>().TryGetUiState<SalvageExpeditionConsoleState>(
+                    console, SalvageConsoleUiKey.Expedition, out var state), Is.True);
+                Assert.That(state!.SectorMode, Is.False, "Apply the new mode only after the actual return.");
+                Assert.That(state.Missions, Is.Not.Empty);
+                Assert.That(state.Missions, Does.Not.Contain(sectorMission), "A sector landing cannot become a classic offer.");
+                server.CfgMan.SetCVar(SectorExpeditionCVars.Enabled, true);
+            }
             if (hasDrive)
             {
                 Assert.That(e.GetComponent<TransformComponent>(actor).MapUid, Is.EqualTo(map.MapUid));

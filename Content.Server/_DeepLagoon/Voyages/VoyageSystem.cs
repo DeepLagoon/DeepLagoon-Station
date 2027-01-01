@@ -74,18 +74,19 @@ public sealed partial class VoyageSystem : EntitySystem
     public override void Initialize() { SubscribeNetworkEvent<VoyageRequest>(OnRequest); InitializeWorld(); }
     public override void Update(float frameTime)
     {
-        if (!_economy.Enabled) return;
-        if (_timing.RealTime >= _nextBaskets)
+        // The galaxy is shared with player expeditions. Only commercial work needs the economy.
+        var economy = _economy.Enabled;
+        if (economy && _timing.RealTime >= _nextBaskets)
         {
             _nextBaskets = _timing.RealTime + TimeSpan.FromSeconds(2);
             foreach (var expired in _cartQuotes.Where(q => q.Value.Until < _timing.RealTime).Select(q => q.Key).ToArray()) _cartQuotes.Remove(expired);
             foreach (var work in _basketLaunches.Values.Where(w => !w.Busy).ToArray()) _ = RetryBasket(work);
         }
         if (_closePending) { RetryCloseWorld(); return; }
-        if (!_allowWorld) return;
+        if (!_allowWorld || !economy && !EntityManager.System<SectorExpeditionSystem>().NeedsWorld) return;
         if (_ready && !_worldBusy && _timing.RealTime >= _nextWorld) _ = RetryWorld();
         if (!_ready) { if (!_loading && _timing.RealTime >= _next) { _next = _timing.RealTime + TimeSpan.FromSeconds(5); _ = Load(); } return; }
-        if (_timing.RealTime < _next) return;
+        if (!economy || _timing.RealTime < _next) return;
         _next = _timing.RealTime + TimeSpan.FromSeconds(2);
         EnsureOrderReserve();
         RetryUnusedFunding();
