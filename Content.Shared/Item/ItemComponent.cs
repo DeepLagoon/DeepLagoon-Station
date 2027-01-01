@@ -21,8 +21,9 @@ public sealed partial class ItemComponent : Component
     public ProtoId<ItemSizePrototype> Size = "Small";
 
     [Access(typeof(SharedItemSystem))]
-    [DataField]
-    public Dictionary<HandLocation, List<PrototypeLayerData>> InhandVisuals = new();
+    [DataField(customTypeSerializer: typeof(InhandVisualsSerializer))]
+    // Null means no explicit visuals were specified; defaults are generated lazily on the client.
+    public Dictionary<HandLocation, List<PrototypeLayerData>>? InhandVisuals;
 
     [Access(typeof(SharedItemSystem))]
     [ViewVariables(VVAccess.ReadWrite)]
@@ -41,7 +42,7 @@ public sealed partial class ItemComponent : Component
     /// An optional override for the shape of the item within the grid storage.
     /// If null, a default shape will be used based on <see cref="Size"/>.
     /// </summary>
-    [DataField, AutoNetworkedField]
+    [DataField(customTypeSerializer: typeof(ItemShapeSerializer)), AutoNetworkedField]
     public List<Box2i>? Shape;
 
     /// <summary>
