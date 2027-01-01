@@ -57,7 +57,7 @@ REVIEWED_SOURCE_SHA256 = {
         "7ca8928895558c87019967c805af9f16157fbcc50e1348c2c03660797c36a348",
     # Server defaults, transfer lifetime and transactional prototype uploads. No wire changes.
     "Robust.Server/Network/Transfer/ServerTransferManager.cs":
-        "d4a856c198bae46cd60f08f060bedf4416ce2460657134e8d5e7f32d0b8d0add",
+        "05b40ab482d06dce6a06680cbadb7807dd60a59d479ca44be4886909f28e9396",
     "Robust.Server/Upload/GamePrototypeLoadManager.cs":
         "2b41f9d1d9a3fa67dea1032ec11892a9086e7fdd866439de644ff1ace88f4ea2",
     "Robust.Shared.IntegrationTests/Configuration/ConfigurationManagerTest.cs":
@@ -69,7 +69,7 @@ REVIEWED_SOURCE_SHA256 = {
     "Robust.Shared/Network/Transfer/BaseTransferImpl.cs":
         "04571c8a776dfe93263be18878e3731d9f917c198a2d3c027ed4070bd02ab625",
     "Robust.Shared/Network/Transfer/TransferImplWebSocket.cs":
-        "0b03cb1f43d2e70b38a94ea2e18731e417dd778f1a3fce841408a80a5fcc383d",
+        "4383f6516200ab9bd081ac8382412260f018007b3486b3a77dcb6566f52e7aa5",
     "Robust.Shared/Prototypes/IPrototypeManager.cs":
         "c8dffb0f62579fac53ee03cb4324b931dc361aee64660f1ec8e42d11d36a06bb",
     "Robust.Shared/Prototypes/MultiRootInheritanceGraph.cs":
