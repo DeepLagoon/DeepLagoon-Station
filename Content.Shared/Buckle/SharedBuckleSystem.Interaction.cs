@@ -1,10 +1,13 @@
 using System.Linq;
 using Content.Shared.Buckle.Components;
+using Content.Shared.Climbing.Components;
 using Content.Shared.DoAfter;
 using Content.Shared.DragDrop;
 using Content.Shared.IdentityManagement;
 using Content.Shared.Interaction;
+using Content.Shared.Physics;
 using Content.Shared.Verbs;
+using Robust.Shared.Physics.Components;
 using Robust.Shared.Utility;
 
 namespace Content.Shared.Buckle;
@@ -25,7 +28,8 @@ public abstract partial class SharedBuckleSystem
 
     private void OnCanDropTarget(EntityUid uid, StrapComponent component, ref CanDropTargetEvent args)
     {
-        args.CanDrop = StrapCanDragDropOn(uid, args.User, uid, args.Dragged, component);
+        args.CanDrop = TryComp(args.Dragged, out BuckleComponent? buckle) &&
+                       InBuckleRange(args.Dragged, uid, args.User, buckle.Range);
         args.Handled = true;
     }
 
@@ -36,18 +40,18 @@ public abstract partial class SharedBuckleSystem
             return;
         // End Frontier
 
-        if (!StrapCanDragDropOn(uid, args.User, uid, args.Dragged, component))
+        if (!TryComp(args.Dragged, out BuckleComponent? buckle))
             return;
 
         if (args.Dragged == args.User)
         {
-            if (!TryComp(args.User, out BuckleComponent? buckle))
-                return;
-
             args.Handled = TryBuckle(args.User, args.User, uid, buckle);
         }
         else
         {
+            if (!InBuckleRange(args.Dragged, uid, args.User, buckle.Range))
+                return;
+
             var doAfterArgs = new DoAfterArgs(EntityManager, args.User, component.BuckleDoafterTime, new BuckleDoAfterEvent(), args.Dragged, args.Dragged, uid)
             {
                 BreakOnMove = true,
@@ -59,23 +63,20 @@ public abstract partial class SharedBuckleSystem
         }
     }
 
-    private bool StrapCanDragDropOn(
-        EntityUid strapUid,
-        EntityUid userUid,
-        EntityUid targetUid,
-        EntityUid buckleUid,
-        StrapComponent? strapComp = null,
-        BuckleComponent? buckleComp = null)
+    private bool InBuckleRange(EntityUid buckle, EntityUid strap, EntityUid? user, float range, bool popup = false)
     {
-        if (!Resolve(strapUid, ref strapComp, false) ||
-            !Resolve(buckleUid, ref buckleComp, false))
-        {
-            return false;
-        }
+        const CollisionGroup interaction = SharedInteractionSystem.InRangeUnobstructedMask;
+        var mask = interaction;
+        if (TryComp(buckle, out PhysicsComponent? body))
+            mask |= (CollisionGroup) body.CollisionMask & CollisionGroup.TableLayer;
 
-        bool Ignored(EntityUid entity) => entity == userUid || entity == buckleUid || entity == targetUid;
+        // Через стол можно дотянуться рукой, но при посадке туда переносится сам персонаж.
+        // TableLayer совпадает с MidImpassable, на нём ещё и техника.
+        bool Ignored(EntityUid entity) => entity == user ||
+            (CompOrNull<ClimbableComponent>(entity)?.IsTable != true &&
+             (Comp<PhysicsComponent>(entity).CollisionLayer & (int) interaction) == 0);
 
-        return _interaction.InRangeUnobstructed(targetUid, buckleUid, buckleComp.Range, predicate: Ignored);
+        return _interaction.InRangeUnobstructed(buckle, strap, range, mask, Ignored, popup);
     }
 
     private void OnStrapInteractHand(EntityUid uid, StrapComponent component, InteractHandEvent args)
@@ -169,7 +170,7 @@ public abstract partial class SharedBuckleSystem
             buckle.BuckledTo != uid &&
             args.User != uid &&
             StrapHasSpace(uid, buckle, component) &&
-            _interaction.InRangeUnobstructed(args.User, args.Target, range: buckle.Range))
+            InBuckleRange(args.User, args.Target, args.User, buckle.Range))
         {
             InteractionVerb verb = new()
             {
@@ -184,13 +185,8 @@ public abstract partial class SharedBuckleSystem
         if (args.Using is { Valid: true } @using &&
             TryComp<BuckleComponent>(@using, out var usingBuckle) &&
             StrapHasSpace(uid, usingBuckle, component) &&
-            _interaction.InRangeUnobstructed(@using, args.Target, range: usingBuckle.Range))
+            InBuckleRange(@using, args.Target, args.User, usingBuckle.Range))
         {
-            // Check that the entity is unobstructed from the target (ignoring the user).
-            bool Ignored(EntityUid entity) => entity == args.User || entity == args.Target || entity == @using;
-            if (!_interaction.InRangeUnobstructed(@using, args.Target, usingBuckle.Range, predicate: Ignored))
-                return;
-
             var isPlayer = _playerManager.TryGetSessionByEntity(@using, out var _);
             InteractionVerb verb = new()
             {

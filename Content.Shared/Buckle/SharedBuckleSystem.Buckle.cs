@@ -260,14 +260,8 @@ public abstract partial class SharedBuckleSystem
             return false;
         }
 
-        if (!_interaction.InRangeUnobstructed(buckleUid,
-                strapUid,
-                buckleComp.Range,
-                predicate: entity => entity == buckleUid || entity == user || entity == strapUid,
-                popup: true))
-        {
+        if (!InBuckleRange(buckleUid, strapUid, user, buckleComp.Range, popup))
             return false;
-        }
 
         if (!_container.IsInSameOrNoContainer((buckleUid, null, null), (strapUid, null, null)))
             return false;
