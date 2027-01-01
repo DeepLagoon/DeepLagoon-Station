@@ -125,7 +125,7 @@ public sealed partial class MonoCVars
 
 
     /// <summary>
-    ///     Whether to render sounds with echo when they are in 'large' open, rooved areas.
+    ///     Apply reverb based on the room around the listener.
     /// </summary>
     /// <seealso cref="AreaEchoSystem"/>
     public static readonly CVarDef<bool> AreaEchoEnabled =
@@ -137,7 +137,7 @@ public sealed partial class MonoCVars
     /// </summary>
     /// <seealso cref="AreaEchoSystem"/>
     public static readonly CVarDef<bool> AreaEchoHighResolution =
-        CVarDef.Create("mono.area_echo.alldirections", false, CVar.ARCHIVE | CVar.CLIENTONLY);
+        CVarDef.Create("mono.area_echo.alldirections", true, CVar.ARCHIVE | CVar.CLIENTONLY);
 
 
     /// <summary>
@@ -148,17 +148,14 @@ public sealed partial class MonoCVars
         CVarDef.Create("mono.area_echo.max_reflections", 1, CVar.ARCHIVE | CVar.CLIENTONLY);
 
     /// <summary>
-    ///     Distantial interval, in tiles, in the rays used to calculate the roofs of an open area for echos,
-    ///         or the ray's distance to space, at which the tile at that point of the ray is processed.
-    ///
-    ///     The lower this is, the more 'predictable' and computationally heavy the echoes are.
+    ///     Distance between roof and floor checks along the ray, clamped to 0.5 to 1 metre.
     /// </summary>
     /// <seealso cref="AreaEchoSystem"/>
     public static readonly CVarDef<float> AreaEchoStepFidelity =
-        CVarDef.Create("mono.area_echo.step_fidelity", 5f, CVar.CLIENTONLY);
+        CVarDef.Create("mono.area_echo.step_fidelity", 1f, CVar.CLIENTONLY);
 
     /// <summary>
-    ///     Interval between updates for every audio entity.
+    ///     Time between room measurements when the listener and nearby doors are stationary.
     /// </summary>
     /// <seealso cref="AreaEchoSystem"/>
     public static readonly CVarDef<TimeSpan> AreaEchoRecalculationInterval =

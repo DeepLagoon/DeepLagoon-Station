@@ -28,5 +28,5 @@ ui-options-function-open-suit-storage = Open shoulder storage
 ui-options-function-open-outer-clothing = Open armor storage
 
 ui-options-general-area-echo = Area echo
-ui-options-area-echo-enabled = Apply echo to audio in large open spaces
-ui-options-area-echo-highres = Use improved but slower calculations for echoes, if enabled
+ui-options-area-echo-enabled = Simulate room acoustics
+ui-options-area-echo-highres = Calculate echoes in eight directions instead of four

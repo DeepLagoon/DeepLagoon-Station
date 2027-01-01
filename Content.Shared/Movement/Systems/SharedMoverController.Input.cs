@@ -136,6 +136,7 @@ namespace Content.Shared.Movement.Systems
             // Reset
             entity.Comp.LastInputTick = GameTick.Zero;
             entity.Comp.LastInputSubTick = 0;
+            entity.Comp.ReleasedDirections = MoveButtons.None;
 
             if (entity.Comp.HeldMoveButtons != state.HeldMoveButtons)
             {
@@ -487,6 +488,18 @@ namespace Content.Shared.Movement.Systems
             else
             {
                 buttons &= ~bit;
+            }
+
+            if ((bit & MoveButtons.AnyDirection) != 0)
+            {
+                var previous = entity.Comp.HeldMoveButtons;
+                // Если отпустили обе клавиши за один шаг физики, сохраняем всю диагональ.
+                if (enabled)
+                    entity.Comp.ReleasedDirections = MoveButtons.None;
+                else if ((previous & bit) != 0 && entity.Comp.ReleasedDirections == MoveButtons.None)
+                    entity.Comp.ReleasedDirections = CanCharacterSpeedBoost(entity.Comp)
+                        ? previous
+                        : previous & ~MoveButtons.SpeedBoost;
             }
 
             SetMoveInput(entity, buttons);

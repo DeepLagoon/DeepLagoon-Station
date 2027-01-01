@@ -8,6 +8,27 @@ namespace Content.Tests._DeepLagoon;
 [TestFixture]
 public sealed class PortedMovementTests
 {
+    [TestCase(30)]
+    [TestCase(60)]
+    [TestCase(120)]
+    public void ReleasingMovementPreservesAdditionalVelocity(int frequency)
+    {
+        var dt = 1f / frequency;
+        var run = new Vector2(4.5f, 0f);
+        var push = new Vector2(2f, -3f);
+        var v = MovementVelocityMath.BrakeOnRelease(run, Vector2.UnitX, 4.5f, 20f, dt);
+        var pushed = MovementVelocityMath.BrakeOnRelease(run + push, Vector2.UnitX, 4.5f, 20f, dt);
+        Assert.That(Vector2.Distance(pushed, v + push), Is.LessThan(0.00001f));
+        Assert.That(MovementVelocityMath.BrakeOnRelease(-push, Vector2.UnitX, 4.5f, 20f, dt), Is.EqualTo(-push));
+        var travel = 0f;
+        for (var i = 0; i < frequency / 2; i++)
+        {
+            v = MovementVelocityMath.Calculate(v, Vector2.Zero, 0.005f, dt, 20f, 20f, true);
+            travel += v.X * dt;
+        }
+        Assert.That(travel, Is.InRange(0.03f, 0.05f));
+    }
+
     [Test]
     public void FrictionStopsWithoutReversingVelocity()
     {

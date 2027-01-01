@@ -38,6 +38,6 @@ ui-options-function-open-outer-clothing = Открыть хранилище ве
 
 ui-options-general-area-echo = Эхо
 
-ui-options-area-echo-enabled = Добавить эхо в больших и открытых пространствах.
+ui-options-area-echo-enabled = Учитывать акустику помещения
 
-ui-options-area-echo-highres = Использование более лучшего, но медленного просчитывания работы эхо.
+ui-options-area-echo-highres = Рассчитывать эхо по восьми направлениям вместо четырёх

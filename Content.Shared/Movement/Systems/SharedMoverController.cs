@@ -163,6 +163,8 @@ public abstract partial class SharedMoverController : VirtualController
     {
         var uid = entity.Owner;
         var mover = entity.Comp;
+        var released = mover.ReleasedDirections;
+        mover.ReleasedDirections = MoveButtons.None;
 
         UpdateCharacterTilt(entity);
 
@@ -415,6 +417,28 @@ public abstract partial class SharedMoverController : VirtualController
                 friction = moveSpeedComponent?.FrictionNoInput ?? MovementSpeedModifierComponent.DefaultFrictionNoInput;
                 if (landing) friction = Math.Max(friction, 24f);
                 friction *= tileDef?.Friction ?? 1f;
+            }
+
+            if (released != MoveButtons.None && (released & MoveButtons.Precision) == 0 &&
+                gridRotation != null && relaySource == null && mech == null && bag == null &&
+                tileDef is { Friction: >= 1f } && (tileDef.MobFriction ?? 1f) >= 1f &&
+                moveSpeedComponent is { FrictionNoInput: >= 20f } && MobMoverQuery.HasComp(uid) &&
+                (mover.HeldMoveButtons & MoveButtons.AnyDirection) == 0)
+            {
+                // Сначала доигрываем ту часть тика, когда кнопка ещё была зажата.
+                if (wishDir != Vector2.Zero && Timing.CurTick == mover.LastInputTick)
+                    mover.ReleasedDirections = released;
+                else if (wishDir == Vector2.Zero)
+                {
+                    var direction = DirVecForButtons(released);
+                    if (_relativeMovement)
+                        direction = GetParentGridAngle(mover).RotateVec(direction);
+
+                    var speed = (released & MoveButtons.Walk) != 0 ? walkSpeed : sprintSpeed;
+                    if ((released & MoveButtons.SpeedBoost) != 0)
+                        speed *= CharacterBoostMultiplier;
+                    velocity = MovementVelocityMath.BrakeOnRelease(velocity, direction, speed, friction, frameTime);
+                }
             }
 
             accel = moveSpeedComponent?.Acceleration ?? MovementSpeedModifierComponent.DefaultAcceleration;

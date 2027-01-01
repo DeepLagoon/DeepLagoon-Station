@@ -14,6 +14,8 @@ public abstract partial class SharedMoverController
 {
     [Dependency] private StaminaSystem _boostStamina = default!;
 
+    private const float CharacterBoostMultiplier = 1.35f;
+
     /// <summary>
     /// Held, predicted input. Do not relay the boost to vehicles or change base speeds.
     /// </summary>
@@ -36,7 +38,7 @@ public abstract partial class SharedMoverController
             return direction * 2f;
 
         if (CanCharacterSpeedBoost(mover))
-            return direction * 1.35f;
+            return direction * CharacterBoostMultiplier;
 
         return direction;
     }

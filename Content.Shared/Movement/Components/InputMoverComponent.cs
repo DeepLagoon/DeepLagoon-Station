@@ -41,6 +41,9 @@ namespace Content.Shared.Movement.Components
 
         public MoveButtons HeldMoveButtons = MoveButtons.None;
 
+        // При повторном проигрывании ввода отпускание придёт заново.
+        public MoveButtons ReleasedDirections;
+
         // I don't know if we even need this networked? It's mostly so conveyors can calculate properly.
         /// <summary>
         /// Direction to move this tick.
