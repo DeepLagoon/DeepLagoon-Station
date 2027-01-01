@@ -80,6 +80,12 @@
   name: industrial reagent grinder
   description: An industrial reagent grinder.
   components:
+  - type: GrinderCryostasis
+  - type: ItemSlots
+    slots:
+      dlCryostasis:
+        whitelist:
+          tags: [DLGrinderCryostasisModule]
   - type: SolutionContainerManager
     solutions:
       output:

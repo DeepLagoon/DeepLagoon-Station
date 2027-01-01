@@ -102,9 +102,10 @@ public sealed partial class TradeWindow
     private void SyncChoices()
     {
         _syncing = true; _items.Clear();
+        _items.AddItem(L("status-supply_item"), -1);
         for (var i = 0; i < _state.Items.Length; i++)
             _items.AddItem($"{_state.Items[i].Name} ×{_state.Items[i].StackUnits}", i);
-        if (_state.Items.Length > 0) _items.SelectId(_itemIndex);
+        _items.SelectId(_state.Items.Length > 0 ? _itemIndex : -1);
         _items.Disabled = _state.Items.Length == 0; _syncing = false;
     }
     private void RenderNative()
@@ -199,6 +200,16 @@ public sealed partial class TradeWindow
         Text(pages, $"{_state.Page + 1}/{Math.Max(1, _state.Pages)}");
         AddButton(pages, L("next"), () => QueueRefresh(_state.Page + 1)).Disabled = _pending || _state.Page + 1 >= _state.Pages;
     }
+    // Only an intentional selection of a present object resolves a vanished
+    // pallet item. Do not clear other local failures or the empty placeholder.
+    private void ClearMissingPalletItemError()
+    {
+        if (Item == null || _localError != L("status-pallet_item_gone"))
+            return;
+        _localError = "";
+        _status.Text = StatusText();
+    }
+
     private void RenderNativeDetails()
     {
         if (!_native.Visible) return;
@@ -219,10 +230,11 @@ public sealed partial class TradeWindow
         if (offer.BuyOrder && !offer.Mine)
         {
             var supply = new OptionButton { HorizontalExpand = true, Name = "TradeSupplyItem" };
+            supply.AddItem(L("status-supply_item"), -1);
             for (var i = 0; i < _state.Items.Length; i++) supply.AddItem($"{_state.Items[i].Name} ×{_state.Items[i].StackUnits}", i);
-            if (_state.Items.Length > 0) supply.SelectId(_itemIndex);
+            supply.SelectId(_state.Items.Length > 0 ? _itemIndex : -1);
             supply.Disabled = _state.Items.Length == 0;
-            supply.OnItemSelected += args => { _itemIndex = args.Id; RenderNativeDetails(); Publish(); };
+            supply.OnItemSelected += args => { _itemIndex = args.Id; ClearMissingPalletItemError(); RenderNativeDetails(); Publish(); };
             Field(_detail, L("pallet"), supply);
             if (!Matches(Item, offer)) Text(_detail, L("status-item_mismatch"));
         }
@@ -262,7 +274,7 @@ public sealed partial class TradeWindow
         _mode.OnItemSelected += args => { _mode.SelectId(args.Id); UpdateDraft(); Publish(); };
         var preview = Row(); preview.AddChild(_draftIcon); var summary = Column(); summary.AddChild(_draftName); summary.AddChild(_draftValue); preview.AddChild(summary); form.AddChild(preview);
         Field(_saleFields, L("pallet"), _items); form.AddChild(_saleFields);
-        _items.OnItemSelected += args => { _items.SelectId(args.Id); _itemIndex = args.Id; UpdateDraft(); Publish(); };
+        _items.OnItemSelected += args => { _items.SelectId(args.Id); _itemIndex = args.Id; ClearMissingPalletItemError(); UpdateDraft(); Publish(); };
         Field(_buyFields, L("wanted"), _prototypeSearch); _buyFields.AddChild(_wanted);
         Field(_buyFields, L("quantity"), _quantity); Field(_buyFields, L("stack"), _units);
         Field(_buyFields, L("condition"), _condition); Field(_chargeField, L("charge"), _charge); _buyFields.AddChild(_chargeField); form.AddChild(_buyFields);

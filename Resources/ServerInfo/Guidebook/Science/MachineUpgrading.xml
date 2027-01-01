@@ -35,4 +35,14 @@ If you want to upgrade an existing machine, simply deconstruct it with a screwdr
 
 You can also quickly upgrade machines by using an RPED, loading it with machine parts, and then clicking on a machine. It will quickly be upgraded with whatever parts were inserted.
 <GuideEntityEmbed Entity="RPED"/>
+
+## Botanical thermogel / Ботанический термогель
+<Box>
+<GuideEntityEmbed Entity="DLThermoaloeSeeds"/>
+<GuideEntityEmbed Entity="LatheUpgradeKitHyper"/>
+</Box>
+Research Biothermal cultivation after Hydroponics and send thermoaloe seeds printed by a research-linked biogenerator to botany. Ask for the gel extracted from the harvest. Pour it into the lubricant reservoir of a hyper-convection lathe: it reduces heat output by up to 60% at 0.2 units per working second. It does not replace ventilation, change speed or material cost, or override the temperature safety limit.
+
+Откройте «Биотермическую культивацию» и передайте семена термоалоэ ботанику. Полученный из листьев термогель заливают в резервуар смазки станка с гиперконвекцией. Расход 0,2 ед. за секунду работы, до 60% меньше выделяемого тепла. Термогель не отменяет защиту от перегрева и не изменяет цену или скорость печати.
+
 </Document>

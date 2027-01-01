@@ -56,8 +56,24 @@ public sealed partial class BotanyProduceSystem : EntitySystem
 
     private void OnCompostingProduceAttempt(Entity<PlantTrayComponent> ent, ref CompostingProduceAttemptEvent args)
     {
-        if (args.Cancelled)
+        if (args.Cancelled || TerminatingOrDeleted(args.Produce.Owner) || EntityManager.IsQueuedForDeletion(args.Produce.Owner))
             return;
+
+        // Do not recover a spoiled fruit's live genotype/raw chemistry just before
+        // the expiry sweep. The shared check delegates to the server's timer.
+        var freshness = new FoodFreshnessUseAttemptEvent();
+        RaiseLocalEvent(args.Produce.Owner, ref freshness);
+        if (freshness.Cancelled)
+            return;
+
+        // A fruit is spent once, even if a second interaction reaches this tray, or a
+        // different tray, before the queued deletion is processed.
+        QueueDel(args.Produce.Owner);
+
+        var nutrientBonus = _botany.TryGetPlantComponent<PlantComponent>(args.Produce.Comp.PlantData,
+            args.Produce.Comp.PlantProtoId, out var compostPlant)
+            ? compostPlant.Potency / args.Produce.Comp.NutrientDivider
+            : 0f;
 
         _popup.PopupCursor(Loc.GetString("plant-produce-component-compost-popup",
                 ("owner", ent.Owner),
@@ -79,19 +95,18 @@ public sealed partial class BotanyProduceSystem : EntitySystem
                 // We try to fit as much of the composted plant's contained solution into the hydroponics tray as we can,
                 // since the plant will be consumed anyway.
                 var fillAmount = FixedPoint2.Min(solution2.Volume, solution1.AvailableVolume);
-                _solutionContainer.TryAddSolution(ent.Comp.SoilSolution.Value, _solutionContainer.SplitSolution(soln2.Value, fillAmount));
+                var acceptedSolution = fillAmount > FixedPoint2.Zero && _solutionContainer.TryAddSolution(
+                    ent.Comp.SoilSolution.Value, _solutionContainer.SplitSolution(soln2.Value, fillAmount));
 
-                if (_plantTray.TryGetPlant(ent.AsNullable(), out var plantUid))
+                // Compost normally grants one immediate care cycle. A saturated tray
+                // which can accept neither the solution nor its food gets no free cycle.
+                var acceptsNutrition = nutrientBonus > 0f && ent.Comp.NutritionLevel < ent.Comp.MaxNutritionLevel;
+                if ((acceptedSolution || acceptsNutrition) && _plantTray.TryGetPlant(ent.AsNullable(), out var plantUid))
                     _plant.ForceUpdate(plantUid.Value);
             }
         }
 
-        if (_botany.TryGetPlantComponent<PlantComponent>(args.Produce.Comp.PlantData, args.Produce.Comp.PlantProtoId, out var compostPlant))
-        {
-            var nutrientBonus = compostPlant.Potency / args.Produce.Comp.NutrientDivider;
+        if (nutrientBonus != 0f)
             _plantTray.AdjustNutrient(ent.AsNullable(), nutrientBonus);
-        }
-
-        QueueDel(args.Produce.Owner);
     }
 }

@@ -50,23 +50,38 @@ public sealed partial class PlantHarvestSystem : EntitySystem
 
     private void OnPlantGrow(Entity<PlantHolderComponent> ent, ref PlantGrowEvent args)
     {
+        var clock = CompOrNull<PlantDormancyComponent>(ent.Owner);
+        if (clock?.Sleeping == true)
+            return;
+        // Observe entry readiness before native self-harvest, without a second PlantGrowEvent subscriber.
+        if (_net.IsServer)
+        {
+            var before = new PlantHarvestBeforeGrowthEvent(args.ScheduledCycle);
+            RaiseLocalEvent(ent.Owner, ref before);
+        }
+
         if (ent.Comp.Dead || !_harvestQuery.TryComp(ent.Owner, out var harvest)
             || !_plantQuery.TryComp(ent.Owner, out var plant))
             return;
 
+        var effective = args.Operational ?? _plant.GetOperationalStats((ent.Owner, plant), publishGrowth: true);
         // If the plant is not mature, set the last harvest to the current age.
-        if (ent.Comp.Age < plant.Maturation)
+        if (effective.IsImmature(clock?.GrowthAge(ent.Comp.Age) ?? ent.Comp.Age))
             ent.Comp.LastHarvest = ent.Comp.Age;
 
-        if (harvest.HarvestRepeat == HarvestType.SelfHarvest && ent.Comp.ReadyForHarvest)
+        if (effective.Harvest(harvest.HarvestRepeat) == HarvestType.SelfHarvest && ent.Comp.ReadyForHarvest)
             DoHarvest(ent.AsNullable(), ent.Owner);
 
         // Update whether the plant is ready for harvest.
-        var timeLastHarvest = ent.Comp.Age - ent.Comp.LastHarvest;
-        if (timeLastHarvest > plant.Production && !ent.Comp.ReadyForHarvest)
+        if (effective.ProductionElapsed(ent.Comp.Age, ent.Comp.LastHarvest) && !ent.Comp.ReadyForHarvest)
         {
             ent.Comp.ReadyForHarvest = true;
             ent.Comp.LastHarvest = ent.Comp.Age;
+            if (_net.IsServer)
+            {
+                var ready = new PlantHarvestReadiedEvent();
+                RaiseLocalEvent(ent.Owner, ref ready);
+            }
         }
 
         Dirty(ent);
@@ -158,7 +173,8 @@ public sealed partial class PlantHarvestSystem : EntitySystem
             totalYield = Math.Max(1, totalYield);
         }
 
-        var batch = new PlantHarvestBatchEvent(user, totalYield, harvest.HarvestRepeat);
+        var harvestMode = _plant.GetOperationalStats((ent.Owner, plant)).Harvest(harvest.HarvestRepeat);
+        var batch = new PlantHarvestBatchEvent(user, totalYield, harvestMode);
         RaiseLocalEvent(ent.Owner, ref batch);
         if (batch.Issued == 0)
             return;
@@ -206,7 +222,7 @@ public sealed partial class PlantHarvestSystem : EntitySystem
     /// Affects the growth of a plant by modifying its age or production timing.
     /// </summary>
     [PublicAPI]
-    public void AffectGrowth(Entity<PlantHolderComponent?> ent, int amount)
+    public void AffectGrowth(Entity<PlantHolderComponent?> ent, int amount, PlantOperationalStats? operational = null)
     {
         if (amount == 0)
             return;
@@ -217,18 +233,23 @@ public sealed partial class PlantHarvestSystem : EntitySystem
         if (!_plantQuery.TryComp(ent.Owner, out var plant))
             return;
 
+        var effective = operational ?? _plant.GetOperationalStats((ent.Owner, plant), publishGrowth: true);
+        var clock = CompOrNull<PlantDormancyComponent>(ent.Owner);
+        if (clock?.Sleeping == true)
+            return;
+        var growthAge = clock?.GrowthAge(ent.Comp.Age) ?? ent.Comp.Age;
         if (amount > 0)
         {
-            if (ent.Comp.Age < plant.Maturation)
+            if (effective.IsImmature(growthAge))
                 _plantHolder.AdjustsAge(ent.Owner, amount);
-            else if (!ent.Comp.ReadyForHarvest && plant.Yield <= 0f)
+            else if (!ent.Comp.ReadyForHarvest && effective.Yield <= 0)
                 ent.Comp.LastHarvest -= amount;
         }
         else
         {
-            if (ent.Comp.Age < plant.Maturation)
+            if (effective.IsImmature(growthAge))
                 _plantHolder.AdjustsSkipAging(ent.Owner, 1);
-            else if (!ent.Comp.ReadyForHarvest && plant.Yield <= 0f)
+            else if (!ent.Comp.ReadyForHarvest && effective.Yield <= 0)
                 ent.Comp.LastHarvest += amount;
         }
 

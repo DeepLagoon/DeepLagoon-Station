@@ -1,6 +1,8 @@
 using Content.Server.Body.Systems;
 using Content.Server.Kitchen.Components;
 using Content.Server.Nutrition.EntitySystems;
+using Content.Server.Nutrition.Components;
+using Content.Server.Spawners;
 using Content.Shared.Body.Components;
 using Content.Shared.Administration.Logs;
 using Content.Shared.Database;
@@ -26,6 +28,7 @@ namespace Content.Server.Kitchen.EntitySystems;
 public sealed partial class SharpSystem : EntitySystem
 {
     [Dependency] private BodySystem _bodySystem = default!;
+    [Dependency] private FoodFreshnessSystem _freshness = default!;
     [Dependency] private SharedDestructibleSystem _destructibleSystem = default!;
     [Dependency] private SharedDoAfterSystem _doAfterSystem = default!;
     [Dependency] private SharedPopupSystem _popupSystem = default!;
@@ -56,7 +59,7 @@ public sealed partial class SharpSystem : EntitySystem
 
     private bool TryStartButcherDoafter(EntityUid knife, EntityUid target, EntityUid user)
     {
-        if (!TryComp<ButcherableComponent>(target, out var butcher))
+        if (!TryComp<ButcherableComponent>(target, out var butcher) || !_freshness.CanUseIngredient(target))
             return false;
 
         if (!TryComp<SharpComponent>(knife, out var sharp))
@@ -97,7 +100,8 @@ public sealed partial class SharpSystem : EntitySystem
 
         component.Butchering.Remove(target);
         // Destruction is deferred, so another tool can finish before the target is deleted.
-        if (args.Cancelled || EntityManager.IsQueuedForDeletion(target) || !TryComp<ButcherableComponent>(target, out var butcher))
+        if (args.Cancelled || EntityManager.IsQueuedForDeletion(target) || !TryComp<ButcherableComponent>(target, out var butcher) ||
+            !_freshness.CanUseIngredient(target))
             return;
 
         if (_containerSystem.IsEntityInContainer(target))
@@ -120,14 +124,25 @@ public sealed partial class SharpSystem : EntitySystem
         var spawnEntities = EntitySpawnCollection.GetSpawns(butcher.SpawnedEntities, _robustRandom);
         var coords = _transform.GetMapCoordinates(target);
         EntityUid popupEnt = default!;
+        List<EntityUid>? foodParts = butcher.SplitFoodSolution ? new() : null;
         foreach (var proto in spawnEntities)
         {
             // distribute the spawned items randomly in a small radius around the origin
             popupEnt = Spawn(proto, coords.Offset(_robustRandom.NextVector2(0.25f)));
+            foodParts?.Add(popupEnt);
+            // Butcherable also cuts bread buns, etc. Do not treat mobs,
+            // industrial stacks or non-food byproducts as fresh slices.
+            if (HasComp<FoodComponent>(target) && !HasComp<MobStateComponent>(target))
+                _freshness.StartSlicedFood(target, popupEnt);
+            var product = new EntityProductSpawnedEvent(popupEnt);
+            RaiseLocalEvent(target, ref product);
             EntityManager.System<Content.Server.Salvage.ExpeditionSalvageSystem>().ProtectButcherProduct(target, popupEnt);
             if (HasComp<Content.Server._DeepLagoon.Economy.IndustrialPartStackComponent>(popupEnt))
                 EntityManager.System<Content.Server.Stack.StackSystem>().TryMergeToContacts(popupEnt);
         }
+
+        if (foodParts is { Count: > 0 })
+            EntityManager.System<FoodProcessChemistrySystem>().DivideFoodAcrossParts(target, foodParts);
 
         var hasBody = TryComp<BodyComponent>(target, out var body);
 

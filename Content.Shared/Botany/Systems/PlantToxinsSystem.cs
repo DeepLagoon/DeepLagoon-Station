@@ -23,6 +23,7 @@ public sealed partial class PlantToxinsSystem : EntitySystem
     [Dependency] private PlantMutationSystem _mutation = default!;
     [Dependency] private PlantHolderSystem _plantHolder = default!;
     [Dependency] private PlantTraySystem _plantTray = default!;
+    [Dependency] private PlantSystem _plant = default!;
 
      private EntityQuery<PlantTrayComponent> _trayQuery = default!;
      private EntityQuery<PlantHolderComponent> _holderQuery = default!;
@@ -48,7 +49,8 @@ public sealed partial class PlantToxinsSystem : EntitySystem
             return;
 
         var toxinUptake = MathF.Max(1, MathF.Round(tray.ToxinLevel / ent.Comp.ToxinUptakeDivisor));
-        if (tray.ToxinLevel > ent.Comp.ToxinsTolerance)
+        var effective = args.Operational ?? _plant.GetOperationalStats(ent.Owner, publishGrowth: true);
+        if (effective.IsToxinDamage(tray.ToxinLevel, ent.Comp.ToxinsTolerance))
         {
             // Get minimum value between health left and toxin uptake.
             var actualUptake = Math.Min(toxinUptake, holder.Health);

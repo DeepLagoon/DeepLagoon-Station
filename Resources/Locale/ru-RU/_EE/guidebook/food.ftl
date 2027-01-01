@@ -24,9 +24,9 @@ guidebook-food-output = [bold]{$name}[/bold] \[{$number}\]
 
 # Frontier: processing types
 guidebook-food-processing-type-microwave = Микроволновка
-guidebook-food-processing-type-oven = Печь
-guidebook-food-processing-type-assembler = Сборка
-guidebook-food-processing-type-medical-assembler = Сборка
+guidebook-food-processing-type-oven = Электроплита
+guidebook-food-processing-type-assembler = Фуд-О-Мат
+guidebook-food-processing-type-medical-assembler = Мед-О-Мат
 guidebook-food-processing-type-medical-generic = Жарка
 guidebook-food-processing-type-deepfryer = Фритюр
 # End Frontier: processing types

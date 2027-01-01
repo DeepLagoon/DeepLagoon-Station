@@ -1,10 +1,8 @@
 using Content.Shared.Atmos;
 using Content.Shared.Botany.Components;
 using Content.Shared.Botany.Events;
-using Content.Shared.Random.Helpers;
 using JetBrains.Annotations;
 using Robust.Shared.Random;
-using Robust.Shared.Timing;
 
 namespace Content.Shared.Botany.Systems;
 
@@ -14,10 +12,8 @@ namespace Content.Shared.Botany.Systems;
 /// </summary>
 public abstract partial class SharedPlantConsumeExudeGasSystem : EntitySystem
 {
-    public static float GetExudedAmount(float amount, float potency, int count)
-    {
-        return MathF.Max(1f, MathF.Round(amount * MathF.Round(potency) / count));
-    }
+    public static float GetExudedAmount(Gas gas, float amount, float potency, int count) =>
+        PlantGasMutationRules.Emit(gas, amount, potency, count);
 
     public override void Initialize()
     {
@@ -26,7 +22,7 @@ public abstract partial class SharedPlantConsumeExudeGasSystem : EntitySystem
     }
 
     [Dependency] private BotanySystem _botany = default!;
-    [Dependency] private IGameTiming _timing = default!;
+    [Dependency] private IRobustRandom _random = default!;
     [Dependency] private PlantMutationSystem _mutation = default!;
 
     private void OnCrossPollinate(Entity<PlantConsumeExudeGasComponent> ent, ref PlantCrossPollinateEvent args)
@@ -48,14 +44,9 @@ public abstract partial class SharedPlantConsumeExudeGasSystem : EntitySystem
         if (!Resolve(ent, ref ent.Comp, false))
             return;
 
-        var random = SharedRandomExtensions.PredictedRandom(_timing, GetNetEntity(ent));
-        var gas = random.Pick(Enum.GetValues<Gas>());
-
-        var gasses = ent.Comp.ExudeGasses;
-        if (!gasses.TryAdd(gas, amount))
-            gasses[gas] += amount;
-
-        Dirty(ent);
+        if (PlantGasMutationRules.Mutate(ent.Comp.ExudeGasses, true, amount,
+            _random.Prob(.5f), _random.Prob(.5f), _random.Next))
+            Dirty(ent);
     }
 
     /// <summary>
@@ -67,13 +58,8 @@ public abstract partial class SharedPlantConsumeExudeGasSystem : EntitySystem
         if (!Resolve(ent, ref ent.Comp, false))
             return;
 
-        var random = SharedRandomExtensions.PredictedRandom(_timing, GetNetEntity(ent));
-        var gasses = ent.Comp.ConsumeGasses;
-        var gas = random.Pick(Enum.GetValues<Gas>());
-
-        if (!gasses.TryAdd(gas, amount))
-            gasses[gas] += amount;
-
-        Dirty(ent);
+        if (PlantGasMutationRules.Mutate(ent.Comp.ConsumeGasses, false, amount,
+            _random.Prob(.5f), _random.Prob(.5f), _random.Next))
+            Dirty(ent);
     }
 }

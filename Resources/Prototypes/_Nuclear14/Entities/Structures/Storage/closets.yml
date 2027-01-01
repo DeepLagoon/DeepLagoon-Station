@@ -163,6 +163,8 @@
   - type: ExplosionResistance
     damageCoefficient: 0.90
   - type: AntiRottingContainer
+  - type: FoodColdStorage
+    containerId: entity_storage
 
 - type: entity
   parent: N14ClosetBaseW
@@ -175,6 +177,8 @@
   - type: ExplosionResistance
     damageCoefficient: 0.90
   - type: AntiRottingContainer
+  - type: FoodColdStorage
+    containerId: entity_storage
 
 - type: entity
   parent: [ N14ClosetFridgeDirty, N14ClosetFridgeWideDirty ]

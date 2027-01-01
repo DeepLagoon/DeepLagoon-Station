@@ -24,6 +24,8 @@ public sealed partial class PlantAnalyzerWindow : BotanyWindow
 
     private const string Missing = "—";
 
+    public event Action? OnSelectorOpen;
+
     private static readonly Color Improved = Color.FromHex("#97DB8E");
     private static readonly Color Reduced = Color.FromHex("#FF9799");
     private static readonly Color Unchanged = Color.FromHex("#899EAA");
@@ -38,19 +40,56 @@ public sealed partial class PlantAnalyzerWindow : BotanyWindow
         _metrics = [Health, Growth, Temperature, Pressure, Light, Toxins, Water, Nutrients];
         foreach (var metric in _metrics)
             metric.UseAnalyzerStyle();
+        AnalyzerTypography.Apply(AnalyzerColumns);
 
+        InitializeGenes();
+        SelectorOpen.OnPressed += _ => OnSelectorOpen?.Invoke();
         InitializeLayout(AnalyzerScroll, AnalyzerColumns, new Vector2(796, 610));
+        AnalyzerTypography.Apply(WindowTitle);
     }
+
+    protected override bool ReserveHiddenVerticalScrollbarWidth => false;
 
     protected override Vector2 MeasureOverride(Vector2 availableSize)
     {
         // Keep the text size and both columns when a high UI scale limits vertical space.
-        var compact = MathF.Min(availableSize.Y, SetHeight) < 560;
+        var height = MathF.Min(availableSize.Y, SetHeight);
+        var compact = height < 560;
+        // A very small viewport cannot display the fixed metrics and even a few rows.
+        // Fall back to the outer scroll in this case only; normal windows scroll their lists.
+        var tiny = height < 460;
+        if (AnalyzerScroll.VScrollEnabled != tiny)
+            AnalyzerScroll.VScrollEnabled = tiny;
+        // A narrow horizontal-scrolling viewport still wraps all content to the
+        // normal minimum instrument width, rather than measuring the hints at infinity.
+        var minWidth = AnalyzerColumns.MinWidth + AnalyzerScroll.Margin.SumHorizontal + (tiny ? 16 : 0);
+        var maxColumnWidth = MathF.Min(availableSize.X, SetWidth) < minWidth
+            ? AnalyzerColumns.MinWidth
+            : float.PositiveInfinity;
+        if (AnalyzerColumns.MaxWidth != maxColumnWidth)
+            AnalyzerColumns.MaxWidth = maxColumnWidth;
+        // Panel geometry depends only on the viewport, never on a specimen or list length.
+        // The narrow fallback retains the reagent floor for the outer scrolling layout.
+        var desiredChemicals = tiny ? 106 : compact ? 76 : 140;
+        if (ChemicalScroll.MinHeight != desiredChemicals)
+            ChemicalScroll.MinHeight = desiredChemicals;
         if (_compact != compact)
         {
             _compact = compact;
-            Readings.SeparationOverride = compact ? 3 : 6;
+            Readings.SeparationOverride = compact ? 2 : 4;
             Traits.SeparationOverride = compact ? 0 : 2;
+            // On a short window, preserve space for warnings without reducing their font.
+            PlantSprite.SetSize = compact ? new Vector2(48, 48) : new Vector2(64, 64);
+            PlantSprite.Scale = compact ? new Vector2(1.5f, 1.5f) : new Vector2(2, 2);
+            foreach (var child in Traits.Children)
+            {
+                if (child is BoxContainer row)
+                    row.MinHeight = compact ? 22 : 24;
+            }
+            SpecimenScroll.SetHeight = compact ? 32 : 38;
+            WarningScroll.MinHeight = compact ? 64 : 72;
+            ConsumedScroll.SetHeight = ExudedScroll.SetHeight = compact ? 24 : 30;
+            MutationSection.SetHeight = compact ? 120 : 136;
             foreach (var metric in _metrics)
                 metric.SetAnalyzerCompact(compact);
         }
@@ -64,21 +103,32 @@ public sealed partial class PlantAnalyzerWindow : BotanyWindow
         var specimen = (state.Target, state.Name);
         if (_lastSpecimen != specimen)
         {
+            SpecimenScroll.VScroll = 0;
+            ChemicalScroll.VScroll = 0;
+            ConsumedScroll.VScroll = 0;
+            ExudedScroll.VScroll = 0;
             MutationScroll.VScroll = 0;
             WarningScroll.VScroll = 0;
             _lastSpecimen = specimen;
         }
 
-        PlantSprite.SetEntity(state.Target);
+        // A stale scan must not keep showing the sampled entity's live sprite.
+        PlantSprite.SetEntity(state.IsStale ? NetEntity.Invalid : state.Target);
         var available = state.Traits.HasValue;
-        UpdateSpecimen(state);
+        if (!state.IsStale || string.IsNullOrEmpty(PlantName.GetMessage()))
+            UpdateSpecimen(state);
         UpdateTraits(state);
+        UpdateGenes(state);
+        SelectorOpen.Visible = state.CanOpenSelector;
         UpdateStatus(state);
+        if (state.IsStale)
+            PlantHeading.Text = Loc.GetString("botany-analyzer-stale-readings");
+        PlantHeading.FontColorOverride = state.IsStale ? Color.FromHex("#EBC48C") : null;
         UpdateConditions(state.Conditions, available);
         UpdateGases(Consumed, state.Consumed, available);
         UpdateGases(Exuded, state.Exuded, available);
 
-        ChemicalsHeading.Text = Loc.GetString(state.IsProduce ? "botany-analyzer-sample" : "botany-ui-section-chemicals");
+        ChemicalsHeading.Text = Loc.GetString(state.IsProduce ? "botany-analyzer-sample" : "botany-analyzer-yield-forecast");
         Chemicals.EmptyMessage = Loc.GetString(state.HasComposition ? "botany-ui-chemicals-none" : "botany-analyzer-unavailable");
         Chemicals.ShowEmptyMessage();
         foreach (var (id, amount) in state.Chemicals)
@@ -91,24 +141,25 @@ public sealed partial class PlantAnalyzerWindow : BotanyWindow
                 ("table", MutationTableName(level.Table)),
                 ("level", $"{level.Level:0.##}"), ("max", $"{growth.MaxLevel:0.##}")))
             : [];
-        UpdateTextList(Mutations, levels.Concat(candidates).Concat(state.Mutations.Select(Loc.GetString)),
+        // Scrollable section; live experimental readings take priority over static species hints.
+        UpdateTextList(Mutations, state.Experiments.Select(reading => reading.Localize())
+                .Concat(levels).Concat(candidates).Concat(state.Mutations.Select(Loc.GetString)),
             available ? "botany-analyzer-no-mutations" : "botany-analyzer-unavailable");
 
-        // In short windows, yield unused reagent space to hints before scrolling the entire window.
-        const int reagentRowHeight = 28;
-        const int hintLineHeight = 25;
-        ChemicalScroll.MinHeight = Math.Min(106, Chemicals.ChildCount * reagentRowHeight);
-        var wrapAllowance = Chemicals.ChildCount < 5 ? 1 : 0;
-        MutationScroll.MinHeight = Math.Clamp(Mutations.ChildCount + wrapAllowance, 2, 5) * hintLineHeight;
-
-        UpdateTextList(Warnings, state.Warnings.Select(warning => warning.Localize()),
+        UpdateTextList(Warnings, state.Warnings.Select(warning => (warning.Localize(), warning.WeedLimit.HasValue)),
             available ? "botany-ui-warnings-none" : "botany-analyzer-unavailable");
+        // The reagent/gas and hint controls rebuild their child labels when readings change.
+        AnalyzerTypography.Apply(Chemicals);
+        AnalyzerTypography.Apply(Consumed);
+        AnalyzerTypography.Apply(Exuded);
+        AnalyzerTypography.Apply(Mutations);
+        AnalyzerTypography.Apply(Warnings);
     }
 
     private void UpdateSpecimen(BotanyAnalyzerState state)
     {
         var variety = state.Name is { } key ? Loc.GetString(key).Trim() : null;
-        var sample = _entities.TryGetEntity(state.Target, out var target)
+        var sample = !state.IsStale && _entities.TryGetEntity(state.Target, out var target)
             ? Identity.Name(target.Value, _entities).Trim()
             : null;
         if (string.IsNullOrEmpty(sample))
@@ -146,7 +197,7 @@ public sealed partial class PlantAnalyzerWindow : BotanyWindow
         SetTrait(Production, ProductionDelta, traits?.Production, original?.Production, true);
         SetTrait(Potency, PotencyDelta, traits?.Potency, original?.Potency);
 
-        MutationDivider.Visible = MutationValues.Visible = growth.HasValue;
+        // Retain the modifier column even for a seed or empty reading.
         MutationRule.Visible = MutationHeading.Visible = Mutation.Visible =
             growth.HasValue && state.MutationLevels.Count == 0;
         Mutation.Text = growth is { MaxLevel: > 0 } level ? $"0 / {level.MaxLevel:0.##}" : Missing;
@@ -154,7 +205,9 @@ public sealed partial class PlantAnalyzerWindow : BotanyWindow
     }
 
     private static string MutationTableName(string table) =>
-        IoCManager.Resolve<ILocalizationManager>().TryGetString($"botany-analyzer-mutation-table-{table}", out var name) ? name : table;
+        IoCManager.Resolve<ILocalizationManager>().TryGetString($"botany-analyzer-mutation-table-{table}", out var name)
+            ? name
+            : Loc.GetString("botany-analyzer-mutation-table-unknown");
 
     private static void SetTrait(Label value, Label change, float? current, float? baseline, bool invert = false)
     {
@@ -229,16 +282,21 @@ public sealed partial class PlantAnalyzerWindow : BotanyWindow
             display.AddGas(gas, amount);
     }
 
-    private void UpdateTextList(Control container, IEnumerable<string> lines, string emptyLoc)
+    private void UpdateTextList(Control container, IEnumerable<string> lines, string emptyLoc) =>
+        UpdateTextList(container, lines.Select(line => (line, false)), emptyLoc);
+
+    private void UpdateTextList(Control container, IEnumerable<(string Text, bool IsHint)> lines, string emptyLoc)
     {
         container.RemoveAllChildren();
         if (container == Mutations)
-            lines = lines.SelectMany(x => x.Split('\n'));
+            lines = lines.SelectMany(row => row.Text.Split('\n').Select(line => (line, row.IsHint)));
 
-        foreach (var line in lines.Where(x => !string.IsNullOrEmpty(x)))
+        foreach (var (line, isHint) in lines.Where(row => !string.IsNullOrEmpty(row.Text)))
         {
             var label = new RichTextLabel();
-            var marker = container == Warnings ? "[color=#EBC48C]◆[/color] " : "[bullet/]";
+            var marker = container == Warnings
+                ? isHint ? "[color=#90A9B2]–[/color] " : "[color=#EBC48C]◆[/color] "
+                : "[bullet/]";
             label.SetMessage(FormattedMessage.FromMarkupPermissive(marker + line), tagsAllowed: null,
                 defaultColor: Color.FromHex("#E3EAED"));
             container.AddChild(label);

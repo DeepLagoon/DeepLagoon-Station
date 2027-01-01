@@ -148,7 +148,7 @@
     name: seeds-banana-name
     packetPrototype: BananaSeeds
     productPrototypes: [ FoodBanana ]
-    mutationPrototypes: [ MimanaPlants ]
+    mutationPrototypes: [ MimanaPlants, DLBumanPlants ]
   - type: Plant
     lifespan: 50
     maturation: 6
@@ -202,6 +202,7 @@
         min: 1
         max: 5
         potencyDivisor: 20
+        speciesOnly: MimanaPlants
       Nutriment:
         min: 1
         max: 2
@@ -771,6 +772,48 @@
     lowHeatTolerance: 288 # 15Р’В°C
     highHeatTolerance: 308 # 35Р’В°C
   - type: PlantChemicals
+    variantReplaces: [Blood]
+    variantOptions:
+      Blood:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      InsectBlood:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      CopperBlood:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      AmmoniaBlood:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      GoblinBlood:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      AriralBlood:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      Slime:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      Sap:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      ZombieBlood:
+        min: 1
+        max: 10
+        potencyDivisor: 10
+      Ichor:
+        min: 0.5
+        max: 3
+        potencyDivisor: 40
     chemicals:
       Blood:
         min: 1
@@ -803,7 +846,7 @@
     potency: 10
     growthStages: 2
   - type: PlantHarvest
-    harvestRepeat: Repeat
+    harvestRepeat: SelfHarvest
   - type: PlantGrowth
     waterConsumption: 0.6
     nutrientConsumption: 0.7
@@ -812,6 +855,11 @@
     highHeatTolerance: 308 # 35Р’В°C
   - type: PlantChemicals
     chemicals:
+      DLFangsap:
+        min: 1
+        max: 5
+        potencyDivisor: 20
+        speciesOnly: KillerTomatoPlants
       Blood:
         min: 1
         max: 10
@@ -1333,6 +1381,7 @@
     name: seeds-deathnettle-name
     packetPrototype: DeathNettleSeeds
     productPrototypes: [ DeathNettle ]
+    mutationPrototypes: [DLPoisonDeathNettlePlants]
     plantLogImpact: High
     harvestLogImpact: High
   - type: Plant
@@ -1427,6 +1476,7 @@
         min: 1
         max: 10
         potencyDivisor: 10
+        speciesOnly: ChillyPlants
       Nutriment:
         min: 1
         max: 4
@@ -1635,6 +1685,11 @@
     waterConsumption: 0.6
   - type: PlantChemicals
     chemicals:
+      DLAurelin:
+        min: 1
+        max: 5
+        potencyDivisor: 20
+        speciesOnly: AmbrosiaDeusPlants
       Nutriment:
         min: 1
         max: 2
@@ -1643,6 +1698,7 @@
         min: 1
         max: 3
         potencyDivisor: 35
+        speciesOnly: AmbrosiaDeusPlants
       SpaceDrugs:
         min: 1
         max: 5
@@ -1929,6 +1985,7 @@
         min: 1
         max: 15
         potencyDivisor: 5
+        speciesOnly: SpacemansTrumpetPlants
 
 - type: entity
   parent: BasePlant
@@ -2368,6 +2425,7 @@
         min: 4
         max: 8
         potencyDivisor: 30
+        speciesOnly: PyrottonPlants
 
 - type: entity
   parent: BasePlant
@@ -2428,6 +2486,7 @@
         min: 1
         max: 1
         potencyDivisor: 4
+        speciesOnly: AnomalyBerryPlants
       Nutriment:
         min: 1
         max: 2

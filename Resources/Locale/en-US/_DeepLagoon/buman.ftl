@@ -1,0 +1,11 @@
+seeds-dl-buman-name = buman
+ent-DLFoodBuman = buman
+    .desc = An unusual banana-like fruit containing bumanin.
+ent-DLBumanPlants = buman plant
+    .desc = A banana-like plant that produces buman fruit.
+ent-DLBumanSeeds = packet of buman seeds
+    .desc = Seeds for growing a buman plant.
+ent-DLGrinderCryostasisModule = grinder cryostasis module
+    .desc = An upgrade module for the industrial grinder.
+reagent-name-dl-bumanin = Bumanin
+reagent-desc-dl-bumanin = A botanical fraction from buman fruit.

@@ -1,0 +1,37 @@
+- type: entity
+  parent: BaseItem
+  id: PlantSelector
+  name: plant selector
+  description: A plant analyzer module with an indicator light.
+  components:
+  - type: PlantSelectorModule
+  - type: SolutionContainerManager
+    solutions:
+      selectorUniqueResources:
+        maxVol: 180
+  - type: RefillableSolution
+    solution: selectorUniqueResources
+  - type: DrainableSolution
+    solution: selectorUniqueResources
+  - type: SolutionItemStatus
+    solution: selectorUniqueResources
+  - type: PlantSelectorBuffer
+  - type: UserInterface
+    interfaces:
+      enum.PlantSelectorUiKey.Key:
+        type: PlantSelectorBoundUserInterface
+        interactionRange: 0 # Server checks exact held module and actual specimen reach.
+  - type: Sprite
+    sprite: Objects/Specific/Hydroponics/plant_selector.rsi
+    layers:
+    - state: icon
+    - state: selector
+      shader: unshaded
+  - type: Item
+    sprite: Objects/Specific/Hydroponics/plant_selector.rsi
+  - type: Icon
+    sprite: Objects/Specific/Hydroponics/plant_selector.rsi
+    state: icon
+  - type: GuideHelp
+    guides:
+    - Botany

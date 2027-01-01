@@ -1,5 +1,7 @@
 using Content.Shared.Botany.Components;
 using Content.Shared.Botany.Events;
+using Robust.Shared.Network;
+using Content.Shared.Botany.Selector.Effects;
 using Content.Shared.Damage;
 using Content.Shared.Damage.Systems;
 using JetBrains.Annotations;
@@ -14,6 +16,7 @@ namespace Content.Shared.Botany.Systems;
 public sealed partial class PlantHolderSystem : EntitySystem
 {
     [Dependency] private ISerializationManager _serialization = default!;
+    [Dependency] private INetManager _net = default!;
 
      private EntityQuery<PlantComponent> _plantQuery;
 
@@ -91,8 +94,38 @@ public sealed partial class PlantHolderSystem : EntitySystem
         if (!Resolve(ent.Owner, ref ent.Comp))
             return;
 
+        var previousAge = ent.Comp.Age;
         ent.Comp.Age = Math.Max(0, ent.Comp.Age + amount);
         Dirty(ent);
+        // All actual chronological age advances pass here, including the native RNG.
+        // A skip, dry sleep or forced no-age update therefore cannot earn a discount.
+        if (_net.IsServer && ent.Comp.Age != previousAge)
+        {
+            var age = new PlantAgeAdjustedEvent(previousAge, ent.Comp.Age);
+            RaiseLocalEvent(ent.Owner, ref age);
+        }
+    }
+
+    /// <summary>
+    /// Chronological age still drives growth and harvests. Only age-related lifespan
+    /// damage and warnings use this separate biological wear clock.
+    /// </summary>
+    public double GetWearAge(Entity<PlantHolderComponent?> ent)
+    {
+        if (!Resolve(ent.Owner, ref ent.Comp, false))
+            return 0;
+        var age = ent.Comp.Age;
+        if (!TryComp<PlantSelectorAgingComponent>(ent.Owner, out var aging))
+            return age;
+
+        if (_net.IsClient)
+            return SelectorAgingRules.WearAge(age, aging.DeferredHalfTicks);
+
+        // Validate the live server-owned round/species/selection again even when
+        // chronological age did not advance this cycle.
+        var query = new PlantWearAgeQueryEvent(age, age);
+        RaiseLocalEvent(ent.Owner, ref query);
+        return query.WearAge;
     }
 
     /// <summary>

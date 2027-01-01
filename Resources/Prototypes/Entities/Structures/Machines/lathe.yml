@@ -737,6 +737,8 @@
     - NFBioGenSeedsStatic # Frontier
     - NFBioGenSeedsMedicalStatic # Frontier
     - NFBioGenSoil # Frontier
+    dynamicPacks:
+    - DLBioThermalCultivationRecipes # Deep Lagoon
   - type: EmagLatheRecipes # Frontier
     emagStaticPacks: # Frontier
     - HostileCubesStatic # Frontier

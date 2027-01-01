@@ -1,0 +1,15 @@
+- type: entity
+  id: FoodExpiredWaste
+  parent: BaseItem
+  name: spoiled food
+  description: The food has spoiled. It is no longer suitable for cooking.
+  components:
+  - type: ExpiredFood
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/expired_waste.rsi
+    state: icon
+  - type: Item
+    size: Small
+  - type: Tag
+    tags:
+    - Trash

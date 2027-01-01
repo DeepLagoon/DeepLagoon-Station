@@ -45,11 +45,15 @@ public abstract class BotanyWindow : FancyWindow
         base.ExitedTree();
     }
 
+    // Retain the original width allowance for existing tray/selector windows.
+    protected virtual bool ReserveHiddenVerticalScrollbarWidth => true;
+
     protected override Vector2 MeasureOverride(Vector2 availableSize)
     {
         // Allow both columns to keep their minimum width in a narrow viewport.
         var width = MathF.Min(availableSize.X, SetWidth);
-        var horizontalScroll = width < _columns.MinWidth + _scroll.Margin.SumHorizontal + 16;
+        var horizontalScroll = width < _columns.MinWidth + _scroll.Margin.SumHorizontal
+            + (_scroll.VScrollEnabled || ReserveHiddenVerticalScrollbarWidth ? 16 : 0);
         if (_scroll.HScrollEnabled != horizontalScroll)
             _scroll.HScrollEnabled = horizontalScroll;
 

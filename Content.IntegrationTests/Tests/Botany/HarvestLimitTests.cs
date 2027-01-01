@@ -1,6 +1,9 @@
 using System.Linq;
 using System.Numerics;
 using Content.Server.Botany.Systems;
+using Content.Server.Ghost.Roles.Components;
+using Content.Server.NPC.Components;
+using Content.Shared.NPC.Systems;
 using Content.Shared.Botany.Components;
 using Content.Shared.Botany.Events;
 using Content.Shared.Botany.Items.Components;
@@ -313,10 +316,19 @@ public sealed class HarvestLimitTests
             var config = pair.Server.ResolveDependency<IConfigurationManager>();
             config.SetCVar(HarvestCVars.GridLimit, 0);
             var plant = Plant(e, map.GridCoords, "KillerTomatoPlants");
-            var user = e.SpawnEntity(null, map.GridCoords);
+            Assert.That(e.GetComponent<PlantHarvestComponent>(plant).HarvestRepeat, Is.EqualTo(HarvestType.SelfHarvest));
+            var user = e.SpawnEntity("MobHuman", map.GridCoords);
             Assert.That(e.System<PlantHarvestSystem>().TryHandleHarvest(plant, user), Is.True);
             Assert.That(e.GetComponent<PlantHolderComponent>(plant).ReadyForHarvest, Is.False);
-            Assert.That(e.EntityQuery<ProduceComponent>().Count(p => p.PlantProtoId?.Id == "KillerTomatoPlants"), Is.EqualTo(2));
+            var tomatoes = e.EntityQuery<ProduceComponent>().Where(p => p.PlantProtoId?.Id == "KillerTomatoPlants").Select(p => p.Owner).ToArray();
+            Assert.That(tomatoes, Has.Length.EqualTo(2));
+            foreach (var tomato in tomatoes)
+            {
+                Assert.That(e.HasComponent<NPCImprintingOnSpawnBehaviourComponent>(tomato), Is.False);
+                Assert.That(e.HasComponent<GhostRoleComponent>(tomato), Is.False);
+                Assert.That(e.HasComponent<GhostTakeoverAvailableComponent>(tomato), Is.False);
+                Assert.That(e.System<NpcFactionSystem>().GetNearbyHostiles(tomato, 3f), Does.Contain(user));
+            }
             Assert.That(e.System<HarvestLimitSystem>().LooseOnGrid(map.Grid), Is.Zero);
             config.SetCVar(HarvestCVars.GridLimit, HarvestCVars.GridLimit.DefaultValue);
         });

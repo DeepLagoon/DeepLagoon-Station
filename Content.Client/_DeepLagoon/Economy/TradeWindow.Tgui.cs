@@ -15,7 +15,7 @@ public sealed partial class TradeWindow
         "selling-short", "wanted-short", "sort-new", "sort-cheap", "sort-expensive", "category-all", "category-materials",
         "category-equipment", "category-weapons", "category-food", "category-clothing", "category-other", "per-lot", "per-delivery",
         "select-offer", "empty", "empty-mine", "empty-deliveries", "condition", "charge", "stack", "quantity", "description",
-        "create-sale", "create-buy", "price", "pallet", "wanted", "select-prototype", "publish-order", "sell", "buy", "supply", "cancel", "claim",
+        "create-sale", "create-buy", "price", "pallet", "wanted", "select-prototype", "status-supply_item", "publish-order", "sell", "buy", "supply", "cancel", "claim",
         "confirm", "back", "confirm-buy", "confirm-supply", "confirm-cancel", "seller", "buyer", "count", "state", "battery",
         "remaining", "type-preview", "reserved", "draft-preview", "balance-label", "total-label", "full-item", "no-image", "prev", "next",
         "local", "local-all", "local-unit", "local-stock", "local-empty", "local-cart", "local-remove", "local-fee", "local-confirm", "local-checkout",

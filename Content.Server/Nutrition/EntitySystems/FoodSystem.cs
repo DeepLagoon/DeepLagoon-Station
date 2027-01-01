@@ -63,6 +63,7 @@ public sealed partial class FoodSystem : EntitySystem
     [Dependency] private StomachSystem _stomach = default!;
     [Dependency] private UtensilSystem _utensil = default!;
     [Dependency] private EntityWhitelistSystem _whitelistSystem = default!;
+    [Dependency] private FoodFreshnessSystem _freshness = default!;
 
     public const float MaxFeedDistance = 1.0f;
 
@@ -115,6 +116,9 @@ public sealed partial class FoodSystem : EntitySystem
         // Target can't be fed or they're already eating
         if (!TryComp<BodyComponent>(target, out var body))
             return (false, false);
+
+        if (!FreshEnoughForIngestion(food, user))
+            return (false, true);
 
         if (HasComp<UnremoveableComponent>(food))
             return (false, false);
@@ -224,6 +228,15 @@ public sealed partial class FoodSystem : EntitySystem
         return (true, true);
     }
 
+    private bool FreshEnoughForIngestion(EntityUid food, EntityUid user)
+    {
+        if (_freshness.CanUseIngredient(food))
+            return true;
+        if (!TerminatingOrDeleted(food) && !EntityManager.IsQueuedForDeletion(food))
+            _popup.PopupEntity(Loc.GetString("food-freshness-expired"), user, user);
+        return false;
+    }
+
     private void OnDoAfter(Entity<FoodComponent> entity, ref ConsumeDoAfterEvent args)
     {
         if (args.Cancelled || args.Handled || entity.Comp.Deleted || args.Target == null)
@@ -235,7 +248,16 @@ public sealed partial class FoodSystem : EntitySystem
         if (!_body.TryGetBodyOrganEntityComps<StomachComponent>((args.Target.Value, body), out var stomachs))
             return;
 
-        if (args.Used is null || !_solutionContainer.TryGetSolution(args.Used.Value, args.Solution, out var soln, out var solution))
+        if (args.Used is null)
+            return;
+
+        if (!FreshEnoughForIngestion(args.Used.Value, args.User))
+        {
+            args.Handled = true;
+            return;
+        }
+
+        if (!_solutionContainer.TryGetSolution(args.Used.Value, args.Solution, out var soln, out var solution))
             return;
 
         if (!TryGetRequiredUtensils(args.User, entity.Comp, out var utensils))
@@ -248,6 +270,14 @@ public sealed partial class FoodSystem : EntitySystem
         // TODO this should really be checked every tick.
         if (!_interaction.InRangeUnobstructed(args.User, args.Target.Value))
             return;
+
+        // The food can cross its deadline during the native do-after. Check again
+        // after interaction callbacks, immediately before the actual reagent split.
+        if (!FreshEnoughForIngestion(args.Used.Value, args.User))
+        {
+            args.Handled = true;
+            return;
+        }
 
         var forceFeed = args.User != args.Target;
 

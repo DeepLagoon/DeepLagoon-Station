@@ -7,7 +7,7 @@ namespace Content.Shared.Botany.Components;
 /// Component for storing plant growth data.
 /// </summary>
 [RegisterComponent, NetworkedComponent, AutoGenerateComponentState(raiseAfterAutoHandleState: true)]
-[Access(typeof(PlantSystem), typeof(PlantMutationSystem))]
+[Access(typeof(PlantSystem), typeof(PlantMutationSystem), typeof(PlantAnalyzerSystem))]
 public sealed partial class PlantComponent : Component
 {
     /// <summary>

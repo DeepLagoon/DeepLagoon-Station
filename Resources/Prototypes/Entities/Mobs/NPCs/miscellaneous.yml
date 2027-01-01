@@ -85,16 +85,6 @@
   name: tomato killer
   description: Looks like it's not you eating tomatoes today, it's the tomatoes eating you.
   components:
-  - type: GhostRole
-    prob: 0.05
-    makeSentient: true
-    allowSpeech: true
-    name: ghost-role-information-tomatokiller-name
-    description: ghost-role-information-tomatokiller-description
-    rules: ghost-role-information-familiar-rules
-    raffle:
-      settings: short
-  - type: GhostTakeoverAvailable
   - type: CanEscapeInventory
     baseResistTime: 3
   - type: Reactive
@@ -137,10 +127,6 @@
   - type: HTN
     rootTask:
       task: KillerTomatoCompound
-  - type: NPCImprintingOnSpawnBehaviour
-    whitelist:
-      components:
-      - HumanoidAppearance
   - type: Sprite
     sprite: Mobs/Demons/tomatokiller.rsi
     noRot: true

@@ -74,6 +74,8 @@
   - type: UseDelay
     delay: 1
   - type: AntiRottingContainer
+  - type: FoodColdStorage
+    containerId: smart_fridge_inventory
   - type: ResistLocker
   - type: Physics
     bodyType: Static

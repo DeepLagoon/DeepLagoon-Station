@@ -9,6 +9,7 @@ using Content.Server.DoAfter;
 using Content.Server.Kitchen.Components;
 using Content.Server.Nutrition;
 using Content.Server.Nutrition.Components;
+using Content.Server.Nutrition.EntitySystems;
 using Content.Server.Nyanotrasen.Kitchen.Components;
 using Content.Server.Popups;
 using Content.Server.Power.EntitySystems;
@@ -60,6 +61,7 @@ namespace Content.Server.Nyanotrasen.Kitchen.EntitySystems;
 public sealed partial class DeepFryerSystem : SharedDeepfryerSystem
 {
     [Dependency] private DamageableSystem _damageableSystem = default!;
+    [Dependency] private FoodFreshnessSystem _freshness = default!;
     [Dependency] private DoAfterSystem _doAfterSystem = default!;
     [Dependency] private IAdminLogManager _adminLogManager = default!;
     [Dependency] private IGameTiming _gameTimingSystem = default!;
@@ -201,6 +203,8 @@ public sealed partial class DeepFryerSystem : SharedDeepfryerSystem
     /// </summary>
     private void CookItem(EntityUid uid, DeepFryerComponent component, EntityUid item)
     {
+        if (!_freshness.CanUseIngredient(item))
+            return;
         if (TryComp<TemperatureComponent>(item, out var tempComp))
         {
             // Push the temperature towards what it should be but no higher.
@@ -239,6 +243,8 @@ public sealed partial class DeepFryerSystem : SharedDeepfryerSystem
     /// </summary>
     private void BurnItem(EntityUid uid, DeepFryerComponent component, EntityUid item)
     {
+        if (!_freshness.CanUseIngredient(item))
+            return;
         if (HasComp<FoodComponent>(item) &&
             !HasComp<MobStateComponent>(item) &&
             MetaData(item).EntityPrototype?.ID != component.CharredPrototype)
@@ -282,6 +288,8 @@ public sealed partial class DeepFryerSystem : SharedDeepfryerSystem
     /// </summary>
     private void DeepFry(EntityUid uid, DeepFryerComponent component, EntityUid item)
     {
+        if (!_freshness.CanUseIngredient(item))
+            return;
         if (MetaData(item).EntityPrototype?.ID == component.CharredPrototype)
             return;
 
@@ -298,6 +306,7 @@ public sealed partial class DeepFryerSystem : SharedDeepfryerSystem
                 EnsureComp<PreventCrispingComponent>(spawn);
                 _containerSystem.Insert(spawn, component.Storage);
                 Del(item);
+                _freshness.StartPreparedFood(spawn);
 
                 // Reduce volume, replace waste
                 component.Solution.RemoveSolution(friableVolume);
@@ -382,7 +391,11 @@ public sealed partial class DeepFryerSystem : SharedDeepfryerSystem
             beingEvent.TurnIntoFood)
             MakeEdible(uid, component, item, solutionQuantity);
         else
+        {
             component.Solution.RemoveSolution(solutionQuantity);
+            if (solutionQuantity > FixedPoint2.Zero)
+                _freshness.StartPreparedFood(item);
+        }
 
         component.WasteToAdd += solutionQuantity;
     }

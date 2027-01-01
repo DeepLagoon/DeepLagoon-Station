@@ -1,0 +1,14 @@
+dl-hyperzine-coffee-name = hyperzine coffee
+dl-poison-death-nettle-name = poisonous death nettle
+ent-DLHyperzineCoffeePlants = { dl-hyperzine-coffee-name }
+    .desc = A coffee plant whose berries contain hyperzine.
+ent-DLHyperzineCoffeeSeeds = packet of hyperzine coffee seeds
+    .desc = Seeds for growing hyperzine coffee.
+ent-DLFoodHyperzineCoffee = hyperzine coffee berries
+    .desc = Coffee berries from a hyperzine-producing variety.
+ent-DLPoisonDeathNettlePlants = { dl-poison-death-nettle-name }
+    .desc = A mutated death nettle with an inherited poisonous composition.
+ent-DLPoisonDeathNettleSeeds = packet of poisonous death nettle seeds
+    .desc = Seeds that retain the poisonous composition of their parent plant.
+ent-DLPoisonDeathNettle = poisonous death nettle
+    .desc = A mutated death nettle containing poison.

@@ -1,0 +1,53 @@
+using Content.Shared.Botany.Selector.Map;
+using static Content.Shared.Botany.Selector.Effects.EffectTarget;
+using static Content.Shared.Botany.Selector.Effects.EffectOp;
+using static Content.Shared.Botany.Selector.Effects.Condition;
+namespace Content.Shared.Botany.Selector.Effects;
+public static partial class EffectCatalog {
+    private static EffectDefinition[] Build() => [
+        Define("yield", NodeKind.Minor, 0, new EffectTerm(Yield, Add, 1m)),
+        Define("pot", NodeKind.Minor, 0, new EffectTerm(Potency, Add, 5m)),
+        Define("mature", NodeKind.Minor, 0, new EffectTerm(MaturationCycles, Add, -1m)),
+        Define("interval", NodeKind.Minor, 0, new EffectTerm(HarvestInterval, Add, -1m)),
+        Define("life", NodeKind.Minor, 0, new EffectTerm(Lifespan, Add, 3m)),
+        Define("chem", NodeKind.Minor, 0, new EffectTerm(ExistingOtherSubstances, Add, 1m)),
+        Define("food", NodeKind.Minor, 0, new EffectTerm(ExistingFoodSubstances, Add, 1m)),
+        Define("water", NodeKind.Minor, 0, new EffectTerm(WaterPerCycle, Add, -0.2m)),
+        Define("feed", NodeKind.Minor, 0, new EffectTerm(FeedPerCycle, Add, -0.2m)),
+        Define("toxin", NodeKind.Minor, 0, new EffectTerm(ToxinTolerance, Add, 1m)),
+        Define("shelf", NodeKind.Minor, 0, new EffectTerm(FreshnessMinutes, Add, 15m)),
+        Define("seeds", NodeKind.Minor, 0, new EffectTerm(SeedsPerHarvest, Add, 1m)),
+        Define("concentration", NodeKind.Keystone, 10, new EffectTerm(Yield, Multiply, 0.5m), new EffectTerm(ExistingSubstances, Multiply, 2m)),
+        Define("intense", NodeKind.Keystone, 39, new EffectTerm(HarvestInterval, Multiply, 0.5m, RoundedYieldAtMost3)),
+        Define("early", NodeKind.Major, 12, new EffectTerm(MaturationCycles, Multiply, 0.6m), new EffectTerm(Lifespan, Multiply, 0.7m)),
+        Define("long", NodeKind.Keystone, 13, new EffectTerm(MaturationCycles, Multiply, 1.3m), new EffectTerm(ExistingSubstances, HarvestLinear, 1m, Always, 0.12m)),
+        Define("foodstore", NodeKind.Major, 14, new EffectTerm(ExistingFoodSubstances, Multiply, 1.75m), new EffectTerm(ExistingOtherSubstances, Multiply, 0.75m)),
+        Define("self", NodeKind.Keystone, 15, new EffectTerm(WaterPerCycle, Multiply, 0.5m), new EffectTerm(FeedPerCycle, Multiply, 0.5m), new EffectTerm(HarvestInterval, Multiply, 1.5m)),
+        Define("extract", NodeKind.Keystone, 16, new EffectTerm(ExistingOtherSubstances, Multiply, 2m), new EffectTerm(ExistingFoodSubstances, Multiply, 0.5m)),
+        Define("stable", NodeKind.Major, 17, new EffectTerm(RandomCompositionChange, Set, 0m, Always, 0m, true)),
+        Define("rich", NodeKind.Keystone, 18, new EffectTerm(ExistingOtherSubstances, Multiply, 1.5m, PotencyAbove75), new EffectTerm(MaturationCycles, Multiply, 1.3m, PotencyAbove75)),
+        Define("latechem", NodeKind.Keystone, 19, new EffectTerm(ExistingSubstances, HarvestLinear, 0.6m, Always, 0.2m)),
+        Define("mono", NodeKind.Keystone, 20, new EffectTerm(ExistingSubstances, ScaleDominantGroup, 1.6m, Always, 0.6m)),
+        Define("diverse", NodeKind.Keystone, 21, new EffectTerm(ExistingSubstances, ScaleSmallerGroup, 1.6m, Always, 0.8m)),
+        Define("last", NodeKind.Keystone, 22, new EffectTerm(SingleHarvest, Set, 1m), new EffectTerm(Yield, Multiply, 2.5m)),
+        Define("regen", NodeKind.Keystone, 23, new EffectTerm(SingleHarvest, Set, 0m), new EffectTerm(Yield, Multiply, 0.6m)),
+        Define("family", NodeKind.Major, 11, new EffectTerm(Yield, Multiply, 1.6m), new EffectTerm(ExistingSubstances, Multiply, 0.75m)),
+        Define("start", NodeKind.Major, 24, new EffectTerm(MaturationCycles, Multiply, 0.6m), new EffectTerm(HarvestInterval, Multiply, 1.4m)),
+        Define("bloom", NodeKind.Major, 25, new EffectTerm(MaturationCycles, Multiply, 1.4m), new EffectTerm(HarvestInterval, Multiply, 0.6m)),
+        Define("ripe", NodeKind.Major, 26, new EffectTerm(Yield, Multiply, 1.3m, WaitedThreeCyclesAfterRipening, 0m, true)),
+        Define("nutritious", NodeKind.Major, 27, new EffectTerm(ExistingFoodSubstances, Multiply, 1.6m), new EffectTerm(Yield, Multiply, 0.75m)),
+        Define("sleep", NodeKind.Unique, 28, new EffectTerm(GrowthWithoutWater, Set, 0m, NoWater, 0m, true), new EffectTerm(WaterStarvationDamage, Set, 0m, NoWater, 0m, true)),
+        Define("heal", NodeKind.Major, 29, new EffectTerm(MaturationCycles, Multiply, 1.25m), new EffectTerm(HealthRecoveryRate, Multiply, 2m, Always, 0m, true)),
+        Define("metabolism", NodeKind.Major, 30, new EffectTerm(FeedPerCycle, Multiply, 1.8m), new EffectTerm(MaturationCycles, Multiply, 0.65m)),
+        Define("stress", NodeKind.Major, 31, new EffectTerm(ExistingSubstances, Multiply, 1.35m, ModerateToxins, 0m, true)),
+        Define("temp", NodeKind.Major, 32, new EffectTerm(MaturationCycles, Multiply, 1.2m), new EffectTerm(TemperatureToleranceSpanK, Add, 15m, Always, 0m, true)),
+        Define("seedless", NodeKind.Keystone, 33, new EffectTerm(SeedsPerHarvest, Set, 0m), new EffectTerm(Yield, Multiply, 1.75m)),
+        Define("seedcrop", NodeKind.Keystone, 34, new EffectTerm(SeedsPerHarvest, Multiply, 2.5m), new EffectTerm(Yield, Multiply, 0.65m)),
+        Define("perennial", NodeKind.Keystone, 35, new EffectTerm(Lifespan, Multiply, 2.5m), new EffectTerm(MaturationCycles, Multiply, 1.3m)),
+        Define("fragile", NodeKind.Major, 36, new EffectTerm(ExistingSubstances, Multiply, 1.5m), new EffectTerm(FreshnessMinutes, Multiply, 0.5m)),
+        Define("skin", NodeKind.Major, 37, new EffectTerm(ExistingSubstances, Multiply, 0.8m), new EffectTerm(FreshnessMinutes, Multiply, 2m)),
+        Define("slowaging", NodeKind.Major, 38, new EffectTerm(HarvestInterval, Multiply, 1.3m), new EffectTerm(AgingAfterHarvest, Multiply, 0.5m, Always, 0m, true)),
+        Define("synthesis", NodeKind.Unique, 40),
+        Define("selfharvest", NodeKind.Unique, 39, new EffectTerm(SingleHarvest, Set, 0m)),
+    ];
+}

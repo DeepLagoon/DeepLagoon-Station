@@ -1,0 +1,58 @@
+- type: entity
+  parent: CoffeeSeeds
+  id: DLHyperzineCoffeeSeeds
+  name: packet of hyperzine coffee seeds
+  components:
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/hyperzine_coffee.rsi
+  - type: Seed
+    plantId: DLHyperzineCoffeePlants
+
+- type: entity
+  parent: FoodCoffee
+  id: DLFoodHyperzineCoffee
+  name: hyperzine coffee berries
+  components:
+  - type: FoodProcessChemistry
+    referencePrototype: FoodCoffee
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/hyperzine_coffee.rsi
+  - type: Produce
+    plantId: DLHyperzineCoffeePlants
+  - type: SolutionContainerManager
+    solutions:
+      food:
+        maxVol: 12
+        reagents:
+        - ReagentId: Nutriment
+          Quantity: 2
+        - ReagentId: Theobromine
+          Quantity: 1
+        - ReagentId: Stimulants
+          Quantity: 0.6
+
+- type: entity
+  parent: DeathNettleSeeds
+  id: DLPoisonDeathNettleSeeds
+  name: packet of poisonous death nettle seeds
+  components:
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/poison_death_nettle.rsi
+  - type: Seed
+    plantId: DLPoisonDeathNettlePlants
+
+- type: entity
+  parent: DeathNettle
+  id: DLPoisonDeathNettle
+  name: poisonous death nettle
+  components:
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/poison_death_nettle.rsi
+  - type: Item
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/poison_death_nettle.rsi
+  - type: Produce
+    plantId: DLPoisonDeathNettlePlants
+  - type: SolutionContainerManager
+    solutions:
+      food:
+        reagents: []

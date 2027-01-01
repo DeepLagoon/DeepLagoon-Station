@@ -5,6 +5,8 @@ using Content.Shared.Botany.Traits.Components;
 using Content.Shared.Examine;
 using JetBrains.Annotations;
 using Robust.Shared.Timing;
+using Robust.Shared.Network;
+using Robust.Shared.Prototypes;
 
 namespace Content.Shared.Botany.Systems;
 
@@ -28,8 +30,10 @@ public sealed partial class PlantSystem : EntitySystem
     }
 
     [Dependency] private BotanySystem _botany = default!;
+    [Dependency] private INetManager _net = default!;
     [Dependency] private IGameTiming _gameTiming = default!;
     [Dependency] private PlantMutationSystem _mutation = default!;
+    [Dependency] private PlantChemicalsSystem _speciesChemistry = default!;
     [Dependency] private PlantHolderSystem _plantHolder = default!;
 
      private EntityQuery<PlantHolderComponent> _holderQuery;
@@ -69,7 +73,7 @@ public sealed partial class PlantSystem : EntitySystem
 
     private void OnMapInit(Entity<PlantComponent> ent, ref MapInitEvent args)
     {
-        PlantingPlant(ent.AsNullable());
+        PlantingPlant(ent.AsNullable(), initializeVariant: false);
     }
 
     private void OnPlantAnalyzerAttempt(Entity<PlantComponent> ent, ref PlantAnalyzerAttemptEvent args)
@@ -103,7 +107,8 @@ public sealed partial class PlantSystem : EntitySystem
             return;
 
         // Check if plant is too old.
-        if (holder.Age > ent.Comp.Lifespan)
+        var effective = args.Operational ?? GetOperationalStats(ent.AsNullable(), publishGrowth: true);
+        if (_plantHolder.GetWearAge((ent.Owner, holder)) > (effective.Lifespan ?? ent.Comp.Lifespan))
             _plantHolder.AdjustsHealth(ent.Owner, -ent.Comp.OldAgeDamage);
     }
 
@@ -130,6 +135,12 @@ public sealed partial class PlantSystem : EntitySystem
         if (!Resolve(ent.Owner, ref ent.Comp, false))
             return;
 
+        // A staged or superseded plant may still be a tray child during a synchronous
+        // paid replacement. Only its actual occupant may process a growth/harvest tick.
+        if (EntityManager.IsQueuedForDeletion(ent.Owner) ||
+            TryGetTray(ent.Owner, out var currentTray) && currentTray.Comp.PlantEntity != ent.Owner)
+            return;
+
         var curTime = _gameTiming.CurTime;
 
         if (!force && curTime < ent.Comp.LastCycle + ent.Comp.CycleDelay)
@@ -142,7 +153,10 @@ public sealed partial class PlantSystem : EntitySystem
             return;
 
         TryGetTray(ent.Owner, out var trayEnt);
-        var plantGrow = new PlantGrowEvent(trayEnt.Owner);
+        PlantOperationalStats? operational = TryComp<PlantComponent>(ent.Owner, out var genes)
+            ? GetOperationalStats((ent.Owner, genes), publishGrowth: true) : null;
+        var plantGrow = new PlantGrowEvent(trayEnt.Owner, operational is { AppliedSelectorState: true } ? operational : null,
+            ScheduledCycle: !force);
         RaiseLocalEvent(ent.Owner, ref plantGrow);
 
         // Process mutations.
@@ -289,7 +303,7 @@ public sealed partial class PlantSystem : EntitySystem
     /// Gets the growth stage value of the plant.
     /// </summary>
     [PublicAPI]
-    public int GetGrowthStageValue(Entity<PlantComponent?> ent)
+    public int GetGrowthStageValue(Entity<PlantComponent?> ent, bool operational = false)
     {
         if (!Resolve(ent.Owner, ref ent.Comp, false))
             return 1;
@@ -297,13 +311,82 @@ public sealed partial class PlantSystem : EntitySystem
         if (!_holderQuery.TryComp(ent.Owner, out var plantHolder))
             return 1;
 
-        int growthStage;
-        if (plantHolder.Age < ent.Comp.Maturation)
-            growthStage = (int)(plantHolder.Age * ent.Comp.GrowthStages / ent.Comp.Maturation);
-        else
-            growthStage = ent.Comp.GrowthStages;
+        var stats = operational ? GetOperationalStats((ent.Owner, ent.Comp)) : PlantOperationalStats.Native(ent.Comp);
+        return stats.GrowthStage(CompOrNull<PlantDormancyComponent>(ent.Owner)?.GrowthAge(plantHolder.Age) ?? plantHolder.Age, ent.Comp.GrowthStages);
+    }
 
-        return Math.Max(1, growthStage);
+    /// <summary>
+    /// Operational-only read. On the server, query the authoritative selector handler; on
+    /// clients, consume the replicated final growth thresholds (never learned node IDs).
+    /// The ordinary analyzer/transfer APIs continue to use PlantComponent and the default
+    /// genetic growth helper. Snapshots can be queried with an explicit prototype, read-only.
+    /// </summary>
+    [PublicAPI]
+    public PlantOperationalStats GetOperationalStats(Entity<PlantComponent?> ent, EntProtoId? prototype = null,
+        bool publishGrowth = false)
+    {
+        if (!Resolve(ent.Owner, ref ent.Comp, false))
+            return default;
+        TryComp<PlantGrowthComponent>(ent.Owner, out var growth);
+        TryComp<PlantToxinsComponent>(ent.Owner, out var toxins);
+        TryComp<PlantHarvestComponent>(ent.Owner, out var harvest);
+        TryComp<PlantAtmosphericComponent>(ent.Owner, out var atmosphere);
+        var native = PlantOperationalStats.Native(ent.Comp, growth, toxins, harvest, atmosphere);
+        if (_net.IsClient)
+            return native.WithReplicatedGrowth(CompOrNull<PlantSelectorGrowthProjectionComponent>(ent.Owner));
+
+        var stats = native;
+        var actual = prototype;
+        if (actual is null && MetaData(ent.Owner).EntityPrototype is { } source)
+            actual = new EntProtoId(source.ID);
+        if (actual is { } plantId)
+        {
+            var query = new PlantOperationalStatsQueryEvent(plantId, native);
+            RaiseLocalEvent(ent.Owner, ref query);
+            stats = query.Stats;
+        }
+
+        // Only a living/lifecycle entity gets transient replicated values. The produce chemistry
+        // path never sets publishGrowth; copied genotype entities never receive projections.
+        if (publishGrowth && _holderQuery.HasComp(ent.Owner) && MetaData(ent.Owner).EntityPrototype != null)
+            PublishOperationalGrowth(ent.Owner, stats);
+        return stats;
+    }
+
+    private void PublishOperationalGrowth(EntityUid uid, PlantOperationalStats stats)
+    {
+        if (!stats.AppliedSelectorState)
+        {
+            if (TryComp<PlantSelectorGrowthProjectionComponent>(uid, out var existing) && existing.Active)
+            {
+                existing.Active = false;
+                Dirty(uid, existing);
+            }
+            return;
+        }
+
+        var projection = EnsureComp<PlantSelectorGrowthProjectionComponent>(uid);
+        if (projection.Active && projection.Yield == stats.Yield &&
+            projection.Maturation == stats.Maturation && projection.Production == stats.Production &&
+            projection.Lifespan == stats.Lifespan && projection.HarvestMode == stats.HarvestMode &&
+            projection.WaterConsumption == stats.WaterConsumption && projection.NutrientConsumption == stats.NutrientConsumption &&
+            projection.ToxinsTolerance == stats.ToxinsTolerance && projection.RecoveryMultiplier == stats.RecoveryMultiplier &&
+            projection.TemperatureRangeBonusK == stats.TemperatureRangeBonusK &&
+            projection.SleepWithoutWater == stats.SleepWithoutWater)
+            return;
+        projection.Active = true;
+        projection.Yield = stats.Yield;
+        projection.Maturation = stats.Maturation;
+        projection.Production = stats.Production;
+        projection.Lifespan = stats.Lifespan;
+        projection.HarvestMode = stats.HarvestMode;
+        projection.WaterConsumption = stats.WaterConsumption;
+        projection.NutrientConsumption = stats.NutrientConsumption;
+        projection.ToxinsTolerance = stats.ToxinsTolerance;
+        projection.RecoveryMultiplier = stats.RecoveryMultiplier;
+        projection.TemperatureRangeBonusK = stats.TemperatureRangeBonusK;
+        projection.SleepWithoutWater = stats.SleepWithoutWater;
+        Dirty(uid, projection);
     }
 
     /// <summary>
@@ -311,7 +394,7 @@ public sealed partial class PlantSystem : EntitySystem
     /// </summary>
     /// <returns>The plant age at the next harvest, or zero if the plant is unavailable.</returns>
     [PublicAPI]
-    public int GetNextHarvestAge(Entity<PlantComponent?> ent)
+    public int GetNextHarvestAge(Entity<PlantComponent?> ent, PlantOperationalStats? operational = null)
     {
         if (!Resolve(ent.Owner, ref ent.Comp, false)
             || !_holderQuery.TryComp(ent.Owner, out var holder))
@@ -320,9 +403,11 @@ public sealed partial class PlantSystem : EntitySystem
         if (holder.ReadyForHarvest)
             return holder.Age;
 
-        var productionTicks = (int)MathF.Floor(ent.Comp.Production);
-        var productionStartAge = holder.Age < ent.Comp.Maturation
-            ? (int)MathF.Ceiling(ent.Comp.Maturation)
+        var stats = operational ?? PlantOperationalStats.Native(ent.Comp);
+        var productionTicks = (int)MathF.Floor(stats.Production);
+        var wakeAge = CompOrNull<PlantDormancyComponent>(ent.Owner)?.WakeAge ?? 0;
+        var productionStartAge = holder.Age - wakeAge < stats.Maturation
+            ? wakeAge + (int)MathF.Ceiling(stats.Maturation)
             : holder.LastHarvest + 1;
 
         return Math.Max(holder.Age, productionStartAge + productionTicks);
@@ -332,13 +417,16 @@ public sealed partial class PlantSystem : EntitySystem
     /// Planting a plant.
     /// </summary>
     [PublicAPI]
-    public void PlantingPlant(Entity<PlantComponent?> ent, float? healthOverride = null)
+    public void PlantingPlant(Entity<PlantComponent?> ent, float? healthOverride = null, bool initializeVariant = true)
     {
         if (!Resolve(ent.Owner, ref ent.Comp, false))
             return;
 
         if (!_holderQuery.TryComp(ent.Owner, out var plantHolder))
             return;
+
+        if (initializeVariant && MetaData(ent.Owner).EntityPrototype is { } species)
+            _speciesChemistry.EnsureSpeciesVariant(ent.Owner, new EntProtoId(species.ID));
 
         plantHolder.Health = healthOverride ?? ent.Comp.Endurance;
         Dirty(ent, plantHolder);
@@ -370,7 +458,7 @@ public sealed partial class PlantSystem : EntitySystem
         if (!TryGetTray(ent.Owner, out var tray))
             yield break;
 
-        if (_toxinsQuery.TryComp(ent.Owner, out var toxins) && tray.Comp.ToxinLevel > toxins.ToxinsTolerance)
+        if (_toxinsQuery.TryComp(ent.Owner, out var toxins) && GetOperationalStats(ent.Owner).IsToxinDamage(tray.Comp.ToxinLevel, toxins.ToxinsTolerance))
             yield return new("plant-component-toxins-high-warning");
 
         if (!_weedPestQuery.TryComp(ent.Owner, out var weedPest))
@@ -401,7 +489,7 @@ public sealed partial class PlantSystem : EntitySystem
         if (_plantHolder.GetHealthThreshold(ent.Owner))
         {
             yield return new("plant-component-something-already-growing-low-health-message",
-                holder.Age > ent.Comp.Lifespan
+                _plantHolder.GetWearAge((ent.Owner, holder)) > (GetOperationalStats(ent.Owner).Lifespan ?? ent.Comp.Lifespan)
                     ? "plant-component-plant-old-adjective"
                     : "plant-component-plant-unhealthy-adjective");
         }
@@ -423,14 +511,15 @@ public sealed partial class PlantSystem : EntitySystem
     /// Gets the states markup of the plant.
     /// </summary>
     [PublicAPI]
-    public string GetPlantStateMarkup(EntityUid uid, PlantComponent? component = null)
+    public string GetPlantStateMarkup(EntityUid uid, PlantComponent? component = null,
+        PlantOperationalStats? operational = null)
     {
         if (component == null && !Resolve(uid, ref component, false))
             return string.Empty;
 
         var markup = new List<string>();
-        markup.Add(Loc.GetString("seed-component-plant-yield-text", ("seedYield", component.Yield)));
-        markup.Add(Loc.GetString("seed-component-plant-potency-text", ("seedPotency", component.Potency)));
+        markup.Add(Loc.GetString("seed-component-plant-yield-text", ("seedYield", operational?.Yield ?? component.Yield)));
+        markup.Add(Loc.GetString("seed-component-plant-potency-text", ("seedPotency", operational?.Potency ?? component.Potency)));
 
         return string.Join("\n", markup);
     }

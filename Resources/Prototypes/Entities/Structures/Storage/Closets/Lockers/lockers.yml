@@ -169,6 +169,8 @@
   - type: ExplosionResistance
     damageCoefficient: 0.01 # Mono 0.50->0.01
   - type: AntiRottingContainer
+  - type: FoodColdStorage
+    containerId: entity_storage
   - type: Construction
     graph: ClosetFreezer
     node: done

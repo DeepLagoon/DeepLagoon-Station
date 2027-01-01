@@ -2,9 +2,9 @@
                             xmlns:chemistry="clr-namespace:Content.Client.Chemistry.UI"
                             xmlns:botany="clr-namespace:Content.Client.Botany.UI"
                             xmlns:atmos="clr-namespace:Content.Client.Atmos.UI"
-                            Resizable="True">
+                            Resizable="False">
     <PanelContainer StyleClasses="AnalyzerShell" MouseFilter="Ignore" />
-    <ScrollContainer Name="AnalyzerScroll" HScrollEnabled="False" Margin="6">
+    <ScrollContainer Name="AnalyzerScroll" VScrollEnabled="False" HScrollEnabled="False" Margin="6">
         <BoxContainer Name="AnalyzerColumns" Orientation="Horizontal" MinWidth="730" SeparationOverride="6">
             <BoxContainer Orientation="Vertical" MinWidth="248" MaxWidth="248" SeparationOverride="6">
                 <PanelContainer StyleClasses="AnalyzerSpecimen">
@@ -13,8 +13,15 @@
                             <SpriteView Name="PlantSprite" OverrideDirection="South" Scale="2 2"
                                         SetSize="64 64" HorizontalAlignment="Center" />
                         </botany:AnalyzerPreview>
-                        <RichTextLabel Name="PlantName" StyleClasses="AnalyzerName" HorizontalAlignment="Center" />
-                        <RichTextLabel Name="PlantVariety" HorizontalAlignment="Center" Visible="False" />
+                        <ScrollContainer Name="SpecimenScroll" SetHeight="38" HScrollEnabled="False" ReserveScrollbarSpace="True">
+                            <BoxContainer Orientation="Vertical" SeparationOverride="3">
+                                <RichTextLabel Name="PlantName" StyleClasses="AnalyzerName" HorizontalAlignment="Center" />
+                                <RichTextLabel Name="PlantVariety" HorizontalAlignment="Center" Visible="False" />
+                            </BoxContainer>
+                        </ScrollContainer>
+                        <BoxContainer Orientation="Vertical" SetHeight="26">
+                            <Button Name="SelectorOpen" StyleClasses="AnalyzerActionButton" Text="{Loc 'plant-selector-window-title'}" Visible="False" />
+                        </BoxContainer>
                     </BoxContainer>
                 </PanelContainer>
                 <PanelContainer StyleClasses="AnalyzerPanel">
@@ -30,51 +37,51 @@
                         </BoxContainer>
                         <BoxContainer Orientation="Horizontal" SeparationOverride="6" Margin="3 0" MinHeight="24">
                             <Label Text="{Loc 'botany-ui-harvest-type'}" StyleClasses="AnalyzerCaption" HorizontalExpand="True" />
-                            <Label Name="GrowthType" />
+                            <Label Name="GrowthType" StyleClasses="AnalyzerValue" />
                         </BoxContainer>
-                        <BoxContainer Orientation="Horizontal" SeparationOverride="6" Margin="3 0" MinHeight="24">
+                        <botany:AnalyzerGeneRow Name="EnduranceRow" Orientation="Horizontal" SeparationOverride="6" Margin="3 0" MinHeight="24">
                             <Label Text="{Loc 'botany-ui-endurance'}" StyleClasses="AnalyzerCaption" HorizontalExpand="True" />
                             <Label Name="Endurance" StyleClasses="AnalyzerValue" />
                             <Label Name="EnduranceDelta" MinWidth="42" Align="Right" />
-                        </BoxContainer>
-                        <BoxContainer Orientation="Horizontal" SeparationOverride="6" Margin="3 0" MinHeight="24">
+                        </botany:AnalyzerGeneRow>
+                        <botany:AnalyzerGeneRow Name="YieldRow" Orientation="Horizontal" SeparationOverride="6" Margin="3 0" MinHeight="24">
                             <Label Text="{Loc 'botany-ui-yield'}" StyleClasses="AnalyzerCaption" HorizontalExpand="True" />
                             <Label Name="Yield" StyleClasses="AnalyzerValue" />
                             <Label Name="YieldDelta" MinWidth="42" Align="Right" />
-                        </BoxContainer>
-                        <BoxContainer Orientation="Horizontal" SeparationOverride="6" Margin="3 0" MinHeight="24">
+                        </botany:AnalyzerGeneRow>
+                        <botany:AnalyzerGeneRow Name="LifespanRow" Orientation="Horizontal" SeparationOverride="6" Margin="3 0" MinHeight="24">
                             <Label Text="{Loc 'botany-analyzer-short-life'}" StyleClasses="AnalyzerCaption" HorizontalExpand="True" />
                             <Label Name="Lifespan" StyleClasses="AnalyzerValue" />
                             <Label Name="LifespanDelta" MinWidth="42" Align="Right" />
-                        </BoxContainer>
-                        <BoxContainer Orientation="Horizontal" SeparationOverride="6" Margin="3 0" MinHeight="24">
+                        </botany:AnalyzerGeneRow>
+                        <botany:AnalyzerGeneRow Name="MaturationRow" Orientation="Horizontal" SeparationOverride="6" Margin="3 0" MinHeight="24">
                             <Label Text="{Loc 'botany-ui-maturation'}" StyleClasses="AnalyzerCaption" HorizontalExpand="True" />
                             <Label Name="Maturation" StyleClasses="AnalyzerValue" />
                             <Label Name="MaturationDelta" MinWidth="42" Align="Right" />
-                        </BoxContainer>
-                        <BoxContainer Orientation="Horizontal" SeparationOverride="6" Margin="3 0" MinHeight="24">
+                        </botany:AnalyzerGeneRow>
+                        <botany:AnalyzerGeneRow Name="ProductionRow" Orientation="Horizontal" SeparationOverride="6" Margin="3 0" MinHeight="24">
                             <Label Text="{Loc 'botany-analyzer-short-production'}" StyleClasses="AnalyzerCaption" HorizontalExpand="True" />
                             <Label Name="Production" StyleClasses="AnalyzerValue" />
                             <Label Name="ProductionDelta" MinWidth="42" Align="Right" />
-                        </BoxContainer>
-                        <BoxContainer Orientation="Horizontal" SeparationOverride="6" Margin="3 0" MinHeight="24">
+                        </botany:AnalyzerGeneRow>
+                        <botany:AnalyzerGeneRow Name="PotencyRow" Orientation="Horizontal" SeparationOverride="6" Margin="3 0" MinHeight="24">
                             <Label Text="{Loc 'botany-ui-potency'}" StyleClasses="AnalyzerCaption" HorizontalExpand="True" />
                             <Label Name="Potency" StyleClasses="AnalyzerValue" />
                             <Label Name="PotencyDelta" MinWidth="42" Align="Right" />
-                        </BoxContainer>
+                        </botany:AnalyzerGeneRow>
                     </botany:AnalyzerTable>
                 </PanelContainer>
                 <PanelContainer StyleClasses="AnalyzerPanel" VerticalExpand="True">
                     <BoxContainer Orientation="Vertical" Margin="7 2" SeparationOverride="0">
                         <botany:AnalyzerHeading Text="{Loc 'botany-ui-section-warnings'}" FontColorOverride="#EBC48C" />
-                        <ScrollContainer Name="WarningScroll" MinHeight="72" VerticalExpand="True" HScrollEnabled="False"
+                        <ScrollContainer Name="WarningScroll" MinHeight="72" VerticalExpand="True" HScrollEnabled="False" ReserveScrollbarSpace="True"
                                          ToolTip="{Loc 'botany-analyzer-warning-cycle'}">
                             <botany:AnalyzerTable Name="Warnings" Orientation="Vertical" SeparationOverride="1" />
                         </ScrollContainer>
                     </BoxContainer>
                 </PanelContainer>
             </BoxContainer>
-            <BoxContainer Name="Readings" Orientation="Vertical" HorizontalExpand="True" SeparationOverride="6">
+            <BoxContainer Name="Readings" Orientation="Vertical" HorizontalExpand="True" SeparationOverride="4">
                 <PanelContainer StyleClasses="AnalyzerPanel">
                     <BoxContainer Orientation="Vertical" Margin="7 3" SeparationOverride="3">
                         <botany:AnalyzerHeading Name="PlantHeading" />
@@ -105,7 +112,7 @@
                     <PanelContainer StyleClasses="AnalyzerPanel" HorizontalExpand="True">
                         <BoxContainer Orientation="Vertical" Margin="7 3" SeparationOverride="3">
                             <botany:AnalyzerHeading Text="{Loc 'botany-ui-section-consumed-gases'}" />
-                            <ScrollContainer MinHeight="25" MaxHeight="54" ReturnMeasure="True" HScrollEnabled="False">
+                            <ScrollContainer Name="ConsumedScroll" SetHeight="30" HScrollEnabled="False" ReserveScrollbarSpace="True">
                                 <atmos:GasDisplayControl Name="Consumed" WrapNames="True" StyleClasses="AnalyzerList"
                                                          ValueStyleClass="AnalyzerValue" MarkerAtStart="True" SeparationOverride="1" />
                             </ScrollContainer>
@@ -114,44 +121,46 @@
                     <PanelContainer StyleClasses="AnalyzerPanel" HorizontalExpand="True">
                         <BoxContainer Orientation="Vertical" Margin="7 3" SeparationOverride="3">
                             <botany:AnalyzerHeading Text="{Loc 'botany-ui-section-exuded-gases'}" />
-                            <ScrollContainer MinHeight="25" MaxHeight="54" ReturnMeasure="True" HScrollEnabled="False">
+                            <ScrollContainer Name="ExudedScroll" SetHeight="30" HScrollEnabled="False" ReserveScrollbarSpace="True">
                                 <atmos:GasDisplayControl Name="Exuded" WrapNames="True" StyleClasses="AnalyzerList"
                                                          ValueStyleClass="AnalyzerValue" MarkerAtStart="True" SeparationOverride="1" />
                             </ScrollContainer>
                         </BoxContainer>
                     </PanelContainer>
                 </BoxContainer>
-                <PanelContainer StyleClasses="AnalyzerComposition" VerticalExpand="True" SizeFlagsStretchRatio="2">
+                <PanelContainer StyleClasses="AnalyzerComposition" VerticalExpand="True">
                     <BoxContainer Orientation="Vertical" Margin="7 3" SeparationOverride="3">
                         <botany:AnalyzerHeading Name="ChemicalsHeading" FontColorOverride="#A7E8D4" />
-                        <ScrollContainer Name="ChemicalScroll" MinHeight="106" VerticalExpand="True" HScrollEnabled="False">
+                        <ScrollContainer Name="ChemicalScroll" MinHeight="140" VerticalExpand="True" HScrollEnabled="False" ReserveScrollbarSpace="True">
                             <chemistry:ReagentDisplayControl Name="Chemicals" WrapNames="True" StyleClasses="AnalyzerList"
                                                              ValueStyleClass="AnalyzerValue" SeparateUnits="True" SeparationOverride="1" />
                         </ScrollContainer>
                     </BoxContainer>
                 </PanelContainer>
-                <PanelContainer StyleClasses="AnalyzerPanel" VerticalExpand="True" MaxHeight="160">
+                <PanelContainer Name="MutationSection" StyleClasses="AnalyzerPanel" SetHeight="136">
                     <BoxContainer Orientation="Vertical" Margin="7 3" SeparationOverride="3">
                         <botany:AnalyzerHeading Text="{Loc 'botany-ui-section-mutations'}" />
-                        <BoxContainer Orientation="Horizontal" VerticalExpand="True" SeparationOverride="8">
-                            <ScrollContainer Name="MutationScroll" HorizontalExpand="True" HScrollEnabled="False">
+                        <botany:AnalyzerMutationSplit Orientation="Horizontal" VerticalExpand="True" SeparationOverride="8">
+                            <ScrollContainer Name="MutationScroll" HorizontalExpand="True" HScrollEnabled="False" ReserveScrollbarSpace="True">
                                 <botany:AnalyzerTable Name="Mutations" Orientation="Vertical" SeparationOverride="1" />
                             </ScrollContainer>
                             <PanelContainer Name="MutationDivider" StyleClasses="AnalyzerDivider" MinWidth="1" />
-                            <BoxContainer Name="MutationValues" Orientation="Vertical" SeparationOverride="2" MinWidth="173">
-                                <BoxContainer Orientation="Horizontal" SeparationOverride="8">
+                            <BoxContainer Name="MutationValues" Orientation="Vertical" SeparationOverride="2" SetWidth="173">
+                                <BoxContainer Orientation="Horizontal" SeparationOverride="8" SetHeight="18">
                                     <Label Name="MutationHeading" Text="{Loc 'botany-ui-mutation'}"
                                            StyleClasses="AnalyzerCaption" HorizontalExpand="True" />
                                     <Label Name="Mutation" StyleClasses="AnalyzerValue" Align="Right" />
                                 </BoxContainer>
-                                <PanelContainer Name="MutationRule" StyleClasses="AnalyzerDivider" MinHeight="1" />
+                                <BoxContainer Orientation="Vertical" SetHeight="1">
+                                    <PanelContainer Name="MutationRule" StyleClasses="AnalyzerDivider" MinHeight="1" />
+                                </BoxContainer>
                                 <BoxContainer Orientation="Horizontal" SeparationOverride="8">
                                     <Label Text="{Loc 'botany-ui-mutation-mod'}"
                                            StyleClasses="AnalyzerCaption" HorizontalExpand="True" />
                                     <Label Name="MutationMod" StyleClasses="AnalyzerValue" Align="Right" />
                                 </BoxContainer>
                             </BoxContainer>
-                        </BoxContainer>
+                        </botany:AnalyzerMutationSplit>
                     </BoxContainer>
                 </PanelContainer>
             </BoxContainer>

@@ -15,6 +15,7 @@ public sealed partial class PlantVisualizerSystem : VisualizerSystem<PlantVisual
         SubscribeLocalEvent<PlantVisualsComponent, ComponentStartup>(OnComponentStartup);
         SubscribeLocalEvent<PlantComponent, AfterAutoHandleStateEvent>(OnPlantState);
         SubscribeLocalEvent<PlantHolderComponent, AfterAutoHandleStateEvent>(OnHolderState);
+        SubscribeLocalEvent<PlantSelectorGrowthProjectionComponent, AfterAutoHandleStateEvent>(OnProjectionState);
     }
 
     [Dependency] private PlantSystem _plant = default!;
@@ -49,6 +50,11 @@ public sealed partial class PlantVisualizerSystem : VisualizerSystem<PlantVisual
             _plantTrayVisualizer.UpdateTrayWarnings(trayEnt.AsNullable());
     }
 
+    private void OnProjectionState(Entity<PlantSelectorGrowthProjectionComponent> ent, ref AfterAutoHandleStateEvent args)
+    {
+        UpdateSprite(ent.Owner);
+    }
+
     private void UpdateSprite(EntityUid plantUid)
     {
         if (!HasComp<PlantVisualsComponent>(plantUid)
@@ -62,7 +68,7 @@ public sealed partial class PlantVisualizerSystem : VisualizerSystem<PlantVisual
 
         var dead = _plantHolder.IsDead(plantUid);
         var harvestReady = holder.ReadyForHarvest;
-        var growthStage = _plant.GetGrowthStageValue(plantUid);
+        var growthStage = _plant.GetGrowthStageValue(plantUid, operational: true);
 
         if (dead)
             state = "dead";

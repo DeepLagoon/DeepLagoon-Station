@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using Content.Shared.Chemistry.Components;
 using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Chemistry.Reagent;
 using Content.Shared.Emag.Systems;
@@ -43,6 +44,7 @@ public abstract partial class SharedLatheSystem : EntitySystem
         SubscribeLocalEvent<EmagLatheRecipesComponent, GotEmaggedEvent>(OnEmagged);
         SubscribeLocalEvent<EmagLatheRecipesComponent, GotUnEmaggedEvent>(OnUnemagged); // Frontier
         SubscribeLocalEvent<LatheComponent, ExaminedEvent>(OnExamined);
+        SubscribeLocalEvent<LatheComponent, SolutionTransferAttemptEvent>(OnThermogelFillAttempt);
         SubscribeLocalEvent<PrototypesReloadedEventArgs>(OnPrototypesReloaded);
 
         BuildInverseRecipeDictionary();
@@ -58,6 +60,22 @@ public abstract partial class SharedLatheSystem : EntitySystem
             var pack = _proto.Index(id);
             recipes.UnionWith(pack.Recipes);
         }
+    }
+
+    protected virtual bool CanAcceptThermogel(Entity<LatheComponent> ent) => ent.Comp.ThermogelCompatible;
+
+    private void OnThermogelFillAttempt(Entity<LatheComponent> ent, ref SolutionTransferAttemptEvent args)
+    {
+        // Only ordinary liquid transfers into the lubricant reservoir. Reject a mixed dose
+        // atomically before either container changes; other chemistry and outgoing transfers
+        // are untouched. This is an accidental-fill guard, not a global ban on reagent insertion.
+        if (args.CancelReason != null || args.To != ent.Owner || CanAcceptThermogel(ent) ||
+            !TryComp<RefillableSolutionComponent>(ent.Owner, out var refill) || refill.Solution != "lube" ||
+            !_solution.TryGetDrainableSolution(args.From, out _, out var source) ||
+            source.GetTotalPrototypeQuantity("DLBotanicalThermogel") <= FixedPoint2.Zero)
+            return;
+
+        args.Cancel(Loc.GetString("dl-lathe-thermogel-incompatible"));
     }
 
     private void OnExamined(Entity<LatheComponent> ent, ref ExaminedEvent args)

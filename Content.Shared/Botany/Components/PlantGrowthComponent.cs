@@ -7,7 +7,7 @@ namespace Content.Shared.Botany.Components;
 /// Component for basic parameters for plant growth.
 /// </summary>
 [RegisterComponent, NetworkedComponent, AutoGenerateComponentState(raiseAfterAutoHandleState: true)]
-[Access(typeof(PlantGrowthSystem))]
+[Access(typeof(PlantGrowthSystem), typeof(PlantMutationSystem))]
 public sealed partial class PlantGrowthComponent : Component
 {
     /// <summary>

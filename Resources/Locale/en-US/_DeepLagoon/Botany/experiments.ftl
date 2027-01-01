@@ -1,0 +1,17 @@
+botany-analyzer-experiment-title = Experiment: { $target }
+botany-analyzer-experiment-time = { $done }/{ $total } s
+botany-analyzer-experiment-count = { $done }/{ $total }
+botany-analyzer-experiment-condition-ok = condition met
+botany-analyzer-experiment-condition-not-met = condition not met
+botany-analyzer-experiment-queued = transition pending
+botany-analyzer-experiment-blood = nutrition { $reading } (≤ { $limit }); absorbed blood { $count } u; { $time }; { $status }.
+botany-analyzer-experiment-toxin = soil toxins { $reading } (≥ { $limit } before each growth cycle); { $time }; { $status } now.
+botany-analyzer-experiment-hyperzine = pressure { $pressure } kPa (≥ { $pressureLimit }), N₂O { $gas }% (≥ { $gasLimit }%); { $time }; stress cycles { $count }; { $status }.
+botany-analyzer-experiment-pests = pests { $reading } (≥ { $limit }); { $time }; harmful cycles { $count }; { $status }.
+botany-analyzer-experiment-cold = gas temperature { $reading } K (≤ { $limit }, actual gas required); { $time }; { $status }.
+botany-analyzer-experiment-vacuum = pressure { $reading } kPa (≤ { $limit }); { $time }; { $status }.
+botany-analyzer-experiment-fire = keep fire on the tray tile; { $time }; { $status }.
+botany-analyzer-experiment-nothing = absorbed Nothing: { $count } u.
+botany-analyzer-experiment-recovery-wound = health { $reading }%; reduce below { $low }% and keep alive; recoveries { $count }.
+botany-analyzer-experiment-recovery-heal = health { $reading }%; restore above { $high }%; recoveries { $count }.
+botany-analyzer-experiment-cross = pollinate this specimen with { $donor }.

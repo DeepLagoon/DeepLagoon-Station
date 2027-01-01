@@ -67,6 +67,7 @@ public sealed partial class PlayerTradeSystem : EntitySystem
     [Dependency] private MapLoaderSystem _loader = default!;
     [Dependency] private SharedSolutionContainerSystem _solutions = default!;
     [Dependency] private PowerCellSystem _cells = default!;
+    [Dependency] private HarvestedProduceTradeQualitySystem _grownFoodQuality = default!;
     private sealed record Access(Guid Token, EntityUid Console, int Slot, int Profile, TimeSpan Until, Dictionary<Guid, Guid> Owners)
     {
         public Content.Server._DeepLagoon.Exchange.ExchangeWalletBinding? Wallet { get; init; }
@@ -638,7 +639,9 @@ public sealed partial class PlayerTradeSystem : EntitySystem
             var maximum = EntityManager.System<DestructibleSystem>().DestroyedAt(root).Double();
             condition = maximum > 0 ? (int)Math.Clamp(100 * (1 - damage.TotalDamage.Double() / maximum), 0, 100) : 0;
         }
-        if (TryComp<FoodComponent>(root, out var food) &&
+        if (_grownFoodQuality.TryGetCondition(root, out var harvestedCondition))
+            condition = Math.Min(condition, harvestedCondition);
+        else if (TryComp<FoodComponent>(root, out var food) &&
             proto.TryComp<SolutionContainerManagerComponent>(out var expectedSolutions, EntityManager.ComponentFactory) &&
             expectedSolutions.Solutions?.GetValueOrDefault(food.Solution) is { } expected)
         {
@@ -659,6 +662,10 @@ public sealed partial class PlayerTradeSystem : EntitySystem
     }
     private TradeItem Capture(EntityUid root, EntityUid[] entities, ItemManifest? manifest = null)
     {
+        // Settle historical crop condition/freshness before the actual escrow
+        // snapshot (including any grown crops nested in a crate).
+        foreach (var entity in entities)
+            _grownFoodQuality.TryGetCondition(entity, out _);
         var inside = entities.ToHashSet();
         var serializer = new EntitySerializer(_dependencies, new SerializationOptions { Category = FileCategory.Entity,
             MissingEntityBehaviour = MissingEntityBehaviour.Ignore, ErrorOnOrphan = false });

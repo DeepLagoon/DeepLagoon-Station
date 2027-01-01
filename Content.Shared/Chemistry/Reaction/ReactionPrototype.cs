@@ -76,6 +76,10 @@ namespace Content.Shared.Chemistry.Reaction
         /// </summary>
         [DataField("quantized")] public bool Quantized = false;
 
+        /// <summary>Creates another food entity; not applicable inside a protected prepared dish.</summary>
+        [DataField]
+        public bool FoodCrafting;
+
         /// <summary>
         /// Determines the order in which reactions occur. This should used to ensure that (in general) descriptive /
         /// pop-up generating and explosive reactions occur before things like foam/area effects.

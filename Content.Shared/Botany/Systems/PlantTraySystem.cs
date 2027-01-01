@@ -178,12 +178,22 @@ public sealed partial class PlantTraySystem : EntitySystem
         {
             if (entry.Quantity.Float() >= 1f)
             {
+                var nutritionBefore = trayComp.NutritionLevel;
                 var reagentProto = ProtoMan.Index<Content.Shared.Chemistry.Reagent.ReagentPrototype>(entry.Reagent.Prototype);
                 _entityEffects.ApplyEffects(trayUid, [.. reagentProto.PlantMetabolisms], entry.Quantity.Float());
 
-                if (plantUid != null)
+                // Treat the observed occupant only. Reversion/species-change may
+                // have consumed it during an earlier reagent in the same soil pass.
+                if (plantUid is { } current && trayComp.PlantEntity == current &&
+                    !TerminatingOrDeleted(current) && !EntityManager.IsQueuedForDeletion(current))
                 {
-                    _entityEffects.ApplyEffects(plantUid.Value, [.. reagentProto.PlantMetabolisms], entry.Quantity.Float());
+                    _entityEffects.ApplyEffects(current, [.. reagentProto.PlantMetabolisms], entry.Quantity.Float());
+                    if (trayComp.PlantEntity != current || TerminatingOrDeleted(current) ||
+                        EntityManager.IsQueuedForDeletion(current))
+                        continue;
+                    var processed = new PlantReagentMetabolizedEvent(entry.Reagent.Prototype.Id,
+                        nutritionBefore, trayComp.NutritionLevel);
+                    RaiseLocalEvent(plantUid.Value, ref processed);
                 }
             }
         }

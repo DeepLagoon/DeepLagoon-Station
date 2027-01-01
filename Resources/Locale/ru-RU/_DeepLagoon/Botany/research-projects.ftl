@@ -1,0 +1,10 @@
+dl-bio-project-submitted = Биообразец зарегистрирован ({$count}/{$required}). Очки исследований не начислены.
+dl-bio-project-duplicate = Биообразец этого вида уже зарегистрирован.
+dl-bio-project-ready = Все необходимые образцы для этого проекта уже собраны.
+dl-bio-project-known = Технология уже изучена или биопроект был завершён ранее.
+dl-bio-project-unavailable = Сервер исследований недоступен или обесточен.
+dl-bio-project-invalid = Нужен свежий выращенный образец с характерными для его вида веществами.
+dl-bio-project-examine = Биопроект: {$name} ({$count}/{$required} образцов). Альтернативная цена исследования: {$cost} очков (обычная {$normal}). Подходящие виды: {$species}. Примените выращенный плод на этом сервере.
+dl-bio-project-complete-verb = Биоанализ: {$name} на {$server} №{$serverId} ({$cost} очк.)
+dl-bio-project-completed = Исследование «{$name}» завершено с использованием биообразцов.
+dl-bio-project-unknown-species = Неизвестный вид

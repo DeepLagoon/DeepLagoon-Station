@@ -1,10 +1,13 @@
 using Content.Server.Administration.Logs;
 using Content.Server.Cargo.Systems;
+using Content.Server.Nutrition.Components;
+using Content.Server.Nutrition.EntitySystems;
 using Content.Server.Storage.Components;
 using Content.Shared._DeepLagoon.Reconstruction;
 using Content.Shared.Database;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction.Events;
+using Content.Shared.Popups;
 using Robust.Shared.Audio.Systems;
 using Robust.Shared.Random;
 using static Content.Shared.Storage.EntitySpawnCollection;
@@ -18,6 +21,9 @@ namespace Content.Server.Storage.EntitySystems
         [Dependency] private IAdminLogManager _adminLogger = default!;
         [Dependency] private SharedHandsSystem _hands = default!;
         [Dependency] private PricingSystem _pricing = default!;
+        [Dependency] private FoodProcessChemistrySystem _processChemistry = default!;
+        [Dependency] private FoodFreshnessSystem _freshness = default!;
+        [Dependency] private SharedPopupSystem _popup = default!;
         [Dependency] private SharedAudioSystem _audio = default!;
         [Dependency] private SharedTransformSystem _transform = default!;
         [Dependency] private SharedReconstructionSystem _trace = default!;
@@ -45,6 +51,17 @@ namespace Content.Server.Storage.EntitySystems
             if (component.Uses <= 0)
                 return;
 
+            // Only opted-in food processing: e.g. coffee berries can be peeled
+            // into beans. Reject expiry even before the once-per-second sweep
+            // removes the old fruit. Ordinary wrapping/packaging is unchanged.
+            if (HasComp<FoodProcessChemistryComponent>(uid) && !_freshness.CanUseIngredient(uid))
+            {
+                args.Handled = true;
+                if (!TerminatingOrDeleted(uid) && !EntityManager.IsQueuedForDeletion(uid))
+                    _popup.PopupEntity(Loc.GetString("food-freshness-expired"), args.User, args.User);
+                return;
+            }
+
             var coords = Transform(args.User).Coordinates;
             var spawnEntities = GetSpawns(component.Items, _random);
             EntityUid? entityToPlaceInHands = null;
@@ -52,6 +69,9 @@ namespace Content.Server.Storage.EntitySystems
             foreach (var proto in spawnEntities)
             {
                 entityToPlaceInHands = _expeditionLoot.SpawnLootAtPosition(uid, proto, coords);
+                // Only the final one-to-one consuming use may carry food chemistry.
+                if (component.Uses == 1 && spawnEntities.Count == 1)
+                    _processChemistry.CarryFoodDelta(uid, entityToPlaceInHands.Value);
                 _trace.Record(TraceKind.Origin, args.User, entityToPlaceInHands, source: uid, detail: "распаковка");
                 _adminLogger.Add(LogType.EntitySpawn, LogImpact.Low, $"{ToPrettyString(args.User)} used {ToPrettyString(uid)} which spawned {ToPrettyString(entityToPlaceInHands.Value)}");
             }

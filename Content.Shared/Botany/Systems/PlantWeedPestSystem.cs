@@ -50,7 +50,11 @@ public sealed partial class PlantWeedPestSystem : EntitySystem
         if (tray.WeedLevel > ent.Comp.WeedTolerance)
             _plantHolder.AdjustsHealth(ent.Owner, -ent.Comp.WeedDamageAmount);
 
-        if (tray.PestLevel > ent.Comp.PestTolerance)
+        var experiment = new PlantPestExperimentDamageEvent(trayUid, args.ScheduledCycle);
+        RaiseLocalEvent(ent.Owner, ref experiment);
+        if (experiment.Override)
+            _plantHolder.AdjustsHealth(ent.Owner, -experiment.Damage);
+        else if (tray.PestLevel > ent.Comp.PestTolerance)
             _plantHolder.AdjustsHealth(ent.Owner, -ent.Comp.PestDamageAmount);
     }
 

@@ -1,75 +1,75 @@
 <Document>
-# Chef
-A fella has gotta eat, and it's the chef's job to make sure folks have something other than junk to munch on.
+# Кухня
+[textlink="English guide" link="DLChefEnglish"]
+Приготовьте первое блюдо из того, что уже есть на корабле. Для обычной еды не нужны химическая лаборатория, селектор или редкий урожай.
 
+[textlink="Все рецепты еды" link="FoodRecipes"] · [textlink="Как вырастить продукты" link="Botany"] · [textlink="Рецепты напитков" link="Drinks"]
 
-[textlink="Click here to see a list of food recipes." link="FoodRecipes"]
-
-First and foremost, you'll need to familiarize yourself with the kitchen, and the tools available to you.
+## С чего начать
+- Осмотрите кухню: за мукой, яйцами и другими припасами обращайтесь к ШефВенду. Нужны также нож, посуда и подходящий прибор.
+- Посуду можно взять в автомате столовых принадлежностей. Если его нет, миски, стаканы и мензурки можно изготовить в сервисном техфабе или другом станке, у которого есть соответствующие рецепты.
+- Храните продукты в холодильнике и защищайте запасы от мышей. Порченый продукт не подходит для готовки; не надо пытаться обработать его повторно.
 
 <Box>
+<GuideEntityEmbed Entity="VendingMachineChefvend"/>
+<GuideEntityEmbed Entity="VendingMachineDinnerware"/>
+<GuideEntityEmbed Entity="ServiceTechFab"/>
 <GuideEntityEmbed Entity="KitchenKnife"/>
-<GuideEntityEmbed Entity="LargeBeaker"/>
-<GuideEntityEmbed Entity="ReagentContainerFlour"/>
-<GuideEntityEmbed Entity="FoodContainerEgg"/>
-<GuideEntityEmbed Entity="MobCow"/>
 </Box>
+
+## Как прочитать рецепт
+У каждого рецепта указаны ингредиенты, допустимые приборы и время одной порции. Микроволновка, печь и кухонный сборщик не взаимозаменяемы.
 <Box>
-<GuideEntityEmbed Entity="VendingMachineChefvend" Caption="Chef Vendor"/>
 <GuideEntityEmbed Entity="KitchenMicrowave"/>
-<GuideEntityEmbed Entity="KitchenSpike"/>
-<GuideEntityEmbed Entity="VendingMachineDinnerware" Caption="Dinnerware Vend"/>
+<GuideEntityEmbed Entity="KitchenElectricRange"/>
+<GuideEntityEmbed Entity="KitchenAssembler"/>
+<GuideEntityEmbed Entity="KitchenReagentGrinder"/>
 </Box>
+Поместите нужное количество твёрдых ингредиентов в указанный прибор. Если в рецепте есть жидкость, поставьте подходящую ёмкость с этим реагентом внутрь. Влага, уже содержащаяся в непроливаемом овоще, не оплачивает отдельно указанную воду. Выберите время рецепта; для нескольких порций нужно достаточно всех ингредиентов и времени. Сборщик сам выбирает подходящий рецепт и число порций. Холодная сборка не заменяет жарку или нагрев.
 
-## Kitchen Prep:
+## Три блюда из обычного урожая
+Эти блюда не требуют редких сортов. Карточка показывает точные количества и подходящий прибор.
+<GuideMicrowaveEmbed Recipe="DLRecipeCarrotAppleSlaw"/>
+<GuideMicrowaveEmbed Recipe="DLRecipeCornPotatoChowder"/>
+<GuideMicrowaveEmbed Recipe="DLRecipeRoastedEggplantSpread"/>
 
-It's hard to put into words how to play chef without feeling like you're being given orders, but here are some basics.
+## Булка и бургер
+Смешайте в мензурке 15 ед. муки и 10 ед. воды. Полученное тесто нарежьте кухонным ножом на три части. Для булок используйте печь. Разрежьте готовую булку ножом, положите на нижнюю половину начинку и завершите сборку верхней половиной.
 
-- Check what you have on hand when it comes to ingredients, most kitchens have some Flour, Rice, Eggs, Monkey Cubes, and a few other things to get started with.
-- Try your hand at mixing up some dough by putting water and flour together in a beaker. (Use the sinks!)
-- Check the Wiki (or Food Recipes) guidebook for things you can make, and put all the listed ingredients into a microwave to cook it into a meal.
-- Set up mouse traps. Yes, really. It's easy to see all your hard work disappear if you don't take precautions for mice infestations.
-
-Once you're a bit more experienced and familiar with what you can make, it might be best to put together a few menus, or a "cheat sheet" so you can give a list of ingredients to botany.
-
-## Mixing Dough:
-Add Flour and Water together in a beaker. (Use the sink for water!)
 <Box>
 <GuideEntityEmbed Entity="LargeBeaker"/>
 <GuideEntityEmbed Entity="ReagentContainerFlour"/>
-<GuideEntityEmbed Entity="DrinkWaterBottleFull" Caption="water"/>
 <GuideEntityEmbed Entity="FoodDough"/>
+<GuideEntityEmbed Entity="FoodBreadBun"/>
 </Box>
-## Making Flour:
-Place wheat in a grinder (with a beaker placed inside) and grind it up!
+
+Выращенный овощ передаёт свой фактический состав блюду. Улучшение пищевых веществ растения имеет смысл и для обычного повара, а не только для генетика.
+
+## Сок и измельчение
+Поставьте мензурку в измельчитель и добавьте урожай. «Измельчить» переносит фактические вещества из продукта; «Выжать сок» даёт предусмотренный для данного продукта сок. Не всякое растение можно выжать. Смешанный урожай можно не раскладывать заранее: каждый режим обработает подходящие продукты, остальные останутся в камере. Чтобы не смешивать готовый сок с мукой, смените ёмкость между программами.
+
+Обычный смузи можно сделать без химического диспенсера: 5 ед. бананового сока, 3 ед. овсяного молока из сока овса и 2 ед. питательных веществ из измельчённого урожая дают 10 ед. бананово-овсяного смузи. Например, измельчите яблоко, а не выжимайте из него сок, чтобы получить его питательные вещества.
 <Box>
 <GuideEntityEmbed Entity="KitchenReagentGrinder"/>
-<GuideEntityEmbed Entity="LargeBeaker"/>
 <GuideEntityEmbed Entity="WheatBushel"/>
-<GuideEntityEmbed Entity="ReagentContainerFlour"/>
+<GuideEntityEmbed Entity="FoodBanana"/>
+<GuideEntityEmbed Entity="OatBushel"/>
 </Box>
-## Getting Plants:
-Ask Botany for what you need, without a botanist, you may need to grow more plants yourself.
-<Box>
-<GuideEntityEmbed Entity="SignHydro1" Caption=" "/>
-<GuideEntityEmbed Entity="hydroponicsTray"/>
-<GuideEntityEmbed Entity="WheatBushel"/>
-</Box>
-## Gathering Milk:
-Alt-Click on a Cow with a container in your hand. (Beakers, Buckets, Milk Jugs, ect.)
+<GuideReagentEmbed Reagent="DLHarvestOatBananaSmoothie"/>
+
+## Свежесть и отходы
+Осмотрите продукт, чтобы увидеть оставшееся время. Обычный свежий урожай и приготовленная еда хранятся около двух часов, нарезка — около 45 минут. В штатном холодильнике или морозильной комнате (воздух холоднее 274 K, давление выше 5 кПа) таймер приостанавливается. Вакуум сам по себе не сохраняет продукты. Успешная готовка обновляет срок; испорченная еда не подходит для рецепта. Отходы, в которых остались пищевые вещества, можно использовать в лотке как слабый компост без переноса их старой химии.
+
+Если в экипаже нет ботаника, [textlink="обычные культуры можно выращивать самостоятельно" link="Botany"]. Начните с небольшого меню: двух источников пищи для экипажа и напитка, а не с выращивания всего каталога за одну смену.
+
+## Если нужны другие ингредиенты
+- Для молока возьмите пустую подходящую ёмкость и нажмите на корову с Alt.
+- Для получения мяса используйте кухонный нож на подходящем погибшем животном; удобнее делать это в морозильной камере. Для обезьян и других подходящих гуманоидов предназначен мясной крюк.
+
 <Box>
 <GuideEntityEmbed Entity="Bucket"/>
 <GuideEntityEmbed Entity="MobCow"/>
 <GuideEntityEmbed Entity="DrinkMilkCarton"/>
-</Box>
-## How to Butcher:
-In most cases, you should be able to use a knife directly on a creature that's dead. It's best to do this in the freezer, as the results are... messy.
-
-Monkeys, however, (and other humanoids), need to be dragged onto a meatspike to be butchered.
-<Box>
 <GuideEntityEmbed Entity="KitchenSpike"/>
-<GuideEntityEmbed Entity="KitchenKnife"/>
-<GuideEntityEmbed Entity="MobMonkey"/>
-<GuideEntityEmbed Entity="FoodMeat"/>
 </Box>
 </Document>

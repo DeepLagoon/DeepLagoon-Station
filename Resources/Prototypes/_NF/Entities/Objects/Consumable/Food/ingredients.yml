@@ -84,6 +84,7 @@
   id: FoodCoffeeBeansRaw
   description: Green coffee beans, just waiting to be roasted.
   components:
+  - type: FoodProcessChemistry
   - type: FlavorProfile
     flavors:
       - bitter
@@ -120,6 +121,7 @@
   id: FoodCoffeeBeansRoastedLight
   description: Cinnamon roast coffee beans. Bright and fruity.
   components:
+  - type: FoodProcessChemistry
   - type: FlavorProfile
     flavors:
       - bitter

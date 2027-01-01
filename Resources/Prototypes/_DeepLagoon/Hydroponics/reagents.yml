@@ -35,9 +35,10 @@
   color: "#759923"
   recognizable: false
   plantMetabolism:
-  - !type:PlantAdjustMutationLevel
-    amount: 1
-    mutationTable: FarmingPlantMutations
+  # Applied once for each consumed whole unit, independently of mutation buildup.
+  - !type:PlantMutateChemicals
+    mode: FoodMin
+    probability: 0.2
 
 
 - type: flavor

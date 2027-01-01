@@ -8,6 +8,7 @@
     - to: hotteddog
       steps:
       - tag: NFHotdog
+        prepareMeal: true
         name: construction-graph-tag-hotdog
 
   - node: hotteddog

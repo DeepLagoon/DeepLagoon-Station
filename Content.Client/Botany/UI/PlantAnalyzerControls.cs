@@ -54,6 +54,38 @@ public sealed class AnalyzerPreview : Control
     }
 }
 
+/// <summary>Measures the fixed mutation values before wrapping the hint column.</summary>
+public sealed class AnalyzerMutationSplit : BoxContainer
+{
+    protected override Vector2 MeasureOverride(Vector2 availableSize)
+    {
+        if (ChildCount != 3)
+            return base.MeasureOverride(availableSize);
+
+        var hints = GetChild(0);
+        var divider = GetChild(1);
+        var values = GetChild(2);
+        var reserved = 0f;
+        var height = 0f;
+        foreach (var trailing in new[] { values, divider })
+        {
+            if (!trailing.Visible)
+                continue;
+            trailing.Measure(new Vector2(Math.Max(0, availableSize.X - reserved), availableSize.Y));
+            reserved += trailing.DesiredSize.X + (SeparationOverride ?? 0);
+            height = Math.Max(height, trailing.DesiredSize.Y);
+        }
+
+        // A scrolling hint list should report its bounded wrapped height, but not force
+        // the adjacent modifier column out of view. BoxContainer assigns its remaining width.
+        hints.Measure(new Vector2(Math.Max(0, availableSize.X - reserved), availableSize.Y));
+        // Measure reserves one physical pixel for rounding between nested arrange rectangles.
+        // At fractional UI scales their subtraction can leave the viewport one ULP below the text.
+        var hintHeight = hints.DesiredSize.Y + 1f / UIScale;
+        return new Vector2(reserved + hints.DesiredSize.X, Math.Max(height, hintHeight));
+    }
+}
+
 /// <summary>Separate the readings without changing their measured height.</summary>
 public sealed class AnalyzerTable : BoxContainer
 {

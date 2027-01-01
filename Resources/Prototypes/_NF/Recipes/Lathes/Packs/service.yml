@@ -25,6 +25,9 @@
   recipes:
   - ServiceSelectiveDropper # Frontier
   - PlantAnalyzer # Frontier
+  - PlantSelector # Deep Lagoon
+  - DLGrinderCryostasisModule # Deep Lagoon
+  - DLThermoaloeStarterCultureRecipe # Deep Lagoon
   - JanicartFlatpack # Frontier
   - PlantBagOfHolding # Delta-V
 

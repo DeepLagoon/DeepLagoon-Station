@@ -1,0 +1,65 @@
+- type: entity
+  id: DLFoodCarrotAppleSlaw
+  parent: FoodBowlBase
+  name: carrot and apple slaw
+  description: Thin shreds of crisp carrot and sweet apple, served cold.
+  components:
+  - type: Sprite
+    layers:
+    - state: bowl
+    - sprite: _DeepLagoon/Objects/Consumable/Food/hydroponic_kitchen.rsi
+      state: carrot-apple
+  - type: FlavorProfile
+    flavors: [carrot, apple]
+  - type: SolutionContainerManager
+    solutions:
+      food:
+        maxVol: 35
+        reagents:
+        - ReagentId: Nutriment
+          Quantity: 2
+
+- type: entity
+  id: DLFoodCornPotatoChowder
+  parent: FoodBowlBase
+  name: potato and corn chowder
+  description: A thick golden chowder with potato and sweet corn.
+  components:
+  - type: Sprite
+    layers:
+    - state: bowl
+    - sprite: _DeepLagoon/Objects/Consumable/Food/hydroponic_kitchen.rsi
+      state: corn-potato
+  - type: FlavorProfile
+    flavors: [potatoes, corn]
+  - type: SolutionContainerManager
+    solutions:
+      food:
+        maxVol: 35
+        preventFoodCrafting: true
+        reagents:
+        - ReagentId: Nutriment
+          Quantity: 2
+        - ReagentId: Water
+          Quantity: 10
+
+- type: entity
+  id: DLFoodRoastedEggplantSpread
+  parent: FoodBowlBase
+  name: roasted aubergine spread
+  description: Roasted aubergine mashed with tomato and onion. Serve it by the spoonful or with bread.
+  components:
+  - type: Sprite
+    layers:
+    - state: bowl
+    - sprite: _DeepLagoon/Objects/Consumable/Food/hydroponic_kitchen.rsi
+      state: roasted-eggplant
+  - type: FlavorProfile
+    flavors: [eggplant, tomato, onion]
+  - type: SolutionContainerManager
+    solutions:
+      food:
+        maxVol: 35
+        reagents:
+        - ReagentId: Nutriment
+          Quantity: 2

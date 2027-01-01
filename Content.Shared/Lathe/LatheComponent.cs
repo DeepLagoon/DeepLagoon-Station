@@ -51,6 +51,11 @@ namespace Content.Shared.Lathe
         [DataField, AutoNetworkedField]
         public int DefaultProductionAmount = 1;
 
+        /// <summary>Server-derived positive heat capability for predicted lubricant transfers.</summary>
+        [AutoNetworkedField]
+        [Access(typeof(SharedLatheSystem))]
+        public bool ThermogelCompatible;
+
         #region Visualizer info
         [DataField]
         public string? IdleState;

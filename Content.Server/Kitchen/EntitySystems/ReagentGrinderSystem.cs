@@ -5,6 +5,10 @@ using Content.Shared.Kitchen.Components;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
 using Content.Server.Stack;
+using Content.Server.Nutrition.EntitySystems;
+using Content.Shared.Botany.Components;
+using Content.Shared.Botany.Items.Components;
+using Content.Shared.Chemistry.Reagent;
 using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Chemistry.Components;
 using Content.Shared.Containers.ItemSlots;
@@ -46,6 +50,7 @@ namespace Content.Server.Kitchen.EntitySystems
         [Dependency] private SharedDoAfterSystem _doAfterSystem = default!; // Mono
         [Dependency] private RandomHelperSystem _randomHelper = default!;
         [Dependency] private JitteringSystem _jitter = default!;
+        [Dependency] private FoodFreshnessSystem _freshness = default!;
 
         public override void Initialize()
         {
@@ -97,14 +102,20 @@ namespace Content.Server.Kitchen.EntitySystems
 
                 foreach (var item in inputContainer.ContainedEntities.ToList())
                 {
+                    // Input can expire after the program starts. Do not turn that
+                    // item into juice/grind reagents just before the expiry sweep.
+                    if (!_freshness.CanUseIngredient(item))
+                        continue;
+
                     var solution = active.Program switch
                     {
                         GrinderProgram.Grind => GetGrindSolution(item),
-                        GrinderProgram.Juice => CompOrNull<ExtractableComponent>(item)?.JuiceSolution,
+                        GrinderProgram.Juice => GetJuiceSolution(item),
                         _ => null,
                     };
 
-                    if (solution is null)
+                    if (solution is null || !inputContainer.ContainedEntities.Contains(item) ||
+                        !_freshness.CanUseIngredient(item))
                         continue;
 
                     if (TryComp<StackComponent>(item, out var stack))
@@ -213,6 +224,13 @@ namespace Content.Server.Kitchen.EntitySystems
             if (args.Handled)
                 return;
 
+            if (!_freshness.CanUseIngredient(heldEnt))
+            {
+                _popupSystem.PopupEntity(Loc.GetString("food-freshness-expired"), entity.Owner, args.User);
+                args.Handled = true;
+                return;
+            }
+
             // Cap the chamber. Don't want someone putting in 500 entities and ejecting them all at once.
             // Maybe I should have done that for the microwave too?
             if (inputContainer.ContainedEntities.Count >= entity.Comp.StorageMaxEntities)
@@ -259,8 +277,11 @@ namespace Content.Server.Kitchen.EntitySystems
                 && _solutionContainersSystem.TryGetFitsInDispenser(outputContainer.Value, out _, out containerSolution)
                 && inputContainer.ContainedEntities.Count > 0)
             {
-                canGrind = inputContainer.ContainedEntities.All(CanGrind);
-                canJuice = inputContainer.ContainedEntities.All(CanJuice);
+                // A plant bag can legitimately contain both juiceable fruit and
+                // grind-only grains. Let each program process its compatible
+                // subset; the per-item completion loop leaves the others intact.
+                canGrind = inputContainer.ContainedEntities.Any(CanGrind);
+                canJuice = inputContainer.ContainedEntities.Any(CanJuice);
             }
 
             var state = new ReagentGrinderInterfaceState(
@@ -349,7 +370,7 @@ namespace Content.Server.Kitchen.EntitySystems
                 }
 
                 // If it isn't extractable, skip it
-                if (!HasComp<ExtractableComponent>(item))
+                if (!HasComp<ExtractableComponent>(item) || !_freshness.CanUseIngredient(item))
                     continue;
 
                 // Try to insert the item. If we can't, escape out of this function
@@ -380,10 +401,10 @@ namespace Content.Server.Kitchen.EntitySystems
             SoundSpecifier? sound;
             switch (program)
             {
-                case GrinderProgram.Grind when inputContainer.ContainedEntities.All(CanGrind):
+                case GrinderProgram.Grind when inputContainer.ContainedEntities.Any(CanGrind):
                     sound = reagentGrinder.GrindSound;
                     break;
-                case GrinderProgram.Juice when inputContainer.ContainedEntities.All(CanJuice):
+                case GrinderProgram.Juice when inputContainer.ContainedEntities.Any(CanJuice):
                     sound = reagentGrinder.JuiceSound;
                     break;
                 default:
@@ -419,14 +440,53 @@ namespace Content.Server.Kitchen.EntitySystems
 
         private bool CanGrind(EntityUid uid)
         {
+            if (!_freshness.CanUseIngredient(uid))
+                return false;
             var solutionName = CompOrNull<ExtractableComponent>(uid)?.GrindableSolution;
 
             return solutionName is not null && _solutionContainersSystem.TryGetSolution(uid, solutionName, out _, out _);
         }
 
+        private Solution? GetJuiceSolution(EntityUid uid)
+        {
+            var standard = CompOrNull<ExtractableComponent>(uid)?.JuiceSolution;
+            if (standard == null || !TryComp<ProduceComponent>(uid, out var produce) ||
+                produce.PlantProtoId?.Id != "BloodTomatoPlants")
+                return standard;
+
+            // Blood tomato's lineage is fixed when the plant mutates, but the
+            // quantity (and even presence) of that blood depends on the real fruit.
+            // Non-harvested loot BloodTomatoes have no snapshot and contain ordinary Blood.
+            var reagent = "Blood";
+            if (produce.PlantData is { } snapshot)
+            {
+                if (TerminatingOrDeleted(snapshot) || Transform(snapshot).ParentUid != uid ||
+                    !TryComp<PlantChemicalsComponent>(snapshot, out var chemistry))
+                    return null;
+                reagent = chemistry.SpeciesVariant ?? reagent;
+            }
+
+            if (!_solutionContainersSystem.TryGetSolution(uid, produce.TargetSolution, out _, out var actual))
+                return null;
+
+            // Do not recover any other chemical by juice, turn the variant into
+            // ordinary blood, or synthesize the prototype quantity from a drained fruit.
+            // Clone reagent data, so output cannot share mutable DNA metadata with input.
+            var juice = new Solution();
+            foreach (var (id, amount) in actual.Contents)
+            {
+                if (id.Prototype.Id != reagent || amount <= FixedPoint2.Zero)
+                    continue;
+                juice.AddReagent(new ReagentId(id.Prototype.Id, id.Data?.Select(data => data.Clone()).ToList()), amount);
+            }
+            return juice.Volume > FixedPoint2.Zero ? juice : null;
+        }
+
         private bool CanJuice(EntityUid uid)
         {
-            return CompOrNull<ExtractableComponent>(uid)?.JuiceSolution is not null;
+            if (!_freshness.CanUseIngredient(uid))
+                return false;
+            return GetJuiceSolution(uid) is not null;
         }
     }
 }

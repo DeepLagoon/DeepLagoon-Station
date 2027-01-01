@@ -8,7 +8,7 @@ namespace Content.Shared.Botany.Components;
 /// Component for plant harvesting process.
 /// </summary>
 [RegisterComponent, NetworkedComponent, AutoGenerateComponentState]
-[Access(typeof(PlantHarvestSystem))]
+[Access(typeof(PlantHarvestSystem), typeof(PlantMutationSystem))]
 public sealed partial class PlantHarvestComponent : Component
 {
     /// <summary>

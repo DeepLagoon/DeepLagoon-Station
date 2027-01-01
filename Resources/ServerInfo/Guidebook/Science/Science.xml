@@ -41,4 +41,12 @@ In order to progress further, you have to research up to [color=brown]75%[/color
   </Box>
 At a lathe, you can choose a server to allow it print whatever recipes you have unlocked. Recipes require various materials (steel, glass, plastic, gold, plasma) which can be acquired from miners or salvagers.
 
+
+## Биологические исследовательские проекты
+Ботаник может передать реальные выращенные образцы необычных видов растений в сервер РНД, применяя их в руке на включённом сервере. Осмотр сервера показывает список подходящих видов, прогресс и альтернативную цену. Обычные семена, магазинные плоды, пустые или испорченные образцы не принимаются; один вид учитывается один раз в проекте. Образец расходуется. Не сдавайте образцы, если собираетесь сразу купить технологию по обычной полной цене: образцы не возвращаются.
+
+Для гидропоники достаточно двух различных подходящих видов: альтернативная цена 5500 вместо 8500 очков. Для промышленной медицины требуется три различных подходящих вида: цена 18000 вместо 27000. Когда сбор завершён и на сервере есть очки, откройте контекстное меню подключённой консоли РНД и выберите финансирование биопроекта. Все обычные предварительные технологии по-прежнему нужны. Биообразцы не приносят свободных очков, а обычный путь изучения без образцов остаётся доступен.
+
+A research server accepts genuine harvested botanical specimens for optional project-specific discounts. Examine the server for eligible species and progress; use a fresh crop on the powered server to submit it. Complete a ready project from the linked research console's context menu. Samples never award free research points, and ordinary research is unchanged.
+
 </Document>

@@ -67,6 +67,59 @@ public sealed class PlantAnalyzerTests : InteractionTest
         });
     }
 
+    [TestCase("empty", "В лотке нет растения.")]
+    [TestCase("growing", "В лотке растёт")]
+    [TestCase("ready", "Готово к сбору")]
+    [TestCase("dead", "Растение погибло")]
+    public async Task TrayWindowMakesPlantLifecycleExplicit(string phase, string expected)
+    {
+        var tray = await SpawnTarget("hydroponicsTray");
+        if (phase != "empty")
+        {
+            await Server.WaitAssertion(() =>
+            {
+                var plant = SEntMan.SpawnEntity("TomatoPlants", SEntMan.GetCoordinates(TargetCoords));
+                SEntMan.System<PlantTraySystem>().PlantingPlantInTray(ToServer(tray), plant);
+                var holder = SEntMan.GetComponent<PlantHolderComponent>(plant);
+                holder.NextUpdate = TimeSpan.MaxValue;
+                if (phase == "ready")
+                {
+                    holder.Age = 20;
+                    holder.ReadyForHarvest = true;
+                }
+                else if (phase == "dead")
+                {
+                    SEntMan.System<PlantHolderSystem>().KillPlant(plant);
+                }
+
+                SEntMan.Dirty(plant, holder);
+            });
+            await RunTicks(8);
+        }
+
+        await Client.WaitAssertion(() =>
+        {
+            var loc = Client.ResolveDependency<ILocalizationManager>();
+            var original = loc.DefaultCulture!;
+            try
+            {
+                loc.SetCulture(CultureInfo.GetCultureInfo("ru-RU"));
+                using var window = new PlantTrayWindow();
+                window.OpenCentered();
+                window.Update(ToClient(tray));
+                var status = window.FindControl<RichTextLabel>("Status").GetMessage();
+                Assert.That(status, Does.Contain(expected));
+                if (phase is "ready" or "dead")
+                    Assert.That(status, Does.Not.Contain("В лотке растёт"));
+                window.Close();
+            }
+            finally
+            {
+                loc.DefaultCulture = original;
+            }
+        });
+    }
+
     [TestPrototypes]
     private const string RiceWithGasRequirement = @"
 - type: entity
@@ -172,7 +225,7 @@ public sealed class PlantAnalyzerTests : InteractionTest
         {
             var window = UiMan.WindowRoot.Children.OfType<PlantAnalyzerWindow>().Single();
             var warnings = window.FindControl<AnalyzerTable>("Warnings");
-            Assert.That(((RichTextLabel) warnings.GetChild(0)).GetMessage(), Does.Contain("271 < 273"));
+            Assert.That(((RichTextLabel) warnings.GetChild(0)).GetMessage(), Does.Contain("271<273"));
         });
 
         // A collapsed tolerance range includes its exact endpoint. Use the actual mixture
@@ -198,7 +251,22 @@ public sealed class PlantAnalyzerTests : InteractionTest
                 Assert.That(state.Conditions.MaxPressure, Is.EqualTo(121 + toleranceChange));
                 Assert.That(state.Warnings.Single(w => w.Key == heat).Violation,
                     Is.EqualTo(new AnalyzerViolation(temperature, heatLimit)));
-                var violation = state.Warnings.Single(w => w.Key == pressure).Violation;
+                var pressureWarning = state.Warnings.Single(w => w.Key == pressure);
+                var violation = pressureWarning.Violation;
+                var loc = Client.ResolveDependency<ILocalizationManager>();
+                var originalCulture = loc.DefaultCulture!;
+                try
+                {
+                    loc.SetCulture(CultureInfo.GetCultureInfo("en-US"));
+                    Assert.That(state.Warnings.Single(w => w.Key == heat).Localize(),
+                        Does.Contain(temperature < heatLimit ? "Cold (last)" : "Past overheat"));
+                    Assert.That(pressureWarning.Localize(),
+                        Does.Contain(kPa < pressureLimit ? "Low press. (last)" : "High press. (last)"));
+                }
+                finally
+                {
+                    loc.DefaultCulture = originalCulture;
+                }
                 Assert.That(violation?.Reading, Is.EqualTo(kPa).Within(0.001f));
                 Assert.That(violation?.Limit, Is.EqualTo(pressureLimit));
                 Assert.That(state.Warnings.Single(w => w.Key == gas).Violation, Is.Null);
@@ -262,6 +330,7 @@ public sealed class PlantAnalyzerTests : InteractionTest
         var seeds = NetEntity.Invalid;
         var plant = EntityUid.Invalid;
         var produce = NetEntity.Invalid;
+        Gas exudedGas = default;
         await Server.WaitAssertion(() =>
         {
             var coords = SEntMan.GetCoordinates(TargetCoords);
@@ -273,6 +342,7 @@ public sealed class PlantAnalyzerTests : InteractionTest
             var gases = SEntMan.System<SharedPlantConsumeExudeGasSystem>();
             gases.MutateRandomConsumeGasses(plant, 0.5f);
             gases.MutateRandomExudeGasses(plant, 0.6f);
+            exudedGas = SEntMan.GetComponent<PlantConsumeExudeGasComponent>(plant).ExudeGasses.Single().Key;
             var botany = SEntMan.System<BotanySystem>();
             botany.SpawnProduce(plant, coords, 1);
             var query = SEntMan.EntityQueryEnumerator<ProduceComponent>();
@@ -292,7 +362,11 @@ public sealed class PlantAnalyzerTests : InteractionTest
             Assert.That(state.Growth?.Stage, Is.EqualTo(1));
             Assert.That(state.Warnings, Does.Contain(new AnalyzerWarning("plant-component-improper-heat-warning")));
             Assert.That(state.Consumed.Values.Single(), Is.EqualTo(0.5f));
-            Assert.That(state.Exuded.Values.Single(), Is.EqualTo(6f));
+            // A 0.6 gene request is capped at Cap/100; aloe has potency 10.
+            // Verify exact transmitted gas and bounded rate for every random gas.
+            var exuded = state.Exuded.Single();
+            Assert.That(exuded.Key, Is.EqualTo(exudedGas));
+            Assert.That(exuded.Value, Is.EqualTo(PlantGasMutationRules.Cap(exudedGas) / 10f).Within(0.0001f));
             Assert.That(state.Chemicals["Dermaline"].Float(), Is.EqualTo(2));
         });
 
@@ -343,6 +417,8 @@ public sealed class PlantAnalyzerTests : InteractionTest
         await Client.WaitAssertion(() =>
         {
             var state = Read();
+            Assert.That(state.Genes, Has.Count.EqualTo(6));
+            Assert.That(state.IsSeed, Is.True);
             Assert.That(state.Growth, Is.Null);
             Assert.That(state.MutationLevels, Is.Empty);
             Assert.That(state.Warnings.Any(warning => warning.Key == "plant-component-improper-heat-warning"), Is.False);
@@ -350,7 +426,11 @@ public sealed class PlantAnalyzerTests : InteractionTest
             Assert.That(state.Exuded, Is.Empty);
             Assert.That(state.Traits?.Potency, Is.EqualTo(45));
             Assert.That(state.Baseline?.Potency, Is.EqualTo(10));
-            Assert.That(state.Chemicals, Has.Count.EqualTo(4));
+            Assert.That(state.Chemicals.Keys, Is.EquivalentTo(new[]
+            {
+                "DLAurelin", "Nutriment", "Omnizine", "SpaceDrugs", "Desoxyephedrine",
+            }));
+            Assert.That(state.Chemicals["DLAurelin"].Float(), Is.EqualTo(3.25f));
             Assert.That(state.Chemicals["SpaceDrugs"].Float(), Is.EqualTo(3.25f));
         });
 
@@ -358,6 +438,7 @@ public sealed class PlantAnalyzerTests : InteractionTest
         await Client.WaitAssertion(() =>
         {
             var state = Read();
+            Assert.That(state.Genes, Is.Empty);
             Assert.That(state.Growth, Is.Null);
             Assert.That(state.IsProduce, Is.True);
             Assert.That(state.Chemicals, Has.Count.EqualTo(2));

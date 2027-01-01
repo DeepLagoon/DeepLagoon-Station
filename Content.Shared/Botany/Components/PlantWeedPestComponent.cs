@@ -7,7 +7,7 @@ namespace Content.Shared.Botany.Components;
 /// Component for weed and pest problems which can happen to plants - how well plant tolerates them.
 /// </summary>
 [RegisterComponent, NetworkedComponent, AutoGenerateComponentState]
-[Access(typeof(PlantWeedPestSystem))]
+[Access(typeof(PlantWeedPestSystem), typeof(PlantMutationSystem))]
 public sealed partial class PlantWeedPestComponent : Component
 {
     /// <summary>

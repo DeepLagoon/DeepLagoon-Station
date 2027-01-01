@@ -24,8 +24,10 @@ botany-ui-pests = Вредители
 botany-ui-section-reagents = Реагенты в лотке
 botany-ui-reagents-none = В лотке нет реагентов.
 botany-ui-section-tray = Состояние лотка
-botany-ui-tray-empty = Лоток пуст.
+botany-ui-tray-empty = В лотке нет растения.
 botany-ui-tray-plant = В лотке растёт [color=#97DB8E]{$plant}[/color].
+botany-ui-tray-ready = Готово к сбору: [color=#97DB8E]{$plant}[/color].
+botany-ui-tray-dead = Растение погибло: [color=crimson]{$plant}[/color].
 botany-ui-section-conditions = Необходимые условия
 botany-ui-condition-current-missing = недоступно
 botany-ui-section-consumed-gases = Поглощаемые газы
@@ -62,8 +64,8 @@ plant-component-already-seeded-popup = В {$name} уже что-то посаж�
 plant-component-something-already-growing-message = Здесь растёт [color=limegreen]{$seedName}[/color].
 plant-component-dead-plant-matter-message = Растение [color=crimson]погибло[/color].
 plant-component-ligneous-cant-harvest-message = Стебель слишком твёрдый. Возьмите топорик или пилу по металлу.
-plant-component-improper-heat-warning = Растению не подходит [color=orange]температура[/color].
-plant-component-improper-pressure-warning = [color=lightblue]Давление[/color] вне нормы.
+plant-component-improper-heat-warning = [color=orange]Температура[/color] была вне нормы.
+plant-component-improper-pressure-warning = [color=lightblue]Давление[/color] было вне нормы.
 plant-component-missing-gas-warning = Не хватило [color=skyblue]газа[/color].
 plant-component-toxins-high-warning = Избыток [color=mediumpurple]токсинов[/color].
 plant-component-weeds-high-warning = Избыток [color=lightgreen]сорняков[/color].
@@ -136,7 +138,9 @@ botany-ui-toxins = Токсины
 botany-analyzer-short-life = Срок жизни
 botany-analyzer-short-production = Плодоношение
 botany-analyzer-unavailable = Данные недоступны
+botany-analyzer-stale-readings = Последний снимок (нет обновления)
 botany-analyzer-sample = Состав образца
+botany-analyzer-yield-forecast = Состав плода (прогноз)
 botany-analyzer-candidate = Возможна мутация — { $plant }.
 botany-analyzer-no-mutations = Мутаций нет.
 botany-analyzer-profile = Характеристики сорта
@@ -151,12 +155,19 @@ botany-analyzer-light = Свет
 botany-analyzer-unused = Не учитывается
 botany-analyzer-limit = Не выше { $limit }
 botany-analyzer-consumption = { $amount } ед. за цикл
-plant-component-improper-heat-warning-cycle = Было [color=orange]{ $reading } { $sign } { $limit } К[/color]
-plant-component-improper-pressure-warning-cycle = Было [color=lightblue]{ $reading } { $sign } { $limit } кПа[/color]
-botany-analyzer-warning-cycle = Температура, давление и состав воздуха — по последнему циклу роста на клетке лотка.
+plant-component-improper-heat-warning-cycle = { $direction ->
+    [low] Был холод
+   *[high] Был перегрев
+    }:[color=orange]{ $reading }{ $sign }{ $limit } K[/color]
+plant-component-improper-pressure-warning-cycle = { $direction ->
+    [vacuum] Был вакуум
+    [low] Было низк. давл.
+   *[high] Было выс. давл.
+    }:[color=lightblue]{ $reading }{ $sign }{ $limit } кПа[/color]
+botany-analyzer-warning-cycle = Температура и давление — последнее обновление роста, газ — последняя проверка обмена. Нарушение не всегда наносит урон. Остальное — по текущему снимку анализатора. Порог сорняков — допустимый уровень, не активная проблема; при превышении растение получает урон.
 botany-analyzer-low-water = Мало воды.
 botany-analyzer-low-nutrients = Мало питания.
-botany-analyzer-weeds = [color=#EBC48C][bold]Сорняки[/bold][/color] > { $limit } — урон.
+botany-analyzer-weeds = Порог сорняков: { $limit }
 botany-analyzer-cycles = { $count ->
     [one] { $count } цикл
     [few] { $count } цикла
@@ -167,3 +178,4 @@ botany-analyzer-mutation-level = { $table }: { $level } / { $max }
 botany-analyzer-mutation-table-RandomPlantMutations = Случайные мутации
 botany-analyzer-mutation-table-FarmingPlantMutations = Сельскохозяйственные мутации
 botany-analyzer-mutation-table-EvilPlantMutations = Вредные мутации
+botany-analyzer-mutation-table-unknown = Прочие мутации

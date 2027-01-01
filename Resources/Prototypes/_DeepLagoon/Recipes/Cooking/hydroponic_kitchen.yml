@@ -1,0 +1,38 @@
+- type: microwaveMealRecipe
+  id: DLRecipeCarrotAppleSlaw
+  name: dl-kitchen-recipe-carrot-apple-slaw
+  result: DLFoodCarrotAppleSlaw
+  time: 5
+  group: Salad
+  recipeType: [Assembler]
+  solids:
+    FoodBowlBig: 1
+    FoodCarrot: 1
+    FoodApple: 1
+
+- type: microwaveMealRecipe
+  id: DLRecipeCornPotatoChowder
+  name: dl-kitchen-recipe-corn-potato-chowder
+  result: DLFoodCornPotatoChowder
+  time: 10
+  group: Soup
+  recipeType: [Microwave, Oven]
+  reagents:
+    Water: 10
+  solids:
+    FoodBowlBig: 1
+    FoodPotato: 1
+    FoodCorn: 1
+
+- type: microwaveMealRecipe
+  id: DLRecipeRoastedEggplantSpread
+  name: dl-kitchen-recipe-roasted-eggplant-spread
+  result: DLFoodRoastedEggplantSpread
+  time: 15
+  group: Savory
+  recipeType: [Oven]
+  solids:
+    FoodBowlBig: 1
+    FoodEggplant: 1
+    FoodTomato: 1
+    FoodOnion: 1

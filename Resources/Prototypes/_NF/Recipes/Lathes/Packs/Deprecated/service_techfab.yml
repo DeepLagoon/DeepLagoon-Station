@@ -160,6 +160,9 @@
       - SyringeBluespace
       - PlantBagOfHolding
       - PlantAnalyzer
+      - PlantSelector # Deep Lagoon
+      - DLGrinderCryostasisModule # Deep Lagoon
+      - DLThermoaloeStarterCultureRecipe # Deep Lagoon
       - JanicartFlatpack
       # - FireExtinguisherBluespace # DeltaV
 

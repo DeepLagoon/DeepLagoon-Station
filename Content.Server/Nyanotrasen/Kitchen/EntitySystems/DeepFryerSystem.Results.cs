@@ -191,5 +191,8 @@ public sealed partial class DeepFryerSystem
             component.Solution.SplitSolution(solutionQuantity));
         _solutionContainerSystem.AddSolution(foodContainer.Value, extraSolution);
         _solutionContainerSystem.UpdateChemicals(foodContainer.Value);
+        // First successful edible fried result only. Later crispiness cycles
+        // never call MakeEdible and cannot restart the freshness timer.
+        _freshness.StartPreparedFood(item);
     }
 }

@@ -1,0 +1,38 @@
+<botany:AnalyzerGeneDrawer xmlns="https://spacestation14.io"
+                        xmlns:botany="clr-namespace:Content.Client.Botany.UI"
+                        MouseFilter="Ignore" Orientation="Horizontal" SeparationOverride="0">
+    <Button Name="Toggle" StyleClasses="AnalyzerActionButton" ToggleMode="True" SetWidth="24" MinHeight="48" VerticalAlignment="Center"
+            Text="‹" ToolTip="{Loc 'botany-gene-open'}" />
+    <PanelContainer Name="Pane" SetWidth="294" Visible="False" StyleClasses="AnalyzerShell" MouseFilter="Stop">
+        <ScrollContainer Name="DrawerScroll" HScrollEnabled="False">
+            <BoxContainer Orientation="Vertical" MinHeight="248" Margin="6" SeparationOverride="6">
+                <PanelContainer StyleClasses="AnalyzerHeader">
+                    <Label Text="{Loc 'botany-gene-title'}" StyleClasses="AnalyzerTitle" Margin="7 3" />
+                </PanelContainer>
+                <PanelContainer StyleClasses="AnalyzerPanel">
+                    <BoxContainer Orientation="Vertical" Margin="7 5" SeparationOverride="4">
+                        <RichTextLabel Name="Trait" StyleClasses="AnalyzerValue" MinHeight="18" MouseFilter="Pass" />
+                        <RichTextLabel Name="Cost" StyleClasses="AnalyzerCaption" MinHeight="18" MouseFilter="Pass" />
+                        <Button Name="Capture" StyleClasses="AnalyzerActionButton" Text="{Loc 'botany-gene-capture'}" Disabled="True" />
+                    </BoxContainer>
+                </PanelContainer>
+                <PanelContainer StyleClasses="AnalyzerPanel" VerticalExpand="True">
+                    <BoxContainer Orientation="Vertical" Margin="7 5" SeparationOverride="4">
+                        <botany:AnalyzerHeading Text="{Loc 'botany-gene-bank'}" />
+                        <ScrollContainer MinHeight="52" VerticalExpand="True" HScrollEnabled="False" ReserveScrollbarSpace="True">
+                            <BoxContainer Orientation="Vertical" SeparationOverride="2">
+                                <Label Name="EmptyBank" StyleClasses="AnalyzerCaption" Text="{Loc 'botany-gene-empty'}" />
+                                <BoxContainer Name="BankList" Orientation="Vertical" SeparationOverride="2" />
+                            </BoxContainer>
+                        </ScrollContainer>
+                        <RichTextLabel Name="Preview" StyleClasses="AnalyzerValue" MinHeight="18" MouseFilter="Pass" />
+                        <BoxContainer Orientation="Horizontal" SeparationOverride="4">
+                            <Button Name="Apply" StyleClasses="AnalyzerActionButton" HorizontalExpand="True" Text="{Loc 'botany-gene-apply'}" Disabled="True" />
+                            <Button Name="Remove" StyleClasses="AnalyzerActionButton" Text="{Loc 'botany-gene-clear'}" Disabled="True" />
+                        </BoxContainer>
+                    </BoxContainer>
+                </PanelContainer>
+            </BoxContainer>
+        </ScrollContainer>
+    </PanelContainer>
+</botany:AnalyzerGeneDrawer>

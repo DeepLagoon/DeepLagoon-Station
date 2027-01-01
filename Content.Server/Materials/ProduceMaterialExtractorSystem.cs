@@ -1,6 +1,7 @@
 using System.Linq;
 using Content.Shared.Botany.Items.Components;
 using Content.Server.Materials.Components;
+using Content.Server.Nutrition.EntitySystems;
 using Content.Server.Power.EntitySystems;
 using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Interaction;
@@ -17,6 +18,7 @@ public sealed partial class ProduceMaterialExtractorSystem : EntitySystem
     [Dependency] private MaterialStorageSystem _materialStorage = default!;
     [Dependency] private SharedSolutionContainerSystem _solutionContainer = default!;
     [Dependency] private SharedPopupSystem _popup = default!;
+    [Dependency] private FoodFreshnessSystem _freshness = default!;
 
     /// <inheritdoc/>
     public override void Initialize()
@@ -41,7 +43,9 @@ public sealed partial class ProduceMaterialExtractorSystem : EntitySystem
     // Ronstation PR#323: The old function, crammed into a boolean function to register whether we should play the audio/set the handled args
     private bool TryExtractFromProduce(Entity<ProduceMaterialExtractorComponent> ent, EntityUid used, EntityUid user)
     {
-        if (!TryComp<ProduceComponent>(used, out var produce))
+        // Freshness and pending deletion must agree with the grinder, eating and seed extraction.
+        // A bag can still contain a fruit already credited earlier this tick.
+        if (!_freshness.CanUseIngredient(used) || !TryComp<ProduceComponent>(used, out var produce))
             return false;
 
         if (!_solutionContainer.TryGetSolution(used, produce.TargetSolution, out var solution))
@@ -61,7 +65,9 @@ public sealed partial class ProduceMaterialExtractorSystem : EntitySystem
             return false;
         }
 
-        _materialStorage.TryChangeMaterialAmount(ent, ent.Comp.ExtractedMaterial, changed);
+        // Do not destroy the ingredient if full or otherwise unable to accept biomass.
+        if (!_materialStorage.TryChangeMaterialAmount(ent, ent.Comp.ExtractedMaterial, changed))
+            return false;
 
         QueueDel(used);
         

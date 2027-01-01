@@ -10,6 +10,11 @@ namespace Content.Shared.Nutrition.Components
     [RegisterComponent, NetworkedComponent]
     public sealed partial class ButcherableComponent : Component
     {
+        /// <summary>For portioning a single food into differently shaped edible pieces.
+        /// Not for mobs, carved pumpkins, or byproducts with independent chemistry.</summary>
+        [DataField]
+        public bool SplitFoodSolution;
+
         [DataField("spawned", required: true)]
         public List<EntitySpawnEntry> SpawnedEntities = new();
 

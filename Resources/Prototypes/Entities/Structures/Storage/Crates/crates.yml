@@ -59,6 +59,8 @@
   - type: Sprite
     sprite: Structures/Storage/Crates/freezer.rsi
   - type: AntiRottingContainer
+  - type: FoodColdStorage
+    containerId: entity_storage
   - type: ExplosionResistance
     damageCoefficient: 0.50
   - type: Construction

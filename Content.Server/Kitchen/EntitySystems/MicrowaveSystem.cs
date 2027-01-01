@@ -8,6 +8,7 @@ using Content.Server.Explosion.EntitySystems;
 using Content.Server.DeviceLinking.Systems;
 using Content.Server.Hands.Systems;
 using Content.Server.Kitchen.Components;
+using Content.Server.Nutrition.EntitySystems;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
 using Content.Server.Temperature.Components;
@@ -60,6 +61,7 @@ namespace Content.Server.Kitchen.EntitySystems
         [Dependency] private SharedPopupSystem _popupSystem = default!;
         [Dependency] private PowerReceiverSystem _power = default!;
         [Dependency] private RecipeManager _recipeManager = default!;
+        [Dependency] private FoodFreshnessSystem _freshness = default!;
         [Dependency] private SharedAppearanceSystem _appearance = default!;
         [Dependency] private SharedAudioSystem _audio = default!;
         [Dependency] private LightningSystem _lightning = default!;
@@ -225,87 +227,138 @@ namespace Content.Server.Kitchen.EntitySystems
             }
         }
 
-        private void SubtractContents(MicrowaveComponent component, FoodRecipePrototype recipe)
+        /// <summary>Only actual live members of this storage may satisfy a recipe.</summary>
+        private bool IsCookIngredientAvailable(MicrowaveComponent component, EntityUid item)
+            => !TerminatingOrDeleted(item) && !EntityManager.IsQueuedForDeletion(item) &&
+               component.Storage.Contains(item) && _freshness.CanUseIngredient(item);
+
+        private EntProtoId? CookSolidPrototype(EntityUid item, StackComponent? stack)
         {
-            // TODO Turn recipe.IngredientsReagents into a ReagentQuantity[]
+            if (stack != null)
+                return _prototype.TryIndex(stack.StackTypeId, out var stackPrototype) ? stackPrototype.Spawn : (EntProtoId?) null;
+            return MetaData(item).EntityPrototype is { } prototype ? new EntProtoId(prototype.ID) : (EntProtoId?) null;
+        }
 
-            var totalReagentsToRemove = new Dictionary<ProtoId<ReagentPrototype>, FixedPoint2>(recipe.IngredientsReagents);
-
-            // this is spaghetti ngl
-            foreach (var item in component.Storage.ContainedEntities)
+        private bool CanConsumePortion(MicrowaveComponent component, FoodRecipePrototype recipe)
+        {
+            var required = new MicrowavePortionRequirements(recipe.IngredientsSolids, recipe.IngredientsReagents);
+            foreach (var item in component.Storage.ContainedEntities.ToArray())
             {
-                // use the same reagents as when we selected the recipe
-                if (!_solutionContainer.TryGetDrainableSolution(item, out var solutionEntity, out var solution))
+                if (!IsCookIngredientAvailable(component, item))
                     continue;
 
-                foreach (var (reagent, _) in recipe.IngredientsReagents)
-                {
-                    // removed everything
-                    if (!totalReagentsToRemove.ContainsKey(reagent))
-                        continue;
+                TryComp<StackComponent>(item, out var stack);
+                if (CookSolidPrototype(item, stack) is { } id)
+                    required.ObserveSolid(id, stack?.Count ?? 1);
 
-                    var quant = solution.GetTotalPrototypeQuantity(reagent);
+                // Match the actual consumption path, not the assembler's initial
+                // count of arbitrary hidden/non-drainable solutions.
+                if (!_solutionContainer.TryGetDrainableSolution(item, out var source, out var solution) ||
+                    TerminatingOrDeleted(source.Value.Owner) || EntityManager.IsQueuedForDeletion(source.Value.Owner))
+                    continue;
 
-                    if (quant >= totalReagentsToRemove[reagent])
-                    {
-                        quant = totalReagentsToRemove[reagent];
-                        totalReagentsToRemove.Remove(reagent);
-                    }
-                    else
-                    {
-                        totalReagentsToRemove[reagent] -= quant;
-                    }
-
-                    _solutionContainer.RemoveReagent(solutionEntity.Value, reagent, quant);
-                }
+                foreach (var entry in solution.Contents)
+                    required.ObserveReagent(entry);
             }
+            return required.Complete;
+        }
 
-            foreach (var recipeSolid in recipe.IngredientsSolids)
+        private bool TrySubtractContents(MicrowaveComponent component, FoodRecipePrototype recipe, out CookedPortionChemistry? chemistry)
+        {
+            chemistry = null;
+            // The recipe was selected at start, but the contents may change as
+            // an item rots or otherwise disappears during cooking.
+            if (!CanConsumePortion(component, recipe))
+                return false;
+
+            // Non-food assembler products and reagent-only recipes retain their native path.
+            if (recipe.IngredientsSolids.Count != 0 && recipe.ResultCount > 0 &&
+                _prototype.Index(recipe.Result).TryGetComponent<Content.Server.Nutrition.Components.FoodComponent>(out _))
+                chemistry = new(component.CanHeat || component.CanIrradiate);
+
+            var totalReagentsToRemove = new Dictionary<ProtoId<ReagentPrototype>, FixedPoint2>(recipe.IngredientsReagents);
+            foreach (var item in component.Storage.ContainedEntities.ToArray())
             {
-                for (var i = 0; i < recipeSolid.Value; i++)
+                if (!IsCookIngredientAvailable(component, item) ||
+                    !_solutionContainer.TryGetDrainableSolution(item, out var solutionEntity, out var solution))
+                    continue;
+
+                // Recipe reagent IDs are prototype IDs. Consume exact ReagentIds,
+                // including their data, so blood/other variants really get removed.
+                foreach (var entry in solution.Contents.ToArray())
                 {
-                    foreach (var item in component.Storage.ContainedEntities)
-                    {
-                        string? itemID = null;
-
-                        // If an entity has a stack component, use the stacktype instead of prototype id
-                        if (TryComp<StackComponent>(item, out var stackComp))
-                        {
-                            itemID = _prototype.Index<StackPrototype>(stackComp.StackTypeId).Spawn;
-                        }
-                        else
-                        {
-                            var metaData = MetaData(item);
-                            if (metaData.EntityPrototype == null)
-                            {
-                                continue;
-                            }
-                            itemID = metaData.EntityPrototype.ID;
-                        }
-
-                        if (itemID != recipeSolid.Key)
-                        {
-                            continue;
-                        }
-
-                        if (stackComp is not null)
-                        {
-                            if (stackComp.Count == 1)
-                            {
-                                _container.Remove(item, component.Storage);
-                            }
-                            _stack.Use(item, 1, stackComp);
-                            break;
-                        }
-                        else
-                        {
-                            _container.Remove(item, component.Storage);
-                            Del(item);
-                            break;
-                        }
-                    }
+                    if (!totalReagentsToRemove.TryGetValue(entry.Reagent.Prototype, out var missing))
+                        continue;
+                    if (!IsCookIngredientAvailable(component, item) ||
+                        !_solutionContainer.TryGetDrainableSolution(item, out var current, out var actualSolution) ||
+                        current.Value.Owner != solutionEntity.Value.Owner || TerminatingOrDeleted(current.Value.Owner) ||
+                        EntityManager.IsQueuedForDeletion(current.Value.Owner))
+                        return false;
+                    var quantity = FixedPoint2.Min(missing, actualSolution.GetReagentQuantity(entry.Reagent));
+                    if (quantity <= FixedPoint2.Zero)
+                        continue;
+                    if (!_solutionContainer.RemoveReagent(solutionEntity.Value, entry.Reagent, quantity))
+                        return false;
+                    missing -= quantity;
+                    if (missing == FixedPoint2.Zero)
+                        totalReagentsToRemove.Remove(entry.Reagent.Prototype);
+                    else
+                        totalReagentsToRemove[entry.Reagent.Prototype] = missing;
                 }
             }
+
+            // Native callbacks during reagent transfers/container removal are not
+            // transactional. Never produce an unpaid result on a late failure.
+            if (totalReagentsToRemove.Count != 0)
+                return false;
+
+            foreach (var (solid, count) in recipe.IngredientsSolids)
+            {
+                for (var i = 0; i < MicrowavePortionRequirements.RequiredSolidUnits(count); i++)
+                {
+                    var consumed = false;
+                    foreach (var item in component.Storage.ContainedEntities.ToArray())
+                    {
+                        if (!IsCookIngredientAvailable(component, item))
+                            continue;
+                        TryComp<StackComponent>(item, out var stack);
+                        if (CookSolidPrototype(item, stack) != solid || stack is { Count: <= 0 })
+                            continue;
+
+                        if (stack != null)
+                        {
+                            if (stack.Count == 1 && !_container.Remove(item, component.Storage))
+                                return false;
+                            if (TerminatingOrDeleted(item) || EntityManager.IsQueuedForDeletion(item))
+                                return false;
+
+                            var countBeforeUse = stack.Count;
+                            // Unlimited stacks never pay for their contents. Never copy
+                            // their solution into an unbounded stream of food.
+                            if (chemistry != null && !stack.Unlimited)
+                                CaptureCookIngredient(chemistry, item, countBeforeUse, debit: true);
+
+                            if (TerminatingOrDeleted(item) || EntityManager.IsQueuedForDeletion(item) ||
+                                stack.Count != countBeforeUse || !_stack.Use(item, 1, stack))
+                                return false;
+                        }
+                        else
+                        {
+                            if (!_container.Remove(item, component.Storage) ||
+                                TerminatingOrDeleted(item) || EntityManager.IsQueuedForDeletion(item))
+                                return false;
+                            if (chemistry != null)
+                                CaptureCookIngredient(chemistry, item, 1, debit: false);
+                            Del(item);
+                        }
+                        consumed = true;
+                        break;
+                    }
+                    if (!consumed)
+                        return false;
+                }
+            }
+            return true;
         }
 
         private void OnInit(Entity<MicrowaveComponent> ent, ref ComponentInit args)
@@ -480,7 +533,7 @@ namespace Content.Server.Kitchen.EntitySystems
         private void OnAnchorChanged(EntityUid uid, MicrowaveComponent component, ref AnchorStateChangedEvent args)
         {
             // Apartment editor moves and storage temporarily unanchor the whole appliance.
-            if (!args.Anchored && !HasComp<ApartmentFurnitureIdentityComponent>(uid))
+            if (!args.Anchored && !TerminatingOrDeleted(uid) && !HasComp<ApartmentFurnitureIdentityComponent>(uid))
                 _container.EmptyContainer(component.Storage);
         }
 
@@ -590,6 +643,9 @@ namespace Content.Server.Kitchen.EntitySystems
             // TODO use lists of Reagent quantities instead of reagent prototype ids.
             foreach (var item in component.Storage.ContainedEntities.ToArray())
             {
+                if (!IsCookIngredientAvailable(component, item))
+                    continue;
+
                 // special behavior when being microwaved ;)
                 var ev = new BeingMicrowavedEvent(uid, user, component.CanHeat, component.CanIrradiate); // Frontier: add CanHeat, CanIrradiate
                 RaiseLocalEvent(item, ev);
@@ -757,12 +813,16 @@ namespace Content.Server.Kitchen.EntitySystems
                     var coords = Transform(uid).Coordinates;
                     for (var i = 0; i < active.Portions; i++)
                     {
-                        SubtractContents(microwave, recipe);
+                        if (!TrySubtractContents(microwave, recipe, out var chemistry))
+                            break; // No output for an incomplete or failed portion.
                         // Frontier: ResultCount - support multiple results per recipe
                         for (var r = 0; r < recipe.ResultCount; r++)
                         {
                             var product = Spawn(recipe.Result, coords);
+                            if (chemistry is { HasIngredients: true })
+                                ApplyCookedChemistry(chemistry, product, r, recipe.ResultCount);
                             _craftPricing.MarkCraftedProduct(product);
+                            _freshness.StartPreparedFood(product);
                         }
                         // End Frontier
                     }

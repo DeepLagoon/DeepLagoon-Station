@@ -1,0 +1,58 @@
+<Document>
+
+# Food recipes
+[textlink="Русское руководство" link="DLFoodRecipesRussian"]
+
+Pick a dish that suits your ingredients and equipment. Each card lists the items, separate liquid reagents, usable appliances and time per serving. Microwaves, ovens and assemblers are not interchangeable. The assembler sets its time automatically; set ovens and microwaves to the time on the card.
+
+[textlink="First meal: equipment, produce and drinks" link="DLChefEnglish"] · [textlink="Growing ingredients" link="DLBotanyEnglish"]
+
+## Pizza
+<GuideMicrowaveGroupEmbed Group="Pizza"/>
+
+## Savory dishes and snacks
+<GuideMicrowaveGroupEmbed Group="Savory"/>
+
+## Bread and buns
+<GuideMicrowaveGroupEmbed Group="Breads"/>
+
+## Breakfast
+<GuideMicrowaveGroupEmbed Group="Breakfast"/>
+
+## Moth food
+<GuideMicrowaveGroupEmbed Group="Moth"/>
+
+## Pasta and noodles
+<GuideMicrowaveGroupEmbed Group="Pasta"/>
+
+## Desserts
+<GuideMicrowaveGroupEmbed Group="Dessert"/>
+
+## Soups and stews
+<GuideMicrowaveGroupEmbed Group="Soup"/>
+
+## Pies and tarts
+<GuideMicrowaveGroupEmbed Group="Pie"/>
+
+## Bars and cookies
+<GuideMicrowaveGroupEmbed Group="BarsAndCookies"/>
+
+## Cakes
+<GuideMicrowaveGroupEmbed Group="Cake"/>
+
+## Fruit loaf cakes
+<GuideMicrowaveGroupEmbed Group="LoafCakes"/>
+
+## Salads
+<GuideMicrowaveGroupEmbed Group="Salad"/>
+
+## Medicinal food
+<GuideMicrowaveGroupEmbed Group="Medicinal"/>
+
+## Other recipes
+<GuideMicrowaveGroupEmbed Group="Other"/>
+
+## Secret recipes
+<GuideMicrowaveGroupEmbed Group="Secret"/>
+
+</Document>

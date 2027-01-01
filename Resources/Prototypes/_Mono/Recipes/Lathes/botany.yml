@@ -7,3 +7,15 @@
     Steel: 500
     Plastic: 100
     Gold: 100
+
+# Small module with a dedicated bluespace buffer: 100 material units = one crystal.
+- type: latheRecipe
+  id: PlantSelector
+  parent: NFBaseToolsRecipe
+  result: PlantSelector
+  materials:
+    Glass: 250
+    Steel: 250
+    Plastic: 100
+    Gold: 100
+    Bluespace: 100

@@ -1,6 +1,7 @@
 # Curd Cheese
 - type: reaction
   id: CurdlingCurdCheese
+  foodCrafting: true
   impact: Low
   quantized: true
   reactants:
@@ -18,6 +19,7 @@
 # Mozzarella
 - type: reaction
   id: CurdlingMozzarella
+  foodCrafting: true
   impact: Low
   quantized: true
   reactants:

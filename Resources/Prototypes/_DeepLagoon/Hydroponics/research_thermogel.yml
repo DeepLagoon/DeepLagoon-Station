@@ -1,0 +1,122 @@
+# Specialty cultivated industrial reagent. No ordinary seed mutation produces it.
+- type: entity
+  id: DLThermoaloePlants
+  parent: BasePlant
+  name: thermoaloe
+  categories: [HideSpawnMenu]
+  components:
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/thermoaloe.rsi
+  - type: PlantData
+    name: seeds-dl-thermoaloe-name
+    packetPrototype: DLThermoaloeSeeds
+    productPrototypes: [DLThermoaloeLeaf]
+    mutationPrototypes: []
+  - type: Plant
+    lifespan: 25
+    maturation: 10
+    production: 3
+    yield: 3
+    potency: 10
+    growthStages: 5
+  - type: PlantGrowth
+    waterConsumption: 0.6
+    nutrientConsumption: 0.8
+  - type: PlantHarvest
+    harvestRepeat: Repeat
+  - type: PlantChemicals
+    chemicals:
+      DLBotanicalThermogel:
+        min: 2
+        max: 12
+        potencyDivisor: 10
+        speciesOnly: DLThermoaloePlants
+
+- type: entity
+  id: DLThermoaloeSeeds
+  parent: SeedBase
+  name: packet of thermoaloe seeds
+  components:
+  - type: Seed
+    plantId: DLThermoaloePlants
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/thermoaloe.rsi
+    state: seed
+  - type: GuideHelp
+    guides: [Botany]
+
+- type: entity
+  id: DLThermoaloeLeaf
+  parent: ProduceBase
+  name: thermoaloe leaf
+  components:
+  - type: Produce
+    plantId: DLThermoaloePlants
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/thermoaloe.rsi
+    state: produce
+  - type: SolutionContainerManager
+    solutions:
+      food:
+        maxVol: 20
+        reagents:
+        - ReagentId: DLBotanicalThermogel
+          Quantity: 3
+  - type: StaticPrice
+    price: 0
+
+- type: reagent
+  id: DLBotanicalThermogel
+  name: reagent-name-dl-botanical-thermogel
+  desc: reagent-desc-dl-botanical-thermogel
+  group: Botanical
+  physicalDesc: reagent-physical-desc-viscous
+  flavor: bitter
+  color: "#4A9DCA"
+  recognizable: true
+  pricePerUnit: 0
+  metabolisms:
+    Medicine:
+      metabolismRate: 1
+      effects: []
+
+- type: latheRecipe
+  id: DLThermoaloeSeedRecipe
+  parent: BioGenSeedsRecipe
+  result: DLThermoaloeSeeds
+  completetime: 5
+  materials:
+    Biomass: 15
+
+# More expensive sterile synthesis cartridge for research ships without a
+# biogenerator. Same starter line, no free gel and no materials returned.
+- type: latheRecipe
+  id: DLThermoaloeStarterCultureRecipe
+  parent: NFBaseToolsRecipe
+  result: DLThermoaloeSeeds
+  completetime: 8
+  materials:
+    Glass: 250
+    Plastic: 250
+    Gold: 100
+    Steel: 100
+
+- type: latheRecipePack
+  id: DLBioThermalCultivationRecipes
+  recipes:
+  - DLThermoaloeSeedRecipe
+
+- type: technology
+  id: DLBioThermalCultivation
+  name: research-technology-dl-bio-thermal-cultivation
+  entityIcon: DLThermoaloeSeeds
+  discipline: CivilianServices
+  tier: 1
+  cost: 8500
+  recipeUnlocks:
+  - DLThermoaloeSeedRecipe
+  - DLThermoaloeStarterCultureRecipe
+  technologyPrerequisites:
+  - Hydroponics
+  allowRecipeDisks: false
+  position: 4, -1

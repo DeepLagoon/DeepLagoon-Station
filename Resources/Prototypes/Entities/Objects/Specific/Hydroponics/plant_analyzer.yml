@@ -10,12 +10,39 @@
     - state: icon
     - state: analyzer
       shader: unshaded
+    - state: selector-mounted
+      map: [ "selector-mounted" ]
+      visible: false
+    - state: selector-mounted-glow
+      map: [ "selector-mounted-glow" ]
+      shader: unshaded
+      visible: false
   - type: Item
+    sprite: Objects/Specific/Hydroponics/plant_analyzer.rsi
     storedRotation: -90
+  - type: ContainerContainer
+    containers:
+      plant-selector-module: !type:ContainerSlot {}
+  - type: ItemSlots
+    slots:
+      plant-selector-module:
+        swap: false
+        whitelist:
+          components:
+          - PlantSelectorModule
+        insertSound: null
+        ejectSound: null
+  - type: Appearance
+  # Client mount visuals follow the resolved local socket (including prediction/PVS),
+  # not the separately replicated Installed flag. Server appearance remains authoritative.
   - type: UserInterface
     interfaces:
       enum.PlantAnalyzerUiKey.Key:
         type: PlantAnalyzerBoundUserInterface
+        interactionRange: 0 # Keep the last scan visible; each write checks hand and range.
+      enum.PlantSelectorUiKey.Key:
+        type: PlantSelectorBoundUserInterface
+        interactionRange: 0 # Selector server checks actor, exact held module and target reach.
   - type: ItemToggle
     onUse: false
   - type: PlantAnalyzer

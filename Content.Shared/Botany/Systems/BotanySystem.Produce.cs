@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System;
 using Content.Shared.Botany.Components;
 using Content.Shared.Botany.Events;
 using Content.Shared.Botany.Items.Components;
@@ -47,7 +49,7 @@ public sealed partial class BotanySystem
         }
     }
 
-    private void ProduceGrown(Entity<ProduceComponent> ent)
+    private void ProduceGrown(Entity<ProduceComponent> ent, float operationalPotency, int? priorHarvests, bool? moderateToxins)
     {
         // Solution entities are created on the server and do not exist on predicted produce yet.
         if (_net.IsClient)
@@ -65,14 +67,25 @@ public sealed partial class BotanySystem
 
         if (!_solutionContainer.EnsureSolution(ent.Owner, ent.Comp.TargetSolution, out var solution))
             return;
-        solution.RemoveAllSolution();
+        if (ent.Comp.PlantData is { } genetics && ent.Comp.PlantProtoId is { } species)
+        {
+            var query = new PlantOperationalChemistryQueryEvent(species, operationalPotency, priorHarvests, moderateToxins);
+            RaiseLocalEvent(genetics, ref query);
+            if (query.Amounts is { } selected && PlantProduceChemistry.TryFill(solution, chems.Chemicals, operationalPotency, selected))
+                return;
+        }
 
+        // Invalid/unrepresentable aggregate projections fall back to the actual native
+        // recipe at operational potency. Never partially apply a group or change genotype.
+        var native = new List<PlantChemistryAmount>(chems.Chemicals.Count);
         foreach (var (chem, quantity) in chems.Chemicals)
         {
-            var amount = quantity.GetAmount(plant.Potency);
-            solution.MaxVolume += amount;
-            solution.AddReagent(chem, amount);
+            if (!PlantProduceChemistry.TryGetNativeAmount(quantity, operationalPotency, out var amount))
+                return;
+            native.Add(new PlantChemistryAmount(chem, amount));
         }
+
+        PlantProduceChemistry.TryFill(solution, chems.Chemicals, operationalPotency, native);
     }
 
     /// <summary>
@@ -98,7 +111,7 @@ public sealed partial class BotanySystem
 
     /// <summary>Genetics may belong to a saved harvest, whose snapshot has no entity prototype.</summary>
     public void SpawnGrownProduct(EntityUid genetics, EntProtoId plantPrototype, EntProtoId product,
-        EntityCoordinates position, System.Numerics.Vector2 offset)
+        EntityCoordinates position, System.Numerics.Vector2 offset, int? priorHarvests = null, bool? moderateToxins = null)
     {
         // SpawnAtPosition resolves world coordinates back to a possibly different overlapping grid.
         // Preserve the explicit grid on which the server just reserved the slot.
@@ -108,11 +121,17 @@ public sealed partial class BotanySystem
         _transform.SetLocalPosition(entity, Transform(entity).LocalPosition + offset);
         var produce = EnsureComp<ProduceComponent>(entity);
         produce.PlantProtoId = plantPrototype;
-        produce.PlantData = ClonePlantSnapshotData(genetics, parent: entity);
+        produce.PlantData = ClonePlantSnapshotData(genetics, parent: entity, inheritSelectorState: true);
         Dirty(entity, produce);
-        ProduceGrown((entity, produce));
-        _appearance.SetData(entity, ProduceVisuals.Potency, Comp<PlantComponent>(genetics).Potency);
-        var grown = new ProduceGrownEvent();
+        // Compute once from the ordinary genes and the current map. Pending crops pass their
+        // saved genetics, so later changes to the living plant cannot change this potency.
+        // Read both potency and derived chemistry from the same authoritative owned
+        // snapshot that represents this fruit, including saved deferred-harvest genetics.
+        var savedGenetics = produce.PlantData ?? genetics;
+        var potency = _plant.GetOperationalStats((savedGenetics, Comp<PlantComponent>(savedGenetics)), plantPrototype).Potency;
+        ProduceGrown((entity, produce), potency, priorHarvests, moderateToxins);
+        _appearance.SetData(entity, ProduceVisuals.Potency, potency);
+        var grown = new ProduceGrownEvent(position.EntityId);
         RaiseLocalEvent(entity, ref grown);
     }
 }

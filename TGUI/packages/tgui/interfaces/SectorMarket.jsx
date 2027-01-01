@@ -36,7 +36,7 @@ export const SectorMarket = () => {
   const actionText = o => o.mine ? t.cancel : o.buy ? t.supply : o.splittable ? t['buy-whole'] : t.buy;
   const matches = o => item && item.prototype === o.prototype && item.units >= o.units && item.condition >= o.condition && item.charge >= o.charge;
   const itemSelect = <label className="SectorMarket__field">{t.pallet}<EmbeddedSelect value={data.item || ''} onChange={event => act('item', { id: event.target.value })} disabled={busy || !items.length}>
-    {!items.length && <option value="">{t['select-prototype']}</option>}
+    {!item && <option value="" disabled>{t['status-supply_item'] || t['select-prototype']}</option>}
     {items.map(i => <option key={i.id} value={i.id}>{i.name} ×{i.units} · {i.condition}%{i.hasBattery ? ` · ⚡${i.charge}%` : ''}</option>)}
   </EmbeddedSelect></label>;
   const detail = o => o ? <>

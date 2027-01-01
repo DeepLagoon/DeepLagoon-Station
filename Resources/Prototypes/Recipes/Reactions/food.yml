@@ -1,5 +1,6 @@
 - type: reaction
   id: Curdling
+  foodCrafting: true
   impact: Low
   quantized: true
   conserveEnergy: false
@@ -15,6 +16,7 @@
 
 - type: reaction
   id: ChevreCurdling
+  foodCrafting: true
   impact: low
   quantized: true
   conserveEnergy: false
@@ -30,6 +32,7 @@
 
 - type: reaction
   id: CreateDough
+  foodCrafting: true
   impact: Low
   quantized: true
   conserveEnergy: false
@@ -44,6 +47,7 @@
 
 - type: reaction
   id: CreateCornmealDough
+  foodCrafting: true
   impact: Low
   quantized: true
   conserveEnergy: false
@@ -60,6 +64,7 @@
 
 - type: reaction
   id: CreateTortillaDough
+  foodCrafting: true
   impact: Low
   quantized: true
   conserveEnergy: false
@@ -76,6 +81,7 @@
 
 - type: reaction #frontier
   id: CreateRiceDough
+  foodCrafting: true
   impact: Low
   quantized: true
   conserveEnergy: false
@@ -92,6 +98,7 @@
 
 - type: reaction
   id: CreateDoughCotton
+  foodCrafting: true
   impact: Low
   quantized: true
   conserveEnergy: false
@@ -108,6 +115,7 @@
 
 - type: reaction
   id: CreateCakeBatter
+  foodCrafting: true
   impact: Low
   quantized: true
   conserveEnergy: false
@@ -126,6 +134,7 @@
 
 - type: reaction
   id: CreateButter
+  foodCrafting: true
   impact: Low
   quantized: true
   conserveEnergy: false
@@ -141,6 +150,7 @@
 
 - type: reaction
   id: CreatePieDough
+  foodCrafting: true
   impact: Low
   quantized: true
   conserveEnergy: false
@@ -160,6 +170,7 @@
 # Maybe change this if you want to do allergies or something
 - type: reaction
   id: CreateVeganCakeBatter
+  foodCrafting: true
   impact: Low
   quantized: true
   conserveEnergy: false
@@ -176,6 +187,7 @@
 
 - type: reaction
   id: CreateTofu
+  foodCrafting: true
   impact: Low
   quantized: true
   conserveEnergy: false
@@ -191,6 +203,7 @@
 
 - type: reaction
   id: CreateMeatball
+  foodCrafting: true
   impact: Low
   quantized: true
   conserveEnergy: false
@@ -207,6 +220,7 @@
 
 - type: reaction
   id: CreateChocolate
+  foodCrafting: true
   impact: Low
   quantized: true
   conserveEnergy: false

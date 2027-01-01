@@ -7,11 +7,11 @@ namespace Content.Shared.Botany.Components;
 /// Component for atmospheric-related requirements for proper plant growth.
 /// </summary>
 [RegisterComponent, NetworkedComponent, AutoGenerateComponentState(raiseAfterAutoHandleState: true)]
-[Access(typeof(SharedPlantAtmosphericSystem))]
+[Access(typeof(SharedPlantAtmosphericSystem), typeof(PlantMutationSystem))]
 public sealed partial class PlantAtmosphericComponent : Component
 {
     /// <summary>
-    /// Damage per unit of heat tolerance exceeded.
+    /// Base damage per growth cycle outside the temperature tolerance; severe scheduled exposure increases it.
     /// </summary>
     [DataField, AutoNetworkedField]
     public float HeatToleranceDamage = 2f;
@@ -29,7 +29,7 @@ public sealed partial class PlantAtmosphericComponent : Component
     public float HighHeatTolerance = 303f; // 30°C
 
     /// <summary>
-    /// Damage per unit of pressure tolerance exceeded.
+    /// Base damage per growth cycle outside the pressure tolerance; severe scheduled exposure increases it.
     /// </summary>
     [DataField, AutoNetworkedField]
     public float PressureToleranceDamage = 2f;

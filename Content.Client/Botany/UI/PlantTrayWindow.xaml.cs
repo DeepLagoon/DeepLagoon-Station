@@ -53,7 +53,16 @@ public sealed partial class PlantTrayWindow : BotanyWindow
         if (_plantTraySystem.TryGetPlant(tray.AsNullable(), out var plant)
             && _entityManager.TryGetComponent<PlantDataComponent>(plant.Value, out var data))
         {
-            status = Loc.GetString("botany-ui-tray-plant", ("plant", Loc.GetString(data.Name)));
+            var key = "botany-ui-tray-plant";
+            if (_entityManager.TryGetComponent<PlantHolderComponent>(plant.Value, out var holder))
+            {
+                if (holder.Dead)
+                    key = "botany-ui-tray-dead";
+                else if (holder.ReadyForHarvest)
+                    key = "botany-ui-tray-ready";
+            }
+
+            status = Loc.GetString(key, ("plant", Loc.GetString(data.Name)));
         }
 
         Status.SetMessage(FormattedMessage.FromMarkupPermissive(status), Color.FromHex("#E3EAED"));

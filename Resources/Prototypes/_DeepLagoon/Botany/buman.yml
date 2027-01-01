@@ -1,0 +1,111 @@
+- type: entity
+  parent: BananaPlants
+  id: DLBumanPlants
+  categories: [HideSpawnMenu]
+  name: buman plant
+  components:
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/explosive_banana.rsi
+  - type: Plant
+    growthStages: 6
+  - type: PlantData
+    name: seeds-dl-buman-name
+    packetPrototype: DLBumanSeeds
+    productPrototypes: [DLFoodBuman]
+    mutationPrototypes: []
+  - type: PlantChemicals
+    chemicals:
+      DLBumanin:
+        min: 1
+        max: 5
+        potencyDivisor: 20
+        speciesOnly: DLBumanPlants
+      BananaHonk:
+        min: 1
+        max: 5
+        potencyDivisor: 20
+        speciesOnly: DLBumanPlants
+
+- type: entity
+  parent: SeedBase
+  id: DLBumanSeeds
+  name: packet of buman seeds
+  components:
+  - type: Seed
+    plantId: DLBumanPlants
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/explosive_banana.rsi
+    state: seed
+
+- type: entity
+  parent: FoodProduceBase
+  id: DLFoodBuman
+  name: buman
+  components:
+  - type: Produce
+    plantId: DLBumanPlants
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/explosive_banana.rsi
+    state: produce
+  - type: SolutionContainerManager
+    solutions:
+      food:
+        maxVol: 20
+        canReact: false
+        # Directly spawned stock uses the native unmodified plant's two rare reagents.
+        # Harvest initialization replaces these defaults with the actual genetic recipe.
+        reagents:
+        - ReagentId: DLBumanin
+          Quantity: 1.05
+        - ReagentId: BananaHonk
+          Quantity: 1.05
+
+- type: Tag
+  id: DLGrinderCryostasisModule
+
+- type: entity
+  parent: [BaseItem, RecyclableItemDeviceTiny]
+  id: DLGrinderCryostasisModule
+  name: grinder cryostasis module
+  components:
+  - type: Sprite
+    sprite: _DeepLagoon/Objects/Specific/Hydroponics/grinder_cryostasis.rsi
+    state: icon
+  - type: Item
+    size: Tiny
+  - type: Tag
+    tags: [DLGrinderCryostasisModule]
+  - type: GuideHelp
+    guides:
+    - Botany
+
+- type: latheRecipe
+  parent: NFBaseToolsRecipe
+  id: DLGrinderCryostasisModule
+  result: DLGrinderCryostasisModule
+  materials:
+    Steel: 500
+    Glass: 250
+    Plastic: 100
+    Gold: 100
+
+- type: reagent
+  id: DLBumanin
+  name: reagent-name-dl-bumanin
+  desc: reagent-desc-dl-bumanin
+  physicalDesc: reagent-physical-desc-translucent
+  group: Botanical
+  color: "#b278dc"
+
+- type: reaction
+  id: DLBumanBurst
+  reactants:
+    DLBumanin:
+      amount: 1
+    BananaHonk:
+      amount: 1
+  effects:
+  - !type:ExplosionReactionEffect
+    explosionType: Default
+    maxTotalIntensity: 5
+    tileBreakScale: 0

@@ -163,3 +163,5 @@
       containers:
         storagebase: !type:Container
     - type: AntiRottingContainer
+    - type: FoodColdStorage
+      containerId: storagebase

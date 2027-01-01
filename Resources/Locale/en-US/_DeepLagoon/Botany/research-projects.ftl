@@ -1,0 +1,10 @@
+dl-bio-project-submitted = Specimen recorded ({$count}/{$required}). No research points were added.
+dl-bio-project-duplicate = A specimen of this species has already been recorded.
+dl-bio-project-ready = All specimens needed for this project have already been collected.
+dl-bio-project-known = This technology is already known or this project was previously completed.
+dl-bio-project-unavailable = The research server is unavailable or unpowered.
+dl-bio-project-invalid = A fresh harvested specimen with its own characteristic chemicals is required.
+dl-bio-project-examine = Biological project: {$name} ({$count}/{$required} specimens). Alternative research cost: {$cost} points (normally {$normal}). Suitable species: {$species}. Submit real harvested crops by using them on this server.
+dl-bio-project-complete-verb = Fund {$name} at {$server} #{$serverId} ({$cost} RP)
+dl-bio-project-completed = {$name} was researched using botanical evidence.
+dl-bio-project-unknown-species = Unknown species

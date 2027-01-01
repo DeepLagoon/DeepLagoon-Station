@@ -9,7 +9,8 @@
   - type: SolutionContainerManager
   - type: Sprite
     state: produce
-  # let cows eat raw produce like wheat and oats
+  # let cows eat raw produce like wheat and oats; this base is also used by
+  # dry grain, industrial materials, and nettle weapons, so it is not raw fresh food.
   - type: Food
     requiredStomachs: 2
   - type: Produce
@@ -28,6 +29,7 @@
   - type: SolutionContainerManager
   - type: Sprite
     state: produce
+  - type: RawFreshProduce
   - type: Produce
   - type: PotencyVisuals
   - type: Appearance
@@ -1673,6 +1675,8 @@
   id: FoodGlasstle
   description: A fragile crystal plant with lot of spiky thorns.
   components:
+  - type: RawFreshProduce
+    enabled: false # Raw industrial material; never expire before processing.
   - type: Item
     size: Small
     sprite: Objects/Specific/Hydroponics/glasstle.rsi
@@ -2460,6 +2464,8 @@
   id: CottonBol
   parent: FoodProduceBase
   components:
+  - type: RawFreshProduce
+    enabled: false # Raw industrial material; never expire before processing.
   - type: Sprite
     sprite: Objects/Specific/Hydroponics/cotton.rsi
   - type: FlavorProfile
@@ -2493,6 +2499,8 @@
   id: PyrottonBol
   parent: FoodProduceBase
   components:
+  - type: RawFreshProduce
+    enabled: false # Raw industrial material; never expire before processing.
   - type: Sprite
     sprite: Objects/Specific/Hydroponics/pyrotton.rsi
   - type: FlavorProfile

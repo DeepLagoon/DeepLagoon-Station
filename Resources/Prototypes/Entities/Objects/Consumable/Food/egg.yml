@@ -95,6 +95,8 @@
   id: FoodEgg
   name: egg
   components:
+  # Only an actual plant harvest receives Produce/PlantProtoId; ordinary eggs keep their behavior.
+  - type: RawFreshProduce
   - type: Sprite
     layers:
       - state: icon
